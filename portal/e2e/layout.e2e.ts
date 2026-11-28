@@ -113,6 +113,33 @@ const SCREENS: Screen[] = [
     },
   },
   {
+    // The same page, scrolled to the Limits panel (the tenant page limit; owner, 2026-11-28):
+    // the ceiling the master admin sets, and the tenant's own limit beside it.
+    id: "master-admin-tenant-limits",
+    persona: "master-admin",
+    path: "/tenants",
+    ready: "Northwind Credit",
+    setup: async (page) => {
+      await page.getByRole("radio", { name: "Infinity Loans" }).check();
+      await page.getByText("The tenant's page limit").waitFor();
+      await page.getByRole("spinbutton", { name: "Page ceiling" }).scrollIntoViewIfNeeded();
+      await expect(page.getByRole("spinbutton", { name: "Page ceiling" })).toHaveValue("250");
+    },
+  },
+  {
+    // The master user sees the same panel and can change nothing in it.
+    id: "master-user-tenant-limits",
+    persona: "master-user",
+    path: "/tenants",
+    ready: "Northwind Credit",
+    setup: async (page) => {
+      await page.getByRole("radio", { name: "Infinity Loans" }).check();
+      const ceiling = page.getByRole("spinbutton", { name: "Page ceiling" });
+      await ceiling.scrollIntoViewIfNeeded();
+      await expect(ceiling).toBeDisabled();
+    },
+  },
+  {
     id: "master-admin-add-tenant",
     persona: "master-admin",
     path: "/tenants",

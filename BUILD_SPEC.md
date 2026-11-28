@@ -193,6 +193,8 @@ portal uses. Emails come from stack config. Display names default to the email a
 | Audit history across tenants | Yes | Yes | No | No |
 | Set which models are available to a tenant | Yes | View | No | No |
 | Select the tenant's current ingest and AI query models | No | No | Own tenant | No |
+| Set a tenant's page ceiling (the most pages its admin may allow) | Yes | View | No | No |
+| Set the tenant's page limit, up to its ceiling | No | No | Own tenant | No |
 | Invite and maintain users | No | No | Own tenant | No |
 | Reset MFA for tenant users | No | No | Own tenant | No |
 | List a tenant's admins | Yes | Yes | No | No |
@@ -342,6 +344,13 @@ and grants; section 14 says why):
 - `ai_usage` also records a service billed by the page: `service` (`bedrock` or `textract`),
   `operation`, `model_version`, `attempt`, `page_no`, `units`, `unit` and `unit_price`. A
   Textract row has no `model_id` and no tokens.
+- The tenant page limit (migration `0013`): `tenants.max_pages` (default 100; the tenant
+  admin's) and `tenants.max_pages_ceiling` (default 250; the master admin's, per tenant), with
+  a check that holds the first at or under the second. The worker learns the limit from
+  `pipeline.worker_limits()` and reads no `tenants` row.
+- `ai_usage.at`, when the call was made, set by the database (the worker cannot set it), and
+  `ai_usage.at_estimated`: true for the rows that existed before migration `0013`, which are
+  dated from their document's events. No read path.
 - Also: `documents.queued_at`, `users.sessions_revoked_at`, and views in schema `platform`
   for the admin routes (among them `platform_users_v`, `ai_models_v`, `tenant_models_v`
   and `ingestion_events_v`).
@@ -385,7 +394,7 @@ row commit in the same transaction.
 | `auth` | `sign_out` | `POST /auth/signed-out` |
 | `auth` | `password_reset`, `password_changed` (by the user) | Cognito post-confirmation trigger and the change-password path |
 | `user` | `invited`, `invite_resent`, `role_changed`, `disabled`, `enabled`, `password_reset_sent`, `mfa_reset` | The API |
-| `tenant` | `created`, `provisioning_succeeded`, `provisioning_failed`, `provisioning_retried`, `suspended`, `reactivated`, `models_available_changed`, `model_selected`, `settings_changed` (identity scoring) | The API and the provisioning task |
+| `tenant` | `created`, `provisioning_succeeded`, `provisioning_failed`, `provisioning_retried`, `suspended`, `reactivated`, `models_available_changed`, `model_selected`, `settings_changed` (identity scoring), `limits_changed` (the page limit or its ceiling: the setting's name and its value before and after) | The API and the provisioning task |
 | `auth` | `session_started` (the sign-in's IP address and browser), `mfa_enabled` (tenant pool), `temporary_password_accepted` | `POST /auth/session-started`, `POST /auth/mfa-enabled`, the post-authentication trigger |
 | `audit` | `exported` (an Audit history or ingestion history CSV: who, the filters, the row count) | The API |
 | `security` | `file_quarantined` (tenant, uploader, batch and document IDs, GuardDuty's threat name, the quarantine key and source version; never a file name or content) | The scan Lambda, which also publishes a security notice |
@@ -449,7 +458,11 @@ Trigger: a PDF starts only when its batch is closed **and** its malware scan is 
    opens the PDF: no Lambda runs a PDF parser. Then the worker task's first step, **inspect**,
    opens it in the sandbox: a password-protected PDF is put `on_hold` (`pdf_encrypted`), one
    that cannot be opened fails (`pdf_unreadable`), and otherwise the page count is stored and
-   the PDF is copied to `originals/`. Never modify the PDF.
+   the PDF is copied to `originals/`. Never modify the PDF. **A document with more pages than
+   its tenant's page limit fails here (`over_page_limit`)**, before the text step and before
+   any copy, so nothing of it goes to Textract or Bedrock; its page count and the limit it
+   was held to are kept, and "Process again" works once the limit is raised (owner,
+   2026-11-28).
 5. **Text.** Read the embedded text layer with `pypdfium2`, in the sandbox. Score each page;
    pages that fail go to Textract `DetectDocumentText`. Write `derived/text/{doc}.json` and
    the `pages` rows. Do not use PyMuPDF (AGPL), and do not use `pdfplumber` (owner,
@@ -708,6 +721,8 @@ hides what a role can't do. Generate the portal's API client from the OpenAPI sc
 | `POST /admin/users/{id}/reset-mfa` | master-admin | Reset MFA; the target must be a tenant-admin or the master-user |
 | `GET /admin/tenants/{id}/models`, `PUT /admin/tenants/{id}/models` | master-admin (GET also master-user) | Read; set the models available to a tenant per job |
 | `GET /settings/models`, `PUT /settings/models` | tenant-admin | Read available models and current selection; select the ingest and AI query models |
+| `GET /settings/limits`, `PUT /settings/limits` | tenant-admin | Read the tenant's page limit and its ceiling; set the limit, up to the ceiling |
+| `GET /admin/tenants/{id}/limits`, `PUT /admin/tenants/{id}/limits` | master-admin (GET also master-user) | Read a tenant's page limit, its ceiling and the platform's; set the ceiling, up to the platform's (`textMaxPages`). Lowering it below the tenant's limit lowers that limit in the same change |
 | `GET /admin/audit` | master-admin, master-user | Audit history: `from`, `to`, `tenant_id`, `category` (auth, user, tenant), `actor_email`, `sort`, `page`, `format=csv` |
 | `POST /auth/signed-out` | All | Records a sign-out; the portal calls it before Cognito logout |
 | `POST /auth/session-started`, `POST /auth/password-changed` | All | Record the start of a session (once per sign-in) and a password change |
@@ -718,8 +733,9 @@ hides what a role can't do. Generate the portal's API client from the OpenAPI sc
 Rules: an admin can't change their own role or disable themselves; a tenant always keeps
 one active admin; one open batch per user; a batch can't close while it holds an invalid
 or unmatched companion file (including one whose `TenantID` doesn't match); an open batch closes automatically after 24 hours; a
-suspended tenant's users can't sign in or upload. Limits: 100 MB per PDF, 1,000 pages per
-PDF (`textMaxPages`; checked by the pipeline, not at upload), 25 MB per
+suspended tenant's users can't sign in or upload. Limits: 100 MB per PDF, the tenant's page
+limit per PDF (default 100, under the tenant's ceiling, default 250, under the platform's
+1,000, `textMaxPages`; each checked by the pipeline, not at upload), 25 MB per
 attachment, 200 primary PDFs per batch, 20 attachments per PDF, 64 KB per companion file,
 50 files per registration request, file names up to 255 characters, `.pdf` and `.json`
 only. Every user and tenant change writes an `audit_log` row, and so does every CSV export
@@ -759,6 +775,12 @@ and `GET /me` decides the navigation.
   query) of catalog models; read-only for the master user. Tenant admin: a Settings
   screen with two dropdowns listing only the tenant's available models, each with its
   price per million tokens.
+- **Limits.** Tenant admin: on the Settings screen, below the models, the largest document
+  in pages, up to the ceiling shown. Master: a Limits panel on a tenant's page, below Models,
+  with the tenant's page ceiling (the master admin changes it; read-only for the master user)
+  and the tenant's own limit beside it. A document turned away for its page count says, in
+  the tenant's panel, how many pages it has, what the limit is and what to do ("Raise the
+  limit in Settings, then choose Process again"); the master view shows the two numbers.
 - **Upload.** New batch (optional name), drop zone, file list with size, progress and
   "companion file matched" or "no companion file", inline validation errors, Close batch
   and Discard batch. Closing switches to that batch's ingestion history. No file goes
@@ -1022,13 +1044,14 @@ All 2026-11-28. `CLAUDE.md` ("Operating levels, cost and the order of work") has
   `check_deployment.py`. The isolation tenants are in stack config. The full
   variant, which also removes interface endpoints, is designed and not built, to be decided
   after a few weeks of real cost figures.
-- **A tenant page limit** (approved; not built): `max_pages` per tenant, default 100, set by
-  a tenant admin on Settings; a ceiling per tenant set by the master admin, default 250, at
-  most `textMaxPages`. A document over the limit is rejected at Inspection as `failed` with
-  `over_page_limit`, before anything goes to Textract or Bedrock, and "Process again" works
-  once the limit is raised. Lowering the ceiling lowers the tenant's value in the same
-  transaction. Each change is audited. The master portal gets a Limits panel. Sections 5, 7,
-  8, 10 and 11 are brought into line when it is built.
+- **A tenant page limit** (built 2026-11-28, migration `0013`; not yet deployed):
+  `max_pages` per tenant, default 100, set by a tenant admin on Settings; a ceiling per
+  tenant set by the master admin, default 250, at most `textMaxPages`. A document over the
+  limit is rejected at Inspection as `failed` with `over_page_limit`, before anything goes to
+  Textract or Bedrock, and "Process again" works once the limit is raised. Lowering the
+  ceiling lowers the tenant's value in the same transaction. Each change is audited. The
+  master portal has a Limits panel. Sections 5, 7, 7a, 8, 10 and 11 say the same. The
+  platform's own ceiling is still applied where it was, at the text step (`too_many_pages`).
 - **A cost cap per attempt, in dollars** (approved; built with stage 3b): one platform value
   in stack config, proposed at 3.
 - **Alerts only:** the Textract pages alarm as it is, and `bedrockDailySpendAlarm` at 20

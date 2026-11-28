@@ -25,6 +25,9 @@ How the attempt runs:
      like;
    - the child could not be started at all: that is the task's fault, not the file's, so the
      step fails (`inspect_failed`) and the document is not blamed.
+   - more pages than the tenant's limit (`pipeline.worker_limits()`; owner, 2026-11-28): the
+     document fails (`over_page_limit`) with its page count and the limit, before the text
+     step and before any copy. A handled outcome, with no alarm.
    - otherwise the PDF is copied to `originals/`, and the document gets its key and page
      count.
 4. `text`: the text layer, Textract for the pages that fail the quality score, the text
@@ -76,6 +79,7 @@ log = logging.getLogger("assay.worker")
 
 INSPECT = "inspect"
 PDF_UNREADABLE = "pdf_unreadable"
+OVER_PAGE_LIMIT = "over_page_limit"
 # The two log messages for a sandbox child that did not end well. They differ on purpose: a
 # limit that did its job is not the same event as a child that died some other way.
 STOPPED_AT_A_LIMIT = "the PDF check was stopped at a sandbox limit"
@@ -158,6 +162,52 @@ def load(conn: Connection, job: Job) -> Document | None:
     )
 
 
+def page_limit(deps: Deps) -> int:
+    """The most pages this attempt's document may have by its tenant's own limit (the lesser
+    of the tenant admin's value and the master admin's ceiling for the tenant).
+
+    It comes from `pipeline.worker_limits()`, which answers for the tenant of the grant this
+    session is bound to: the task reads no `tenants` row. No answer means the grant is no
+    longer live, which is the task's failure and not the document's.
+
+    The platform's own ceiling (`textMaxPages`) is not applied here: the text step holds
+    every document to it, as it always has (`too_many_pages`), and the API keeps a tenant's
+    ceiling at or under it."""
+    with deps.engine.begin() as conn:
+        row = conn.execute(text("SELECT max_pages FROM pipeline.worker_limits()")).one_or_none()
+    if row is None or row.max_pages is None or row.max_pages < 1:
+        raise RuntimeError("no page limit for this attempt's tenant")
+    return int(row.max_pages)
+
+
+def over_page_limit(deps: Deps, doc: Document, *, pages: int, limit: int) -> str:
+    """The document has more pages than its tenant allows. A handled outcome: it fails with
+    its code and no alarm, and keeps its page count and the limit it was held to, so the
+    panel can say both. Numbers only: neither is content."""
+    with deps.engine.begin() as conn:
+        event(
+            conn,
+            doc,
+            INSPECT,
+            FAILED,
+            {"error": OVER_PAGE_LIMIT, "pages": pages, "page_limit": limit},
+        )
+        conn.execute(
+            text(
+                "UPDATE assay.documents SET status = 'failed', error_code = :code, "
+                "page_count = :pages, completed_at = now() "
+                "WHERE id = :id AND status = 'processing'"
+            ),
+            {"id": doc.document_id, "code": OVER_PAGE_LIMIT, "pages": pages},
+        )
+    log.info(
+        "not processed",
+        extra=doc.fields
+        | {"error": OVER_PAGE_LIMIT, "step": INSPECT, "pages": pages, "page_limit": limit},
+    )
+    return FAILED
+
+
 def inspect(doc: Document, deps: Deps, source: Source) -> str:
     pdf = doc.file(batches.PDF)
     companion = doc.file(batches.COMPANION)
@@ -196,6 +246,13 @@ def inspect(doc: Document, deps: Deps, source: Source) -> str:
         )
     if result.problem is not None:
         return finish(deps, doc, step=INSPECT, status="failed", outcome=FAILED, code=result.problem)
+
+    # The tenant's page limit (owner, 2026-11-28): a document over it stops here, before the
+    # text step, so nothing of it goes to Textract or Bedrock and it is not copied to
+    # `originals/`. "Process again" starts from the upload, and reads the limit afresh.
+    limit = page_limit(deps)
+    if result.pages is not None and result.pages > limit:
+        return over_page_limit(deps, doc, pages=result.pages, limit=limit)
 
     # The storage the PDF was just downloaded with.
     storage = source.storage or deps.storage()

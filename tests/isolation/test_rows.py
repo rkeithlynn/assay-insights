@@ -84,6 +84,43 @@ def test_a_tenant_cannot_write_the_other_tenants_audit_rows(env: Env, as_tenant:
         assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
 
 
+def test_a_tenant_cannot_read_or_change_another_tenants_page_limit(
+    env: Env, as_tenant: AsTenant
+) -> None:
+    """The tenant page limit (migration 0013): a tenant admin's role sees and changes its own
+    tenant's `max_pages`, and the other tenant's row is not there to read or to change."""
+    for own, other in _pairs(env):
+        conn = as_tenant(own)
+        rows = conn.execute(
+            text("SELECT id, max_pages, max_pages_ceiling FROM assay.tenants")
+        ).all()
+        assert [row.id for row in rows] == [own]
+        assert 1 <= rows[0].max_pages <= rows[0].max_pages_ceiling
+        changed = conn.execute(
+            text("UPDATE assay.tenants SET max_pages = 1 WHERE id = :id"), {"id": other}
+        )
+        assert changed.rowcount == 0
+        # The positive control, so that a refusal of everything cannot pass: its own row
+        # takes the update (to the value it already has; and nothing here is committed).
+        kept = conn.execute(
+            text("UPDATE assay.tenants SET max_pages = :pages WHERE id = :id"),
+            {"pages": rows[0].max_pages, "id": own},
+        )
+        assert kept.rowcount == 1
+
+
+def test_a_tenant_cannot_change_its_own_ceiling(env: Env, as_tenant: AsTenant) -> None:
+    """Only the master admin's role sets a tenant's ceiling."""
+    for own, _other in _pairs(env):
+        conn = as_tenant(own)
+        with pytest.raises(ProgrammingError) as raised:
+            conn.execute(
+                text("UPDATE assay.tenants SET max_pages_ceiling = 1000 WHERE id = :id"),
+                {"id": own},
+            )
+        assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
+
+
 def test_no_tenant_set_shows_nothing(as_tenant: AsTenant) -> None:
     conn = as_tenant(None)
     assert conn.execute(text("SELECT count(*) FROM assay.tenants")).scalar_one() == 0

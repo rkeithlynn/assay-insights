@@ -69,6 +69,9 @@ TASK_VARIABLES = (
     "PROVISIONING_STATE_MACHINE_ARN",
     "TSS_ENDPOINT_URL",
     "INGEST_QUEUE_URL",
+    # The platform's own page ceiling (stack config `textMaxPages`): the most a master admin
+    # may set as a tenant's ceiling.
+    "TEXT_MAX_PAGES",
     *JWKS_VARIABLES,
 )
 LOG_RETENTION_DAYS = 30
@@ -279,6 +282,8 @@ class ApiService(pulumi.ComponentResource):
         access_logs_bucket: pulumi.Input[str],
         access_logs_ready: pulumi.Resource,
         alarm_topic_arn: pulumi.Input[str],
+        # Stack config `textMaxPages`: the platform's page ceiling, for the limits routes.
+        text_max_pages: int,
         aws_profile: str | None = None,
         # Sleep (stack config `sleep`, dev only; owner, 2026-11-28): no task runs, and the
         # 5xx alarm's actions are off, because a load balancer with no target answers 503.
@@ -462,7 +467,14 @@ class ApiService(pulumi.ComponentResource):
             PROVISIONING_STATE_MACHINE_ARN=state_machine_arn,
             TSS_ENDPOINT_URL=tss_endpoint_url,
             INGEST_QUEUE_URL=ingest_queue_url,
-        ).apply(lambda env: {**env, "AWS_REGION": region, "DB_NAME": database_name})
+        ).apply(
+            lambda env: {
+                **env,
+                "AWS_REGION": region,
+                "DB_NAME": database_name,
+                "TEXT_MAX_PAGES": str(text_max_pages),
+            }
+        )
         self.task_definition = aws.ecs.TaskDefinition(
             f"{name}-task",
             family=name,

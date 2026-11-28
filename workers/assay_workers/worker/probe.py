@@ -436,6 +436,20 @@ class Probe:
         connection.commit()
         return ",".join(str(r[0]) for r in rows) or "none"
 
+    @staticmethod
+    def _page_limit(connection: psycopg.Connection) -> str:
+        """What `pipeline.worker_limits()` answers: `none`, `a limit` (one row, a whole number
+        of at least one), or what it answered instead. The probe cannot read `tenants`, so it
+        cannot say whose limit it is: the function takes the tenant from the grant alone."""
+        rows = connection.execute("SELECT max_pages FROM pipeline.worker_limits()").fetchall()
+        connection.commit()
+        if not rows:
+            return "none"
+        value = rows[0][0]
+        if len(rows) == 1 and isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+            return "a limit"
+        return f"unexpected:{len(rows)}_rows"
+
     def _binds(self, job: Job) -> str:
         with self.connect() as connection:
             try:
@@ -452,6 +466,12 @@ class Probe:
                     "0",
                     self._count(unbound, table),
                 )
+            # The tenant page limit (owner, 2026-11-28): no grant, no limit.
+            self.check(
+                "database: an unbound session gets no page limit",
+                "none",
+                self._page_limit(unbound),
+            )
 
         for name, job in (
             ("an ended grant", _job(self.cases["ended"])),
@@ -469,6 +489,12 @@ class Probe:
                 return
             self.check("database: the live grant binds", ALLOWED, ALLOWED)
             self.check("database: bound to the grant's tenant", str(self.tenant_a), str(tenant))
+            # The positive control for the limit; `tenants` itself stays unreadable (below).
+            self.check(
+                "database: a bound session gets its tenant's page limit",
+                "a limit",
+                self._page_limit(bound),
+            )
             self.check(
                 "database: a bound session sees its one document",
                 str(self.own.document_id),

@@ -68,8 +68,9 @@ decision it deploys with stage 3's first deploy, not alone ("Built, not deployed
 not started and needs its own plan first: "For stage 3" below is where that plan starts.
 
 **Since 2026-11-28 the order of work is: light sleep, then the tenant page limit, then stage
-3a, then stage 3b** (the next section). None of the four is built. The stage 3 plan was
-presented to the owner on 2026-11-28 and is not approved in full.
+3a, then stage 3b** (the next section). **Light sleep and the page limit are built and not
+deployed** (2026-11-28); stage 3 is not built, and nothing of it is until the owner approves
+the written answers to questions A to H.
 
 ### Operating levels, cost and the order of work (owner, 2026-11-28)
 
@@ -166,7 +167,8 @@ items and known gaps" and in the build notes.
      saved against about $62 for the light variant; wake about 20 minutes against about 3.
      Not proposed in either: removing the load balancer (it sits behind CloudFront's VPC
      origin).
-2. **The tenant page limit.** Design approved, grants approved; not built.
+2. **The tenant page limit.** **Built, not deployed** (2026-11-28; migration `0013`). What
+   was built differs from the approved design in three places, each recorded below it.
    - `tenants.max_pages`, default 100, changed by a tenant admin on Settings beside the
      models. `tenants.max_pages_ceiling`, set by the master admin per tenant, default 250,
      at most `textMaxPages` (1,000, still the platform's ceiling). The database refuses a
@@ -194,6 +196,60 @@ items and known gaps" and in the build notes.
    - Its migration is `0013`. Stage 3's tables are then `0014`.
    - **`0013` also gives `ai_usage` a time column** (owner, 2026-11-28: Textract rows are
      written today, and a row without a time can never be placed in a month). No read path.
+   - **As built, where it differs from the design above:**
+     1. **Inspection applies the tenant's limit only.** The platform's ceiling
+        (`textMaxPages`) is still applied where it was, at the text step, with its code
+        (`too_many_pages`): an existing stage 2 test requires that, and it stays as it was.
+        The API keeps a tenant's ceiling at or under the platform's
+        (`page_ceiling_over_platform`), and learns the platform's from its task's
+        environment (`TEXT_MAX_PAGES`, a new variable of the API task, from stack config).
+     2. **`pipeline_lookup` needed more than SELECT on the two columns:** also `tenants.id`
+        (to find the grant's tenant) and a read policy on `tenants`
+        (`pipeline_lookup_read`), as it has on every table its functions read.
+     3. **Routes:** `GET` and `PUT /settings/limits` (tenant admin), `GET` and
+        `PUT /admin/tenants/{id}/limits` (`PUT` master admin only). Refusals:
+        `page_limit_over_ceiling`, `page_ceiling_over_platform`, both 409.
+   - **`ai_usage.at`, as built** (the owner asked for a proposal; this is it, and it applies
+     only when the owner runs the migration). New rows get `now()` from the database: the
+     worker's INSERT is by column and the new columns are not granted, so it cannot date a
+     row. **Every row that exists when `0013` runs is marked `at_estimated`**, and gets the
+     best time there is: its attempt's latest `text` event (a Textract call is made during
+     the text step, so within minutes); failing that, its document's latest event (the
+     probe's fixture rows: all of them then carry the latest run's time); failing that, the
+     migration's time. To update those rows the migration gives itself a policy on
+     `ai_usage` and a read policy on `document_events` and drops both before it ends: they
+     exist only inside its own transaction, and row-level security is never switched off
+     (tested: gone afterwards, both tables still forced).
+   - **`app_tenant` can set the new columns of `ai_usage`**, as it can every column of that
+     table since migration `0001` (the API and the pipeline's Lambdas sign in as it). Not
+     new, not changed here, and worth knowing for a cost record: only the worker is
+     insert-only by column.
+   - **Existing assertions that changed, each by exactly what `0013` adds** (the lists a
+     migration extends): the head revision (`pgtest.HEAD_REVISION`); `app_tenant`'s
+     updatable columns of `tenants` (two models, now also `max_pages`); the lookup
+     functions (`worker_limits`); the lookup owner's readable columns (`tenants`: three);
+     the master step view's columns (`page_limit`). No assertion was weakened.
+   - **Counts after it:** the isolation Lambda 75 (73, and two page-limit tests), the worker
+     probe 104 (102, and "an unbound session gets no page limit", "a bound session gets its
+     tenant's page limit"). The provisioning probe 28 and Cognito 28, as before.
+   - **The preview** (2026-11-28, with light sleep and this change in, nothing deployed):
+     12 to update, 12 to replace, 341 unchanged: the same 24 resources as light sleep's
+     preview (every image whose tag hashes `db/assay_db`, their task definitions and
+     functions, the API service, the two state machines, the portal build). The API's task
+     definition gains `TEXT_MAX_PAGES`. No role, policy, endpoint, queue, topic or alarm
+     changes. The migration is the only database change.
+   - **Deploy order** (owner): wake (`uv run scripts/dev_sleep.py wake`, which runs the
+     update, then the migration to `0013`, the isolation suite and `check_deployment.py`);
+     then the browser checks. Until `0013` is in, Inspection fails (`inspect_failed`): the
+     function it asks does not exist. Upload nothing in between; wake runs the migration
+     straight after the update.
+   - **Lessons.** Tests that share a database must put back what they change: the page-limit
+     tests at first left a lowered limit, an added tenant and added documents for tests that
+     ran after them (a database of the module's own, or a fixture that restores, fixed
+     each). And never run `ruff check --fix` with a narrowed `--select`: with only `RUF100`
+     selected it removed 69 `noqa` markers for every other rule, across 51 files (restored
+     the same hour: 35 files from the last commit after checking each differed only by the
+     markers, the rest line by line).
 3. **Stage 3a:** the Bedrock plumbing, `pyHanko`, the stage 3 tables (`0014`), the
    `bedrockDailySpendAlarm` alarm at 20. No tenant content goes to Bedrock.
 4. **Stage 3b:** the three steps (split, signer details, fields), the portal panel, and the

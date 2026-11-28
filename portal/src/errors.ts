@@ -26,6 +26,9 @@ const MESSAGES: Record<string, string> = {
   invalid_input: "Some of the values are not valid.",
   model_not_available: "That model is not available to your organization.",
   model_not_in_catalog: "That model is not in the catalog or not approved for that job.",
+  // The tenant page limit.
+  page_limit_over_ceiling: "That is more pages than your organization may allow. Choose a number up to the ceiling shown.",
+  page_ceiling_over_platform: "That is more pages than the platform allows. Choose a number up to the one shown.",
   invalid_range: "Choose a date range of up to 13 months, with the start before the end.",
   // Build step 6: batches and uploads.
   batch_already_open: "You already have an open batch. Close or discard it first.",

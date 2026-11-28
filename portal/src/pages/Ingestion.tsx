@@ -61,6 +61,9 @@ import {
   formatBytes,
   formatDuration,
   formatShortTime,
+  OVER_PAGE_LIMIT,
+  pageLimitFacts,
+  pageLimitText,
   STATUS_OPTIONS,
   stepText,
   textPagesText,
@@ -164,6 +167,14 @@ interface StepEvent {
   attempt?: number;
   // Both views, on the Text step's result: its page counts.
   text_pages?: TextPages | null;
+  // Both views, on an inspection that rejected the document for its page count: the limit.
+  page_limit?: number | null;
+}
+
+/** The limit the document's latest rejection for its page count held it to, if it has one. */
+export function rejectedAtLimit(events: StepEvent[]): number | null {
+  const rejections = events.filter((e) => e.error_code === OVER_PAGE_LIMIT && e.page_limit);
+  return rejections[rejections.length - 1]?.page_limit ?? null;
 }
 
 /** What the confirmation says before documents are processed again. */
@@ -234,10 +245,13 @@ export function Steps({
   events,
   documentStatus,
   showCodes = false,
+  pageCount = null,
 }: {
   events: StepEvent[];
   documentStatus: string;
   showCodes?: boolean;
+  /** The document's page count: a rejection for its page count says it beside the limit. */
+  pageCount?: number | null;
 }) {
   // Once a document has been processed again, each step says which attempt it belongs to,
   // and only the latest attempt's steps decide the note below.
@@ -260,7 +274,12 @@ export function Steps({
           id: "error",
           header: "Error",
           cell: (e) => {
-            const words = errorText(e.error_code) || "-";
+            // A rejection for the page count says both numbers: with what to do about it for
+            // the tenant, and as plain facts for a master role.
+            const overLimit = e.error_code === OVER_PAGE_LIMIT && e.page_limit;
+            const words = overLimit
+              ? (showCodes ? pageLimitFacts : pageLimitText)(pageCount, e.page_limit)
+              : errorText(e.error_code) || "-";
             const codes = showCodes ? errorCodeText(e.error_code, e.error_type) : "";
             return codes ? (
               <>
@@ -517,7 +536,13 @@ function DocumentPanel({
               columns={3}
               items={[
                 { label: "Status", value: <StatusCell status={detail.status} /> },
-                { label: "Problem", value: errorText(detail.error_code) || "-" },
+                {
+                  label: "Problem",
+                  value:
+                    detail.error_code === OVER_PAGE_LIMIT
+                      ? pageLimitText(detail.page_count, rejectedAtLimit(detail.events))
+                      : errorText(detail.error_code) || "-",
+                },
                 { label: "Received", value: new Date(detail.received_at).toLocaleString() },
                 { label: "Batch", value: detail.batch_name ?? detail.batch_id },
                 { label: "Uploaded by", value: detail.uploaded_by },
@@ -564,7 +589,7 @@ function DocumentPanel({
                 </>
               )}
             </SpaceBetween>
-            <Steps events={detail.events} documentStatus={detail.status} />
+            <Steps events={detail.events} documentStatus={detail.status} pageCount={detail.page_count} />
             {detail.companion && <CompanionValues companion={detail.companion} />}
             {detail.companion_files.length > 0 && (
               <Table

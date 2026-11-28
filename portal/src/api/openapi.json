@@ -597,6 +597,22 @@
         "title": "CatalogModel",
         "type": "object"
       },
+      "CeilingIn": {
+        "additionalProperties": false,
+        "properties": {
+          "max_pages_ceiling": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Max Pages Ceiling",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_pages_ceiling"
+        ],
+        "title": "CeilingIn",
+        "type": "object"
+      },
       "CompanionFileOut": {
         "description": "One companion upload of the document: the batch's, or one attached later.",
         "properties": {
@@ -1100,6 +1116,17 @@
             ],
             "title": "Error Code"
           },
+          "page_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Limit"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -1591,6 +1618,17 @@
             ],
             "title": "Error Type"
           },
+          "page_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Limit"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -1819,6 +1857,22 @@
           "role"
         ],
         "title": "InviteIn",
+        "type": "object"
+      },
+      "LimitIn": {
+        "additionalProperties": false,
+        "properties": {
+          "max_pages": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Max Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_pages"
+        ],
+        "title": "LimitIn",
         "type": "object"
       },
       "Me": {
@@ -2119,6 +2173,48 @@
           "admin_email"
         ],
         "title": "TenantIn",
+        "type": "object"
+      },
+      "TenantLimits": {
+        "description": "A tenant's page limit, and the most it may choose.",
+        "properties": {
+          "max_pages": {
+            "title": "Max Pages",
+            "type": "integer"
+          },
+          "max_pages_ceiling": {
+            "title": "Max Pages Ceiling",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_pages",
+          "max_pages_ceiling"
+        ],
+        "title": "TenantLimits",
+        "type": "object"
+      },
+      "TenantLimitsForAdmins": {
+        "properties": {
+          "max_pages": {
+            "title": "Max Pages",
+            "type": "integer"
+          },
+          "max_pages_ceiling": {
+            "title": "Max Pages Ceiling",
+            "type": "integer"
+          },
+          "platform_ceiling": {
+            "title": "Platform Ceiling",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_pages",
+          "max_pages_ceiling",
+          "platform_ceiling"
+        ],
+        "title": "TenantLimitsForAdmins",
         "type": "object"
       },
       "TenantList": {
@@ -3072,6 +3168,104 @@
           }
         ],
         "summary": "Tenant Admins"
+      }
+    },
+    "/api/admin/tenants/{tenant_id}/limits": {
+      "get": {
+        "operationId": "tenant_limits_api_admin_tenants__tenant_id__limits_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantLimitsForAdmins"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Tenant Limits"
+      },
+      "put": {
+        "operationId": "set_tenant_ceiling_api_admin_tenants__tenant_id__limits_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CeilingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantLimitsForAdmins"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Tenant Ceiling"
       }
     },
     "/api/admin/tenants/{tenant_id}/models": {
@@ -4137,6 +4331,70 @@
           }
         ],
         "summary": "Me"
+      }
+    },
+    "/api/settings/limits": {
+      "get": {
+        "operationId": "settings_limits_api_settings_limits_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantLimits"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Settings Limits"
+      },
+      "put": {
+        "operationId": "set_limit_api_settings_limits_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LimitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantLimits"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Limit"
       }
     },
     "/api/settings/models": {

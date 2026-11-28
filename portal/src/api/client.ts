@@ -19,6 +19,8 @@ export type AuditPage = Schemas["AuditPage"];
 export type TenantModels = Schemas["TenantModels"];
 export type SettingsModels = Schemas["SettingsModels"];
 export type CatalogModel = Schemas["CatalogModel"];
+export type TenantLimits = Schemas["TenantLimits"];
+export type TenantLimitsForAdmins = Schemas["TenantLimitsForAdmins"];
 // Build step 6: batches, uploads and ingestion history.
 export type BatchOut = Schemas["BatchOut"];
 export type BatchSummary = Schemas["BatchSummary"];

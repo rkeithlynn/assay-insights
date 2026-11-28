@@ -30,6 +30,7 @@ import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
 import { type ColumnChoice, useColumnDisplay } from "./columns";
+import { LimitsPanel } from "./LimitsPanel";
 import { ModelsPanel } from "./ModelsPanel";
 
 const POLL_MS = 5000;
@@ -415,6 +416,9 @@ export function Tenants() {
         {selected && <TenantDetail key={selected.id} tenant={selected} canReset={isMasterAdmin} />}
         {selected?.kind === "business" && (
           <ModelsPanel key={`models-${selected.id}`} tenant={selected} canEdit={isMasterAdmin} />
+        )}
+        {selected?.kind === "business" && (
+          <LimitsPanel key={`limits-${selected.id}`} tenant={selected} canEdit={isMasterAdmin} />
         )}
       </SpaceBetween>
       <AddTenantDialog

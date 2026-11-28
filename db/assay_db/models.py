@@ -183,7 +183,12 @@ class AiModel(Base):
 
 class Tenant(Base):
     __tablename__ = "tenants"
-    __table_args__ = (one_of("kind", TENANT_KINDS), one_of("status", TENANT_STATUSES))
+    __table_args__ = (
+        one_of("kind", TENANT_KINDS),
+        one_of("status", TENANT_STATUSES),
+        CheckConstraint("max_pages >= 1 AND max_pages <= max_pages_ceiling", name="max_pages"),
+        CheckConstraint("max_pages_ceiling >= 1", name="max_pages_ceiling"),
+    )
 
     # Here `id` is the tenant ID.
     id: Mapped[uuid_pk]
@@ -194,6 +199,10 @@ class Tenant(Base):
     answer_model: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.ai_models.id"))
     identity_scoring_enabled: Mapped[bool] = mapped_column(server_default=text("false"))
     created_at: Mapped[tstz_now]
+    # The largest number of pages a document may have (a tenant admin's choice), and the
+    # most the tenant may choose (the master admin's, per tenant). Migration 0013.
+    max_pages: Mapped[int] = mapped_column(server_default=text("100"))
+    max_pages_ceiling: Mapped[int] = mapped_column(server_default=text("250"))
 
 
 class TenantModel(Base):
@@ -700,6 +709,7 @@ class AiUsage(Base):
         child_of("documents", "document_id"),
         child_of("chat_audit", "chat_audit_id"),
         Index("ix_ai_usage_tenant_id_document_id", "tenant_id", "document_id"),
+        Index("ix_ai_usage_tenant_id_at", "tenant_id", "at"),
     )
 
     id: Mapped[uuid_pk]
@@ -721,6 +731,10 @@ class AiUsage(Base):
     units: Mapped[int | None]
     unit: Mapped[str | None]
     unit_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    # When the call was made (migration 0013). A row written before that migration has the
+    # best time its document's events give, and says so.
+    at: Mapped[tstz_now]
+    at_estimated: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 # --- Audit trail (section 7a) ----------------------------------------------------------

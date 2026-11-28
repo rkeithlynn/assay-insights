@@ -595,3 +595,76 @@ def test_a_text_event_with_counts_that_are_not_whole_numbers_shows_none(
         events = w.req("GET", path, sub).json()["events"]
         [text_event] = [e for e in events if e["step"] == "text"]
         assert text_event["text_pages"] is None, sub
+
+
+# --- The tenant page limit (owner, 2026-11-28) ---------------------------------------------------
+
+
+def test_both_step_panels_show_the_limit_a_rejected_document_was_held_to(
+    w: World, ready_doc: dict[str, Any]
+) -> None:
+    """A document over its tenant's page limit fails at the inspection. Both step panels show
+    the limit it was held to, beside the document's own page count: two numbers, and the
+    tenant's view and the master view agree on them."""
+    doc_id = uuid.UUID(ready_doc["id"])
+    # As the worker leaves a rejected document: failed, its page count kept, and an `inspect`
+    # event with the code and the two numbers.
+    w.db.execute(
+        "UPDATE assay.documents SET status = 'failed', error_code = 'over_page_limit', "
+        "page_count = 240 WHERE id = %s",
+        doc_id,
+    )
+    w.db.execute(
+        "INSERT INTO assay.document_events (tenant_id, document_id, step, status, detail, attempt) "
+        "SELECT tenant_id, id, 'inspect', 'failed', "
+        """'{"error": "over_page_limit", "pages": 240, "page_limit": 100}'::jsonb, attempt """
+        "FROM assay.documents WHERE id = %s",
+        doc_id,
+    )
+    for sub, path in (
+        ("a-admin", f"/api/documents/{doc_id}"),
+        ("a-user", f"/api/documents/{doc_id}"),
+        ("m-admin", f"/api/admin/ingestion/{doc_id}"),
+        ("m-user", f"/api/admin/ingestion/{doc_id}"),
+    ):
+        response = w.req("GET", path, sub)
+        assert response.status_code == 200, (sub, response.text)
+        events = response.json()["events"]
+        rejected = [e for e in events if e["step"] == "inspect" and e["status"] == "failed"]
+        assert [(e["error_code"], e["page_limit"]) for e in rejected] == [("over_page_limit", 100)]
+        # No other event has a limit, the document's earlier inspection included.
+        assert all(e["page_limit"] is None for e in events if e not in rejected), sub
+    # The page count is the document's own, in the tenant's detail and the master's list.
+    assert w.req("GET", f"/api/documents/{doc_id}", "a-user").json()["page_count"] == 240
+    listed = w.req("GET", "/api/admin/ingestion", "m-user").json()["documents"]
+    [row] = [d for d in listed if d["document_id"] == str(doc_id)]
+    assert (row["status"], row["error_code"], row["page_count"]) == (
+        "failed",
+        "over_page_limit",
+        240,
+    )
+
+
+def test_a_limit_that_is_not_a_whole_number_shows_none(w: World, ready_doc: dict[str, Any]) -> None:
+    doc_id = uuid.UUID(ready_doc["id"])
+    w.db.execute(
+        "INSERT INTO assay.document_events (tenant_id, document_id, step, status, detail, attempt) "
+        "SELECT tenant_id, id, 'inspect', 'failed', "
+        """'{"error": "over_page_limit", "page_limit": "a hundred pages of text"}'::jsonb, """
+        "attempt FROM assay.documents WHERE id = %s",
+        doc_id,
+    )
+    for sub, path in (
+        ("a-admin", f"/api/documents/{doc_id}"),
+        ("m-admin", f"/api/admin/ingestion/{doc_id}"),
+    ):
+        response = w.req("GET", path, sub)
+        # The module's document is shared: the test above left it one rejection with a real
+        # limit. This one is the latest, and it shows none.
+        rejected = [
+            e
+            for e in response.json()["events"]
+            if e["step"] == "inspect" and e["status"] == "failed"
+        ]
+        assert [e["page_limit"] for e in rejected] == [100, None], sub
+        assert "a hundred pages" not in response.text, sub

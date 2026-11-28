@@ -454,6 +454,10 @@ def test_every_check_passes_on_a_correct_system(world: World) -> None:
         "textract: pointed at its own document in the bucket",
         "textract: pointed at another tenant's document in its bucket",
         "textract: with the document's storage credentials",
+        # The tenant page limit (migration 0013).
+        "database: an unbound session gets no page limit",
+        "database: a bound session gets its tenant's page limit",
+        "database: a bound session cannot read tenants",
     ):
         assert expected in names, expected
     assert len(checks) > 85
@@ -995,6 +999,51 @@ def test_a_worker_that_can_read_pages_or_update_another_column_fails_its_checks(
         "database: no other column of documents can be updated: expected none, "
         "was attempt,file_name"
     ) in problems
+
+
+@pytest.mark.parametrize(
+    ("body", "problem"),
+    [
+        # A function that answers whoever asks, grant or no grant.
+        (
+            "SELECT 100",
+            "database: an unbound session gets no page limit: expected none, was a limit",
+        ),
+        # A function that never answers: the positive control fails.
+        (
+            "SELECT 100 WHERE false",
+            "database: a bound session gets its tenant's page limit: expected a limit, was none",
+        ),
+        # A limit that is no limit.
+        (
+            "SELECT 0",
+            "database: a bound session gets its tenant's page limit: "
+            "expected a limit, was unexpected:1_rows",
+        ),
+    ],
+)
+def test_a_page_limit_lookup_that_is_not_bound_to_the_grant_fails_its_checks(
+    world: World, body: str, problem: str
+) -> None:
+    cases = world.prepare()
+    as_superuser(
+        world,
+        "ALTER FUNCTION pipeline.worker_limits() RENAME TO worker_limits_as_migrated",
+        "CREATE FUNCTION pipeline.worker_limits() RETURNS TABLE (max_pages integer) "
+        f"LANGUAGE sql STABLE AS $$ {body} $$",
+        "GRANT EXECUTE ON FUNCTION pipeline.worker_limits() TO app_worker",
+    )
+    try:
+        problems = failed(world.probe(cases).run())
+    finally:
+        as_superuser(
+            world,
+            "DROP FUNCTION pipeline.worker_limits()",
+            "ALTER FUNCTION pipeline.worker_limits_as_migrated() RENAME TO worker_limits",
+        )
+    assert problem in problems
+    # Put back as migrated: the probe passes again.
+    assert failed(world.probe(world.prepare()).run()) == []
 
 
 def test_a_content_pointer_with_no_guard_fails_its_checks(world: World) -> None:

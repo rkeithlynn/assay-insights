@@ -32,6 +32,8 @@ FUNCTIONS = {
     "bound_document": "app_worker",
     # Migration 0012: the attempt of the grant the session presented.
     "bound_attempt": "app_worker",
+    # Migration 0013: the page limit of the grant's tenant.
+    "worker_limits": "app_worker",
     "bind_worker": "app_worker",
     "worker_grant": "tss",
 }
@@ -93,6 +95,9 @@ def test_the_lookup_owner_reads_only_the_columns_the_lookups_need(db: TestDb) ->
             "expires_at",
             "ended_at",
         },
+        # Migration 0013: the tenant's page limit and its ceiling, for `worker_limits()`
+        # (the owner approved the grant on 2026-11-28). No name, no status, no model.
+        "tenants": {"id", "max_pages", "max_pages_ceiling"},
     }
     with psycopg.connect(db.url) as conn:
         rows = conn.execute(
@@ -196,6 +201,9 @@ def test_the_master_step_view_has_no_viewer_and_no_detail(db: TestDb) -> None:
         "pages_native",
         "pages_ocr",
         "pages_unread",
+        # Migration 0013 (owner, 2026-11-28): the limit an `inspect` event held a document to
+        # when it was rejected for its page count. A number only.
+        "page_limit",
     ]
     assert ("viewed",) not in rows and ("scan",) in rows
 

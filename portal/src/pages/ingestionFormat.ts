@@ -91,6 +91,9 @@ export const ERROR_TEXT: Record<string, string> = {
   not_a_pdf: "The file is not a PDF.",
   pdf_unreadable: "The PDF could not be opened. Check the file and upload it again.",
   pdf_encrypted: "This PDF is password-protected and can't be processed. Remove the password and upload it again.",
+  // The tenant page limit (owner, 2026-11-28). Where the two numbers are known, the tenant's
+  // panel says them and what to do (`pageLimitText`); these are the words without them.
+  over_page_limit: "This document has more pages than the organization's page limit.",
   // The text step (build step 6, second half, stage 2).
   too_many_pages: "This PDF has more pages than can be processed. Split it into smaller files and upload them.",
   page_unreadable: "A page of this PDF could not be read. Check the file and upload it again.",
@@ -113,6 +116,25 @@ export function errorText(code: string | null | undefined): string {
   const name = step === undefined ? undefined : STEP_TEXT[step];
   if (name) return `The ${name.toLowerCase()} step failed.`;
   return code.replaceAll("_", " ");
+}
+
+export const OVER_PAGE_LIMIT = "over_page_limit";
+
+function pagesWord(count: number): string {
+  return count === 1 ? "1 page" : `${count} pages`;
+}
+
+/** For the tenant: how many pages the rejected document has, what the limit is, and what to
+ * do about it. Without both numbers, the plain words for the code. */
+export function pageLimitText(pages: number | null | undefined, limit: number | null | undefined): string {
+  if (!pages || !limit) return errorText(OVER_PAGE_LIMIT);
+  return `This document has ${pagesWord(pages)}. Your limit is ${limit}. Raise the limit in Settings, then choose Process again.`;
+}
+
+/** For master roles: the same two numbers, and no advice (the limit is the tenant's to raise). */
+export function pageLimitFacts(pages: number | null | undefined, limit: number | null | undefined): string {
+  if (!pages || !limit) return errorText(OVER_PAGE_LIMIT);
+  return `This document has ${pagesWord(pages)}. The tenant's limit was ${limit}.`;
 }
 
 /** A file's problem on the Upload screen. A companion file that can't be scanned is not a

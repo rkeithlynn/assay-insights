@@ -96,6 +96,32 @@ def text_pages(event: Any) -> TextPages | None:
     )
 
 
+# --- The page limit a document was held to (the tenant page limit; owner, 2026-11-28) --------
+#
+# A document with more pages than its tenant allows fails at the inspection
+# (`over_page_limit`). Its `inspect` event keeps the limit it was held to, and both step
+# panels show it beside the document's page count. A number only.
+INSPECT_STEP = "inspect"
+PAGE_LIMIT_KEY = "page_limit"
+
+
+def page_limit_sql(detail: str) -> str:
+    """The limit as a column, from an event's `detail`: only for an `inspect` event, and only
+    if the stored value is a plain whole number. `detail` is a column name from this module's
+    callers, never anything from a request."""
+    return (
+        f"CASE WHEN step = '{INSPECT_STEP}' AND {detail} ->> '{PAGE_LIMIT_KEY}' ~ '^[0-9]{{1,7}}$' "
+        f"THEN ({detail} ->> '{PAGE_LIMIT_KEY}')::integer END AS {PAGE_LIMIT_KEY}"
+    )
+
+
+def page_limit(event: Any) -> int | None:
+    """The limit of an `inspect` event's row, or None for any other event."""
+    if event.step != INSPECT_STEP or event.page_limit is None:
+        return None
+    return int(event.page_limit)
+
+
 def _started(*, events: str, same_document: str, received: str) -> str:
     """When the document's current attempt began, as SQL. Every argument is fixed text from
     this module (a relation, a join condition, a column): nothing from a request."""

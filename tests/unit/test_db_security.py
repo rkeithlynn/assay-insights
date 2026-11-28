@@ -198,13 +198,19 @@ def test_table_privileges_are_exactly_as_designed(db: TestDb) -> None:
 
 
 def test_tenant_admin_may_update_only_model_selection_columns(db: TestDb) -> None:
+    """The two model selections, and since migration 0013 the tenant's own page limit
+    (`max_pages`; the grant was approved by the owner on 2026-11-28). Never its ceiling."""
     with psycopg.connect(db.url) as conn:
         rows = conn.execute(
             "SELECT attname, has_column_privilege(%s, 'assay.tenants', attname, 'UPDATE') "
             "FROM pg_attribute WHERE attrelid = 'assay.tenants'::regclass AND attnum > 0",
             (APP_TENANT,),
         ).fetchall()
-    assert {name for name, allowed in rows if allowed} == {"extraction_model", "answer_model"}
+    assert {name for name, allowed in rows if allowed} == {
+        "extraction_model",
+        "answer_model",
+        "max_pages",
+    }
 
 
 def test_alembic_matches_models(db: TestDb) -> None:

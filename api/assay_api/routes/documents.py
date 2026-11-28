@@ -51,6 +51,8 @@ STEP_EVENTS = (
     "SELECT step, status, at, attempt, detail ->> 'error' AS error_code, "  # noqa: S608  # nosec B608
     "detail ->> 'viewer' AS viewer, "
     + ingestion_read.text_counts_sql("detail")
+    + ", "
+    + ingestion_read.page_limit_sql("detail")
     + " FROM assay.document_events WHERE document_id = :id ORDER BY at, id"
 )
 
@@ -134,6 +136,9 @@ class DocumentEventOut(BaseModel):
     attempt: int
     # The Text step's page counts (its result only): how many pages it read, and how.
     text_pages: ingestion_read.TextPages | None = None
+    # The tenant's page limit the document was held to (an inspection that rejected it for
+    # its page count only). The document's own page count is `page_count`.
+    page_limit: int | None = None
 
 
 class DocumentPartOut(BaseModel):
@@ -431,6 +436,7 @@ def get_document(document_id: uuid.UUID, caller: TenantMember) -> DocumentDetail
                 viewer=e.viewer if show_viewer and e.step == "viewed" else None,
                 attempt=e.attempt,
                 text_pages=ingestion_read.text_pages(e),
+                page_limit=ingestion_read.page_limit(e),
             )
             for e in events
         ],

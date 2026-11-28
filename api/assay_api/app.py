@@ -18,6 +18,7 @@ from assay_api.routes import (
     documents,
     health,
     ingestion,
+    limits,
     me,
     models,
     users,
@@ -43,6 +44,9 @@ def create_app(
     # Build step 6. Left out only by tests that never reach a batch or document route.
     storage: Storage | None = None,
     ingest: IngestQueue | None = None,
+    # The platform's page ceiling (stack config `textMaxPages`). Left out only by tests that
+    # never reach a limits route, which refuses to answer without it.
+    text_max_pages: int | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -64,6 +68,7 @@ def create_app(
     app.state.provisioning = provisioning
     app.state.storage = storage
     app.state.ingest = ingest
+    app.state.text_max_pages = text_max_pages
     for router in (
         health.router,
         me.router,
@@ -72,6 +77,7 @@ def create_app(
         admin.router,
         audit.router,
         models.router,
+        limits.router,
         batches.router,
         documents.router,
         document_actions.router,
@@ -91,4 +97,5 @@ def app_from_env() -> FastAPI:
         provisioning=StepFunctionsProvisioning(settings.provisioning_state_machine, region=region),
         storage=TssStorage(settings.tss_endpoint_url, region=region),
         ingest=SqsIngestQueue(settings.ingest_queue_url, region=region),
+        text_max_pages=settings.text_max_pages,
     )

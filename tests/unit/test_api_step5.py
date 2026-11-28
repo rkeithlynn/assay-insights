@@ -157,6 +157,8 @@ def world(db: TestDb) -> Iterator[World]:
             databases=databases,
             cognito=cognito,
             provisioning=provisioning,
+            # The platform's page ceiling (stack config `textMaxPages`), for the limits routes.
+            text_max_pages=1000,
         )
         with TestClient(app) as client:
             yield World(

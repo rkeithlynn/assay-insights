@@ -1,7 +1,8 @@
 /**
  * Settings (tenant admin; BUILD_SPEC.md sections 7b and 11): two dropdowns, the ingest model
  * and the AI query model, listing only the models available to the tenant, each with its
- * price per million tokens. The API rejects any other model.
+ * price per million tokens. The API rejects any other model. Below them, the organization's
+ * page limit (`PageLimit`).
  */
 
 import Alert from "@cloudscape-design/components/alert";
@@ -12,14 +13,16 @@ import ContentLayout from "@cloudscape-design/components/content-layout";
 import Form from "@cloudscape-design/components/form";
 import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
+import Input from "@cloudscape-design/components/input";
 import Select, { type SelectProps } from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import { useCallback, useState } from "react";
 
-import { call, type CatalogModel, type SettingsModels } from "../api/client";
+import { call, type CatalogModel, type SettingsModels, type TenantLimits } from "../api/client";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
+import { parsePages } from "./limits";
 
 type Job = "ingest" | "query";
 const LABELS: Record<Job, { label: string; description: string }> = {
@@ -64,7 +67,13 @@ export function Settings() {
   };
 
   return (
-    <ContentLayout header={<Header variant="h1" description="Choose the models your organization uses.">Settings</Header>}>
+    <ContentLayout
+      header={
+        <Header variant="h1" description="Choose the models your organization uses, and how large a document may be.">
+          Settings
+        </Header>
+      }
+    >
       <SpaceBetween size="m">
         {notice && (
           <Alert type={notice.type} dismissible onDismiss={() => setNotice(null)}>
@@ -107,7 +116,84 @@ export function Settings() {
             )}
           </Container>
         )}
+        <PageLimit />
       </SpaceBetween>
     </ContentLayout>
+  );
+}
+
+/**
+ * The tenant's page limit (owner, 2026-11-28): the largest number of pages a document may
+ * have. A document over it is not processed, and nothing of it is read. The tenant's admin
+ * chooses it, up to the ceiling Assay Insights set for the organization.
+ */
+export function PageLimit() {
+  const { api } = useSession();
+  const fetchLimits = useCallback(async (): Promise<TenantLimits> => call(api.GET("/api/settings/limits")), [api]);
+  const { data, error, reload } = useLoad(fetchLimits);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const text = draft ?? (data ? String(data.max_pages) : "");
+  const wanted = data ? parsePages(text, data.max_pages_ceiling) : null;
+  const changed = data !== null && wanted !== null && wanted.value !== null && wanted.value !== data.max_pages;
+
+  const save = async () => {
+    if (!wanted || wanted.value === null) return;
+    setBusy(true);
+    try {
+      await call(api.PUT("/api/settings/limits", { body: { max_pages: wanted.value } }));
+      setDraft(null);
+      setNotice({ type: "success", text: "Page limit saved." });
+      await reload();
+    } catch (caught) {
+      setNotice({ type: "error", text: messageFor(caught) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SpaceBetween size="m">
+      {notice && (
+        <Alert type={notice.type} dismissible onDismiss={() => setNotice(null)}>
+          {notice.text}
+        </Alert>
+      )}
+      {error ? (
+        <Alert type="error" action={<Button onClick={() => void reload()}>Retry</Button>}>
+          {error}
+        </Alert>
+      ) : (
+        <Container header={<Header variant="h2">Limits</Header>}>
+          {data === null ? (
+            <Box>Loading…</Box>
+          ) : (
+            <Form
+              actions={
+                <Button variant="primary" loading={busy} disabled={!changed} onClick={() => void save()}>
+                  Save
+                </Button>
+              }
+            >
+              <FormField
+                label="Largest document, in pages"
+                description={`A document with more pages is not processed. Raise the limit and choose Process again to process one that was turned away. At most ${data.max_pages_ceiling} pages; contact Assay Insights to allow more.`}
+                errorText={draft !== null ? (wanted?.problem ?? undefined) : undefined}
+              >
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  value={text}
+                  ariaLabel="Largest document, in pages"
+                  onChange={({ detail }) => setDraft(detail.value)}
+                />
+              </FormField>
+            </Form>
+          )}
+        </Container>
+      )}
+    </SpaceBetween>
   );
 }

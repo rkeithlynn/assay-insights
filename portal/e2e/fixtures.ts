@@ -217,6 +217,11 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
       selected: { ingest: HAIKU, query: SONNET },
     };
   }
+  // The tenant page limit: the tenant's own (Settings), and its ceiling (the tenant's page).
+  if (path === "/api/settings/limits") return { max_pages: 100, max_pages_ceiling: 250 };
+  if (/^\/api\/admin\/tenants\/[^/]+\/limits$/.test(path)) {
+    return { max_pages: 100, max_pages_ceiling: 250, platform_ceiling: 1000 };
+  }
   if (path === "/api/admin/tenants") return { tenants: TENANTS };
   if (/^\/api\/admin\/tenants\/[^/]+\/admins$/.test(path)) {
     return {

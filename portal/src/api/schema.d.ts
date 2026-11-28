@@ -110,6 +110,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/tenants/{tenant_id}/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tenant Limits */
+        get: operations["tenant_limits_api_admin_tenants__tenant_id__limits_get"];
+        /** Set Tenant Ceiling */
+        put: operations["set_tenant_ceiling_api_admin_tenants__tenant_id__limits_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/tenants/{tenant_id}/models": {
         parameters: {
             query?: never;
@@ -442,6 +460,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Settings Limits */
+        get: operations["settings_limits_api_settings_limits_get"];
+        /** Set Limit */
+        put: operations["set_limit_api_settings_limits_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/models": {
         parameters: {
             query?: never;
@@ -766,6 +802,11 @@ export interface components {
             /** Profile Id */
             profile_id: string;
         };
+        /** CeilingIn */
+        CeilingIn: {
+            /** Max Pages Ceiling */
+            max_pages_ceiling: number;
+        };
         /**
          * CompanionFileOut
          * @description One companion upload of the document: the batch's, or one attached later.
@@ -909,6 +950,8 @@ export interface components {
             attempt: number;
             /** Error Code */
             error_code: string | null;
+            /** Page Limit */
+            page_limit?: number | null;
             /** Status */
             status: string;
             /** Step */
@@ -1075,6 +1118,8 @@ export interface components {
             error_code: string | null;
             /** Error Type */
             error_type: string | null;
+            /** Page Limit */
+            page_limit?: number | null;
             /** Status */
             status: string;
             /** Step */
@@ -1157,6 +1202,11 @@ export interface components {
              * @enum {string}
              */
             role: "tenant-admin" | "tenant-user";
+        };
+        /** LimitIn */
+        LimitIn: {
+            /** Max Pages */
+            max_pages: number;
         };
         /** Me */
         Me: {
@@ -1294,6 +1344,25 @@ export interface components {
             admin_name: string;
             /** Name */
             name: string;
+        };
+        /**
+         * TenantLimits
+         * @description A tenant's page limit, and the most it may choose.
+         */
+        TenantLimits: {
+            /** Max Pages */
+            max_pages: number;
+            /** Max Pages Ceiling */
+            max_pages_ceiling: number;
+        };
+        /** TenantLimitsForAdmins */
+        TenantLimitsForAdmins: {
+            /** Max Pages */
+            max_pages: number;
+            /** Max Pages Ceiling */
+            max_pages_ceiling: number;
+            /** Platform Ceiling */
+            platform_ceiling: number;
         };
         /** TenantList */
         TenantList: {
@@ -1657,6 +1726,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tenant_limits_api_admin_tenants__tenant_id__limits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantLimitsForAdmins"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_tenant_ceiling_api_admin_tenants__tenant_id__limits_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CeilingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantLimitsForAdmins"];
                 };
             };
             /** @description Validation Error */
@@ -2315,6 +2450,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    settings_limits_api_settings_limits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantLimits"];
+                };
+            };
+        };
+    };
+    set_limit_api_settings_limits_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LimitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantLimits"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

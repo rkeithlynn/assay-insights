@@ -73,12 +73,16 @@ TENANT_ADMIN_ONLY: list[Route] = [
     ("POST", f"/api/users/{ANY_ID}/reset-mfa", None),
     ("GET", "/api/settings/models", None),
     ("PUT", "/api/settings/models", {}),
+    # The tenant page limit (owner, 2026-11-28).
+    ("GET", "/api/settings/limits", None),
+    ("PUT", "/api/settings/limits", {}),
 ]
 PLATFORM_MEMBERS: list[Route] = [
     ("GET", "/api/admin/tenants", None),
     ("GET", f"/api/admin/tenants/{ANY_ID}/admins", None),
     ("GET", f"/api/admin/tenants/{ANY_ID}/models", None),
     ("GET", "/api/admin/audit", None),
+    ("GET", f"/api/admin/tenants/{ANY_ID}/limits", None),
 ]
 MASTER_ADMIN_ONLY: list[Route] = [
     ("POST", "/api/admin/tenants", {}),
@@ -86,6 +90,7 @@ MASTER_ADMIN_ONLY: list[Route] = [
     ("POST", f"/api/admin/tenants/{ANY_ID}/retry", None),
     ("POST", f"/api/admin/users/{ANY_ID}/reset-mfa", None),
     ("PUT", f"/api/admin/tenants/{ANY_ID}/models", {}),
+    ("PUT", f"/api/admin/tenants/{ANY_ID}/limits", {}),
 ]
 EXPECTED: dict[str, dict[str, str | None]] = {
     # role -> refusal code per group (None: let through the pool and role gates)

@@ -262,6 +262,7 @@ api = ApiService(
     access_logs_bucket=edge_logs.bucket.bucket,
     access_logs_ready=edge_logs.policy,
     alarm_topic_arn=alerts.topic.arn,
+    text_max_pages=config.text.max_pages,
     aws_profile=aws_profile,
     sleeping=config.sleeping,
 )
