@@ -154,6 +154,30 @@ class PlatformConfig:
     models: ModelsConfig
     text: TextConfig
     pipeline: PipelineConfig = PipelineConfig()
+    # Asleep (stack config `sleep`; owner, 2026-11-28): the API service has no task, the
+    # sweeper's and the partition job's schedules are disabled and the API's 5xx alarm sends
+    # nothing, so that the database pauses. Only the development stack may sleep.
+    sleeping: bool = False
+
+
+# The one stack that may sleep, and the only one whose config may carry `allowSleep`.
+SLEEP_STACK = "dev"
+
+
+def sleep_setting(*, sleep: bool | None, allowed: bool | None, stack: str) -> bool:
+    """Whether this stack is asleep. Two guards, each enough to refuse by itself: `sleep`
+    counts only on a stack whose own config says `allowSleep`, and `allowSleep` may be set on
+    the development stack alone. `scripts/dev_sleep.py` refuses any other stack as well."""
+    if allowed and stack != SLEEP_STACK:
+        raise ValueError(f"allowSleep may be set on the {SLEEP_STACK} stack only, not on {stack!r}")
+    if sleep and not allowed:
+        raise ValueError("sleep is set, and this stack's config does not have allowSleep")
+    return bool(sleep)
+
+
+def schedule_state(sleeping: bool) -> str:
+    """An EventBridge schedule's state: disabled while the stack sleeps."""
+    return "DISABLED" if sleeping else "ENABLED"
 
 
 def _within_zone(host: str, zone: str) -> bool:
@@ -414,5 +438,10 @@ def load_config() -> PlatformConfig:
             conf.require_object("aiModels"),
             conf.require("defaultIngestModel"),
             conf.require("defaultQueryModel"),
+        ),
+        sleeping=sleep_setting(
+            sleep=conf.get_bool("sleep"),
+            allowed=conf.get_bool("allowSleep"),
+            stack=pulumi.get_stack(),
         ),
     )

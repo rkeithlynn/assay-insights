@@ -280,6 +280,9 @@ class ApiService(pulumi.ComponentResource):
         access_logs_ready: pulumi.Resource,
         alarm_topic_arn: pulumi.Input[str],
         aws_profile: str | None = None,
+        # Sleep (stack config `sleep`, dev only; owner, 2026-11-28): no task runs, and the
+        # 5xx alarm's actions are off, because a load balancer with no target answers 503.
+        sleeping: bool = False,
         opts: pulumi.ResourceOptions | None = None,
     ) -> None:
         super().__init__(COMPONENT_TYPE, name, None, opts)
@@ -482,7 +485,7 @@ class ApiService(pulumi.ComponentResource):
             name=name,
             cluster=self.cluster.arn,
             task_definition=self.task_definition.arn,
-            desired_count=1,
+            desired_count=0 if sleeping else 1,
             launch_type="FARGATE",
             platform_version="LATEST",
             network_configuration=aws.ecs.ServiceNetworkConfigurationArgs(
@@ -517,6 +520,9 @@ class ApiService(pulumi.ComponentResource):
             name=f"{name}-5xx",
             alarm_description="The API returned server errors (5xx) through its load balancer.",
             alarm_actions=[alarm_topic_arn],
+            # Asleep, the alarm still evaluates and still names the topic; it only sends
+            # nothing. Awake, this is the default the alarm always had.
+            actions_enabled=not sleeping,
             metric_queries=[
                 aws.cloudwatch.MetricAlarmMetricQueryArgs(
                     id="errors",

@@ -74,6 +74,7 @@ migrations = MigrationRunner(
     database=database,
     database_name=config.database.database_name,
     aws_profile=aws_profile,
+    sleeping=config.sleeping,
 )
 
 alerts = Alerts(
@@ -232,6 +233,7 @@ pipeline = Pipeline(
     worker_max_per_tenant=config.pipeline.worker_max_per_tenant,
     scan_reserved_concurrency=config.pipeline.scan_reserved_concurrency,
     aws_profile=aws_profile,
+    sleeping=config.sleeping,
 )
 # Through the Textract endpoint: the worker task's role and DetectDocumentText, nothing else.
 # Never deleted or recreated: without a policy resource an endpoint allows everything.
@@ -261,6 +263,7 @@ api = ApiService(
     access_logs_ready=edge_logs.policy,
     alarm_topic_arn=alerts.topic.arn,
     aws_profile=aws_profile,
+    sleeping=config.sleeping,
 )
 
 seed = SeedFunction(
@@ -354,6 +357,12 @@ if config.tenancy.isolation_tests:
     )
     pulumi.export("isolation_function_name", isolation.function.name)
 
+# Whether the stack is asleep (stack config `sleep`, dev only): scripts/dev_sleep.py reads it.
+pulumi.export("sleeping", config.sleeping)
+# Read by scripts/dev_sleep.py, which reports the schedules' state and whether the database
+# has paused.
+pulumi.export("db_cluster_identifier", database.cluster.cluster_identifier)
+pulumi.export("schedule_names", [pipeline.schedule.name, migrations.schedule.name])
 pulumi.export("hosted_zone_id", edge_dns.zone.zone_id)
 pulumi.export("name_servers", edge_dns.zone.name_servers)
 pulumi.export("certificate_arn", edge_dns.certificate.arn)

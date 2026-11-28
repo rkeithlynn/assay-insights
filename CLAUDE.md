@@ -120,15 +120,44 @@ items and known gaps" and in the build notes.
 
 **The order of work** (owner, 2026-11-28). Each is its own change and its own deploy.
 
-1. **Sleep and wake, light variant.** Not built.
+1. **Sleep and wake, light variant.** **Built, not deployed** (2026-11-28). Its first deploy
+   carries the "Process again" fix and the navigation's bold links (owner, 2026-11-28).
    - Sleep: the API service to 0 tasks, both schedules disabled (the sweeper and the monthly
      partition job), and the `api-5xx` alarm's actions off, so that the database pauses.
      Nothing else changes. Partitions exist 12 months ahead, and wake runs the migration.
-   - Driven by stack config and `scripts/dev_sleep.py`, which the owner runs and which may
-     run `pulumi up`. Nothing is changed outside Pulumi.
+   - Driven by stack config (`sleep`, and `allowSleep` on the dev stack only) and
+     `scripts/dev_sleep.py`, which the owner runs and which runs `pulumi up`. Nothing is
+     changed outside Pulumi. `sleep` changes one line of `infra/Pulumi.dev.yaml` and nothing
+     else in the file; an update that is declined or fails puts the line back. **Asleep,
+     that line reads `"true"` in the working tree: do not commit it that way.**
    - Dev only, with two guards: the script refuses any stack but `dev`, and the program
-     refuses to sleep a stack whose config does not allow it.
-   - Wake ends with the migration, `check_deployment.py` and the isolation suite passing.
+     refuses `sleep` without `allowSleep`, and `allowSleep` on any other stack
+     (`config.sleep_setting`).
+   - `sleep` refuses while work is in progress: a running execution or task, or a queue
+     that is not empty.
+   - `wake` ends with the migration, the isolation suite and `check_deployment.py`, in that
+     order (the deployment check reads logs the isolation run has just written), and exits 1
+     unless all pass. The isolation tenants come from stack config `isolationTenantIds`
+     (set in dev on 2026-11-28, so `uv run scripts/run_isolation.py` needs no arguments).
+     **Each wake costs one Textract page.**
+   - `status` is read-only: the config line, the API service, both schedules, and the
+     database's capacity over the last hour with "database paused now: yes" or "no".
+   - Asleep, sign-in still works and is audited (that one event wakes the database for a
+     few minutes), the API answers 503, nobody can upload, and an open batch's 24-hour
+     close waits for wake.
+   - **Wake is the deploy command while the stack sleeps between changes:** it runs the
+     update, the migration and the checks.
+   - **The previews** (2026-11-28). Awake, with this change in: 12 to update, 12 to
+     replace, 341 unchanged, and three new outputs (`sleeping`, `db_cluster_identifier`,
+     `schedule_names`). Every one of the 24 is the waiting fix or the portal build: the
+     sleep code changes no resource while awake. As if asleep, the same preview shows three
+     more updates: `assay-dev-api-5xx-alarm` (`actionsEnabled` to false) and the two
+     schedules (`assay-dev-pipeline-sweep`, `assay-dev-db-migrate-partitions`), and the API
+     service's `desiredCount` going 1 to 0. Once the first deploy is in, a sleep is those
+     four updates alone.
+   - **Not verified until it has run in AWS:** that the database pauses. `status` reads it.
+   - A mock test of the whole program now runs it as the stack whose config it is given
+     (`dev`), not as the mocks' own stack name: `allowSleep` is checked against the stack.
    - **The full variant is designed and not built: to be decided after a few weeks of real
      cost figures.** It also deletes 16 of the 17 interface endpoints (`sqs` stays, so a
      sign-in during sleep is still audited), leaves out of each role policy the statements

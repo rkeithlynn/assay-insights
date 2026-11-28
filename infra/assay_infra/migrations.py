@@ -16,6 +16,7 @@ import pulumi
 import pulumi_aws as aws
 import pulumi_command as command
 
+from assay_infra.config import schedule_state
 from assay_infra.database import Database, db_user_arn
 from assay_infra.images import (
     BUILD_SCRIPT,
@@ -61,6 +62,10 @@ class MigrationRunner(pulumi.ComponentResource):
         database: Database,
         database_name: str,
         aws_profile: str | None = None,
+        # Sleep (stack config `sleep`, dev only; owner, 2026-11-28): the monthly partition
+        # schedule is disabled. Partitions exist twelve months ahead, and waking runs the
+        # migration, which creates them again.
+        sleeping: bool = False,
         opts: pulumi.ResourceOptions | None = None,
     ) -> None:
         super().__init__("assay:data:MigrationRunner", name, None, opts)
@@ -234,6 +239,7 @@ class MigrationRunner(pulumi.ComponentResource):
             description="Create the next audit_log partitions",
             schedule_expression=PARTITION_SCHEDULE,
             schedule_expression_timezone="UTC",
+            state=schedule_state(sleeping),
             flexible_time_window=aws.scheduler.ScheduleFlexibleTimeWindowArgs(mode="OFF"),
             target=aws.scheduler.ScheduleTargetArgs(
                 arn=self.function.arn,

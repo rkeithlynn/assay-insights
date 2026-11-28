@@ -35,6 +35,17 @@ config:
   assay-platform:vectorDimensions: "1024"
   # Deploys the in-VPC isolation test runner (tests/isolation). Development stacks only.
   assay-platform:isolationTests: "true"
+  # The two fixture tenants the isolation suite runs against ("Isolation Test A" and
+  # "Isolation Test B"): `uv run scripts/run_isolation.py` reads them when it is given no
+  # tenants, and so does waking the stack.
+  assay-platform:isolationTenantIds: "cfd08356-aac4-4dfe-a3f5-32a2f3294c4e,3f2d2180-2e99-4991-8cee-de1fd53bcbb5"
+  # Sleep and wake (owner, 2026-11-28; the light variant). Asleep: the API service has no
+  # task, the sweeper's and the partition job's schedules are disabled and the API's 5xx
+  # alarm sends nothing, so that the database pauses. Nothing is deleted. Do not edit `sleep`
+  # by hand: `uv run scripts/dev_sleep.py sleep` and `... wake` change it and run the update
+  # and the checks. `allowSleep` is on this stack only; the program refuses it on any other.
+  assay-platform:allowSleep: "true"
+  assay-platform:sleep: "false"
   # The GuardDuty malware scan role reads and tags objects under inbox/ only, the one prefix
   # each tenant's protection plan scans (owner, 2026-11-27). "false" (or unset) is the way
   # back: the whole bucket, as AWS's page writes the role. One pulumi up either way; no

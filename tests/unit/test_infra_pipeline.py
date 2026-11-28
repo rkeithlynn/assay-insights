@@ -45,7 +45,9 @@ TEXTRACT_ENDPOINT = "vpce-0textract0000000"
 TEST_PRICE = "0.0100"
 
 
-def _stack(prefix: str, *, scan_reserved: int | None = None) -> pipeline.Pipeline:
+def _stack(
+    prefix: str, *, scan_reserved: int | None = None, sleeping: bool = False
+) -> pipeline.Pipeline:
     network = Network(prefix, cfg=NET, region=REGION, account_id=ACCOUNT_ID)
     database = Database(f"{prefix}-db", cfg=DB, network=network, account_id=ACCOUNT_ID)
     return pipeline.Pipeline(
@@ -71,6 +73,7 @@ def _stack(prefix: str, *, scan_reserved: int | None = None) -> pipeline.Pipelin
         textract_price_per_page=TEST_PRICE,
         textract_daily_pages_alarm=2000,
         textract_endpoint_id=TEXTRACT_ENDPOINT,
+        sleeping=sleeping,
     )
 
 

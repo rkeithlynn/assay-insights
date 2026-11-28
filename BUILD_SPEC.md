@@ -1014,10 +1014,12 @@ All 2026-11-28. `CLAUDE.md` ("Operating levels, cost and the order of work") has
   customers, near SOC 2) and general availability (SOC 2). For now there are two modes,
   sleep and awake. Nothing is built or costed for pilot or general availability; every
   "before production" item is filed under one of the two.
-- **Sleep and wake, light variant** (approved; not built): the API service to 0 tasks, both
-  schedules disabled and the `api-5xx` alarm's actions off, so that the database pauses.
-  Stack config and `scripts/dev_sleep.py`, run by the owner; dev only, with two guards;
-  wake ends with the migration, `check_deployment.py` and the isolation suite. The full
+- **Sleep and wake, light variant** (built 2026-11-28; not yet deployed): the API service to
+  0 tasks, both schedules disabled and the `api-5xx` alarm's actions off, so that the
+  database pauses. Stack config (`sleep`, and `allowSleep` on the development stack only)
+  and `scripts/dev_sleep.py`, run by the owner; dev only, with two guards; sleep refuses
+  while work is in progress; wake ends with the migration, the isolation suite and
+  `check_deployment.py`. The isolation tenants are in stack config. The full
   variant, which also removes interface endpoints, is designed and not built, to be decided
   after a few weeks of real cost figures.
 - **A tenant page limit** (approved; not built): `max_pages` per tenant, default 100, set by

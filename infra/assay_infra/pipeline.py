@@ -71,6 +71,7 @@ import pulumi
 import pulumi_aws as aws
 
 from assay_infra.api import _ecs_tasks_trust, execution_role_policy
+from assay_infra.config import schedule_state
 from assay_infra.database import Database, db_user_arn
 from assay_infra.images import WORKSPACE_MANIFESTS, ContainerImage
 from assay_infra.network import Network
@@ -938,6 +939,9 @@ class Pipeline(pulumi.ComponentResource):
         # document (the throttle test of 2026-11-24).
         scan_reserved_concurrency: int | None = None,
         aws_profile: str | None = None,
+        # Sleep (stack config `sleep`, dev only; owner, 2026-11-28): the sweeper's schedule
+        # is disabled, so nothing wakes the database every five minutes.
+        sleeping: bool = False,
         opts: pulumi.ResourceOptions | None = None,
     ) -> None:
         super().__init__("assay:pipeline:Pipeline", name, None, opts)
@@ -1352,6 +1356,7 @@ class Pipeline(pulumi.ComponentResource):
             name=f"{name}-sweep",
             description="Batch housekeeping: stale batches, overdue scans, unstarted documents",
             schedule_expression=SWEEP_SCHEDULE,
+            state=schedule_state(sleeping),
             flexible_time_window=aws.scheduler.ScheduleFlexibleTimeWindowArgs(mode="OFF"),
             target=aws.scheduler.ScheduleTargetArgs(
                 arn=self.functions["sweeper"].arn,

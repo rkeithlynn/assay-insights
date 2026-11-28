@@ -46,7 +46,9 @@ FAKE_JWKS = json.dumps(
 )
 
 
-def _stack(prefix: str) -> tuple[Auth, ApiService, list[tuple[str, str]]]:
+def _stack(
+    prefix: str, *, sleeping: bool = False
+) -> tuple[Auth, ApiService, list[tuple[str, str]]]:
     fetched: list[tuple[str, str]] = []
 
     def fake_fetch(region: str, pool_id: str) -> str:
@@ -86,6 +88,7 @@ def _stack(prefix: str) -> tuple[Auth, ApiService, list[tuple[str, str]]]:
         access_logs_bucket=logs.bucket,
         access_logs_ready=logs,
         alarm_topic_arn=ALARM_TOPIC,
+        sleeping=sleeping,
     )
     return auth, api, fetched
 
