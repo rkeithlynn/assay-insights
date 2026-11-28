@@ -974,8 +974,9 @@ owner accepted.
 7. The scan role's limit to `inbox/` (section 6 above) is deployed and verified in dev: the
    deployed policy ends in `/inbox/*`; on Isolation Test A a clean file was scanned and
    processed and EICAR was quarantined with its security notice; all four plans stayed
-   `ACTIVE`; the isolation suite passes with the same counts. The plans' status is read once
-   more on 2026-11-28, because it is not known when GuardDuty next checks a plan's role.
+   `ACTIVE`; the isolation suite passes with the same counts. The plans' status was read once
+   more on 2026-11-28, because it is not known when GuardDuty next checks a plan's role: all
+   four were `ACTIVE` with no status reason.
 8. The worker task's credentials reach one inbox object, its document's PDF upload
    (`inbox/{batch_id}/{document_id}`), and no companion file's upload: the task never reads
    a companion file. The grant's row still lists every clean inbox file; the TSS takes the
@@ -999,6 +1000,79 @@ owner accepted.
 7. The GuardDuty scan role's object access stops at `inbox/`, behind a stack switch (the
    tenant isolation list above). Tested first on Isolation Test A, with a clean file and
    EICAR.
+
+**Cost (every section)**
+
+All 2026-11-28. `CLAUDE.md` ("Operating levels, cost and the order of work") has each design.
+
+- **The system must not be able to run up cost without a limit, and each tenant has
+  configurable safeguards.** The rule stands; only its timing changed: cost control is not
+  aggressive at first, the system's real costs are watched, and the designed safeguards are
+  built before pilot. Before go-live the volume is very low: probably under 500 documents in
+  total, mostly PDFs with a text layer.
+- **Four operating levels** are the framework: sleep, development, pilot (one or two beta
+  customers, near SOC 2) and general availability (SOC 2). For now there are two modes,
+  sleep and awake. Nothing is built or costed for pilot or general availability; every
+  "before production" item is filed under one of the two.
+- **Sleep and wake, light variant** (approved; not built): the API service to 0 tasks, both
+  schedules disabled and the `api-5xx` alarm's actions off, so that the database pauses.
+  Stack config and `scripts/dev_sleep.py`, run by the owner; dev only, with two guards;
+  wake ends with the migration, `check_deployment.py` and the isolation suite. The full
+  variant, which also removes interface endpoints, is designed and not built, to be decided
+  after a few weeks of real cost figures.
+- **A tenant page limit** (approved; not built): `max_pages` per tenant, default 100, set by
+  a tenant admin on Settings; a ceiling per tenant set by the master admin, default 250, at
+  most `textMaxPages`. A document over the limit is rejected at Inspection as `failed` with
+  `over_page_limit`, before anything goes to Textract or Bedrock, and "Process again" works
+  once the limit is raised. Lowering the ceiling lowers the tenant's value in the same
+  transaction. Each change is audited. The master portal gets a Limits panel. Sections 5, 7,
+  8, 10 and 11 are brought into line when it is built.
+- **A cost cap per attempt, in dollars** (approved; built with stage 3b): one platform value
+  in stack config, proposed at 3.
+- **Alerts only:** the Textract pages alarm as it is, and `bedrockDailySpendAlarm` at 20
+  dollars in 24 hours, built in stage 3a.
+- **Designed, not built, to be revisited when real costs are known and built before
+  pilot:** a monthly AI budget per tenant with a hard stop, and the tenant's own lower limit;
+  a limit on attempts per document; the tenant's view of budget used and the master view of
+  spend; any platform-wide AI cap. `ai_usage` keeps no read path.
+- **`ai_usage` gets a time column** in the page limit's migration (`0013`): rows are written
+  today, and a row without a time can never be placed in a month. No read path.
+- **The usage and cost view is a pilot item:** beta customers cannot be run without seeing
+  what each one costs.
+- **Order of work:** light sleep, the tenant page limit, stage 3a (the Bedrock plumbing,
+  `pyHanko`, the stage 3 tables, no tenant content), stage 3b.
+
+**Stage 3 of the second half of step 6 (section 8, steps 6 to 8; all 2026-11-28)**
+
+Decided before it is built; nothing of it is built until the owner approves the written
+answers to the questions still open. `CLAUDE.md` ("For stage 3") has each in full.
+
+- **The model is asked for its output with tool choice `auto`, not forced** (this replaces
+  "forced tool choice" in section 8, step 8): the part's schema as the only tool, marked
+  strict, and the instruction to call it. Exactly one call of that tool is required, then
+  validation with the same Pydantic class; anything else is one retry, then review.
+  Anthropic's documentation says forced tool choice returns an error on Claude Sonnet 5.5,
+  Claude Opus 5.5 and Claude Fable 5.1 and 5.2; one request shape works on every model.
+  `scripts/seed.py`'s test call has the same shape. Output tokens are capped.
+- The worker task's limit is 60 minutes and its grant 70, both stack config.
+- A grounding check: every value carries a quote that must be found on its page; a value
+  that is not grounded is flagged for review.
+- A text-layer cross-check is stored as a flag and has no effect on review.
+- One content pointer, moved by the last content step (section 7).
+- Review reasons are recorded in stage 3 and applied in stage 4; the two 0.7 thresholds are
+  stack config.
+- A signature check that cannot finish flags the document and does not fail it.
+- Master views show counts only.
+- The Bedrock permissions: the worker task's role may invoke the catalog's ingest profiles
+  and their models in the profiles' three Regions, only through the VPC's endpoint; the
+  isolation test role holds the same statement; the endpoint's policy admits the worker
+  task's role alone.
+- **Data flow:** tenant text is processed in `us-east-2` in practice, and may be processed in
+  `us-west-2`, through the `us.` profiles. It is not stored there.
+- **Extracted values are content chosen by whoever made the PDF.** Any export of them
+  neutralises spreadsheet formulas, and they are handled as data when chat is built.
+- **Adding a model to the catalog** requires reading AWS's data-retention terms for it and
+  running the AI services check first (section 7b).
 
 **Audit and what master roles see (sections 5 and 7a)**
 

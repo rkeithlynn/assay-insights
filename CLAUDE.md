@@ -24,6 +24,22 @@ change. Where this file and the spec differ, the spec wins.
   `ai_models` table.
 - **When in doubt, stop and ask.** If the spec is unclear, or something in AWS doesn't
   match it, stop and ask the owner. Do not guess and do not work around it.
+- **No cost without a limit** (owner, 2026-11-28). The system must not be able to run up
+  cost without a limit, and each tenant has configurable safeguards. **The rule stands; only
+  its timing changed:** watch how the system actually accrues cost first, and build the
+  designed safeguards before pilot. Two modes for now, sleep and awake. Before go-live the
+  volume is very low: probably under 500 documents in total, mostly PDFs with a text layer.
+  What is built, what is only an alert and what is designed and not built: "Operating
+  levels, cost and the order of work" under "Start here".
+- **Extracted values are content chosen by whoever made the PDF** (owner, 2026-11-28). Any
+  export of them must neutralise spreadsheet formulas, and they must be handled as data,
+  never as instructions, when chat is built.
+- **Adding a model to the catalog** (owner, 2026-11-28) requires reading AWS's
+  data-retention terms for that model and running the AI services check
+  (`uv run scripts/check_deployment.py --ai-services`) first.
+- **Four operating levels** (owner, 2026-11-28): sleep, development, pilot and general
+  availability. Build and cost nothing for pilot or general availability now; a "before
+  production" item is filed under one of them (the same section).
 - Give the developer commands in PowerShell, one line each. Scripts the developer runs
   are Python (`uv run ...`), not shell scripts.
 
@@ -36,7 +52,7 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then "Process again" straight after a companion replacement, and its message: **built, not deployed** (2026-11-27; it deploys with stage 3's first deploy). Stages 3 and 4 not started. Next: stage 3, which needs its plan first. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then "Process again" straight after a companion replacement, and its message: **built, not deployed** (2026-11-27; it deploys with stage 3's first deploy). Stages 3 and 4 not started. Next (owner, 2026-11-28): light sleep, then the tenant page limit, then stage 3a and 3b; none is built. See "Start here" below |
 | 7–9 | Not started |
 
 ## Start here: stage 2 and four later changes are verified in dev; one small fix waits for stage 3's first deploy; stage 3 needs its plan (state on 2026-11-27)
@@ -50,6 +66,148 @@ straight after a companion replacement, and its refusal has a new message. By th
 decision it deploys with stage 3's first deploy, not alone ("Built, not deployed" under
 "Where things stand", and "Process again after a companion replacement" below). Stage 3 is
 not started and needs its own plan first: "For stage 3" below is where that plan starts.
+
+**Since 2026-11-28 the order of work is: light sleep, then the tenant page limit, then stage
+3a, then stage 3b** (the next section). None of the four is built. The stage 3 plan was
+presented to the owner on 2026-11-28 and is not approved in full.
+
+### Operating levels, cost and the order of work (owner, 2026-11-28)
+
+**The owner's direction.**
+
+- The rule that the system must not run up cost without a limit, with configurable
+  safeguards per tenant, stands. Only the timing changed: do not be aggressive about cost
+  control at first, watch how the system actually accrues cost, and build the designed
+  safeguards before pilot.
+- Two modes for now: sleep and awake.
+- Before go-live the volume is very low: probably under 500 documents in total, mostly PDFs
+  with a text layer.
+- The platform will have four operating levels. They are the framework; nothing is built
+  or costed for pilot or general availability now.
+
+| Level | What it is |
+| --- | --- |
+| Sleep | Dev with nothing being tested: the stack scaled down so that little is billed |
+| Development | Dev awake: test documents only, outside SOC 2 scope |
+| Pilot | One or two beta customers, near SOC 2 |
+| General availability | SOC 2 |
+
+**"Before production" items, filed by level.** The owner placed two on 2026-11-28: the
+usage and cost view is pilot ("you cannot run beta customers without seeing what each one
+costs"), and the designed cost safeguards are built before pilot. **Claude placed the
+rest, for the owner to correct.** The details of each are where they were, under "Open
+items and known gaps" and in the build notes.
+
+| Level | Item |
+| --- | --- |
+| Pilot | A separate, approval-gated break-glass role |
+| Pilot | Exercise the break-glass rule, log and alarm once, deliberately |
+| Pilot | A designed way to delete a tenant's data: offboarding, a retention period, a deletion request |
+| Pilot | The recovery point decision, and a tested restore of the database and of a tenant's bucket |
+| Pilot | Real email through SES, in place of Cognito's built-in sender (50 messages a day) |
+| Pilot | The portal's idle timeout back to 30 minutes (dev is at 60) |
+| Pilot | Security findings emailed, from the foundation stack (GuardDuty's malicious-file finding was not emailed on 2026-11-24) |
+| Pilot | An AWS Budget alert on the account, in the foundation stack |
+| Pilot | The usage and cost view (and its check of the 1,000 Textract rows) |
+| Pilot | **Build the cost safeguards that are designed and not built** (below): the monthly AI budget with its hard stop, the tenant's lower limit, the attempt limit, the two views of spend |
+| Pilot | Limits named and not designed: bytes uploaded per tenant, PDF views per user, an alarm on log volume |
+| Pilot | In each new account: the Lambda concurrency quota before the first deploy, then the two reservations; the Bedrock requests-per-minute and tokens-per-minute quotas |
+| Pilot | Access to newer models (Claude Haiku 5.5, Claude Sonnet 5.5) requested from AWS in each account, if they are wanted: none can be invoked in dev today |
+| Pilot | A Cognito signing-key rotation needs a `pulumi up`: a written procedure at least |
+| Pilot | Right-size the worker task and measure the concurrency numbers again, once real documents have run |
+| General availability | VPC flow logs to the Log Archive account |
+| General availability | The root cause of the image build's "not found" failure (inferred, never seen; the retry path has never run in AWS) |
+
+**The order of work** (owner, 2026-11-28). Each is its own change and its own deploy.
+
+1. **Sleep and wake, light variant.** Not built.
+   - Sleep: the API service to 0 tasks, both schedules disabled (the sweeper and the monthly
+     partition job), and the `api-5xx` alarm's actions off, so that the database pauses.
+     Nothing else changes. Partitions exist 12 months ahead, and wake runs the migration.
+   - Driven by stack config and `scripts/dev_sleep.py`, which the owner runs and which may
+     run `pulumi up`. Nothing is changed outside Pulumi.
+   - Dev only, with two guards: the script refuses any stack but `dev`, and the program
+     refuses to sleep a stack whose config does not allow it.
+   - Wake ends with the migration, `check_deployment.py` and the isolation suite passing.
+   - **The full variant is designed and not built: to be decided after a few weeks of real
+     cost figures.** It also deletes 16 of the 17 interface endpoints (`sqs` stays, so a
+     sign-in during sleep is still audited), leaves out of each role policy the statements
+     that name a deleted endpoint, and on wake creates each endpoint with its policy in the
+     same request so it is never open with the default. Estimated at about $179 a month
+     saved against about $62 for the light variant; wake about 20 minutes against about 3.
+     Not proposed in either: removing the load balancer (it sits behind CloudFront's VPC
+     origin).
+2. **The tenant page limit.** Design approved, grants approved; not built.
+   - `tenants.max_pages`, default 100, changed by a tenant admin on Settings beside the
+     models. `tenants.max_pages_ceiling`, set by the master admin per tenant, default 250,
+     at most `textMaxPages` (1,000, still the platform's ceiling). The database refuses a
+     tenant value above the ceiling.
+   - Lowering the ceiling below the tenant's value lowers that value in the same
+     transaction; both changes are audited (category `tenant`, action `limits_changed`,
+     with the setting and the old and new value).
+   - A document over the limit is rejected at Inspection: status `failed`, code
+     `over_page_limit`, a handled outcome with no alarm. Nothing goes to Textract or
+     Bedrock, and the PDF is not copied to `originals/`. Its page count and the limit at
+     that moment are stored. The panel says: "This document has 240 pages. Your limit is
+     100. Raise the limit in Settings, then choose Process again." "Process again" works as
+     it is, and the new attempt reads the limit afresh.
+   - The worker learns the limit from a new `pipeline.worker_limits()`, owned by
+     `pipeline_lookup`. `app_worker` still reads no table.
+   - Master portal: a Limits panel on the tenant's page beside Models (the ceiling, editable
+     by the master admin only, and the tenant's choice); in the all-tenants history a
+     rejected document shows its code, its page count and the limit at the time.
+   - Grants: `app_tenant` UPDATE on its own row's `max_pages`; `platform_writer` UPDATE on
+     the ceiling; `pipeline_lookup` SELECT on both columns; `app_worker` EXECUTE on the
+     function; `platform_reader` one more whole number in the step view.
+   - Isolation tests: a tenant A session cannot read or change tenant B's limits; a tenant
+     session cannot change its own ceiling; the worker probe gets its own tenant's limit
+     only, and nothing when unbound; the role matrix.
+   - Its migration is `0013`. Stage 3's tables are then `0014`.
+   - **`0013` also gives `ai_usage` a time column** (owner, 2026-11-28: Textract rows are
+     written today, and a row without a time can never be placed in a month). No read path.
+3. **Stage 3a:** the Bedrock plumbing, `pyHanko`, the stage 3 tables (`0014`), the
+   `bedrockDailySpendAlarm` alarm at 20. No tenant content goes to Bedrock.
+4. **Stage 3b:** the three steps (split, signer details, fields), the portal panel, and the
+   cost cap per attempt.
+
+**Cost: what stops, what only alerts, what is not built.**
+
+| What | State |
+| --- | --- |
+| The tenant page limit | Stops. Built as item 2 above |
+| A cost cap per attempt, in dollars | Stops. One platform value in stack config, proposed at 3; built with 3b. It replaces the `extractMaxCalls` of the plan |
+| The Textract pages alarm (2,000 a day) | Alert only, as it is |
+| `bedrockDailySpendAlarm`, 20 dollars in 24 hours | Alert only; built in 3a |
+| `ai_usage` | No read path, as before |
+
+**Designed, not built: revisit when real costs are known** (owner, 2026-11-28).
+
+- **A monthly AI budget per tenant, with a hard stop.** The month's sum of `ai_usage.cost`
+  for the tenant, by calendar month in UTC (`ai_usage` has no time column and would need
+  one). Checked at `claim`, before a worker slot is taken. Over budget, the document goes
+  `on_hold` with `ai_budget_reached`, and the sweeper releases it once the tenant is under
+  budget: no new upload. Set by the master admin. The overshoot is bounded, not zero:
+  attempts already running finish.
+- **The tenant's own lower limit** under that budget, set by a tenant admin.
+- **A limit on attempts per document:** "Process again" refused with
+  `attempt_limit_reached`.
+- **The tenant's view of budget used** (a sum of its own `ai_usage`, on Settings) **and the
+  master view of spend** (a view of dollars and call counts per tenant, month and service,
+  owned by `platform_view_owner`). Both would be the first read paths to `ai_usage`.
+- **A platform-wide AI cap.** Not designed beyond the two alarms.
+
+**What dev costs** (Cost Explorer, read 2026-11-28; figures to 2026-11-27, still estimated).
+
+- $35.73 of usage since the account's first cost on 2026-11-21, $26.57 of it covered by
+  credits. The last three full days ran $7.02 to $8.54 a day: about $220 a month.
+- Idle, by the month: 17 interface endpoints about $124; Aurora compute about $44; the API
+  task about $18; the load balancer about $16; WAF about $8; 7 KMS keys $7; the rest about
+  $3.
+- **The database never pauses while the stack is awake**: at zero for 4 of the 117 hours
+  CloudWatch has data for, averaging 0.5 ACU. The sweeper runs every 5 minutes and the API
+  task holds connections.
+- Each Cost Explorer request costs $0.01. A filter's JSON is passed in single quotes in
+  PowerShell 7, with plain double quotes inside.
 
 ### Where things stand
 
@@ -73,8 +231,8 @@ not started and needs its own plan first: "For stage 3" below is where that plan
   - The scan role's limit to `inbox/`, after update 42 ("The scan role's reach" below): the
     deployed policy ends in `/inbox/*`; on Isolation Test A a clean file was scanned and
     processed, and EICAR was quarantined with its security notice; all four plans `ACTIVE`;
-    the isolation suite again 73, 28, 101 and 28; `check_deployment.py` clean. **One check
-    is still due: the plans' status again on 2026-11-28** ("Open items").
+    the isolation suite again 73, 28, 101 and 28; `check_deployment.py` clean. The check
+    that was due on 2026-11-28 was run that day: all four plans `ACTIVE`, no status reason.
   - The worker's companion-read narrowing and the probe's usage price, after update 43: the
     isolation suite passes 73, 28, **102** and 28, and the new check reads
     `denied:s3:GetObject`; "Process again" works for a document whose companion file was
@@ -439,16 +597,23 @@ order):
   `Resource` is `arn:aws:s3:::assay-dev-t-*/inbox/*`; the four plans (`assay-dev-t-36b4e055`,
   `-3f2d2180`, `-cfd08356`, `-db2a578b`) are each `ACTIVE`, with the prefix `inbox/` and no
   status reason, about half an hour after the deploy.
+- **The check of 2026-11-28: all four plans `ACTIVE`, no status reasons** (owner, step 5's
+  command, below; the open item is closed). Read once more from AWS at 11:53 UTC that day,
+  13 hours after the deploy (read-only): `assay-dev-t-36b4e055`, `-3f2d2180`, `-cfd08356`
+  and `-db2a578b` are each `ACTIVE`, with the prefix `inbox/` and no status reason. Uploads
+  made in between were scanned too (the companion replacements of 2026-11-28 00:47 and
+  00:50 UTC, and the isolation fixture's inbox object at 00:38 UTC).
 - **What this settles.** GuardDuty scans an upload, and tags it or not, with read and tag
   access to `inbox/` alone: a clean result and a threat result both arrived, and the threat
   was really read (EICAR was quarantined, not passed).
 - **What it does not settle.**
   1. **Whether GuardDuty checks a plan's role again later**, and needs its validation
      object for that (the role can still write that object, and can no longer read or tag
-     it). Every plan was `ACTIVE` half an hour after the change; it is not known when
-     GuardDuty next checks. **The owner reads the plans' status again on 2026-11-28**
-     (step 5's command, below). A plan in `WARNING` or `ERROR` then: stop, record the status
-     reason, and go back ("Going back" below) unless the owner decides otherwise.
+     it). Every plan was `ACTIVE` half an hour after the change and still `ACTIVE` the next
+     day (the check of 2026-11-28, above). AWS does not say when, or whether, it checks a
+     plan's role again, so a day of `ACTIVE` does not show that such a check has run. If a
+     plan is ever seen in `WARNING` or `ERROR`: stop, record the status reason, and go back
+     ("Going back" below) unless the owner decides otherwise.
   2. **Whether the object tags are still written.** The pipeline does not use them, and
      nobody has looked. The policy allows tagging under `inbox/`, so they should be.
   3. Only Isolation Test A was tried. The role and its policy are one for every tenant, so
@@ -483,7 +648,8 @@ order):
   | `s3:ListBucket` and the two notification actions on the bucket | allowed | allowed |
 
 - **Not known before the deploy, and the risk** (the first is settled by the test: scans
-  work; the second is what the check of 2026-11-28 is for). AWS's page for the role says
+  work; the second is what the check of 2026-11-28 was for, and every plan was still
+  `ACTIVE` then). AWS's page for the role says
   that with an object prefix its access should be limited to the targeted prefixes, and
   shows no such policy. Two things were not known:
   1. That GuardDuty reads and tags nothing outside the prefix when it scans.
@@ -497,7 +663,7 @@ order):
   `ACTIVE`, with the prefix `inbox/` and no status reason.
 
 **The test, in this order** (owner; PowerShell, one line each). Done on 2026-11-27, and
-every step passed; step 5 is to be run once more on 2026-11-28. Kept as the order for
+every step passed; step 5 was run once more on 2026-11-28 and passed. Kept as the order for
 Staging and Production, where the role's and the policy's names will differ:
 
 1. Deploy when nobody is uploading: `pulumi up --cwd infra --stack pilartech/assay-platform/dev`.
@@ -818,6 +984,84 @@ and 8, and "The worker"), section 7 (the tables), section 7b (models) and sectio
 "Step 6, second half" further down for the plan's decisions (6, C and D most of all);
 "Stage 2: what was built" above for the pattern to follow.
 
+**The plan's state (2026-11-28).** The plan was presented to the owner in conversation.
+**Nothing of stage 3 is built until the owner approves the written answers to questions A
+to H** (sensitive fields, the database log, the cost cap's worst case, grounding,
+throttling, `pyHanko`, a form no schema fits, companion comparison). The owner's decisions
+so far, by the plan's numbers:
+
+| # | Decision (owner, 2026-11-28) |
+| --- | --- |
+| 1 | Two deploys: 3a with no tenant content, then 3b |
+| 2 | **Tool choice `auto`, not forced:** the part's schema as the only tool, marked `strict`, and the instruction to call it; exactly one call of that tool is required, then the same Pydantic validation; anything else is one retry, then review. `seed.py`'s test call uses the same shape. Retries are counted in the step events. Output tokens are capped so that a newer model's default thinking cannot run up a call. "A document that talks the model out of calling the tool ends in review, which is a safe failure" |
+| 3 | The task's limit 60 minutes and the grant 70, both in stack config |
+| 4 | The grounding check; an ungrounded value is flagged (rules: question D) |
+| 5 | The text-layer cross-check as a stored flag, with no effect on review |
+| 6 | Content pointer A (the spec: one pointer, moved by the last content step). **Each stage 2 assertion is shown to the owner before it is changed** |
+| 7 | Review reasons recorded in stage 3 and applied in stage 4. The two 0.7 thresholds are stack config |
+| 8 | `bedrockDailySpendAlarm` at 20, in 3a, alert only |
+| 9 | A signature check that cannot finish flags the document; it does not fail it |
+| 10 | The master view shows counts only |
+| 11 | `pyHanko`: the release before 0.38.2, if it supports our Python version and has no open advisory; otherwise wait until 2026-12-03 |
+| 12 | Permissions P1 to P11 approved. **If P3 (`aws:SourceVpce`) does not hold on P2 (the models in the destination Regions), stop and ask** |
+| 13 | Ask AWS for higher Bedrock quotas for the three models (the owner runs the commands) |
+
+Also decided: a cost cap per attempt in dollars with 3b, one platform value in stack config
+("Operating levels, cost and the order of work" above).
+
+**Checked on 2026-11-28, before the plan** (read-only, except the test calls named):
+
+- **Rule 6:** `check_deployment.py --ai-services` ok (`optOut` by default, last updated
+  2026-11-24 04:37:58 UTC; no invocation logging configuration).
+- **Where a `us.` profile routes.** Each of the three configured profiles lists
+  `us-east-1`, `us-east-2` and `us-west-2`. The SCP (`p-touoaq32`; its text cannot be read
+  from this account) allows a routed call: IAM's policy simulator shows the model in
+  `us-west-2` allowed by the organization through the `us.` profile, and an explicit deny
+  for a direct call there, for a call made from `us-west-2`, and for a `global.` profile.
+  AWS's page says Bedrock authorizes the model in each candidate destination Region and
+  that `bedrock:InferenceProfileArn` can exempt routing in a Region-deny SCP.
+- **Test calls** (the fixed prompt "Reply with the single word: ok", the owner's
+  credentials): 40 of 40 succeeded, and CloudTrail shows all 40 served in `us-east-2`
+  (`additionalEventData.inferenceRegion`). All 51 calls to the three profiles in CloudTrail
+  were served there; none has been seen in `us-west-2`. A call made from `us-west-2` was
+  refused by the SCP. **Tenant text will in practice be processed in `us-east-2`.**
+- **Model access:** the three configured models read `AUTHORIZED` and `AVAILABLE`.
+  **Quotas:** 50 requests a minute for Haiku 4.5 and for Sonnet 4.6, 25 for Opus 4.6, for
+  the whole account.
+- **Retention:** AWS's abuse-detection page lists no input or output retention for the
+  three configured models. It lists 30 days for Claude Fable 5, 5.1 and 5.2. **Read that
+  page again before any model is added to the catalog.**
+- **Bedrock's metrics** (`AWS/Bedrock`, `InputTokenCount`, `OutputTokenCount`,
+  `Invocations`) are published with `ModelId` equal to the profile ID as called.
+- **Claude Haiku 5.5 and Claude Sonnet 5.5.** Bedrock lists both models and their `us.`
+  profiles (the same three Regions) as `ACTIVE`, and the SCP would allow them. **The
+  account cannot invoke either:** the agreement reads `NOT_AVAILABLE`, the quota is 0
+  tokens a minute, and a call answers `AccessDeniedException`, "is not available for this
+  account ... contact AWS Sales". Every Anthropic model but the three configured reads the
+  same. Their Bedrock prices were not found on AWS's pricing page; Anthropic's own are
+  $0.10 and $0.50 a million tokens for Haiku 5.5 (five times that for a prompt over 100,000
+  tokens) and $2 and $10 for Sonnet 5.5.
+- **Forced tool choice.** Anthropic's page: `any` and `tool` return a 400 on Claude Fable
+  5.1 and 5.2, Claude Mythos 5.1 and 5.2, Claude Opus 5.5 and Claude Sonnet 5.5, and it
+  gives no reason. Claude Haiku 5.5 accepts a forced call (which skips thinking), as do the
+  three configured models. AWS's pages say nothing on it for these models. Not testable
+  here: the account cannot invoke the newer models.
+- **Without forcing** (a made-up invoice sentence, one tool, tool choice `auto`): each of
+  the three configured models called the tool once with schema-valid input, 10 times of
+  10, and accepted `strict` on the tool (3 of 3).
+- **The database's own log.** The cluster exports its `postgresql` log to CloudWatch, with
+  every logging parameter at the engine's default. Statements and their parameters are not
+  logged. **An error is, with its message, `DETAIL` and `CONTEXT`**
+  (`log_error_verbosity` at `default`). PostgreSQL leaves a row's values out of a failed
+  check's or a duplicate key's `DETAIL` on a table with row-level security, which every
+  tenant table has (from PostgreSQL's source; not tested here). **A conversion error quotes
+  the offending value in the message itself** (an address that is not an address, a date
+  that is not a date), and `terse` does not remove that. So a value a model returned could
+  reach that log if it were sent to the database unchecked. Proposed with stage 3: every
+  value is checked and typed in code before it is sent, a database test plants a marker in
+  failing inserts and requires the error's text to be free of it, and
+  `log_error_verbosity` is set to `terse` in the cluster's parameter group.
+
 **The owner's rules for it** (each recorded; none is new here):
 
 - **Extracted text is content chosen by whoever made the PDF. It must be handled as data,
@@ -986,12 +1230,6 @@ Each is recorded in full further down; this is the index.
 
 Decisions the owner has still to make, or things to do:
 
-- **Check the malware protection plans' status again on 2026-11-28** (owner; the scan
-  role's limit to `inbox/` was deployed and verified on 2026-11-27, and it is not known when
-  GuardDuty next checks a plan's role). Every plan must be `ACTIVE` with no status reason:
-  `(aws guardduty list-malware-protection-plans --profile pilar-dev --region us-east-1 --query "MalwareProtectionPlans[].MalwareProtectionPlanId" --output text) -split "\s+" | ForEach-Object { aws guardduty get-malware-protection-plan --malware-protection-plan-id $_ --profile pilar-dev --region us-east-1 --query "[ProtectedResource.S3Bucket.BucketName,Status,StatusReasons]" --output json }`
-  Record the result under "The scan role's reach". A plan in `WARNING` or `ERROR`: stop,
-  keep the status reason, and see "Going back" there.
 - **The upload fixes are deployed** (stack update 42). Not reported yet: the line after an
   addition, looked at in a browser ("6 files chosen: 6 added.").
 - **Deploy the fix for "Process again" after a companion replacement, with stage 3's
@@ -1009,7 +1247,11 @@ Decisions the owner has still to make, or things to do:
 - **Stage 4: the final status inside the task, the companion step before or beside it**
   (owner, 2026-11-27; "For stage 4" above). Nothing changes before then. Stage 4 also
   replaces the five-minute rule for "Process again".
-- **Stage 3's plan** ("For stage 3" above): not written. It comes before any stage 3 code.
+- **Stage 3's plan** ("For stage 3" above): presented to the owner on 2026-11-28, not
+  approved in full. Nothing is built until it is. Before it come light sleep and the tenant
+  page limit ("Operating levels, cost and the order of work").
+- **The navigation's bold links** (commit db65474, 2026-11-28) are built and not deployed:
+  they go out with the next `pulumi up`.
 - **Concurrency numbers**: 50 and 300 rest on a small sample (43 scan runs, 9 at once at
   most). Measure again once real batches have run.
 - **The 74 files Git checks out with CRLF** on the owner's machine (the portal's `.ts` and
@@ -1018,11 +1260,12 @@ Decisions the owner has still to make, or things to do:
   deploy on purpose.
 - **Dependencies**: ESLint 10.15.0 and `typescript-eslint` 8.74.0 after 2026-12-07; the
   `fastapi`, `pydantic`, `aws-lambda-powertools` and `pypdfium2` caps, deliberately.
-- **Before production**: VPC flow logs to the Log Archive account; an approval-gated
-  break-glass role; exercise the break-glass rule, log and alarm once; a Cognito signing-key
-  rotation needs a `pulumi up`. **Before Staging or Production**: raise the Lambda quota
-  first, then set the two reservations.
-- **Before production: there is no designed way to delete a tenant's data** (owner,
+- **Before production** (each is now filed under pilot or general availability, in
+  "Operating levels, cost and the order of work"): VPC flow logs to the Log Archive
+  account; an approval-gated break-glass role; exercise the break-glass rule, log and alarm
+  once; a Cognito signing-key rotation needs a `pulumi up`. **Before Staging or
+  Production**: raise the Lambda quota first, then set the two reservations.
+- **Before production (filed under pilot): there is no designed way to delete a tenant's data** (owner,
   2026-11-27): offboarding, a retention period, a deletion request. No role may delete an
   object version, there is no lifecycle rule, and every version of every object is kept
   (inbox uploads, originals, text objects, noncurrent versions). It needs its own design
@@ -1138,7 +1381,8 @@ Known gaps: things not proven, or proven only in part:
 - **Platform-pool MFA enrolment** is not recorded, and **failed sign-ins** are not audited
   (both owner decisions; "Known limits").
 - **Cognito's `amr` claim**: whether it shows MFA has still not been checked.
-- **The scan role's limit to `inbox/`**: GuardDuty's later checks of a plan's role, and
+- **The scan role's limit to `inbox/`**: every plan was still `ACTIVE` on 2026-11-28, a day
+  after the change. Whether GuardDuty has checked a plan's role again in that time, and
   whether object tags are still written, have not been seen ("The scan role's reach").
 - **The fix for "Process again" after a companion replacement has not run in AWS** (built
   2026-11-27, not deployed). Its checks are listed with it.
@@ -1593,6 +1837,21 @@ Owner decisions on these rules (2026-11-23):
   again before any content first goes to Bedrock, Textract or
   Rekognition:
   `aws organizations describe-effective-policy --policy-type AISERVICES_OPT_OUT_POLICY --profile pilar-dev`.
+
+### Data-flow notes for SOC 2
+
+Where tenant content goes outside this account's `us-east-1` resources. Add to this list
+whenever a stage sends content somewhere new.
+
+| What | Where it is processed | Stored there | Since |
+| --- | --- | --- | --- |
+| Page pictures of pages that fail the quality score | Amazon Textract, `us-east-1`, as bytes through the VPC's endpoint | No: Textract is never pointed at a bucket, and the AI services opt-out policy is in effect | Stage 2, 2026-11-27 |
+| The source text of a document's pages (stage 3, once it is built) | Amazon Bedrock, through `us.` inference profiles called in `us-east-1`. **Processed in `us-east-2` in practice** (all 51 calls to the three profiles seen in CloudTrail were served there) **and possibly in `us-west-2`**: each profile lists `us-east-1`, `us-east-2` and `us-west-2` | **Not stored there** (owner, 2026-11-28): model invocation logging is off, the opt-out policy is in effect, and AWS's abuse-detection page lists no retention for the three configured models. Processed, not stored | Not yet: stage 3b |
+
+- The Region that served a call is in CloudTrail (`additionalEventData.inferenceRegion`).
+- A model added to the catalog can change the "stored" column: Claude Fable 5.x is listed
+  with 30 days of retention. Read AWS's data-retention terms for the model first (working
+  rules).
 
 Related rules elsewhere in the spec that protect isolation:
 
