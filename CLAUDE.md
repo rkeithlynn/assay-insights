@@ -1146,6 +1146,33 @@ Also decided: a cost cap per attempt in dollars with 3b, one platform value in s
   value is checked and typed in code before it is sent, a database test plants a marker in
   failing inserts and requires the error's text to be free of it, and
   `log_error_verbosity` is set to `terse` in the cluster's parameter group.
+- **Tested, not assumed** (PostgreSQL 17.12, a scratch database, a marker in every failing
+  value; as an INSERT-only role and as a role with SELECT). On a table with forced
+  row-level security, none of these quotes a value: a failed check, a missing value, a
+  duplicate key, a foreign key, a refused policy, a string too long, a number out of range,
+  a NUL byte. The same failed check and duplicate key on a table **without** row-level
+  security quote the row and the key. **These quote the value whatever the table:** text
+  cast to `inet` or `date` (in the message itself, so `terse` keeps it), and text that is
+  not JSON (in `DETAIL` and `CONTEXT`, which `terse` drops). Performance Insights and
+  activity streams are off.
+- **`pyHanko`** (decision 11). 0.38.1, the release before 0.38.2, supports Python 3.14 and
+  is a pure-Python wheel, **but it has an open high-severity advisory on what it would be
+  used for**: GHSA-639c-rx63-qgmx, "Signature coverage ENTIRE_FILE derived from decoded
+  /Contents length", published 2026-11-19 with 0.38.2, whose changelog has "Enforce hex
+  encoding on signature /Contents". So by the owner's rule: wait until 2026-12-03 and use
+  0.38.2 or later. Its repository lists nine advisories since July 2026, most of them
+  parser loops and memory exhaustion on crafted files: the sandbox's limits matter here.
+  It requires `aiohttp`, `lxml`, `cryptography` and `pyhanko-certvalidator`.
+- **Bedrock quotas:** the account's requests a minute (50, 50, 25) are far under AWS's
+  defaults for the same quotas (10,000 each); tokens a minute are at the defaults (5, 6 and
+  3 million). Quota codes: requests `L-CCA5DF70` (Haiku 4.5), `L-00FF3314` (Sonnet 4.6),
+  `L-11DFF789` (Opus 4.6). **Fargate:** 30 on-demand vCPU, so about 29 worker tasks at once
+  across every tenant.
+- **The grounding rules, measured** (a scratch prototype; the three pages of
+  `01-normal.pdf`, each model, five runs a page): 294 fields, none flagged. One Opus call
+  of 15 did not return a single tool call, which is what `auto` in place of a forced call
+  costs: it would have taken the retry. The files are tiny and clean, so this says little
+  about real scans.
 
 **The owner's rules for it** (each recorded; none is new here):
 
