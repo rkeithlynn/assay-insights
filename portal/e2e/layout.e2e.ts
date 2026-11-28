@@ -144,6 +144,9 @@ const LOGO_HEIGHT = 32;
 // The navigation may be this much wider than its widest item, for padding and the collapse
 // button. Cloudscape's default (280 px) leaves about 170 px empty beside "Audit history".
 const NAV_SLACK = 90;
+// The screens whose navigation is also saved by itself: one of each portal, each on a page
+// that is not the first link, so the current link's colour and marker show among the others.
+const NAVIGATION_SHOTS = new Set(["tenant-admin-ingestion", "master-admin-audit"]);
 
 // What a dropdown shows: menu items and options, or (a date-range picker) its own buttons.
 const POPUP_PARTS = ['[role="menuitem"]', '[role="menuitemradio"]', '[role="menuitemcheckbox"]', '[role="option"]', "button"];
@@ -247,10 +250,47 @@ async function checkNavigation(page: Page): Promise<void> {
     });
     const cut = list.filter((a) => a.scrollWidth > a.clientWidth + 1).map((a) => a.textContent);
     const r = panel?.getBoundingClientRect();
-    return { panelLeft: r?.left ?? 0, panelWidth: r?.width ?? 0, widest, overlaps, cut };
+    // Each link as it is drawn: its weight, the lines its label takes, its colour, and the
+    // marker of the current page's link, an underline in the link's own line (shell.css).
+    const items = list.map((a) => {
+      const range = document.createRange();
+      range.selectNodeContents(a);
+      const style = getComputedStyle(a);
+      const underlined = style.textDecorationLine.includes("underline");
+      return {
+        text: a.textContent,
+        weight: Number(style.fontWeight),
+        lines: new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size,
+        current: a.getAttribute("aria-current") === "page",
+        color: style.color,
+        marker: underlined ? parseFloat(style.textDecorationThickness) || 0 : 0,
+        markerColor: style.textDecorationColor,
+        panelColor: getComputedStyle(panel ?? document.body).backgroundColor,
+      };
+    });
+    return { panelLeft: r?.left ?? 0, panelWidth: r?.width ?? 0, widest, overlaps, cut, items };
   });
   expect.soft(facts.cut, "no navigation item is cut off").toEqual([]);
   expect.soft(facts.overlaps, "no navigation item runs under the collapse button").toBe(false);
+  // Every link is bold and on one line (owner, 2026-11-28).
+  for (const item of facts.items) {
+    expect.soft(item.weight, `"${item.text}" is bold`).toBeGreaterThanOrEqual(700);
+    expect.soft(item.lines, `"${item.text}" is on one line`).toBe(1);
+  }
+  // Weight no longer marks the current page's link, so colour and a marker must: exactly one
+  // link is the current one, no other link has its colour, and only it has the marker.
+  const current = facts.items.filter((item) => item.current);
+  const others = facts.items.filter((item) => !item.current);
+  expect.soft(current.map((item) => item.text), "exactly one link is the current page's").toHaveLength(1);
+  for (const item of current) {
+    expect.soft(others.map((other) => other.color), `no other link has the colour of "${item.text}"`).not.toContain(item.color);
+    expect.soft(item.marker, `"${item.text}" has its marker`).toBeGreaterThanOrEqual(2);
+    expect.soft(item.markerColor, "the marker stands out from the panel").not.toBe(item.panelColor);
+    expect.soft(item.markerColor, "the marker is not the label's own colour").not.toBe(item.color);
+  }
+  for (const item of others) {
+    expect.soft(item.marker, `"${item.text}" has no marker`).toBe(0);
+  }
   const contentWidth = facts.widest - facts.panelLeft;
   expect.soft(
     facts.panelWidth,
@@ -400,6 +440,12 @@ for (const screen of SCREENS) {
     if (screen.shell !== false) {
       await checkBanner(page);
       await checkNavigation(page);
+      // The navigation alone, one picture per portal and width, for a person to look at.
+      if (NAVIGATION_SHOTS.has(screen.id)) {
+        await page
+          .getByRole("navigation")
+          .screenshot({ path: shot(info, `${info.project.name}-navigation-${screen.persona}.png`), animations: "disabled" });
+      }
     }
     await checkTables(page);
     if (screen.audit) await checkAuditLines(page);
