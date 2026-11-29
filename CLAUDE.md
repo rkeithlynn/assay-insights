@@ -479,12 +479,13 @@ What is left, and the cross-check:
   request ID that `ai_usage.request_id` holds) and in CloudWatch's totals (`AWS/Bedrock`
   `Invocations` and the token counts by `ModelId`; `AWS/Textract` `SuccessfulRequestCount`).
   `ai_usage` has no read path yet, so the comparison belongs to the usage and cost view.
-- **Proposed for pilot, not built: a record written before the call.** One insert-only row
+- **Filed under pilot, for the owner's decision then** (owner, 2026-11-29): **a record
+  written before the call.** Not built. One insert-only row
   for each call, before it is sent (the step, the attempt, the page, its worst-case cost),
   which the usage row then names. A call with a "sent" row and no usage row is then shown as
   sent with its outcome unknown, at its worst case. It needs a table or columns, an insert
-  grant for `app_worker` bound to its attempt, and one more insert a call: the owner's
-  decision, with the usage and cost view.
+  grant for `app_worker` bound to its attempt, and one more insert a call. It is decided
+  with the usage and cost view.
 
 **Existing assertions changed.** The owner's rule: each is shown before it is changed.
 
@@ -508,9 +509,9 @@ The 14 approved on 2026-11-29:
 | 14 | `portal/src/pages/audit.test.ts` | `"$1.000000 in / $5.000000 out per million tokens"` | `"$1.00 in / $5.00 out per million tokens"` |
 
 **Three more, changed with the guard the owner asked for** (2026-11-29). Each set the
-pointer as the worker without a fields version, which the guard now refuses. **They were
-changed in the same round as the guard, not shown first: reported to the owner with the
-change, for them to object.**
+pointer as the worker without a fields version, which the guard now refuses. They were
+changed in the same round as the guard and reported with the change, not before it.
+**Accepted by the owner on 2026-11-29.**
 
 | Where | Was | Is |
 | --- | --- | --- |
@@ -621,22 +622,30 @@ Every document that passes still reads **Processing**. The signature line of eve
    pages).
 8. Text reuse: "Process again" on `08-scanned.pdf`. Its Text line must say "Text reused from
    an earlier attempt", and Textract's count must not move:
-   `aws cloudwatch get-metric-statistics --namespace AWS/Textract --metric-name SuccessfulRequestCount --dimensions Name=Operation,Value=DetectDocumentText --start-time (Get-Date).ToUniversalTime().AddHours(-3).ToString("s") --end-time (Get-Date).ToUniversalTime().ToString("s") --period 300 --statistics Sum --profile pilar-dev --region us-east-1 --query "sort_by(Datapoints,&Timestamp)[].[Timestamp,Sum]" --output text`
+   `aws cloudwatch get-metric-statistics --namespace AWS/Textract --metric-name SuccessfulRequestCount --dimensions "Name=Operation,Value=DetectDocumentText" --start-time (Get-Date).ToUniversalTime().AddHours(-3).ToString("yyyy-MM-ddTHH:mm:ssZ") --end-time (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") --period 300 --statistics Sum --profile pilar-dev --region us-east-1 --query "sort_by(Datapoints,&Timestamp)[].[Timestamp,Sum]" --output text`
+   (One line for each five minutes in which Textract read a page, with how many. The
+   times print in local time.)
 9. As a master admin: Ingestion history (all tenants), one of those documents: the step
    lines show counts only (forms, fields, model calls), and no value, form or field name.
 10. No page text in any log. The run ID is on every page and in no file name:
-    `(aws logs describe-log-groups --profile pilar-dev --region us-east-1 --query "logGroups[?contains(logGroupName,'assay-dev')].logGroupName" --output text) -split "\s+" | ForEach-Object { "$_ : " + (aws logs filter-log-events --log-group-name $_ --filter-pattern '"<the run ID>"' --start-time ([DateTimeOffset]::UtcNow.AddHours(-3).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "length(events)" --output text) }`
-    Every line must end in 0.
+    `(aws logs describe-log-groups --profile pilar-dev --region us-east-1 --query "logGroups[?contains(logGroupName,'assay-dev')].logGroupName" --output text) -split "\s+" | ForEach-Object { "$_ : " + (aws logs filter-log-events --log-group-name $_ --filter-pattern '"<the run ID>"' --start-time ([DateTimeOffset]::UtcNow.AddHours(-3).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "length(events)" --output json) }`
+    One line a log group (26 today), and every line must end in 0. (Tried on 2026-11-29
+    with a made-up run ID: 26 lines, each 0; the same form of search finds
+    `"probe finished"` in the worker's log three times that day.)
 11. No billed call went unrecorded: the same search for `"a billed call was not recorded"`
     in `/aws/ecs/assay-dev-pipeline-worker` finds nothing:
-    `aws logs filter-log-events --log-group-name /aws/ecs/assay-dev-pipeline-worker --filter-pattern '"a billed call was not recorded"' --start-time ([DateTimeOffset]::UtcNow.AddHours(-3).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "length(events)" --output text`
+    `aws logs filter-log-events --log-group-name /aws/ecs/assay-dev-pipeline-worker --filter-pattern '"a billed call was not recorded"' --start-time ([DateTimeOffset]::UtcNow.AddHours(-3).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "length(events)" --output json`
 12. Then the same as Infinity Loans, with files made for that tenant
     (`uv run scripts/make_test_files.py --fresh --tenant-id <Infinity Loans' tenant ID, from the Tenants screen>`),
     and the check still owed there: whether every step of attempt 4 of
     `04-with-companion.pdf` passed.
 13. What the model calls came to:
-    `aws cloudwatch get-metric-statistics --namespace AWS/Bedrock --metric-name InputTokenCount --dimensions Name=ModelId,Value=us.anthropic.claude-haiku-4-5-20251001-v1:0 --start-time (Get-Date).ToUniversalTime().AddHours(-3).ToString("s") --end-time (Get-Date).ToUniversalTime().ToString("s") --period 3600 --statistics Sum --profile pilar-dev --region us-east-1 --query "Datapoints[].[Timestamp,Sum]" --output text`
-    (and the same with `OutputTokenCount`).
+    `aws cloudwatch get-metric-statistics --namespace AWS/Bedrock --metric-name InputTokenCount --dimensions "Name=ModelId,Value=us.anthropic.claude-haiku-4-5-20251001-v1:0" --start-time (Get-Date).ToUniversalTime().AddHours(-3).ToString("yyyy-MM-ddTHH:mm:ssZ") --end-time (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") --period 3600 --statistics Sum --profile pilar-dev --region us-east-1 --query "sum(Datapoints[].Sum)" --output text`
+    `aws cloudwatch get-metric-statistics --namespace AWS/Bedrock --metric-name OutputTokenCount --dimensions "Name=ModelId,Value=us.anthropic.claude-haiku-4-5-20251001-v1:0" --start-time (Get-Date).ToUniversalTime().AddHours(-3).ToString("yyyy-MM-ddTHH:mm:ssZ") --end-time (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") --period 3600 --statistics Sum --profile pilar-dev --region us-east-1 --query "sum(Datapoints[].Sum)" --output text`
+    Each prints one number: the tokens in, and the tokens out, of the last three hours for
+    the whole account on that model. (Tried on 2026-11-29 over twelve hours: 10,248 in and
+    2,191 out, which is the day's isolation runs and the six calls of
+    `check_extraction_tools.py`.)
 14. `aws cloudwatch describe-alarms --state-value ALARM --profile pilar-dev --region us-east-1 --query "MetricAlarms[].AlarmName" --output text` prints nothing, then `uv run scripts/check_deployment.py`.
 15. `uv run scripts/dev_sleep.py sleep`.
 
@@ -817,7 +826,7 @@ items and known gaps" and in the build notes.
 | Pilot | An AWS Budget alert on the account, in the foundation stack |
 | Pilot | The usage and cost view (and its check of the 1,000 Textract rows) |
 | Pilot | **Whether opening a document's details writes an audit row, as opening its PDF does** (owner, 2026-11-29; not for now). Since stage 3b the panel shows extracted personal values (names, dates of birth, the last four characters of ID and account numbers) |
-| Pilot | **A record written before each AI call** (proposed 2026-11-29, not built): so that a call whose task dies before it returns still has a row, at its worst-case cost. With the usage and cost view, which is also where `ai_usage` is first compared with CloudTrail and CloudWatch |
+| Pilot | **A record written before each AI call** (filed by the owner on 2026-11-29, for their decision at pilot; not built): so that a call whose task dies before it returns still has a row, at its worst-case cost. With the usage and cost view, which is also where `ai_usage` is first compared with CloudTrail and CloudWatch |
 | Pilot | **Build the cost safeguards that are designed and not built** (below): the monthly AI budget with its hard stop, the tenant's lower limit, the attempt limit, the two views of spend |
 | Pilot | Limits named and not designed: bytes uploaded per tenant, PDF views per user, an alarm on log volume |
 | Pilot | In each new account: the Lambda concurrency quota before the first deploy, then the two reservations; the Bedrock requests-per-minute and tokens-per-minute quotas |
@@ -2603,12 +2612,11 @@ Decisions the owner has still to make, or things to do:
   column of its own and never `detail`; the probe's positive control; the fields version in
   the pointer's guard.
 - **Stage 3b: still open:**
-  - three existing guard tests were changed in the same round as the guard the owner asked
-    for, and reported with the change, not before it: the owner may object;
   - the 1,000-page run under the cost cap: it needs the cap raised for that run;
   - the Bedrock quotas (decision 13): still the owner's to request;
   - a record written before each AI call, and an audit row for opening a document's details:
-    both filed under pilot.
+    both filed under pilot, each for the owner's decision then.
+  (The three guard tests changed with the guard were accepted by the owner on 2026-11-29.)
 - **Advisories in CI: proposed on 2026-11-29, not built, for the owner's decision.** Today
   CI audits the locked Python dependencies (`pip-audit`, every push) and the portal's shipped
   npm dependencies (`npm audit --omit=dev`). It does not check the container images (the

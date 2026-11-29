@@ -1244,8 +1244,8 @@ to be seen in AWS.
   the tokens or units, the cost, the service's request ID; no content), and every other call
   that had returned is still recorded or logged before the step fails.
   **Known limit:** a task that is killed before its call returns can write neither. CloudTrail
-  has every call by its request ID, and CloudWatch the totals. Proposed for pilot, with the
-  usage and cost view: a record written before each call.
+  has every call by its request ID, and CloudWatch the totals. Filed under pilot, for the
+  owner's decision then, with the usage and cost view: a record written before each call.
 - **For pilot, not now** (owner, 2026-11-29): whether opening a document's details, which
   now shows extracted personal values, should write an audit row as opening the PDF does.
 
