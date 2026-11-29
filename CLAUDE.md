@@ -62,7 +62,7 @@ the record: read the part a task touches.
 
 **Where the build stands.**
 
-- **Stage 3b is built and pushed** (2026-11-29; commit cfe77ed on `build-step-6`, and the test fix after it):
+- **Stage 3b is built and pushed** (2026-11-29; commit cfe77ed on `build-step-6`, and the test fix 0d7439c):
   the
   `split`, `signers` and `extract` steps, the tenant's document panel, the cost cap per
   attempt, text reuse on a retry, the test files, migration `0015`, and the three small open
@@ -92,8 +92,8 @@ the record: read the part a task touches.
   with zlib, whose output is not the same bytes on the development machine and on CI's
   Linux runner. The test now takes compression out before it compares
   (`test_files_01_to_11_are_what_they_were_before_stage_3b`): with the pictures stored as
-  they are, the script before 3b and the script now give the same digests. The commit after
-  cfe77ed carries that fix; the pull request's checks show its run.
+  they are, the script before 3b and the script now give the same digests. **CI passed on
+  the fix, commit 0d7439c** (`python`, `portal`, `portal-render`), first time.
 - **Tried against a real model once** (`scripts/check_extraction_tools.py`, the owner's
   credentials, synthetic text, Claude Haiku 4.5, about two cents): all six tools were
   accepted with `strict`, each answered with one valid call, and 27 of 27 fields were
