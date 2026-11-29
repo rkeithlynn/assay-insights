@@ -654,11 +654,11 @@ with `sleep` off; nothing was changed): **15 to update, 12 to replace, 340 uncha
   `SPLIT_CONFIDENCE_THRESHOLD` and `ATTEMPT_COST_CAP`.
 - No role, policy, endpoint, queue, topic, key, alarm threshold or tenant stack change. The
   migration is the only database change.
-- **Not made again after the owner's decisions:** the owner's AWS sign-in had expired when it
-  was tried (`aws sso login --profile pilar-dev`). What changed since is the migration, the
-  isolation fixture and probe, tests and documents: the worker and isolation images were
-  already in the list, and no resource is added. Wake shows its own preview before it
-  applies anything.
+- **Made again after the owner's decisions**, from the pushed code (2026-11-29, commit
+  bd92153): 15 to update, 12 to replace, 340 unchanged, the same 27 resources by name. (A
+  first try failed: the AWS sign-in Pulumi uses had expired, though the AWS CLI still
+  answered from its cache. It worked again later without a new sign-in.) Wake shows its own
+  preview before it applies anything.
 
 ## Before stage 3b was built: stage 3a deployed and verified in dev (state on 2026-11-29; the record)
 
