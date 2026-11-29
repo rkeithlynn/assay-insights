@@ -69,8 +69,9 @@ not started and needs its own plan first: "For stage 3" below is where that plan
 
 **Since 2026-11-28 the order of work is: light sleep, then the tenant page limit, then stage
 3a, then stage 3b** (the next section). **Light sleep and the page limit are built and not
-deployed** (2026-11-28); stage 3 is not built, and nothing of it is until the owner approves
-the written answers to questions A to H.
+deployed** by Claude's record (2026-11-28; the owner said on 2026-11-29 that both were being
+deployed together, and has not yet reported the result). **Stage 3's plan is approved**
+(2026-11-29; "For stage 3" below), and 3a is the next thing built.
 
 ### Operating levels, cost and the order of work (owner, 2026-11-28)
 
@@ -209,8 +210,7 @@ items and known gaps" and in the build notes.
      3. **Routes:** `GET` and `PUT /settings/limits` (tenant admin), `GET` and
         `PUT /admin/tenants/{id}/limits` (`PUT` master admin only). Refusals:
         `page_limit_over_ceiling`, `page_ceiling_over_platform`, both 409.
-   - **`ai_usage.at`, as built** (the owner asked for a proposal; this is it, and it applies
-     only when the owner runs the migration). New rows get `now()` from the database: the
+   - **`ai_usage.at`, as built** (accepted by the owner on 2026-11-29). New rows get `now()` from the database: the
      worker's INSERT is by column and the new columns are not granted, so it cannot date a
      row. **Every row that exists when `0013` runs is marked `at_estimated`**, and gets the
      best time there is: its attempt's latest `text` event (a Textract call is made during
@@ -1062,18 +1062,13 @@ unchanged.**
 
 ### For stage 3 (steps 6 to 8: split, signer details, field extraction)
 
-**Stage 3 needs its plan first, approved by the owner, as stage 2 had.** Nothing of it is
-built. The plan lists the decisions for the owner by number, every new grant and
-permission, and what goes to Bedrock. What to read: BUILD_SPEC.md section 8 (steps 6, 7
-and 8, and "The worker"), section 7 (the tables), section 7b (models) and section 14;
-"Step 6, second half" further down for the plan's decisions (6, C and D most of all);
-"Stage 2: what was built" above for the pattern to follow.
+**The plan is approved** (owner, 2026-11-28 and 2026-11-29): the decisions in the table
+below, and "The approved plan" after it. What to read beside it: BUILD_SPEC.md section 8
+(steps 6, 7 and 8, and "The worker"), section 7 (the tables), section 7b (models) and
+section 14; "Step 6, second half" further down for the earlier decisions (6, C and D most
+of all); "Stage 2: what was built" above for the pattern to follow.
 
-**The plan's state (2026-11-28).** The plan was presented to the owner in conversation.
-**Nothing of stage 3 is built until the owner approves the written answers to questions A
-to H** (sensitive fields, the database log, the cost cap's worst case, grounding,
-throttling, `pyHanko`, a form no schema fits, companion comparison). The owner's decisions
-so far, by the plan's numbers:
+The owner's decisions, by the plan's numbers:
 
 | # | Decision (owner, 2026-11-28) |
 | --- | --- |
@@ -1087,12 +1082,219 @@ so far, by the plan's numbers:
 | 8 | `bedrockDailySpendAlarm` at 20, in 3a, alert only |
 | 9 | A signature check that cannot finish flags the document; it does not fail it |
 | 10 | The master view shows counts only |
-| 11 | `pyHanko`: the release before 0.38.2, if it supports our Python version and has no open advisory; otherwise wait until 2026-12-03 |
+| 11 | `pyHanko` is not in 3a. It arrives with 3b, on or after 2026-12-03, at 0.38.2 or later **if no advisory is open against it then** (0.38.1 has one: GHSA-639c-rx63-qgmx). Try excluding `aiohttp` from the image when it is added (owner, 2026-11-29) |
 | 12 | Permissions P1 to P11 approved. **If P3 (`aws:SourceVpce`) does not hold on P2 (the models in the destination Regions), stop and ask** |
 | 13 | Ask AWS for higher Bedrock quotas for the three models (the owner runs the commands) |
 
 Also decided: a cost cap per attempt in dollars with 3b, one platform value in stack config
 ("Operating levels, cost and the order of work" above).
+
+#### The approved plan
+
+**Two deploys.**
+
+- **3a, plumbing; no tenant content goes to Bedrock and `pyHanko` is not in it:** the
+  Bedrock permissions and the endpoint's policy, the probe's checks with a fixed prompt,
+  migration `0014`, the spend alarm, and the database's log setting (B below).
+- **3b:** the three worker steps after `text` (`split`, `signers`, `extract`), `pyHanko`
+  in a sandbox child, the tenant panel, the test files, the cost cap, text reuse on a retry
+  (E below), and the task's limit of 60 minutes with a grant of 70, in stack config.
+- Final statuses stay in stage 4: a document that passes still reads `processing`. Face
+  images, paystub arithmetic and attachments stay in build step 8.
+
+**Where the call is made.** From the worker task's main process, with the task's own role,
+through the VPC's `bedrock-runtime` endpoint; never from a sandbox child, a Lambda or tenant
+credentials. The request carries no tenant ID, file name or key. The sandbox and the
+document-scoped storage credentials are unchanged.
+
+**The request (decision 2).** Converse, tool choice `auto`, the part's schema as the only
+tool, marked `strict`, and the instruction to call it. No forced choice, no sampling
+parameters, no thinking settings, no prompt caching, no streaming, no request metadata.
+Output tokens are capped. Exactly one call of that tool, with the stop reason `tool_use`,
+is required; then the same Pydantic class (unknown keys forbidden, enums, length and list
+caps, every `page` inside the part). Anything else is one retry and then review. Retries
+are counted in the step's event.
+
+**What is sent.** Only a page's source text (`text`), read at this attempt's text version.
+Never `text_layer`, word positions, companion values, file names or tenant names.
+
+| Step | What the model gets |
+| --- | --- |
+| `split` | Rules in code first (titles, form numbers, "Page 1 of 3", audit-trail markers). For the pages left: the first 1,500 characters of each, 40 pages a call; a form type from a fixed set of five per page |
+| `signers` | The audit-trail part's text, one call. `pyHanko` checks the PDF in a sandbox child; one `signature_check` row |
+| `extract` | One call per part, with the part's schema: `LoanApplication`, `Paystub`, `IdDocument`, or the fallback `GeneralForm` |
+
+| Limit | Value |
+| --- | --- |
+| Document text in one call | 120,000 characters |
+| One page in a call | 20,000 characters; a longer page is cut there and flagged (`page_text_truncated`) |
+| A part longer than one call | Windows of whole pages with one page of overlap; merged in code, the higher confidence wins, a disagreement is flagged |
+| Output | 4,096 tokens (`extract`, `signers`), 8,192 (`split`) |
+| Calls in flight per task | 2 |
+| Cost per attempt | The cap below |
+
+**Document text is data, never instructions.** The instructions are fixed text in the
+system prompt. The text goes in its own block between markers that carry a random value
+made for that call, so the text cannot close the block. Nothing a model returns is
+executed or followed, or becomes a key, a path or SQL. The worst a malicious document can
+cause: wrong values for itself (flagged where not grounded), a refusal or bad output (a
+review), and spend up to the cap. Tests: instructions in the text, forged markers, extra
+keys, wrong types, pages outside the part, two tools, prose, a cut-off reply; a request
+with one tool and none of the excluded data; a marker in every page and reply that may
+appear in no log line, event, audit row, usage row or `platform` view.
+
+**Grounding (decision 4, question D).** Every field carries a short `quote`.
+
+- The quote must be found on the named page. Both sides are Unicode-normalised (NFKC) and
+  case-folded; runs of spacing and line breaks become one space; typographic quotes and
+  dashes become plain ones; a hyphen at a line break is tried joined and not joined.
+- The value must be confirmed by its quote: a text value appears in it; a date, an amount
+  or a whole number parses from it and equals the value; a code matches with spaces,
+  hyphens, dots and brackets removed.
+- A value that fails either is kept, marked not grounded, and flagged (`ungrounded_value`).
+- Measured on the synthetic package on 2026-11-28: 294 fields, none flagged. Measure again
+  in 3b on the scanned and mixed files, and state the rate.
+
+**The text-layer flag (decision 5).** For a value on an `ocr` page that kept its
+`text_layer`: whether its quote also appears there (`same`, `absent`). Stored and shown;
+no effect on review. The text layer never replaces a value and never goes to the model.
+
+**What is stored, and sensitive fields (question A).** The database is under the
+platform's key; only the fields object is under the tenant's.
+
+| Field | Where it is whole |
+| --- | --- |
+| Social Security or tax ID number; ID document number; bank account and routing numbers; a `GeneralForm`'s reference numbers | The fields object only (`derived/fields/{doc}.json`). The database holds the last four characters |
+| Date of birth; a signer's email and IP address; everything else | The database (`extracted_fields`, `signers`, `signing_events`), and the fields object |
+
+- The panel shows the masked value, to tenant admins and tenant users alike. The whole
+  value is seen by opening the PDF, which is already audited. No reveal button.
+- Master roles see none of it: counts only (decision 10), and a test plants values.
+- The page text itself holds these values, in the text object and later in the vector
+  index, both under the tenant's key.
+- **For build step 8** (owner, 2026-11-29; a decision for then): the fraud rules that
+  compare ID numbers across documents should use a keyed hash, so the full number is never
+  needed in the database.
+- The fields object's S3 version goes into the `extract` event and
+  `documents.fields_version_id`. Rows carry their attempt and are read through
+  `documents.content_attempt` (decision 6: the text step records its version for the
+  attempt in progress, and `extract`, the last content step, moves the pointer).
+
+**Review reasons (decision 7).** Recorded on the step events in stage 3, applied in stage
+4. The two thresholds (0.7 for a field, 0.7 for a page the model assigned) are stack
+config.
+
+| Reason | Code |
+| --- | --- |
+| A part's reply failed validation twice, was declined or was cut off | `validation_failed` |
+| Any field below the threshold | `low_confidence` |
+| A value not grounded | `ungrounded_value` |
+| A page the model assigned below the threshold | `low_split_confidence` |
+| A form no schema fits, from which nothing at all was extracted (question G) | `empty_form` |
+| The PDF changed after signing | `signature_modified` |
+| The signature check could not finish (decision 9) | `signature_unchecked` |
+| Unread pages from the text step | `pages_unread` |
+| A cut page, or the cost cap reached during extraction | `page_text_truncated`, `extraction_incomplete` |
+
+A form no schema fits is a `GeneralForm` (title, parties, dates, amounts, reference
+numbers), a normal outcome: the document goes on.
+
+**`ai_usage` for Bedrock.** One row per call that returned: `service` `bedrock`,
+`operation` `Converse`, the catalog `model_id`, the profile ID as `model_version`, `step`,
+`attempt`, the window's first page, tokens from the reply, cost from the catalog's prices,
+the request ID. Written at once, in its own transaction, before the reply is validated: a
+reply that fails validation, is declined or is cut off is billed and recorded, and the
+retry is its own row. A failed insert fails the step.
+
+**The cost cap (question C; built with 3b).** One platform value in stack config, 3
+dollars, counting Textract and Bedrock together. Before each call the task reserves that
+call's worst case (its input by its size in bytes, never more than the model's context,
+and its output cap, at the catalog's prices) and does not send if the total would pass the
+cap: the recorded worst case is the cap, and nothing overshoots. Reached during Textract,
+the document fails (`attempt_cost_cap`); during extraction, the remaining forms are skipped
+and flagged. **Not yet tested:** that a reservation is never below what is billed; a test
+in 3b compares them.
+
+**Failures.**
+
+| Case | What happens |
+| --- | --- |
+| Throttling, a server error, no answer | Backoff with jitter, up to 5 minutes a call; then the step fails (`{step}_failed`, Bedrock's error name) |
+| `AccessDeniedException`, a refused request | The step fails at once; `worker-errors` |
+| No usable ingest model | `split_failed`, `NoIngestModel`; there is no fallback model |
+| Bad output, a decline, a cut-off reply | One retry; then the part has no fields and the document goes on |
+| The `pyHanko` child ends badly | An ERROR line; the document goes on, flagged |
+| A superseded attempt | Writes nothing |
+
+**The signature line (question F), exactly:** "No digital signature in this PDF.",
+"Digital signature: not modified since signing.", "Digital signature: modified after
+signing.", "Digital signature: could not be checked." Never "valid", "trusted" or
+"verified": a test fails on those words. It says whether the PDF changed after signing,
+not who signed it. `pyHanko` is imported only inside its sandbox job (a source test and an
+image test that the parent has neither it nor `aiohttp` loaded).
+
+**The database's own log (question B).** Every value is checked and typed in code before
+it is sent to the database; a database test plants a marker in failing inserts and
+requires the error's text to be free of it; `log_error_verbosity` is `terse`; and
+`check_deployment.py` asserts the logging parameters. What was tested is under "Checked on
+2026-11-28" below.
+
+**Throttling and a retry (question E).** 5 tasks at once per tenant, about 29 across the
+account (Fargate), 2 calls in flight a task. A 200-document batch: every document is
+fingerprinted at once, 5 hold a worker slot and the rest wait in 30-second loops; about an
+hour in all. **Text reuse on a retry, in 3b:** if the PDF's hash, the quality threshold
+and the text version are unchanged and an earlier attempt's text step passed, a new
+attempt rebuilds its page rows from the stored text object and pays no Textract.
+
+**Companion values (question H).** The spec never compares them with extracted values:
+both are stored with their source. Nothing was added.
+
+**Portal.** The tenant's document panel, for admins and users alike: forms found (pages,
+method, confidence), each form's fields (value, page, confidence, flags), signers and
+signing events, the signature line, a line per new step. No new screen. The "later steps"
+note is keyed on `extract`.
+
+**Events and audit.** Events per attempt: `split`, `signers`, `extract`, with counts,
+review codes and, for `extract`, the fields object's version. **No new audit action:**
+stage 3 adds no user action, and nothing from a model goes into an audit row.
+
+**Permissions** (P1 to P11, all approved; decision 12).
+
+| # | What |
+| --- | --- |
+| P1 | Worker task role: `bedrock:InvokeModel` on the catalog's `ingest` profiles in `us-east-1` |
+| P2 | The same action on those profiles' models in each Region a profile lists, only with `bedrock:InferenceProfileArn` equal to that profile |
+| P3 | `aws:SourceVpce` equal to the Bedrock endpoint on P1 and P2. **If it does not hold on P2, stop and ask** |
+| P4 | The isolation Lambda's role: the same statements, word for word |
+| P5 | The Bedrock endpoint's policy: from allow-everything to that one action for the worker task's role, on those profiles and models |
+| P6 | `app_worker`: INSERT on `document_parts`, `extracted_fields`, `signing_events`, `signature_check` and `signers`, bound to tenant, document and attempt; it reads none |
+| P7 | `app_worker`: INSERT on `ai_usage.model_id` and `ai_usage.step`; a Bedrock row's model must be its tenant's selected one |
+| P8 | `app_worker`: EXECUTE on `pipeline.worker_model()` |
+| P9 | `pipeline_lookup`: SELECT on `tenants.extraction_model`, the `tenant_models` keys, and `ai_models` ID, profile, prices, jobs and status |
+| P10 | `app_worker`: SELECT and UPDATE on the new pointer columns of its bound document |
+| P11 | `platform_view_owner`: SELECT on `documents.content_attempt` and `document_parts.attempt`; the master views count current parts only |
+
+The ARNs of P1, P2 and P5 are built at `pulumi up` from `aiModels` and Bedrock's own
+listing of each profile. No model ID is in code.
+
+**Isolation tests.** The worker probe: a fixed prompt through the task's role is allowed
+(the positive control, in the same request shape); the `global.` form of its profile, the
+bare model ID and the streaming call are refused; a usage, part, field or signer row for
+another tenant, document, attempt or model is refused; it cannot read what it wrote, nor
+the catalog. The isolation Lambda: the same call through the endpoint is refused by the
+endpoint's policy. The runner searches the stack's log groups for the prompt's marker.
+
+**Not verified, and what settles each.**
+
+| What | Settled by |
+| --- | --- |
+| Whether Bedrock supplies `aws:SourceVpce` on the destination-Region checks (P3) | 3a's positive control |
+| Whether the endpoint's policy must list the models as well as the profiles | The same control |
+| The SCP's text, and a Claude call served in `us-west-2` | The owner can read `p-touoaq32`; else CloudTrail, when it happens |
+| `strict` and tool choice `auto` on the newer models | When the account can invoke one |
+| `pyHanko` under the sandbox, and without `aiohttp` | 3b's image tests |
+| Tokens a page, seconds a call, 2 calls in flight | A 1,000-page run in 3b (it needs the cap raised for that run) |
+| That a reservation is never below what is billed | A test in 3b |
 
 **Checked on 2026-11-28, before the plan** (read-only, except the test calls named):
 

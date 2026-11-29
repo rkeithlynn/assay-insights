@@ -284,6 +284,67 @@ def test_only_the_worker_may_ask_for_the_limit(db: TestDb, role: str) -> None:
         conn.execute("SELECT max_pages FROM pipeline.worker_limits()")
 
 
+# --- The lookup owner's reach on `tenants` ------------------------------------------------------
+
+
+def test_the_lookup_owner_reads_three_columns_of_tenants_and_nothing_else_of_it(
+    db: TestDb, reset: None
+) -> None:
+    """`pipeline_lookup` owns `worker_limits()`. Its read policy on `tenants` shows it every
+    tenant's row (the function finds the grant's tenant among them), so what it may read of a
+    row is what matters: `id`, `max_pages` and `max_pages_ceiling`, tried as the role itself.
+    Every other column is refused, by name and by `*`, and it can change nothing."""
+    s = db.seed
+    with psycopg.connect(db.url) as conn:
+        columns = [
+            row[0]
+            for row in conn.execute(
+                "SELECT attname FROM pg_attribute WHERE attrelid = 'assay.tenants'::regclass "
+                "AND attnum > 0 AND NOT attisdropped ORDER BY attnum"
+            ).fetchall()
+        ]
+    allowed = {"id", "max_pages", "max_pages_ceiling"}
+    assert allowed < set(columns) and len(columns) >= 10
+
+    def as_lookup(statement: str) -> list[tuple[object, ...]]:
+        # The role cannot sign in: a superuser takes it on, as PostgreSQL then checks every
+        # privilege and policy as that role.
+        with psycopg.connect(db.url) as conn:
+            conn.execute("SET ROLE pipeline_lookup")
+            return conn.execute(statement).fetchall()
+
+    rows = as_lookup("SELECT id, max_pages, max_pages_ceiling FROM assay.tenants")
+    assert {row[0] for row in rows} >= {s.tenant_a, s.tenant_b}
+    assert all(row[1:] == (100, 250) for row in rows if row[0] in (s.tenant_a, s.tenant_b))
+
+    for column in columns:
+        if column in allowed:
+            assert as_lookup(f"SELECT {column} FROM assay.tenants LIMIT 1")
+            continue
+        with pytest.raises(errors.InsufficientPrivilege):
+            as_lookup(f"SELECT {column} FROM assay.tenants LIMIT 1")
+    for statement in (
+        "SELECT * FROM assay.tenants",
+        "SELECT t FROM assay.tenants t",
+        "SELECT count(*) FROM assay.tenants WHERE name <> ''",
+        "UPDATE assay.tenants SET max_pages = 1",
+        "UPDATE assay.tenants SET max_pages_ceiling = 1000",
+        "DELETE FROM assay.tenants",
+        "INSERT INTO assay.tenants (name, kind) VALUES ('x', 'business')",
+    ):
+        with pytest.raises(errors.InsufficientPrivilege):
+            as_lookup(statement)
+    # Its policies on `tenants`: one, for SELECT.
+    with psycopg.connect(db.url) as conn:
+        policies = conn.execute(
+            "SELECT policyname, cmd, roles::text FROM pg_policies "
+            "WHERE schemaname = 'assay' AND tablename = 'tenants' "
+            "AND 'pipeline_lookup' = ANY(roles)"
+        ).fetchall()
+    assert policies == [("pipeline_lookup_read", "SELECT", "{pipeline_lookup}")]
+    assert limits(db, s.tenant_a) == limits(db, s.tenant_b) == (100, 250)
+
+
 # --- The master step view -----------------------------------------------------------------------
 
 

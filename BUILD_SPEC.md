@@ -487,8 +487,8 @@ Trigger: a PDF starts only when its batch is closed **and** its malware scan is 
    and `signing_events`. `pyHanko` checks any PDF signature or seal for changes after
    signing and fills `signature_check`.
 8. **Extract fields.** For each part, call the extraction model with the part's schema
-   as its only tool (Bedrock Converse, forced tool choice) and validate the result with
-   the same Pydantic class. Ship four schemas: `LoanApplication`, `Paystub`, `IdDocument` and the fallback
+   as its only tool (Bedrock Converse; tool choice `auto` with the instruction to call it,
+   not forced: section 14) and validate the result with the same Pydantic class. Ship four schemas: `LoanApplication`, `Paystub`, `IdDocument` and the fallback
    `GeneralForm` (title, parties, dates, amounts, reference numbers). Every field
    carries `value`, `page` and `confidence`. Validation failure: retry once, then
    `needs_review`. Any field with confidence below 0.7 also sets `needs_review`.
@@ -1069,8 +1069,32 @@ All 2026-11-28. `CLAUDE.md` ("Operating levels, cost and the order of work") has
 
 **Stage 3 of the second half of step 6 (section 8, steps 6 to 8; all 2026-11-28)**
 
-Decided before it is built; nothing of it is built until the owner approves the written
-answers to the questions still open. `CLAUDE.md` ("For stage 3") has each in full.
+The plan is approved (2026-11-28 and 2026-11-29). `CLAUDE.md` ("For stage 3", "The approved
+plan") has it in full: what is sent, the limits, the grounding rules, the review reasons, the
+failures, the permissions and what is not yet verified.
+
+- **Two deploys.** 3a: the Bedrock permissions and endpoint policy, the probe's checks with a
+  fixed prompt, migration `0014`, the spend alarm, the database's log setting; no tenant
+  content goes to Bedrock. 3b: the three steps, `pyHanko`, the panel, the cost cap, text
+  reuse on a retry.
+- **`pyHanko` arrives with 3b**, on or after 2026-12-03, at 0.38.2 or later if no advisory is
+  open against it then; the release before it has one. The signature line reads "not
+  modified since signing" or "modified after signing", never "valid" or "trusted".
+- **Sensitive fields.** Government ID numbers, account and routing numbers and a general
+  form's reference numbers are whole only in the tenant-encrypted fields object; the database
+  holds their last four characters. Dates of birth and the rest are whole in the database. The
+  panel shows the masked value; the PDF, whose opening is audited, shows the whole one. For
+  build step 8: the fraud rules that compare ID numbers across documents should use a keyed
+  hash, so the full number is never needed in the database (a decision for then).
+- **The database's own log.** Every value is checked and typed in code before it is sent to
+  the database; `log_error_verbosity` is `terse`; `scripts/check_deployment.py` asserts the
+  logging parameters.
+- **A form no schema fits** is a `GeneralForm`, and the document goes on; one from which
+  nothing at all was extracted is flagged (`empty_form`).
+- **A retry reuses the stored text** when the PDF, the quality threshold and the text version
+  are unchanged, and pays no Textract again (3b).
+- **Extracted values are never compared with companion values**: both are stored with their
+  source (section 8).
 
 - **The model is asked for its output with tool choice `auto`, not forced** (this replaces
   "forced tool choice" in section 8, step 8): the part's schema as the only tool, marked
