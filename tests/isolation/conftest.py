@@ -71,6 +71,9 @@ class Env:
     invite_function: str
     # The API's Cognito admin function (build step 5).
     api_cognito_function: str
+    # The inference profile the Bedrock endpoint's refusal is tried with (stage 3a): the
+    # stack's default ingest model, from stack config.
+    bedrock_probe_profile: str
     tenant_a: uuid.UUID
     tenant_b: uuid.UUID
 
@@ -129,6 +132,7 @@ def env() -> Env:
         tenant_role_arn=os.environ["TENANT_ROLE_ARN"],
         invite_function=os.environ["INVITE_FUNCTION"],
         api_cognito_function=os.environ["API_COGNITO_FUNCTION"],
+        bedrock_probe_profile=os.environ["BEDROCK_PROBE_PROFILE"],
         tenant_a=tenant_a,
         tenant_b=tenant_b,
     )

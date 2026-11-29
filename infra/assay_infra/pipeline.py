@@ -47,7 +47,11 @@ live, and call the TSS's `/resolve-worker` route only, which issues credentials 
 document's keys. It has no S3, KMS or queue permission. Since stage 2 it has one AI-service
 permission: Textract `DetectDocumentText`, only through the VPC's Textract endpoint, whose
 policy admits this one role and that one action. The operation takes a page's picture as
-bytes and reads nothing stored. Bedrock arrives with the stage that uses it. Its container runs
+bytes and reads nothing stored. Since stage 3a it has a second: Bedrock `InvokeModel` (which
+is what Converse is authorized as), on the catalog's ingest inference profiles and on those
+profiles' models in the Regions each profile lists, only through the VPC's `bedrock-runtime`
+endpoint, whose policy admits this one role, that one action and those resources. In stage
+3a only the isolation probe calls it, with a fixed prompt: no tenant content. Its container runs
 as root with every capability dropped except SETUID, SETGID and KILL, which starting and
 stopping the sandbox child as another user needs, on a read-only root filesystem.
 
@@ -63,7 +67,8 @@ from __future__ import annotations
 
 import functools
 import json
-from collections.abc import Mapping
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,7 +76,7 @@ import pulumi
 import pulumi_aws as aws
 
 from assay_infra.api import _ecs_tasks_trust, execution_role_policy
-from assay_infra.config import schedule_state
+from assay_infra.config import CatalogModel, schedule_state
 from assay_infra.database import Database, db_user_arn
 from assay_infra.images import WORKSPACE_MANIFESTS, ContainerImage
 from assay_infra.network import Network
@@ -167,6 +172,14 @@ TEXTRACT_NAMESPACE = "AWS/Textract"
 TEXTRACT_CALLS_METRIC = "SuccessfulRequestCount"
 TEXTRACT_OPERATION = "DetectDocumentText"
 DAY_SECONDS = 86400
+# The Bedrock spend guard reads Bedrock's own token counts, which it publishes per model ID
+# as called: for a call through an inference profile, the profile's ID.
+BEDROCK_NAMESPACE = "AWS/Bedrock"
+BEDROCK_TOKENS_IN = "InputTokenCount"
+BEDROCK_TOKENS_OUT = "OutputTokenCount"
+BEDROCK_MODEL_DIMENSION = "ModelId"
+# Catalog prices are US dollars per million tokens.
+TOKENS_PER_PRICE = 1_000_000
 # How long a document waits before it asks again for a worker slot, or for Fargate capacity.
 SLOT_WAIT_SECONDS = 30
 CAPACITY_WAIT_SECONDS = 60
@@ -296,11 +309,106 @@ def textract_statement(sid: str, textract_endpoint: str) -> dict[str, object]:
     }
 
 
-def worker_role_policy(*, db_user: str, textract_endpoint: str) -> str:
-    """The worker task's own permissions: sign in to the database as `app_worker`, and (stage
-    2) have Textract read a page's picture. Its one TSS route is granted by TenantStorage; it
-    has no S3, KMS or queue permission, and no Bedrock permission until the stage that uses
-    it."""
+# The one Bedrock action. Converse is authorized as InvokeModel; its streaming form is
+# another action (InvokeModelWithResponseStream), which nothing here allows.
+BEDROCK_ACTION = "bedrock:InvokeModel"
+# The condition key that ties a model in a destination Region to the profile it was called
+# through: without it the statement would allow calling the model directly.
+BEDROCK_PROFILE_KEY = "bedrock:InferenceProfileArn"
+_PROFILE_ARN = re.compile(
+    r"arn:aws:bedrock:(?P<region>[a-z0-9-]+):\d{12}:inference-profile/(?P<id>us\.[A-Za-z0-9.:-]+)"
+)
+_MODEL_ARN = re.compile(r"arn:aws:bedrock:[a-z0-9-]+::foundation-model/[A-Za-z0-9.:-]+")
+
+
+class BedrockProfileError(ValueError):
+    """What Bedrock listed for a profile is not what the program may put in a policy. Fails
+    the preview."""
+
+
+@dataclass(frozen=True)
+class BedrockProfile:
+    """A `us.` inference profile as Bedrock itself lists it: its ARN in this Region, and the
+    ARN of its model in each Region the profile may route a call to. Read at `pulumi up`
+    (`aws.bedrock.get_inference_profile`) for each profile ID in stack config: no model ID
+    and no Region list is written in code."""
+
+    arn: str
+    model_arns: tuple[str, ...]
+
+
+def bedrock_profile(
+    *, profile_id: str, region: str, arn: str, model_arns: Sequence[str]
+) -> BedrockProfile:
+    """Bedrock's listing of one configured profile, checked before it reaches a policy: the
+    profile is the one asked for, in this Region; every model is a foundation model named in
+    full (no wildcard); and there is at least one."""
+    found = _PROFILE_ARN.fullmatch(arn)
+    if found is None or found["region"] != region or found["id"] != profile_id:
+        raise BedrockProfileError(
+            f"Bedrock's listing of {profile_id!r} is not that profile in {region}"
+        )
+    models = tuple(sorted(set(model_arns)))
+    if not models or any(_MODEL_ARN.fullmatch(model) is None for model in models):
+        raise BedrockProfileError(f"Bedrock lists no usable models for {profile_id!r}")
+    return BedrockProfile(arn=arn, model_arns=models)
+
+
+def bedrock_statements(
+    sid: str, profiles: Sequence[BedrockProfile], bedrock_endpoint: str
+) -> list[dict[str, object]]:
+    """`InvokeModel` on the catalog's ingest profiles and nothing else of Bedrock (owner,
+    2026-11-28, P1 to P3).
+
+    - One statement for the profiles themselves, in this Region.
+    - One statement a profile for its models in the Regions it lists, which Bedrock
+      authorizes as well when it routes a call. Each holds only when the call came through
+      that profile (`bedrock:InferenceProfileArn`), so no model can be called directly.
+    - Every statement holds only through the VPC's `bedrock-runtime` endpoint, whose own
+      policy says who may use it.
+
+    The streaming call, any other model, a `global.` profile and every other Bedrock action
+    are outside it.
+    """
+    if not profiles:
+        raise BedrockProfileError("no ingest profile: the catalog has no ingest model")
+    ordered = sorted(profiles, key=lambda profile: profile.arn)
+    through_endpoint = {"aws:SourceVpce": bedrock_endpoint}
+    statements: list[dict[str, object]] = [
+        {
+            "Sid": f"{sid}ThroughProfiles",
+            "Effect": "Allow",
+            "Action": BEDROCK_ACTION,
+            "Resource": [profile.arn for profile in ordered],
+            "Condition": {"StringEquals": dict(through_endpoint)},
+        }
+    ]
+    for number, profile in enumerate(ordered, start=1):
+        statements.append(
+            {
+                "Sid": f"{sid}InRegionsOfProfile{number}",
+                "Effect": "Allow",
+                "Action": BEDROCK_ACTION,
+                "Resource": list(profile.model_arns),
+                "Condition": {
+                    "StringEquals": {**through_endpoint, BEDROCK_PROFILE_KEY: profile.arn}
+                },
+            }
+        )
+    return statements
+
+
+def worker_role_policy(
+    *,
+    db_user: str,
+    textract_endpoint: str,
+    bedrock_endpoint: str,
+    bedrock_profiles: Sequence[BedrockProfile],
+) -> str:
+    """The worker task's own permissions: sign in to the database as `app_worker`, have
+    Textract read a page's picture (stage 2), and call the catalog's ingest models through
+    their inference profiles (stage 3a). Its one TSS route is granted by TenantStorage; it
+    has no S3, KMS or queue permission."""
     return _json(
         {
             "Version": "2012-10-17",
@@ -312,9 +420,56 @@ def worker_role_policy(*, db_user: str, textract_endpoint: str) -> str:
                     "Resource": db_user,
                 },
                 textract_statement("ReadPagesWithTextract", textract_endpoint),
+                *bedrock_statements("CallIngestModels", bedrock_profiles, bedrock_endpoint),
             ],
         }
     )
+
+
+def bedrock_endpoint_policy(*, worker_role: str, profiles: Sequence[BedrockProfile]) -> str:
+    """Through the VPC's `bedrock-runtime` endpoint: one role, one action, the catalog's
+    ingest profiles and their models (owner, 2026-11-28, P5). The endpoint had the default
+    allow-everything policy since build step 2; nothing in the VPC called it."""
+    if not profiles:
+        raise BedrockProfileError("no ingest profile: the catalog has no ingest model")
+    resources = sorted(
+        {profile.arn for profile in profiles}
+        | {model for profile in profiles for model in profile.model_arns}
+    )
+    return _json(
+        {
+            "Version": "2012-10-17",
+            "Statement": [
+                {
+                    "Sid": "WorkerTaskCallsIngestModels",
+                    "Effect": "Allow",
+                    "Principal": "*",
+                    "Action": BEDROCK_ACTION,
+                    "Resource": resources,
+                    "Condition": {"ArnEquals": {"aws:PrincipalArn": worker_role}},
+                }
+            ],
+        }
+    )
+
+
+def bedrock_spend_metrics(models: Sequence[CatalogModel]) -> tuple[list[tuple[str, str, str]], str]:
+    """The spend alarm's inputs: each catalog model's tokens in and out as (query ID, metric
+    name, profile ID), and the expression that prices them, in US dollars.
+
+    `FILL(..., 0)`: a math expression has no value for a period in which any of its metrics
+    has no data point, and a model nobody called has none.
+    """
+    metrics: list[tuple[str, str, str]] = []
+    terms: list[str] = []
+    for number, model in enumerate(models):
+        for name, metric, price in (
+            (f"tokens_in_{number}", BEDROCK_TOKENS_IN, model.price_in),
+            (f"tokens_out_{number}", BEDROCK_TOKENS_OUT, model.price_out),
+        ):
+            metrics.append((name, metric, model.profile_id))
+            terms.append(f"FILL({name}, 0) * {price}")
+    return metrics, f"({' + '.join(terms)}) / {TOKENS_PER_PRICE}"
 
 
 def textract_endpoint_policy(*, worker_role: str) -> str:
@@ -931,6 +1086,14 @@ class Pipeline(pulumi.ComponentResource):
         textract_daily_pages_alarm: int,
         # The VPC's Textract endpoint: the worker's permission holds only through it.
         textract_endpoint_id: pulumi.Input[str],
+        # Stage 3a. The VPC's `bedrock-runtime` endpoint, and the catalog's ingest profiles
+        # as Bedrock lists them: the worker's Bedrock permission is those, through it.
+        bedrock_endpoint_id: pulumi.Input[str],
+        bedrock_profiles: pulumi.Input[Sequence[BedrockProfile]],
+        # The catalog (`aiModels`) with its prices, and `bedrockDailySpendAlarm`, in US
+        # dollars: the spend guard.
+        catalog: Sequence[CatalogModel],
+        bedrock_daily_spend_alarm: str,
         # The cap on one tenant's concurrent worker tasks (stack config workerMaxPerTenant).
         worker_max_per_tenant: int = 5,
         # The scan function's reserved concurrency (stack config scanReservedConcurrency):
@@ -1188,6 +1351,8 @@ class Pipeline(pulumi.ComponentResource):
                     region, account_id, database.cluster_resource_id, WORKER_DB_USER
                 ),
                 textract_endpoint=textract_endpoint_id,
+                bedrock_endpoint=bedrock_endpoint_id,
+                bedrock_profiles=bedrock_profiles,
             ).apply(lambda a: worker_role_policy(**a)),
             opts=child,
         )
@@ -1423,6 +1588,50 @@ class Pipeline(pulumi.ComponentResource):
             opts=pulumi.ResourceOptions(parent=self),
         )
         self.alarms.append(self.textract_pages_alarm)
+
+        # The Bedrock spend guard (owner, 2026-11-28; `bedrockDailySpendAlarm`): what the
+        # account's calls to the catalog's models cost in any 24 hours, whoever called, at
+        # the catalog's prices. An alert only: it stops nothing. It slides like the alarm
+        # above. Not counted: a model that is not in the catalog (no role here may call one).
+        spend_metrics, spend_expression = bedrock_spend_metrics(catalog)
+        self.bedrock_spend_alarm = aws.cloudwatch.MetricAlarm(
+            f"{name}-bedrock-spend-day-alarm",
+            name=f"{name}-bedrock-spend-day",
+            alarm_description=(
+                f"Bedrock calls to the catalog's models cost more than "
+                f"{bedrock_daily_spend_alarm} US dollars in 24 hours (the whole account, at "
+                "the catalog's prices)."
+            ),
+            alarm_actions=[self._alarm_topic_arn],
+            metric_queries=[
+                *[
+                    aws.cloudwatch.MetricAlarmMetricQueryArgs(
+                        id=query_id,
+                        metric=aws.cloudwatch.MetricAlarmMetricQueryMetricArgs(
+                            namespace=BEDROCK_NAMESPACE,
+                            metric_name=metric_name,
+                            dimensions={BEDROCK_MODEL_DIMENSION: profile_id},
+                            period=DAY_SECONDS,
+                            stat="Sum",
+                        ),
+                        return_data=False,
+                    )
+                    for query_id, metric_name, profile_id in spend_metrics
+                ],
+                aws.cloudwatch.MetricAlarmMetricQueryArgs(
+                    id="spend",
+                    expression=spend_expression,
+                    label="Bedrock spend in 24 hours (US dollars)",
+                    return_data=True,
+                ),
+            ],
+            evaluation_periods=1,
+            threshold=float(bedrock_daily_spend_alarm),
+            comparison_operator="GreaterThanThreshold",
+            treat_missing_data="notBreaching",
+            opts=pulumi.ResourceOptions(parent=self),
+        )
+        self.alarms.append(self.bedrock_spend_alarm)
 
         self.register_outputs(
             {

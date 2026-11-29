@@ -413,8 +413,12 @@ def get_document(document_id: uuid.UUID, caller: TenantMember) -> DocumentDetail
     )
     parts = caller.conn.execute(
         text(
-            "SELECT start_page, end_page, form_type, method, confidence "
-            "FROM assay.document_parts WHERE document_id = :id ORDER BY start_page, end_page"
+            # The parts of the document's current content (migration 0014).
+            "SELECT p.start_page, p.end_page, p.form_type, p.method, p.confidence "
+            "FROM assay.document_parts p JOIN assay.documents d "
+            "ON d.tenant_id = p.tenant_id AND d.id = p.document_id "
+            "WHERE p.document_id = :id AND p.attempt = d.content_attempt "
+            "ORDER BY p.start_page, p.end_page"
         ),
         {"id": document_id},
     ).all()

@@ -49,7 +49,9 @@ USAGE = (
     "cost, request_id) VALUES (%s, 'ingest', 'textract', 'DetectDocumentText', '1.0', %s, %s, "
     "%s, 0, 0, 1, 'page', 0.0015, 0.0015, 'req-1')"
 )
-# Every column of `documents` the worker may update: six since migration 0010, two since 0012.
+# Every column of `documents` the worker may update: six since migration 0010, two since 0012,
+# and the fields object's version since 0014 (P10), under the same trigger as the other two
+# pointer columns (tests/unit/test_db_worker_stage3.py).
 WORKER_UPDATES = {
     "status",
     "error_code",
@@ -59,6 +61,7 @@ WORKER_UPDATES = {
     "completed_at",
     "content_attempt",
     "text_version_id",
+    "fields_version_id",
 }
 
 
@@ -179,28 +182,36 @@ def test_the_worker_can_read_change_or_remove_no_row_of_either_table(
                 conn.execute(statement)
 
 
-def test_the_worker_cannot_write_a_model_call_or_a_chat_call(
+def test_the_worker_cannot_write_a_chat_call_nor_a_call_for_a_model_of_its_choosing(
     db: TestDb, docs: tuple[uuid.UUID, ...]
 ) -> None:
-    """Its columns are a Textract call's. A row for a catalog model or a chat needs columns
-    it was not given."""
+    """A row for a chat, or with an ID of its choosing, needs columns it was not given.
+
+    Until migration 0014 `model_id` was one of those columns, and this test required
+    "permission denied" for it. P7 (approved 2026-11-28) gives the worker the column, for
+    stage 3's model calls, and row security now does the refusing: the same statement, naming
+    a model of the worker's choosing, is still refused. What it may write instead, and only
+    that, is in tests/unit/test_db_worker_stage3.py."""
     a1, _a2, _b1 = docs
     s = db.seed
+    statement = (
+        "INSERT INTO assay.ai_usage (tenant_id, job, document_id, input_tokens, "
+        "output_tokens, cost, {column}) VALUES (%s, 'ingest', %s, 1, 1, 0, %s)"
+    )
     with worker(db) as conn:
         bound(db, conn, a1, s.tenant_a)
-        for column in ("model_id", "chat_audit_id", "id"):
+        for column in ("chat_audit_id", "id"):
             with pytest.raises(errors.InsufficientPrivilege, match="permission denied"):
-                conn.execute(
-                    f"INSERT INTO assay.ai_usage (tenant_id, job, document_id, input_tokens, "  # nosec B608
-                    f"output_tokens, cost, {column}) VALUES (%s, 'ingest', %s, 1, 1, 0, %s)",
-                    (s.tenant_a, a1, uuid.uuid4()),
-                )
+                conn.execute(statement.format(column=column), (s.tenant_a, a1, uuid.uuid4()))
+        with pytest.raises(errors.InsufficientPrivilege, match=ROW_SECURITY):
+            conn.execute(statement.format(column="model_id"), (s.tenant_a, a1, uuid.uuid4()))
         with pytest.raises(errors.InsufficientPrivilege, match="permission denied"):
             conn.execute(
                 "INSERT INTO assay.pages (tenant_id, document_id, attempt, page_no, text_source, "
                 "search_tsv) VALUES (%s, %s, 1, 1, 'native', to_tsvector('secret'))",
                 (s.tenant_a, a1),
             )
+    assert count(db, "ai_usage", a1) == 0
 
 
 # --- The content pointer -------------------------------------------------------------------------
@@ -298,7 +309,7 @@ def test_the_worker_can_update_no_other_column_of_documents(
     db: TestDb, docs: tuple[uuid.UUID, ...]
 ) -> None:
     """Every column of the table, from the catalog, so a new column is covered when it is
-    added: each is either one of the eight or refused."""
+    added: each is either one of the nine (eight until migration 0014) or refused."""
     a1, _a2, _b1 = docs
     s = db.seed
     with psycopg.connect(db.url) as conn:

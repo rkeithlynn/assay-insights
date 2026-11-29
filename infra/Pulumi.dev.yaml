@@ -95,6 +95,11 @@ config:
   # The models every new tenant starts with (section 7b). Must be aiModels profile IDs.
   assay-platform:defaultIngestModel: us.anthropic.claude-haiku-4-5-20251001-v1:0
   assay-platform:defaultQueryModel: us.anthropic.claude-sonnet-4-6
+  # The Bedrock spend guard (owner, 2026-11-28): an alarm, sent to the alarms topic, when the
+  # account's calls to the models above cost more than this many US dollars in 24 hours, at
+  # the prices above (every caller, the isolation probe included). An alert only: it stops
+  # nothing. Required: a stack without it fails `pulumi preview`.
+  assay-platform:bedrockDailySpendAlarm: "20"
   # scripts/seed.py (section 5). Display names default to the email address.
   assay-platform:seed:
     platform:

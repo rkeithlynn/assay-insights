@@ -22,9 +22,18 @@ import pytest
 from assay_infra import alerts, pipeline
 from assay_infra.api import api_task_role
 from assay_infra.auth_events import sqs_endpoint_policy
+from assay_infra.config import CatalogModel
 from assay_infra.database import Database
 from assay_infra.network import Network, states_endpoint_policy
-from tests.unit.conftest import ACCOUNT_ID, REGION, after_settled, registered
+from tests.unit.conftest import (
+    ACCOUNT_ID,
+    BEDROCK_ENDPOINT,
+    REGION,
+    after_settled,
+    profile_arn,
+    profile_models,
+    registered,
+)
 from tests.unit.test_infra_data import DB, NET
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -43,6 +52,27 @@ def _one(type_token: str, name: str) -> dict[str, Any]:
 
 TEXTRACT_ENDPOINT = "vpce-0textract0000000"
 TEST_PRICE = "0.0100"
+# Stage 3a. Stand-ins: profiles that exist in no catalog but these tests', with made-up
+# prices. Two ingest models and one that is for questions only.
+SMALL, LARGE, ANSWERS = (
+    "us.example.ingest-small-v1:0",
+    "us.example.ingest-large-v1",
+    "us.example.answers-v1",
+)
+CATALOG = (
+    CatalogModel(profile_id=SMALL, jobs=("ingest", "query"), price_in="1.10", price_out="5.50"),
+    CatalogModel(profile_id=LARGE, jobs=("ingest",), price_in="3.30", price_out="16.50"),
+    CatalogModel(profile_id=ANSWERS, jobs=("query",), price_in="5.50", price_out="27.50"),
+)
+INGEST_PROFILES = [
+    pipeline.bedrock_profile(
+        profile_id=profile,
+        region=REGION,
+        arn=profile_arn(profile),
+        model_arns=profile_models(profile),
+    )
+    for profile in (SMALL, LARGE)
+]
 
 
 def _stack(
@@ -73,6 +103,10 @@ def _stack(
         textract_price_per_page=TEST_PRICE,
         textract_daily_pages_alarm=2000,
         textract_endpoint_id=TEXTRACT_ENDPOINT,
+        bedrock_endpoint_id=BEDROCK_ENDPOINT,
+        bedrock_profiles=INGEST_PROFILES,
+        catalog=CATALOG,
+        bedrock_daily_spend_alarm="20",
         sleeping=sleeping,
     )
 
@@ -596,14 +630,26 @@ def test_the_state_machine_may_pass_only_the_workers_two_roles() -> Any:
 @pulumi.runtime.test
 def test_the_worker_role_signs_in_as_app_worker_and_has_exactly_one_textract_action() -> Any:
     """Stage 2 (owner, 2026-11-27, permission 1): `textract:DetectDocumentText`, only through
-    the VPC's Textract endpoint. Nothing else of its own: no storage, no key, no queue, no
-    other AI service, not even logs (the task's execution role writes them)."""
+    the VPC's Textract endpoint. Nothing else of its own: no storage, no key, no queue, not
+    even logs (the task's execution role writes them).
+
+    Stage 3a (owner, 2026-11-28, P1 to P3) adds exactly one more action,
+    `bedrock:InvokeModel`, in the statements `test_the_worker_calls_only_the_catalogs_ingest_
+    models_through_the_endpoint` holds word for word. Until then this test required the two
+    actions and the two statements alone, and no `bedrock:` action at all."""
     p = _stack("pl13")
 
     def check(_: list[Any]) -> None:
         policy = _policy(ROLE_POLICY, "pl13-pipeline-worker-task-policy")
-        assert _actions(policy) == {"rds-db:connect", "textract:DetectDocumentText"}
-        statement, textract = policy["Statement"]
+        assert _actions(policy) == {
+            "rds-db:connect",
+            "textract:DetectDocumentText",
+            "bedrock:InvokeModel",
+        }
+        statement, textract, *bedrock = policy["Statement"]
+        assert bedrock == pipeline.bedrock_statements(
+            "CallIngestModels", INGEST_PROFILES, BEDROCK_ENDPOINT
+        )
         assert statement["Resource"].endswith("/app_worker")
         assert not statement["Resource"].endswith("/app_tenant")
         # Exactly that statement: the one operation, and only through the endpoint.
@@ -616,7 +662,7 @@ def test_the_worker_role_signs_in_as_app_worker_and_has_exactly_one_textract_act
         }
         # Every other service is still out, as it is for every Lambda role.
         for forbidden in FORBIDDEN_SERVICES:
-            if forbidden != "textract:":
+            if forbidden not in ("textract:", "bedrock:"):
                 assert not any(a.startswith(forbidden) for a in _actions(policy)), forbidden
         role = _one("aws:iam/role:Role", "pl13-pipeline-worker-task-role")
         trust = json.loads(role["assumeRolePolicy"])
@@ -703,6 +749,7 @@ def test_every_alarm_notifies_the_alarm_topic() -> Any:
             assert {f"pl7-pipeline-{function}-errors", f"pl7-pipeline-{function}-failed"} <= names
         assert "pl7-pipeline-worker-errors" in names
         assert "pl7-pipeline-textract-pages-day" in names
+        assert "pl7-pipeline-bedrock-spend-day" in names
         for _name, inputs in alarms:
             assert inputs["alarmActions"] == [TOPIC], inputs["name"]
 
@@ -840,6 +887,347 @@ def test_the_worker_task_gets_the_text_steps_settings_from_stack_config_only() -
         "textractDailyPagesAlarm",
     ):
         assert f"assay-platform:{key}:" in stack, key
+
+
+# --- Bedrock (stage 3a; owner, 2026-11-28: P1 to P5 and the spend alarm) ------------------------
+
+VIA_ENDPOINT = {"aws:SourceVpce": BEDROCK_ENDPOINT}
+
+
+def test_the_worker_calls_only_the_catalogs_ingest_models_through_the_endpoint() -> None:
+    """The statements, word for word. One for the profiles in this Region; one a profile for
+    its models in the Regions the profile lists, which holds only for a call made through
+    that profile; every one only through the VPC's endpoint."""
+    statements = pipeline.bedrock_statements("CallIngestModels", INGEST_PROFILES, BEDROCK_ENDPOINT)
+    assert statements == [
+        {
+            "Sid": "CallIngestModelsThroughProfiles",
+            "Effect": "Allow",
+            "Action": "bedrock:InvokeModel",
+            "Resource": [profile_arn(LARGE), profile_arn(SMALL)],
+            "Condition": {"StringEquals": VIA_ENDPOINT},
+        },
+        {
+            "Sid": "CallIngestModelsInRegionsOfProfile1",
+            "Effect": "Allow",
+            "Action": "bedrock:InvokeModel",
+            "Resource": sorted(profile_models(LARGE)),
+            "Condition": {
+                "StringEquals": {
+                    **VIA_ENDPOINT,
+                    "bedrock:InferenceProfileArn": profile_arn(LARGE),
+                }
+            },
+        },
+        {
+            "Sid": "CallIngestModelsInRegionsOfProfile2",
+            "Effect": "Allow",
+            "Action": "bedrock:InvokeModel",
+            "Resource": sorted(profile_models(SMALL)),
+            "Condition": {
+                "StringEquals": {
+                    **VIA_ENDPOINT,
+                    "bedrock:InferenceProfileArn": profile_arn(SMALL),
+                }
+            },
+        },
+    ]
+    text = json.dumps(statements)
+    # Not the streaming call, not another action, no wildcard, no `global.` profile, and
+    # nothing of the model that is in the catalog for questions only.
+    for other in (
+        "InvokeModelWithResponseStream",
+        "bedrock:*",
+        "Converse",
+        "InvokeAgent",
+        "Guardrail",
+        "global.",
+        "*",
+        ANSWERS,
+        ANSWERS.removeprefix("us."),
+    ):
+        assert other not in text, other
+    # A model is never allowed by itself: each model statement names the one profile a call
+    # must have come through, and a model of one profile is in no other's statement.
+    for statement in statements[1:]:
+        condition = statement["Condition"]
+        assert isinstance(condition, dict)
+        assert set(condition["StringEquals"]) == {"aws:SourceVpce", "bedrock:InferenceProfileArn"}
+    assert not set(profile_models(LARGE)) & set(profile_models(SMALL))
+    # Three Regions a profile, as Bedrock lists them: the count is the listing's, not code's.
+    resources = [s["Resource"] for s in statements[1:]]
+    assert [len(r) for r in resources if isinstance(r, list)] == [3, 3]
+
+
+def test_the_ingest_profiles_are_the_catalogs_ingest_models() -> None:
+    from assay_infra.config import ModelsConfig
+
+    models = ModelsConfig(
+        default_ingest_model=SMALL,
+        default_query_model=ANSWERS,
+        catalog_profiles=(SMALL, LARGE, ANSWERS),
+        catalog=CATALOG,
+        bedrock_daily_spend_alarm="20",
+    )
+    assert models.ingest_profiles == (SMALL, LARGE)
+
+
+def test_a_profiles_listing_is_checked_before_it_reaches_a_policy() -> None:
+    def listed(**changes: Any) -> pipeline.BedrockProfile:
+        values: dict[str, Any] = {
+            "profile_id": SMALL,
+            "region": REGION,
+            "arn": profile_arn(SMALL),
+            "model_arns": profile_models(SMALL),
+            **changes,
+        }
+        return pipeline.bedrock_profile(**values)
+
+    profile = listed()
+    assert profile.arn == profile_arn(SMALL)
+    assert profile.model_arns == tuple(sorted(profile_models(SMALL)))
+    # Listed twice is listed once.
+    twice = listed(model_arns=profile_models(SMALL) * 2)
+    assert twice == profile
+    model = profile_models(SMALL)[0]
+    changes: tuple[dict[str, Any], ...] = (
+        # Another profile's listing, or this profile somewhere else.
+        {"arn": profile_arn(LARGE)},
+        {"arn": profile_arn(SMALL).replace(REGION, "us-west-2")},
+        {"arn": profile_arn(SMALL).replace("inference-profile/us.", "inference-profile/global.")},
+        {"arn": profile_arn(SMALL).replace("inference-profile", "application-inference-profile")},
+        {"arn": "*"},
+        # No model, a wildcard, a model in an account, something that is not a model.
+        {"model_arns": []},
+        {"model_arns": [model, "*"]},
+        {"model_arns": ["arn:aws:bedrock:*::foundation-model/*"]},
+        {"model_arns": [model.replace("::", f":{ACCOUNT_ID}:")]},
+        {"model_arns": [model.replace("foundation-model", "custom-model")]},
+        {"model_arns": [profile_arn(SMALL)]},
+    )
+    for change in changes:
+        with pytest.raises(pipeline.BedrockProfileError):
+            listed(**change)
+    # No ingest profile at all is refused, not written as a statement with no resource.
+    with pytest.raises(pipeline.BedrockProfileError):
+        pipeline.bedrock_statements("X", [], BEDROCK_ENDPOINT)
+    with pytest.raises(pipeline.BedrockProfileError):
+        pipeline.bedrock_endpoint_policy(worker_role="arn", profiles=[])
+
+
+def test_the_bedrock_endpoint_admits_one_role_one_action_and_the_ingest_models() -> None:
+    worker = f"arn:aws:iam::{ACCOUNT_ID}:role/x-pipeline-worker-task-role"
+    policy = json.loads(
+        pipeline.bedrock_endpoint_policy(worker_role=worker, profiles=INGEST_PROFILES)
+    )
+    assert policy["Statement"] == [
+        {
+            "Sid": "WorkerTaskCallsIngestModels",
+            "Effect": "Allow",
+            "Principal": "*",
+            "Action": "bedrock:InvokeModel",
+            "Resource": sorted(
+                [
+                    profile_arn(SMALL),
+                    profile_arn(LARGE),
+                    *profile_models(SMALL),
+                    *profile_models(LARGE),
+                ]
+            ),
+            "Condition": {"ArnEquals": {"aws:PrincipalArn": worker}},
+        }
+    ]
+    text = json.dumps(policy)
+    for other in ("InvokeModelWithResponseStream", "bedrock:*", '"*"]', "global.", ANSWERS):
+        assert other not in text, other
+    assert text.count('"Resource"') == 1 and '"Resource": "*"' not in text
+
+
+def test_the_program_reads_the_profiles_from_bedrock_and_gives_the_endpoint_that_policy() -> None:
+    program = (REPO_ROOT / "infra" / "__main__.py").read_text(encoding="utf-8")
+    start = program.index('f"{prefix}-bedrock-endpoint-policy"')
+    block = program[start : program.index("\n)\n", start)]
+    assert "vpc_endpoint_id=bedrock_endpoint_id" in block
+    assert "bedrock_endpoint_policy(**a)" in block
+    assert "worker_role=pipeline_role.worker.arn" in block and "isolation" not in block
+    assert 'bedrock_endpoint_id = network.interface_endpoints["bedrock-runtime"].id' in program
+    # The worker's permission, the isolation probe's and the endpoint's policy are built from
+    # one listing, of the profile IDs in stack config.
+    assert program.count("aws.bedrock.get_inference_profile_output(") == 1
+    assert "for profile_id in config.models.ingest_profiles" in program
+    assert program.count("bedrock_profiles=ingest_profiles") == 2
+    assert program.count("bedrock_endpoint_id=bedrock_endpoint_id") == 2
+    # The profile the isolation test tries is the stack's, too.
+    assert "bedrock_probe_profile=config.models.default_ingest_model" in program
+
+
+def test_no_model_and_no_region_list_is_written_in_the_infrastructure_code() -> None:
+    """Model IDs and inference profiles come from stack config; the Regions a profile routes
+    to come from Bedrock's listing of it."""
+    vendors = ("anthropic", "claude", "haiku", "sonnet", "opus", "amazon.nova", "amazon.titan")
+    for path in sorted((REPO_ROOT / "infra").rglob("*.py")):
+        if ".venv" in path.parts or "__pycache__" in path.parts:
+            continue
+        # (Comments name this repository's CLAUDE.md, which is a file and not a model.)
+        source = path.read_text(encoding="utf-8").lower().replace("claude.md", "")
+        for vendor in vendors:
+            assert vendor not in source, (path.name, vendor)
+        for region in ("us-east-2", "us-west-2"):
+            assert region not in source, (path.name, region)
+    module = (REPO_ROOT / "infra" / "assay_infra" / "pipeline.py").read_text(encoding="utf-8")
+    assert module.count('"bedrock:InvokeModel"') == 1
+
+
+def test_no_lambda_in_the_pipeline_gets_a_bedrock_permission() -> None:
+    for function in pipeline.FUNCTIONS:
+        policy = pipeline.function_role_policy(
+            function,
+            log_group="arn:logs",
+            db_user="arn:db/app_tenant",
+            ingest_queue="arn:queue",
+            scan_dlq="arn:dlq",
+            state_machine="arn:sfn",
+            security_topic=NOTICES,
+            notices_key=NOTICES_KEY,
+            region=REGION,
+        )
+        assert "bedrock" not in policy, function
+    source = (REPO_ROOT / "infra" / "assay_infra" / "pipeline.py").read_text(encoding="utf-8")
+    # Its definition, the worker's policy, and nothing else in this module.
+    assert source.count("bedrock_statements(") == 2
+
+
+@pulumi.runtime.test
+def test_the_spend_guard_prices_the_catalogs_tokens_in_a_day_across_the_account() -> Any:
+    """Owner, 2026-11-28: an alarm at `bedrockDailySpendAlarm` US dollars in 24 hours, for
+    every caller in the account, at the catalog's prices. An alert only."""
+    p = _stack("pl16")
+
+    def check(_: list[Any]) -> None:
+        alarm = _one(
+            "aws:cloudwatch/metricAlarm:MetricAlarm", "pl16-pipeline-bedrock-spend-day-alarm"
+        )
+        assert alarm["name"] == "pl16-pipeline-bedrock-spend-day"
+        queries = alarm["metricQueries"]
+        metrics = [q for q in queries if q.get("metric")]
+        # Tokens in and tokens out of every model in the catalog, the questions-only one
+        # too: by profile ID, with no tenant, role or function in the dimensions.
+        assert [
+            (q["id"], q["metric"]["metricName"], q["metric"]["dimensions"]) for q in metrics
+        ] == [
+            (f"tokens_{way}_{number}", f"{name}TokenCount", {"ModelId": model.profile_id})
+            for number, model in enumerate(CATALOG)
+            for way, name in (("in", "Input"), ("out", "Output"))
+        ]
+        for query in metrics:
+            assert query["metric"]["namespace"] == "AWS/Bedrock"
+            assert (query["metric"]["stat"], query["metric"]["period"]) == ("Sum", 86400)
+            assert query["returnData"] is False
+        [spend] = [q for q in queries if q.get("expression")]
+        assert spend["returnData"] is True
+        # Dollars: each count times its price for a million tokens. A model nobody called
+        # has no data point, and counts as nothing.
+        assert spend["expression"] == (
+            "(FILL(tokens_in_0, 0) * 1.10 + FILL(tokens_out_0, 0) * 5.50"
+            " + FILL(tokens_in_1, 0) * 3.30 + FILL(tokens_out_1, 0) * 16.50"
+            " + FILL(tokens_in_2, 0) * 5.50 + FILL(tokens_out_2, 0) * 27.50) / 1000000"
+        )
+        assert alarm["threshold"] == 20
+        assert alarm["comparisonOperator"] == "GreaterThanThreshold"
+        assert alarm["evaluationPeriods"] == 1
+        assert alarm["treatMissingData"] == "notBreaching"
+        assert alarm["alarmActions"] == [TOPIC]
+        # An alert only: it has no other action.
+        assert not alarm.get("okActions") and not alarm.get("insufficientDataActions")
+
+    return _ready(p).apply(check)
+
+
+def test_the_spend_expression_gives_dollars() -> None:
+    """A million tokens in and a million out of one model cost its two prices."""
+    metrics, expression = pipeline.bedrock_spend_metrics(CATALOG[:1])
+    assert metrics == [
+        ("tokens_in_0", "InputTokenCount", SMALL),
+        ("tokens_out_0", "OutputTokenCount", SMALL),
+    ]
+    for name, _metric, _profile in metrics:
+        expression = expression.replace(f"FILL({name}, 0)", "1000000")
+    assert expression == "(1000000 * 1.10 + 1000000 * 5.50) / 1000000"
+
+
+def test_the_catalog_and_the_spend_alarm_come_from_stack_config_only() -> None:
+    from assay_infra.config import SPEND_ALARM_MAX_MODELS, build_models
+
+    def entry(profile: str, **changes: object) -> dict[str, object]:
+        return {
+            "name": "A model",
+            "profileId": profile,
+            "jobs": ["ingest", "query"],
+            "priceIn": "1.10",
+            "priceOut": "5.50",
+            **changes,
+        }
+
+    catalog = [entry(SMALL), entry(ANSWERS, jobs=["query"])]
+    models = build_models(catalog, SMALL, ANSWERS, "20")
+    assert models.bedrock_daily_spend_alarm == "20"
+    assert models.ingest_profiles == (SMALL,)
+    assert [(m.profile_id, m.jobs, m.price_in, m.price_out) for m in models.catalog] == [
+        (SMALL, ("ingest", "query"), "1.10", "5.50"),
+        (ANSWERS, ("query",), "1.10", "5.50"),
+    ]
+    for arguments, message in (
+        (([entry(SMALL, jobs=[])], SMALL, SMALL, "20"), "jobs"),
+        (([entry(SMALL, jobs=["ingest", "embed"])], SMALL, SMALL, "20"), "jobs"),
+        (([entry(SMALL, jobs="ingest")], SMALL, SMALL, "20"), "jobs"),
+        (([entry(SMALL, jobs=["ingest", "ingest"])], SMALL, SMALL, "20"), "jobs"),
+        (([entry(SMALL, priceIn="cheap")], SMALL, SMALL, "20"), "priceIn"),
+        (([entry(SMALL, priceOut="-1")], SMALL, SMALL, "20"), "priceOut"),
+        (([entry(SMALL, priceOut="NaN")], SMALL, SMALL, "20"), "priceOut"),
+        # The default ingest model must be an ingest model.
+        ((catalog, ANSWERS, ANSWERS, "20"), "defaultIngestModel"),
+        # The alarm: a number of dollars, in range, with every price set.
+        ((catalog, SMALL, ANSWERS, ""), "bedrockDailySpendAlarm must be a number"),
+        ((catalog, SMALL, ANSWERS, "twenty"), "bedrockDailySpendAlarm must be a number"),
+        ((catalog, SMALL, ANSWERS, "0"), "bedrockDailySpendAlarm must be between"),
+        ((catalog, SMALL, ANSWERS, "-5"), "bedrockDailySpendAlarm must be between"),
+        ((catalog, SMALL, ANSWERS, "NaN"), "bedrockDailySpendAlarm must be between"),
+        ((catalog, SMALL, ANSWERS, "1000000"), "bedrockDailySpendAlarm must be between"),
+        (([entry(SMALL, priceIn="")], SMALL, SMALL, "20"), "needs the priceIn and priceOut"),
+        (([entry(SMALL, priceOut=None)], SMALL, SMALL, "20"), "needs the priceIn and priceOut"),
+        (
+            (
+                [entry(f"us.example.model-{n}") for n in range(SPEND_ALARM_MAX_MODELS + 1)],
+                "us.example.model-0",
+                "us.example.model-0",
+                "20",
+            ),
+            "at most 5 models",
+        ),
+    ):
+        with pytest.raises(ValueError, match=message):
+            build_models(*arguments)
+    # Blank prices are still accepted where no alarm is asked for (scripts/seed.py refuses
+    # to load such a catalog).
+    assert build_models([entry(SMALL, priceIn="")], SMALL, SMALL).catalog[0].price_in == ""
+
+    config = (REPO_ROOT / "infra" / "assay_infra" / "config.py").read_text(encoding="utf-8")
+    assert 'conf.require("bedrockDailySpendAlarm")' in config
+    stack = (REPO_ROOT / "infra" / "Pulumi.dev.yaml").read_text(encoding="utf-8")
+    assert 'assay-platform:bedrockDailySpendAlarm: "20"' in stack
+    for path in (REPO_ROOT / "infra").rglob("*.py"):
+        if "__pycache__" not in path.parts:
+            assert "bedrock_daily_spend_alarm=20" not in path.read_text(encoding="utf-8")
+
+
+def test_the_database_logs_errors_without_their_detail() -> None:
+    """Owner, 2026-11-29: `log_error_verbosity` is `terse`, so the cluster's log, which is
+    exported to CloudWatch, keeps no DETAIL or CONTEXT line of an error."""
+    source = (REPO_ROOT / "infra" / "assay_infra" / "database.py").read_text(encoding="utf-8")
+    from assay_infra import database
+
+    assert (database.LOG_ERROR_VERBOSITY, database.TERSE) == ("log_error_verbosity", "terse")
+    assert 'name=LOG_ERROR_VERBOSITY, value=TERSE, apply_method="immediate"' in source
 
 
 @pulumi.runtime.test

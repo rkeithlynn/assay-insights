@@ -25,7 +25,9 @@ pulumi config set isolationTenantIds "<tenant id>,<tenant id>" --cwd infra --sta
 
 The script exits 1 unless every test passed. A skipped test counts as a failure.
 
-The script runs three things and waits for each:
+The script runs these and waits for each (and then two more parts on your own machine: the
+Cognito app client checks, and a search of the stack's logs for the model prompt's marker,
+below):
 
 1. The isolation test Lambda, which runs the tests in this directory.
 2. The provisioning task with its `probe` command (`tss/assay_tss/provision/probe.py`).
@@ -60,11 +62,27 @@ The script runs three things and waits for each:
    - Textract `DetectDocumentText` reads the synthetic page the sandbox drew, with the task's
      own role through the VPC's endpoint; `AnalyzeDocument` and
      `StartDocumentTextDetection` are refused; Textract pointed at a tenant's bucket is
-     refused; the document's storage credentials are refused Textract.
+     refused; the document's storage credentials are refused Textract;
+   - for steps 6 to 8 (stage 3a; **no tenant content goes to a model: the prompt is fixed
+     words**): a bound session learns its tenant's selected ingest model from
+     `pipeline.worker_model()` and an unbound one learns nothing; it can read neither the
+     catalog nor which models a tenant may use; it writes a part, a field, a signer, a
+     signing event and a signature check for its own attempt and for nothing else (row
+     security), reads none of the five tables, and cannot write a companion signer; a model
+     call's usage row is refused for a model that is not its tenant's, for another attempt
+     and without a step; the fields object's version is set with the content pointer for
+     its bound attempt only;
+   - Bedrock Converse answers a fixed prompt with the task's own role through the VPC's
+     endpoint, on the tenant's inference profile, in the request shape the steps will use
+     (one strict tool, tool choice `auto`), and the reply is one call of that tool; the
+     streaming call, the `global.` form of the profile and the model's bare ID are refused;
+     the document's storage credentials are refused Bedrock.
 
    The isolation Lambda also checks (`test_textract.py`) that the Textract endpoint refuses
    its own role, which holds the worker's Textract permission word for word: the endpoint's
-   policy is the only thing left to refuse it.
+   policy is the only thing left to refuse it. Since stage 3a it checks the same of the
+   Bedrock endpoint (`test_bedrock.py`), with a fixed sentence and the stack's default
+   ingest profile (from the function's environment: no model is named in a test).
 
    The isolation Lambda prepares its fixture first (`worker_fixture.py`): three documents
    with fixed IDs in the two test tenants, one small object at each one's `originals/` key
@@ -72,12 +90,32 @@ The script runs three things and waits for each:
    state. The probe's own document also has a companion upload: a clean `batch_files` row
    and one small object at its inbox key (written once). GuardDuty scans that object the
    first time; its row is committed before it is written and already has a result, so the
-   scan function ignores the scan result at INFO and no alarm fires. The probe leaves a `pages` row, an `ai_usage` row (for its one Textract call, at the
-   stack's price of a page: **every isolation run costs one Textract page**, and the row
-   says so) and the content pointer on its own fixture document. It ends one grant when
-   the probe says it is watching, and clears the grants afterwards. The fixture documents
-   are `discarded` between runs, so they show in no history view by default, and each has a
-   `start` event, so the pipeline never queues or processes them.
+   scan function ignores the scan result at INFO and no alarm fires. The probe leaves a
+   `pages` row, an `ai_usage` row for each AI call it made, one row in each of the five
+   tables of steps 6 to 8 (the signature check is one an attempt: a later run adds none),
+   and the content pointer with the fields version, all on its own fixture document. It
+   ends one grant when the probe says it is watching, and clears the grants afterwards. The
+   fixture documents are `discarded` between runs, so they show in no history view by
+   default, and each has a `start` event, so the pipeline never queues or processes them.
+
+   **Every isolation run costs one Textract page and one small model call** (a second if
+   the model's first reply was not one tool call: the probe asks once more, as a step
+   will). Each call's `ai_usage` row says what it cost: the stack's price of a page, and
+   the tokens Bedrock counted at the catalog's prices for the tenant's model.
+
+   **The fixture tenant must have a usable ingest model.** "Isolation Test A" needs a
+   selected ingest model that is available to it and active in the catalog (new tenants get
+   the stack's default; the master portal's Models panel shows it). Without one the probe's
+   "gets its tenant's ingest model" check fails and no model is called.
+
+4. Here, with your credentials: the portal app clients against Cognito
+   (`cognito_clients.py`).
+5. Here, with your credentials: **the model prompt's marker is in no log.** The script makes
+   a marker for each run (32 hexadecimal characters) and hands it to the worker probe, which
+   puts it in its fixed prompt and asks the model to send it back. After the run the script
+   searches every log group of the stack for the marker, from the moment the run began. It
+   must be in none: no prompt or reply content is logged anywhere. The isolation Lambda is
+   never given the marker, and the probe never logs it.
 
 ## What they show
 
@@ -89,6 +127,8 @@ Every cross-tenant test runs in both directions (A against B, and B against A).
 | `test_storage.py` (runner probes) | The runner's own role, whose IAM policy *allows* it, still cannot assume the tenant role (trust policy), read, write or tag a tenant bucket (bucket policy), use or tag a tenant key (key policy), read tenant vectors, or invoke the Cognito admin Lambda. |
 | `test_tss_api.py` | The TSS refuses an unsigned request, an unknown tenant, another service's name in the source identity, and any route but `resolve`. |
 | `test_rows.py` | As `app_tenant` with one tenant set, the other tenant's rows cannot be read or inserted, `tenant_storage` cannot be read at all, and with no tenant set nothing is visible. |
+| `test_textract.py` | The VPC's Textract endpoint refuses the runner's role, whose own IAM policy allows the worker task's Textract call word for word (stage 2). |
+| `test_bedrock.py` | The VPC's Bedrock endpoint refuses the runner's role, whose own IAM policy holds the worker task's Bedrock statements (stage 3a). What it would send is one fixed sentence. |
 | The provisioning role's probe | The provisioning role cannot read an object that exists, write an object, list object versions, read, query or write vectors, or use the tenant's key directly. It can list keys, which hold IDs only. It may use the key only through S3 Vectors, to create the vector bucket and index (an accepted exception; BUILD_SPEC.md section 6). Three settings calls it is allowed must succeed. |
 
 The tests write only fixture objects, in a test tenant's own bucket, once, with that

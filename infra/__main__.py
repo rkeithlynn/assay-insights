@@ -31,7 +31,10 @@ from assay_infra.pipeline import (
     STEPS_SERVICE,
     SWEEPER_SERVICE,
     WORKER_SERVICE,
+    BedrockProfile,
     Pipeline,
+    bedrock_endpoint_policy,
+    bedrock_profile,
     pipeline_roles,
     textract_endpoint_policy,
 )
@@ -209,6 +212,28 @@ security_notices = SecurityNotices(
     sns_endpoint_id=network.interface_endpoints["sns"].id,
 )
 
+# The catalog's ingest profiles, as Bedrock lists them now: each profile's ARN and its model
+# in every Region the profile may route to (stage 3a). The worker task's Bedrock permission,
+# the isolation probe's and the endpoint's policy are built from this listing and the profile
+# IDs in stack config; no model ID and no Region list is in code.
+ingest_profiles: pulumi.Output[list[BedrockProfile]] = pulumi.Output.all(
+    *[
+        aws.bedrock.get_inference_profile_output(inference_profile_id=profile_id)
+        for profile_id in config.models.ingest_profiles
+    ]
+).apply(
+    lambda listed: [
+        bedrock_profile(
+            profile_id=profile_id,
+            region=config.region,
+            arn=found.inference_profile_arn,
+            model_arns=[model.model_arn for model in found.models],
+        )
+        for profile_id, found in zip(config.models.ingest_profiles, listed, strict=True)
+    ]
+)
+bedrock_endpoint_id = network.interface_endpoints["bedrock-runtime"].id
+
 # The ingestion pipeline (section 8; build step 6, first half).
 pipeline = Pipeline(
     pipeline_name,
@@ -230,6 +255,10 @@ pipeline = Pipeline(
     textract_price_per_page=config.text.textract_price_per_page,
     textract_daily_pages_alarm=config.text.textract_daily_pages_alarm,
     textract_endpoint_id=network.interface_endpoints["textract"].id,
+    bedrock_endpoint_id=bedrock_endpoint_id,
+    bedrock_profiles=ingest_profiles,
+    catalog=config.models.catalog,
+    bedrock_daily_spend_alarm=config.models.bedrock_daily_spend_alarm,
     worker_max_per_tenant=config.pipeline.worker_max_per_tenant,
     scan_reserved_concurrency=config.pipeline.scan_reserved_concurrency,
     aws_profile=aws_profile,
@@ -241,6 +270,16 @@ aws.ec2.VpcEndpointPolicy(
     f"{prefix}-textract-endpoint-policy",
     vpc_endpoint_id=network.interface_endpoints["textract"].id,
     policy=pipeline_role.worker.arn.apply(lambda arn: textract_endpoint_policy(worker_role=arn)),
+)
+# Through the Bedrock endpoint: the worker task's role, InvokeModel, the catalog's ingest
+# profiles and their models, nothing else (stage 3a). It had the default policy until now.
+# Never deleted or recreated: without a policy resource an endpoint allows everything.
+aws.ec2.VpcEndpointPolicy(
+    f"{prefix}-bedrock-endpoint-policy",
+    vpc_endpoint_id=bedrock_endpoint_id,
+    policy=pulumi.Output.all(worker_role=pipeline_role.worker.arn, profiles=ingest_profiles).apply(
+        lambda a: bedrock_endpoint_policy(**a)
+    ),
 )
 
 api = ApiService(
@@ -354,6 +393,9 @@ if config.tenancy.isolation_tests:
         invite_function_arn=provisioning.invite_function.arn,
         api_cognito_function_arn=cognito_admin_api.function.arn,
         textract_endpoint_id=network.interface_endpoints["textract"].id,
+        bedrock_endpoint_id=bedrock_endpoint_id,
+        bedrock_profiles=ingest_profiles,
+        bedrock_probe_profile=config.models.default_ingest_model,
         aws_profile=aws_profile,
     )
     pulumi.export("isolation_function_name", isolation.function.name)

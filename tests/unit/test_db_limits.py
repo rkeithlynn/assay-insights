@@ -287,13 +287,17 @@ def test_only_the_worker_may_ask_for_the_limit(db: TestDb, role: str) -> None:
 # --- The lookup owner's reach on `tenants` ------------------------------------------------------
 
 
-def test_the_lookup_owner_reads_three_columns_of_tenants_and_nothing_else_of_it(
+def test_the_lookup_owner_reads_four_columns_of_tenants_and_nothing_else_of_it(
     db: TestDb, reset: None
 ) -> None:
     """`pipeline_lookup` owns `worker_limits()`. Its read policy on `tenants` shows it every
     tenant's row (the function finds the grant's tenant among them), so what it may read of a
     row is what matters: `id`, `max_pages` and `max_pages_ceiling`, tried as the role itself.
-    Every other column is refused, by name and by `*`, and it can change nothing."""
+    Every other column is refused, by name and by `*`, and it can change nothing.
+
+    Three columns at migration 0013, which is what the owner asked to have confirmed on
+    2026-11-29. Migration 0014 adds the fourth, `extraction_model` (P9, approved 2026-11-28):
+    the tenant's selected ingest model, which `worker_model()` reads."""
     s = db.seed
     with psycopg.connect(db.url) as conn:
         columns = [
@@ -303,7 +307,7 @@ def test_the_lookup_owner_reads_three_columns_of_tenants_and_nothing_else_of_it(
                 "AND attnum > 0 AND NOT attisdropped ORDER BY attnum"
             ).fetchall()
         ]
-    allowed = {"id", "max_pages", "max_pages_ceiling"}
+    allowed = {"id", "max_pages", "max_pages_ceiling", "extraction_model"}
     assert allowed < set(columns) and len(columns) >= 10
 
     def as_lookup(statement: str) -> list[tuple[object, ...]]:

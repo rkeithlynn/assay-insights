@@ -34,6 +34,8 @@ FUNCTIONS = {
     "bound_attempt": "app_worker",
     # Migration 0013: the page limit of the grant's tenant.
     "worker_limits": "app_worker",
+    # Migration 0014: the selected ingest model of the grant's tenant.
+    "worker_model": "app_worker",
     "bind_worker": "app_worker",
     "worker_grant": "tss",
 }
@@ -96,8 +98,14 @@ def test_the_lookup_owner_reads_only_the_columns_the_lookups_need(db: TestDb) ->
             "ended_at",
         },
         # Migration 0013: the tenant's page limit and its ceiling, for `worker_limits()`
-        # (the owner approved the grant on 2026-11-28). No name, no status, no model.
-        "tenants": {"id", "max_pages", "max_pages_ceiling"},
+        # (the owner approved the grant on 2026-11-28). No name and no status.
+        # Migration 0014 (P9, approved 2026-11-28): `extraction_model`, the tenant's selected
+        # ingest model, for `worker_model()`. Not the answer model.
+        "tenants": {"id", "max_pages", "max_pages_ceiling", "extraction_model"},
+        # Migration 0014 (P9): what `worker_model()` reads of the catalog and of which models
+        # a tenant may use. No model name, no `enabled_by`.
+        "tenant_models": {"tenant_id", "model_id", "job"},
+        "ai_models": {"id", "profile_id", "price_in", "price_out", "jobs", "status"},
     }
     with psycopg.connect(db.url) as conn:
         rows = conn.execute(

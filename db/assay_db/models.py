@@ -94,6 +94,9 @@ PART_METHODS = ("rule", "model")
 LABEL_SOURCES = ("companion",)
 TEXT_SOURCES = ("native", "ocr")
 SIGNER_SOURCES = ("audit_trail", "companion")
+# Whether a PDF changed after it was signed (signature_check.result). Never "valid" or
+# "trusted": the check says nothing about who signed.
+SIGNATURE_RESULTS = ("none", "not_modified", "modified", "unchecked")
 # `security`: a file quarantined. `document`: "Process again", a companion file replaced,
 # "Mark as reviewed" (build step 6, second half).
 AUDIT_CATEGORIES = ("auth", "user", "tenant", "audit", "security", "document")
@@ -150,6 +153,21 @@ def child_of(parent: str, column: str) -> ForeignKeyConstraint:
     return ForeignKeyConstraint(
         ["tenant_id", column],
         [f"{SCHEMA}.{parent}.tenant_id", f"{SCHEMA}.{parent}.id"],
+    )
+
+
+def same_attempt(parent: str, column: str, name: str) -> ForeignKeyConstraint:
+    """`column` references a `parent` row of the same tenant, document and attempt. Named:
+    the convention's name would be longer than PostgreSQL keeps."""
+    return ForeignKeyConstraint(
+        ["tenant_id", "document_id", "attempt", column],
+        [
+            f"{SCHEMA}.{parent}.tenant_id",
+            f"{SCHEMA}.{parent}.document_id",
+            f"{SCHEMA}.{parent}.attempt",
+            f"{SCHEMA}.{parent}.id",
+        ],
+        name=name,
     )
 
 
@@ -364,6 +382,8 @@ class Document(Base):
     # The S3 version of `derived/text/{doc}.json` that `content_attempt` stands for. Readers
     # use this version, never the latest: every version is kept (migration 0012).
     text_version_id: Mapped[str | None]
+    # The same for `derived/fields/{doc}.json` (migration 0014).
+    fields_version_id: Mapped[str | None]
     # The upload (`batch_files.id`) the current companion data came from.
     companion_file_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
@@ -490,7 +510,10 @@ class DocumentPart(Base):
         one_of("method", PART_METHODS),
         CheckConstraint("start_page >= 1 AND end_page >= start_page", name="pages"),
         CheckConstraint("confidence BETWEEN 0 AND 1", name="confidence"),
+        CheckConstraint("attempt >= 1", name="attempt"),
         UniqueConstraint("tenant_id", "id"),
+        # What a field's foreign key points at: a part of its own document and attempt.
+        UniqueConstraint("tenant_id", "document_id", "attempt", "id"),
         child_of("documents", "document_id"),
         Index("ix_document_parts_tenant_id_document_id", "tenant_id", "document_id"),
     )
@@ -503,6 +526,8 @@ class DocumentPart(Base):
     form_type: Mapped[str]
     method: Mapped[str]
     confidence: Mapped[float | None]
+    # Which attempt found the part (documents.content_attempt points at the current one).
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
 
 
 class DocumentLabel(Base):
@@ -553,7 +578,18 @@ class Page(Base):
 class SignatureCheck(Base):
     __tablename__ = "signature_check"
     __table_args__ = (
+        CheckConstraint("attempt >= 1", name="attempt"),
+        one_of("result", SIGNATURE_RESULTS),
+        # `intact` says the same thing as `result`, for the two results that have an answer.
+        CheckConstraint(
+            "(result = 'not_modified' AND intact IS TRUE) OR "
+            "(result = 'modified' AND intact IS FALSE) OR "
+            "(result IN ('none', 'unchecked') AND intact IS NULL)",
+            name="result_shape",
+        ),
+        CheckConstraint("signatures >= 0", name="signatures"),
         child_of("documents", "document_id"),
+        UniqueConstraint("tenant_id", "document_id", "attempt"),
         Index("ix_signature_check_tenant_id_document_id", "tenant_id", "document_id"),
     )
 
@@ -563,6 +599,11 @@ class SignatureCheck(Base):
     intact: Mapped[bool | None]
     envelope_id: Mapped[str | None]
     checked_at: Mapped[tstz_now]
+    # One row per attempt (migration 0014). `result` is whether the PDF changed after it was
+    # signed, never who signed it: no signature, not modified, modified, or not checkable.
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
+    result: Mapped[str]
+    signatures: Mapped[int] = mapped_column(server_default=text("0"))
 
 
 class Signer(Base):
@@ -571,6 +612,9 @@ class Signer(Base):
         one_of("source", SIGNER_SOURCES),
         CheckConstraint("attempt >= 1", name="attempt"),
         UniqueConstraint("tenant_id", "id"),
+        # What a signing event's foreign key points at: a signer of its own document and
+        # attempt.
+        UniqueConstraint("tenant_id", "document_id", "attempt", "id"),
         child_of("documents", "document_id"),
         Index("ix_signers_tenant_id_document_id", "tenant_id", "document_id"),
     )
@@ -585,6 +629,7 @@ class Signer(Base):
     signed_at: Mapped[tstz | None]
     source: Mapped[str]
     # For source `companion`: the version of the companion data (documents.companion_attempt).
+    # For source `audit_trail`: the attempt that read it (documents.content_attempt).
     attempt: Mapped[int] = mapped_column(server_default=text("1"))
 
 
@@ -609,8 +654,10 @@ class CompanionLoanTerms(Base):
 class SigningEvent(Base):
     __tablename__ = "signing_events"
     __table_args__ = (
+        CheckConstraint("attempt >= 1", name="attempt"),
         child_of("documents", "document_id"),
         child_of("signers", "signer_id"),
+        same_attempt("signers", "signer_id", "fk_signing_events_signer_of_same_attempt"),
         Index("ix_signing_events_tenant_id_document_id", "tenant_id", "document_id"),
     )
 
@@ -622,14 +669,23 @@ class SigningEvent(Base):
     occurred_at: Mapped[tstz | None]
     ip_address: Mapped[str | None] = mapped_column(INET)
     auth_method: Mapped[str | None]
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
 
 
 class ExtractedField(Base):
     __tablename__ = "extracted_fields"
     __table_args__ = (
         CheckConstraint("confidence BETWEEN 0 AND 1", name="confidence"),
+        CheckConstraint("attempt >= 1", name="attempt"),
+        CheckConstraint(
+            "text_layer_match IS NULL OR text_layer_match IN ('same', 'absent')",
+            name="text_layer_match",
+        ),
         child_of("document_parts", "part_id"),
+        child_of("documents", "document_id"),
+        same_attempt("document_parts", "part_id", "fk_extracted_fields_part_of_same_attempt"),
         Index("ix_extracted_fields_tenant_id_part_id", "tenant_id", "part_id"),
+        Index("ix_extracted_fields_tenant_id_document_id", "tenant_id", "document_id"),
     )
 
     id: Mapped[uuid_pk]
@@ -641,6 +697,18 @@ class ExtractedField(Base):
     confidence: Mapped[float | None]
     schema_version: Mapped[str]
     model_version: Mapped[str | None]
+    # The field's document and the attempt that extracted it (migration 0014): its part is a
+    # part of the same document and attempt.
+    document_id: Mapped[uuid_col]
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
+    # Whether the value's quote was found on its page and confirms it. NULL: not checked.
+    grounded: Mapped[bool | None]
+    # For a value on a page read by OCR that kept its text layer: whether the quote is in
+    # that text layer too. Shown, and never a reason for review.
+    text_layer_match: Mapped[str | None]
+    # The row holds the value's last four characters only; the whole value is in the tenant's
+    # fields object.
+    masked: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 # --- AI questions ----------------------------------------------------------------------
@@ -706,6 +774,7 @@ class AiUsage(Base):
             "(attempt IS NULL OR attempt >= 1) AND (page_no IS NULL OR page_no >= 1)",
             name="usage_for",
         ),
+        CheckConstraint("step IS NULL OR step ~ '^[a-z_]{1,32}$'", name="step"),
         child_of("documents", "document_id"),
         child_of("chat_audit", "chat_audit_id"),
         Index("ix_ai_usage_tenant_id_document_id", "tenant_id", "document_id"),
@@ -735,6 +804,8 @@ class AiUsage(Base):
     # best time its document's events give, and says so.
     at: Mapped[tstz_now]
     at_estimated: Mapped[bool] = mapped_column(server_default=text("false"))
+    # Which pipeline step made the call (migration 0014).
+    step: Mapped[str | None]
 
 
 # --- Audit trail (section 7a) ----------------------------------------------------------

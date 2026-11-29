@@ -263,6 +263,15 @@ def test_writer_is_private_in_workload_zone_and_tls_is_forced() -> Any:
         assert {"name": "rds.force_ssl", "value": "1", "applyMethod": "pending-reboot"} in params[
             "parameters"
         ]
+        # The cluster's own log keeps an error without its DETAIL and CONTEXT lines (owner,
+        # 2026-11-29), and nothing else about what it logs is set here: every other logging
+        # parameter stays at the engine's default, which logs no statement and no parameter.
+        assert {
+            "name": "log_error_verbosity",
+            "value": "terse",
+            "applyMethod": "immediate",
+        } in params["parameters"]
+        assert [p["name"] for p in params["parameters"]] == ["rds.force_ssl", "log_error_verbosity"]
         assert params["family"] == "aurora-postgresql17"
         [(_, key)] = registered("aws:kms/key:Key", "d2-")
         assert key["enableKeyRotation"] is True

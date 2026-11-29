@@ -20,6 +20,11 @@ here runs on this machine. Three things are started, and the script waits for ea
    Fargate itself. The isolation Lambda prepares its fixture documents and grants first,
    ends one grant while the probe watches, and clears them afterwards.
 
+   Since stage 3a the probe also asks the tenant's ingest model a fixed question, through the
+   VPC's Bedrock endpoint (no tenant content). The question carries a marker made here for
+   this run, which the model sends back. Afterwards every log group of the stack is searched
+   for the marker: it may be in none, because no prompt or reply content is logged anywhere.
+
 A fourth part runs here, with your credentials, because Cognito cannot be reached from the
 VPC: `tests/isolation/cognito_clients.py` checks that neither portal app client may write
 anything but `name`, and that a signed-in user's own token cannot change their
@@ -61,6 +66,8 @@ WORKER_CONTAINER = "worker"
 WORKER_READY_FOR_END = "ready_for_end"
 WORKER_POLL_SECONDS = 5
 WORKER_PROBE_TIMEOUT_SECONDS = 900
+# CloudWatch Logs takes some seconds to make a new line searchable.
+MARKER_SETTLE_SECONDS = 30
 
 
 def pulumi(*args: str, stack: str, check: bool = True) -> str:
@@ -223,6 +230,58 @@ def invoke_runner(session: boto3.Session, function: str, payload: dict[str, Any]
     return result
 
 
+def new_marker() -> str:
+    """This run's marker for the probe's fixed prompt: 32 hexadecimal characters that mean
+    nothing and occur nowhere else (assay_workers.worker.probe.MARKER)."""
+    return uuid.uuid4().hex
+
+
+def stack_log_groups(logs: Any, name_prefix: str) -> list[str]:
+    """Every log group of the stack: each has the stack's name prefix in its name (the
+    functions', the tasks', the state machines', the database's, the API's, the firewall's,
+    the flow log's)."""
+    groups: list[str] = []
+    for page in logs.get_paginator("describe_log_groups").paginate():
+        groups += [g["logGroupName"] for g in page["logGroups"] if name_prefix in g["logGroupName"]]
+    return sorted(groups)
+
+
+def groups_with_marker(logs: Any, groups: list[str], marker: str, since_ms: int) -> list[str]:
+    """The log groups that hold the marker in a line written since `since_ms`."""
+    found = []
+    for group in groups:
+        pages = logs.get_paginator("filter_log_events").paginate(
+            logGroupName=group, startTime=since_ms, filterPattern=f'"{marker}"'
+        )
+        if any(page.get("events") for page in pages):
+            found.append(group)
+    return found
+
+
+def report_marker(groups: list[str], found: list[str]) -> bool:
+    """True when the stack has log groups and none of them holds the marker."""
+    if not groups:
+        print("FAIL  the stack's log groups were not found, so none was searched")
+        return False
+    if found:
+        print(f"FAIL  the fixed prompt's marker was logged, in: {', '.join(found)}")
+        return False
+    print(f"PASS  the fixed prompt's marker is in none of the stack's {len(groups)} log groups")
+    return True
+
+
+def run_marker_search(session: boto3.Session, stack: str, marker: str, since_ms: int) -> bool:
+    print(
+        f"\nSearching the stack's logs for the fixed prompt's marker "
+        f"(after {MARKER_SETTLE_SECONDS} seconds, for the last lines to arrive) ...",
+        flush=True,
+    )
+    time.sleep(MARKER_SETTLE_SECONDS)
+    logs = session.client("logs")
+    groups = stack_log_groups(logs, f"assay-{stack.rsplit('/', 1)[-1]}")
+    return report_marker(groups, groups_with_marker(logs, groups, marker, since_ms))
+
+
 def worker_overrides(cases: dict[str, Any]) -> dict[str, Any]:
     return {
         "containerOverrides": [
@@ -266,7 +325,7 @@ def report_worker_probe(entries: list[dict[str, Any]], exit_code: int | None) ->
 
 
 def run_worker_probe(
-    session: boto3.Session, stack: str, tenants: tuple[uuid.UUID, uuid.UUID]
+    session: boto3.Session, stack: str, tenants: tuple[uuid.UUID, uuid.UUID], marker: str
 ) -> bool:
     function = pulumi("stack", "output", "isolation_function_name", stack=stack)
     cluster = pulumi("stack", "output", "worker_cluster_name", stack=stack)
@@ -278,6 +337,8 @@ def run_worker_probe(
 
     print(f"\nRunning the worker task's probe in cluster {cluster} ...", flush=True)
     cases = invoke_runner(session, function, {"action": "worker_fixture", **names})["cases"]
+    # Added here, after the Lambda's answer: the Lambda is never given the marker.
+    cases["marker"] = marker
     ecs, logs = session.client("ecs"), session.client("logs")
     try:
         started = ecs.run_task(
@@ -412,11 +473,13 @@ def main() -> int:
     region = pulumi("config", "get", "aws:region", stack=args.stack)
     session = boto3.Session(profile_name=profile, region_name=region)
 
+    marker, since_ms = new_marker(), int(time.time() * 1000)
     tests_ok = run_tests(session, args.stack, tenants)
     probe_ok = run_probe(session, args.stack, tenants)
-    worker_ok = run_worker_probe(session, args.stack, tenants)
+    worker_ok = run_worker_probe(session, args.stack, tenants, marker)
     clients_ok = run_cognito_clients(session, args.stack)
-    if not (tests_ok and probe_ok and worker_ok and clients_ok):
+    marker_ok = run_marker_search(session, args.stack, marker, since_ms)
+    if not (tests_ok and probe_ok and worker_ok and clients_ok and marker_ok):
         print("Isolation tests did not all pass.", file=sys.stderr)
         return 1
     print("Every isolation test passed.")

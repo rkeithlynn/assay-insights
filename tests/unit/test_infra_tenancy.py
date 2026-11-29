@@ -30,9 +30,10 @@ from assay_infra.tss import TenantStorage, TssCaller
 from assay_tss import keys as tss_keys
 from assay_tss import policies
 from assay_tss.provision import program
-from tests.unit.conftest import ACCOUNT_ID, REGION, after_settled, registered
+from tests.unit.conftest import ACCOUNT_ID, BEDROCK_ENDPOINT, REGION, after_settled, registered
 from tests.unit.test_infra_auth_api import AUTH, DNS, FAKE_JWKS
 from tests.unit.test_infra_data import DB, NET
+from tests.unit.test_infra_pipeline import INGEST_PROFILES, SMALL
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PREFIX = "assay-dev"
@@ -230,6 +231,9 @@ class Stack:
                 invite_function_arn=self.provisioning.invite_function.arn,
                 api_cognito_function_arn=self.cognito_admin_api.function.arn,
                 textract_endpoint_id=TEXTRACT_ENDPOINT,
+                bedrock_endpoint_id=BEDROCK_ENDPOINT,
+                bedrock_profiles=INGEST_PROFILES,
+                bedrock_probe_profile=SMALL,
             )
 
     def ready(self) -> pulumi.Output[list[Any]]:
@@ -1587,6 +1591,8 @@ def test_runner_probes_are_limited_to_tenant_resources() -> None:
             db_user="arn:dbuser/app_tenant",
             tenant_role=f"{ROLE}/{PREFIX}-tenant",
             textract_endpoint=TEXTRACT_ENDPOINT,
+            bedrock_endpoint=BEDROCK_ENDPOINT,
+            bedrock_profiles=INGEST_PROFILES,
         )
     )
     keys = by_sid(policy, "ProbeTenantKeys")
@@ -1599,14 +1605,48 @@ def test_runner_probes_are_limited_to_tenant_resources() -> None:
     # Textract since stage 2 (owner, 2026-11-27, permission 3): the worker task's own
     # permission, with the same condition, so that the Textract endpoint's policy is the only
     # thing that can refuse the runner.
-    assert services == {"logs", "ec2", "rds-db", "sts", "s3", "kms", "s3vectors", "textract"}
-    from assay_infra.pipeline import textract_statement, worker_role_policy
+    # Bedrock since stage 3a (owner, 2026-11-28, P4), for the same reason: the worker task's
+    # own statements, so that the Bedrock endpoint's policy is what refuses the runner.
+    assert services == {
+        "logs",
+        "ec2",
+        "rds-db",
+        "sts",
+        "s3",
+        "kms",
+        "s3vectors",
+        "textract",
+        "bedrock",
+    }
+    from assay_infra.pipeline import bedrock_statements, textract_statement, worker_role_policy
 
     probe = by_sid(policy, "ProbeTextractEndpoint")
-    worker = by_sid(
-        json.loads(worker_role_policy(db_user="arn:db", textract_endpoint=TEXTRACT_ENDPOINT)),
-        "ReadPagesWithTextract",
+    worker_policy = json.loads(
+        worker_role_policy(
+            db_user="arn:db",
+            textract_endpoint=TEXTRACT_ENDPOINT,
+            bedrock_endpoint=BEDROCK_ENDPOINT,
+            bedrock_profiles=INGEST_PROFILES,
+        )
     )
+    worker = by_sid(worker_policy, "ReadPagesWithTextract")
+
+    # Bedrock: statement for statement what the worker task has, but for the Sid.
+    def bedrock(document: dict[str, Any]) -> list[dict[str, Any]]:
+        return [
+            {k: v for k, v in s.items() if k != "Sid"}
+            for s in document["Statement"]
+            if any(a.startswith("bedrock:") for a in as_list(s["Action"]))
+        ]
+
+    assert bedrock(policy) == bedrock(worker_policy)
+    assert len(bedrock(policy)) == 1 + len(INGEST_PROFILES)
+    assert [s for s in policy["Statement"] if s["Sid"].startswith("ProbeBedrockEndpoint")] == (
+        bedrock_statements("ProbeBedrockEndpoint", INGEST_PROFILES, BEDROCK_ENDPOINT)
+    )
+    assert {a for s in bedrock(policy) for a in as_list(s["Action"])} == {"bedrock:InvokeModel"}
+    for statement in bedrock(policy):
+        assert statement["Condition"]["StringEquals"]["aws:SourceVpce"] == BEDROCK_ENDPOINT
     assert {k: v for k, v in probe.items() if k != "Sid"} == {
         k: v for k, v in worker.items() if k != "Sid"
     }
@@ -1630,6 +1670,8 @@ def test_isolation_runner_runs_in_the_vpc() -> Any:
         assert variables["TSS_ENDPOINT"].startswith("https://")
         assert variables["TSS_SERVICE"] == "isolation"
         assert variables["TENANT_ROLE_ARN"] == f"{ROLE}/{stack.name_prefix}-tenant"
+        # The profile the Bedrock refusal is tried with comes from stack config.
+        assert variables["BEDROCK_PROBE_PROFILE"] == SMALL
         build = _one("command:local:Command", "i1-isolation-image")
         assert build["environment"]["IMAGE_DOCKERFILE"] == "tests/isolation/Dockerfile"
 

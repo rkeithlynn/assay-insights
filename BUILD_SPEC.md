@@ -332,6 +332,13 @@ and grants; section 14 says why):
   and inbox key, size, SHA-256, scan result and the pinned `version_id`, `purpose`: a batch
   upload or a companion file attached later) and `worker_grants` (one worker task's right to
   one attempt of one document: only the SHA-256 of its token is stored).
+- Stage 3a (migration `0014`): `attempt` on `document_parts`, `signature_check`,
+  `signing_events` and `extracted_fields`, read through `documents.content_attempt` like the
+  page rows; `extracted_fields.document_id`, `grounded`, `text_layer_match` and `masked`;
+  `signature_check.result` (`none`, `not_modified`, `modified`, `unchecked`) and
+  `signatures`; `documents.fields_version_id`; `ai_usage.step`. The worker learns its
+  tenant's selected ingest model from `pipeline.worker_model()` and reads no catalog table.
+  "Forms found" counts the parts of a document's current content only.
 - Attempts: `documents.attempt` and `document_events.attempt`; `attempt` on `signers`,
   `companion_loan_terms` and `document_labels`, with `documents.companion_attempt` pointing
   at the current version of the companion data and `documents.companion_file_id` at the
@@ -1077,6 +1084,14 @@ failures, the permissions and what is not yet verified.
   fixed prompt, migration `0014`, the spend alarm, the database's log setting; no tenant
   content goes to Bedrock. 3b: the three steps, `pyHanko`, the panel, the cost cap, text
   reuse on a retry.
+- **3a is built (2026-11-29) and not yet deployed.** The worker task's role may call
+  `bedrock:InvokeModel` on the catalog's ingest inference profiles, and on each profile's
+  models in the Regions Bedrock lists for it only for a call made through that profile, and
+  in every case only through the VPC's endpoint; the endpoint's policy admits that role, that
+  action and those resources alone. The profiles' ARNs and Regions are read from Bedrock at
+  `pulumi up`: no model ID is in code. The isolation run asks the tenant's model one fixed
+  question (no tenant content) and then searches the stack's logs for the question's marker,
+  which may be in none. `CLAUDE.md` has what was built and what only a run in AWS can show.
 - **`pyHanko` arrives with 3b**, on or after 2026-12-03, at 0.38.2 or later if no advisory is
   open against it then; the release before it has one. The signature line reads "not
   modified since signing" or "modified after signing", never "valid" or "trusted".

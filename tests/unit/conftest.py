@@ -35,6 +35,20 @@ CALLS: list[tuple[str, dict[str, Any]]] = []
 # What the mocks answer for CloudFront's VPC origin security group and the ELB log account.
 CLOUDFRONT_VPC_ORIGIN_SG = "sg-cloudfront-vpc-origins"
 ELB_ACCOUNT_ID = "111111111111"
+# Stage 3a. The Regions the mocks say a `us.` inference profile routes to, and a stand-in for
+# the VPC's `bedrock-runtime` endpoint.
+PROFILE_REGIONS = (REGION, "us-east-2", "us-west-2")
+BEDROCK_ENDPOINT = "vpce-0bedrock00000000"
+
+
+def profile_arn(profile_id: str) -> str:
+    return f"arn:aws:bedrock:{REGION}:{ACCOUNT_ID}:inference-profile/{profile_id}"
+
+
+def profile_models(profile_id: str) -> list[str]:
+    """As Bedrock lists a `us.` profile: the same model in each Region it may route to."""
+    model = profile_id.removeprefix("us.")
+    return [f"arn:aws:bedrock:{region}::foundation-model/{model}" for region in PROFILE_REGIONS]
 
 
 # Every resource the current test has constructed, in order (emptied before each test).
@@ -206,6 +220,15 @@ class Mocks(pulumi.runtime.Mocks):
                 return {"id": f"origin-policy-{args.args['name']}", "name": args.args["name"]}, []
             case "aws:elb/getServiceAccount:getServiceAccount":
                 return {"id": ELB_ACCOUNT_ID, "arn": f"arn:aws:iam::{ELB_ACCOUNT_ID}:root"}, []
+            case "aws:bedrock/getInferenceProfile:getInferenceProfile":
+                CALLS.append((args.token, dict(args.args)))
+                profile_id = args.args["inferenceProfileId"]
+                return {
+                    "id": profile_id,
+                    "inferenceProfileId": profile_id,
+                    "inferenceProfileArn": profile_arn(profile_id),
+                    "models": [{"modelArn": arn} for arn in profile_models(profile_id)],
+                }, []
         return {}, []
 
 

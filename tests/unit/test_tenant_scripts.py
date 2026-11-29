@@ -221,3 +221,104 @@ def test_worker_probe_report_passes_only_with_results_all_ok_and_exit_code_zero(
     # No results is never a pass: a task that never ran proves nothing.
     assert run_isolation.report_worker_probe([], 0) is False
     assert run_isolation.report_worker_probe(run_isolation.worker_entries([ready]), 0) is False
+
+
+# --- The fixed prompt's marker (stage 3a) --------------------------------------------------------
+
+
+class FakeLogs:
+    """CloudWatch Logs, as the marker search uses it: groups, and the lines in each."""
+
+    def __init__(self, groups: dict[str, list[tuple[int, str]]]) -> None:
+        self.groups = groups
+        self.searched: list[tuple[str, int, str]] = []
+
+    def get_paginator(self, operation: str) -> FakeLogs:
+        self.operation = operation
+        return self
+
+    def paginate(self, **arguments: object) -> list[dict[str, object]]:
+        if self.operation == "describe_log_groups":
+            names = sorted(self.groups)
+            # Two pages: the search must read them all.
+            return [
+                {"logGroups": [{"logGroupName": n} for n in names[:2]]},
+                {"logGroups": [{"logGroupName": n} for n in names[2:]]},
+            ]
+        group, since, pattern = (
+            str(arguments["logGroupName"]),
+            int(str(arguments["startTime"])),
+            str(arguments["filterPattern"]),
+        )
+        self.searched.append((group, since, pattern))
+        term = pattern.strip('"')
+        events = [{"message": m} for at, m in self.groups[group] if at >= since and term in m]
+        return [{"events": []}, {"events": events}]
+
+
+def test_the_marker_is_32_hexadecimal_characters_and_new_each_run() -> None:
+    from assay_workers.worker import probe
+
+    first, second = run_isolation.new_marker(), run_isolation.new_marker()
+    assert first != second
+    # What the probe accepts as a marker, and nothing else goes into its prompt.
+    assert probe.MARKER.fullmatch(first) and probe.MARKER.fullmatch(second)
+
+
+def test_every_log_group_of_the_stack_is_searched_for_the_marker() -> None:
+    marker = run_isolation.new_marker()
+    logs = FakeLogs(
+        {
+            "/aws/lambda/assay-dev-pipeline-steps": [(2000, "probe finished")],
+            "/aws/ecs/assay-dev-pipeline-worker": [(2000, '{"message": "probe", "ok": true}')],
+            "/aws/rds/cluster/assay-dev-db/postgresql": [(2000, "ERROR: permission denied")],
+            "aws-waf-logs-assay-dev-edge": [],
+            # Another stack's, and the account's own: not this stack's to search.
+            "/aws/lambda/assay-staging-tss": [(2000, marker)],
+            "/aws/apigateway/welcome": [(2000, marker)],
+        }
+    )
+    groups = run_isolation.stack_log_groups(logs, "assay-dev")
+    assert groups == [
+        "/aws/ecs/assay-dev-pipeline-worker",
+        "/aws/lambda/assay-dev-pipeline-steps",
+        "/aws/rds/cluster/assay-dev-db/postgresql",
+        "aws-waf-logs-assay-dev-edge",
+    ]
+    assert run_isolation.groups_with_marker(logs, groups, marker, 1000) == []
+    # Each group, since the run began, for the marker as a phrase.
+    assert logs.searched == [(group, 1000, f'"{marker}"') for group in groups]
+    assert run_isolation.report_marker(groups, []) is True
+
+
+def test_a_marker_in_any_log_line_of_the_run_fails_the_search(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    marker = run_isolation.new_marker()
+    logs = FakeLogs(
+        {
+            "/aws/ecs/assay-dev-pipeline-worker": [(2000, f'{{"prompt": "Marker: {marker}"}}')],
+            "/aws/lambda/assay-dev-tss": [(500, marker)],
+            "/aws/rds/cluster/assay-dev-db/postgresql": [(2000, "nothing")],
+        }
+    )
+    groups = run_isolation.stack_log_groups(logs, "assay-dev")
+    # The worker's line is found. The other group's is from before this run began (another
+    # run's marker would be another marker anyway).
+    found = run_isolation.groups_with_marker(logs, groups, marker, 1000)
+    assert found == ["/aws/ecs/assay-dev-pipeline-worker"]
+    assert run_isolation.report_marker(groups, found) is False
+    assert "FAIL" in capsys.readouterr().out
+    # A search that looked nowhere proves nothing, and does not pass.
+    assert run_isolation.report_marker([], []) is False
+
+
+def test_the_marker_reaches_the_task_and_never_the_lambda() -> None:
+    source = (SCRIPTS / "run_isolation.py").read_text(encoding="utf-8")
+    # Added to the cases after the Lambda has answered, and sent to no Lambda.
+    fixture = source.index('{"action": "worker_fixture", **names}')
+    added = source.index('cases["marker"] = marker')
+    assert fixture < added
+    assert source.count("marker") > 5
+    for payload in source.split("invoke_runner(")[1:]:
+        assert "marker" not in payload.split(")")[0]

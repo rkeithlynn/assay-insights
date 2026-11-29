@@ -668,3 +668,56 @@ def test_a_limit_that_is_not_a_whole_number_shows_none(w: World, ready_doc: dict
         ]
         assert [e["page_limit"] for e in rejected] == [100, None], sub
         assert "a hundred pages" not in response.text, sub
+
+
+# --- Forms found: the document's current content only (migration 0014) --------------------------
+
+
+def test_forms_found_counts_the_parts_of_the_current_content_in_every_view(
+    w: World, ready_doc: dict[str, Any]
+) -> None:
+    """Parts are kept by attempt, and nothing is deleted on "Process again". The tenant's
+    history, the tenant's document panel and the master view all count and list the parts of
+    the document's current content only: an attempt in progress, or one that was superseded,
+    is not shown. (The module's last test: the document is shared.)"""
+    doc_id = uuid.UUID(ready_doc["id"])
+    part = (
+        "INSERT INTO assay.document_parts (tenant_id, document_id, attempt, start_page, "
+        "end_page, form_type, method, confidence) SELECT tenant_id, id, %s, %s, %s, %s, "
+        "'rule', 1.0 FROM assay.documents WHERE id = %s"
+    )
+    before = w.db.row("SELECT content_attempt FROM assay.documents WHERE id = %s", doc_id)
+    assert before is not None
+    for attempt, first, last, form in (
+        (1, 1, 2, "LoanApplication"),
+        (1, 3, 3, "Paystub"),
+        (2, 1, 3, "GeneralForm"),
+    ):
+        w.db.execute(part, attempt, first, last, form, doc_id)
+
+    def found() -> tuple[int, list[str], int]:
+        history = w.req("GET", f"/api/documents?batch_id={ready_doc['batch_id']}", "a-user").json()
+        [row] = [d for d in history["documents"] if d["id"] == str(doc_id)]
+        detail = w.req("GET", f"/api/documents/{doc_id}", "a-user").json()
+        listed = w.req("GET", "/api/admin/ingestion", "m-user").json()["documents"]
+        [master] = [d for d in listed if d["document_id"] == str(doc_id)]
+        assert detail["forms_found"] == row["forms_found"]
+        return row["forms_found"], [p["form_type"] for p in detail["parts"]], master["forms_found"]
+
+    try:
+        pointers: tuple[tuple[int | None, list[str]], ...] = (
+            (None, []),
+            (1, ["LoanApplication", "Paystub"]),
+            (2, ["GeneralForm"]),
+            (3, []),
+        )
+        for pointer, forms in pointers:
+            w.db.execute(
+                "UPDATE assay.documents SET content_attempt = %s WHERE id = %s", pointer, doc_id
+            )
+            assert found() == (len(forms), forms, len(forms)), pointer
+    finally:
+        w.db.execute("DELETE FROM assay.document_parts WHERE document_id = %s", doc_id)
+        w.db.execute(
+            "UPDATE assay.documents SET content_attempt = %s WHERE id = %s", before[0], doc_id
+        )

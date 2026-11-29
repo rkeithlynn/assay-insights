@@ -52,7 +52,7 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then "Process again" straight after a companion replacement, and its message: **built, not deployed** (2026-11-27; it deploys with stage 3's first deploy). Stages 3 and 4 not started. Next (owner, 2026-11-28): light sleep, then the tenant page limit, then stage 3a and 3b; none is built. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then "Process again" straight after a companion replacement, and its message: **built, not deployed** (2026-11-27; it deploys with stage 3's first deploy). Since then (owner, 2026-11-28): light sleep and the tenant page limit, **built, not deployed** (2026-11-28), and **stage 3a (the Bedrock plumbing, migration `0014`): built, not deployed** (2026-11-29). Stage 3b and stage 4 not started. See "Start here" below |
 | 7–9 | Not started |
 
 ## Start here: stage 2 and four later changes are verified in dev; one small fix waits for stage 3's first deploy; stage 3 needs its plan (state on 2026-11-27)
@@ -68,10 +68,15 @@ decision it deploys with stage 3's first deploy, not alone ("Built, not deployed
 not started and needs its own plan first: "For stage 3" below is where that plan starts.
 
 **Since 2026-11-28 the order of work is: light sleep, then the tenant page limit, then stage
-3a, then stage 3b** (the next section). **Light sleep and the page limit are built and not
-deployed** by Claude's record (2026-11-28; the owner said on 2026-11-29 that both were being
-deployed together, and has not yet reported the result). **Stage 3's plan is approved**
-(2026-11-29; "For stage 3" below), and 3a is the next thing built.
+3a, then stage 3b** (the next section). **Light sleep, the page limit and stage 3a are all
+built, and none is deployed.** The owner said on 2026-11-29 that light sleep and the page
+limit were being deployed together; when the stack was read later that day (a preview and
+`pulumi stack history`, read-only) it was still at update 43. **So the next `pulumi up` from
+the branch's head carries all of them at once**: the "Process again" fix, the navigation,
+light sleep, the page limit (`0013`) and stage 3a (`0014`). To deploy light sleep and the
+page limit first, alone, deploy from commit `fac53ad`. **Stage 3's plan is approved**
+(2026-11-29; "For stage 3" below). 3b is the next thing built, on or after 2026-12-03
+(`pyHanko`).
 
 ### Operating levels, cost and the order of work (owner, 2026-11-28)
 
@@ -250,8 +255,165 @@ items and known gaps" and in the build notes.
      selected it removed 69 `noqa` markers for every other rule, across 51 files (restored
      the same hour: 35 files from the last commit after checking each differed only by the
      markers, the rest line by line).
-3. **Stage 3a:** the Bedrock plumbing, `pyHanko`, the stage 3 tables (`0014`), the
-   `bedrockDailySpendAlarm` alarm at 20. No tenant content goes to Bedrock.
+3. **Stage 3a: the Bedrock plumbing. Built, not deployed** (2026-11-29; migration `0014`).
+   No tenant content goes to Bedrock, and `pyHanko` is not in it.
+   - **IAM (P1 to P4).** The worker task's role gains `bedrock:InvokeModel`, which is what
+     Converse is authorized as, in one statement for the catalog's ingest profiles
+     (`CallIngestModelsThroughProfiles`) and one statement a profile for that profile's
+     models in the Regions Bedrock lists for it (`CallIngestModelsInRegionsOfProfile1`, ...),
+     which holds only with `bedrock:InferenceProfileArn` equal to that profile. Every
+     statement holds only with `aws:SourceVpce` equal to the `bedrock-runtime` endpoint. The
+     isolation Lambda's role has the same statements (`ProbeBedrockEndpoint...`). The
+     streaming call is another action (`InvokeModelWithResponseStream`): nothing allows it.
+   - **The endpoint's policy (P5).** `assay-dev-bedrock-endpoint-policy`: one statement, the
+     worker task's role, that one action, those profiles and models. The endpoint had the
+     default policy. A `VpcEndpointPolicy` resource: never delete or recreate it.
+   - **Where the ARNs come from.** `aws.bedrock.get_inference_profile` for each `aiModels`
+     entry that has the `ingest` job, at every preview and `pulumi up`
+     (`pipeline.bedrock_profile` checks the listing: this profile, this Region, foundation
+     models named in full). No model ID and no Region list is in code (tested). **A preview
+     now needs Bedrock's `GetInferenceProfile` with the owner's credentials.** In dev: three
+     profiles, three Regions each.
+   - **The spend alarm.** `assay-dev-pipeline-bedrock-spend-day`: each catalog profile's
+     `InputTokenCount` and `OutputTokenCount` (`AWS/Bedrock`, `ModelId`) over 24 hours, times
+     the catalog's prices, against `bedrockDailySpendAlarm` (`"20"`; required stack config).
+     An alert only. It needs every `aiModels` price set, and takes at most five catalog
+     models (a CloudWatch alarm on an expression takes ten metrics): the program refuses a
+     sixth and says why.
+   - **Stack config.** The program now reads each `aiModels` entry's `jobs` and prices
+     (before, only `seed.py` did). `defaultIngestModel` must be an ingest model.
+   - **The database's log (question B).** `log_error_verbosity` is `terse` in the cluster's
+     parameter group (a dynamic parameter: no restart). `check_deployment.py` asserts it,
+     that no parameter that logs a statement, a duration, a parameter value or an audit
+     record is switched on (in the cluster's group or an instance's), and that each instance
+     has the cluster's parameters in effect. **Until 3a is deployed that check fails**, as it
+     should: the cluster still logs with the engine's default.
+   - **Migration `0014`** (its docstring is the authority):
+     - `attempt` on `document_parts`, `signature_check`, `signing_events` and
+       `extracted_fields`; `extracted_fields.document_id`, `grounded`, `text_layer_match`
+       (`same`, `absent`) and `masked`; `signature_check.result` (`none`, `not_modified`,
+       `modified`, `unchecked`: never "valid"), `signatures`, one row an attempt;
+       `documents.fields_version_id`; `ai_usage.step`.
+     - `pipeline.worker_model()` (P8, P9): the selected ingest model of the grant's tenant
+       (catalog ID, profile, two prices). No row unless the model is selected, available to
+       the tenant for `ingest`, active and an ingest model: there is no fallback.
+     - `app_worker` (P6, P7, P10): INSERT by column on the five tables, each row bound to
+       its tenant, document and attempt; INSERT on `ai_usage.model_id` and `step`; SELECT
+       and UPDATE on `documents.fields_version_id`; EXECUTE on `worker_model()`.
+     - `pipeline_lookup` (P9): SELECT on `tenants.extraction_model`, three columns of
+       `tenant_models` (with a read policy) and six of `ai_models`.
+     - `platform_view_owner` (P11): SELECT on `documents.content_attempt` and
+       `document_parts.attempt`. `platform.platform_ingestion_v` counts the parts of a
+       document's current content only; same columns, owner and grant.
+   - **Decisions made while building, for the owner to correct:**
+     1. **P10 was taken literally.** The worker reads and sets `fields_version_id`, and still
+        cannot read `content_attempt` or `text_version_id`. **3b's text reuse on a retry
+        needs an earlier attempt's text version: that read is a grant to propose with 3b.**
+     2. **No column for "the text version of the attempt in progress".** It is in the
+        attempt's `text` event already and in the task's memory between its steps.
+     3. **A worker's signer must have source `audit_trail`.** Companion signers are read
+        through `companion_attempt`; a worker that could write one could add a signer.
+     4. **A field's part, and a signing event's signer, must be of the same document and
+        attempt**: a foreign key over all four columns (the worker cannot read parts, so
+        this is the second line, not the first).
+     5. **The worker makes the IDs of parts and signers itself** (INSERT on `id` of those
+        two tables): it reads none of the five, so `RETURNING id` is not open to it.
+     6. **The model rule on a usage row is a restrictive policy** (`app_worker_model_rows`):
+        it narrows 0012's policy and leaves that one as it was. A Bedrock row must name the
+        tenant's selected model, job `ingest`, an operation and a step; a policy check that
+        is NULL refuses, so a tenant with no usable model can record no model call.
+     7. **The guard lets `fields_version_id` stay empty**, because stage 2's text step still
+        moves the pointer without it. An empty string is refused. 3b tightens it when
+        `extract` moves the pointer.
+     8. **`form_type` has no database check**: the set of form types is 3b's.
+     9. **"Forms found" is strict**: the master view, the tenant's history and the document
+        panel count and list parts where `attempt = content_attempt`. A document with no
+        content pointer shows no forms.
+     10. **The probe asks a model once more** when the first reply is not one tool call, as a
+         step will. Each call that returned is billed and recorded.
+   - **The worker** (`worker/model.py`): the Converse request (one strict tool, tool choice
+     `auto`, a cap on output tokens, nothing else), the reply (`single_call`: the one tool
+     call's input, or nothing), backoff up to five minutes for throttling, a server error or
+     no answer, and a call's cost at the catalog's prices, rounded up. Only the probe calls
+     it in 3a.
+   - **The probe: 147 checks** (104, and 43 new). The model lookup, bound and unbound; the
+     catalog unreadable; one row in each of the five tables for its own attempt and none for
+     another document, tenant or attempt; none of them readable; no companion signer; a
+     usage row refused for another model, another attempt and no step; the fields version
+     under the guard; Converse with a fixed prompt allowed, its reply one tool call, its
+     usage row written; the streaming call, the `global.` form of the profile, the model's
+     bare ID and the document's storage credentials refused.
+   - **The isolation Lambda: 77** (75, and `test_bedrock.py`'s two): the Bedrock endpoint
+     refuses the runner's role, by the endpoint policy's own message.
+   - **The marker.** `run_isolation.py` makes a marker a run, hands it to the probe for its
+     fixed prompt, and afterwards searches every log group of the stack for it (a fifth
+     part of the run, 30 seconds after the rest). It must be in none.
+   - **Each isolation run now costs one Textract page and one small model call** (two if
+     the first reply was not one tool call): about 450 tokens at the tenant's model's
+     prices.
+   - **Existing assertions that changed, each by exactly what was approved** (none
+     weakened; each is commented where it changed):
+     1. The worker role's actions (`test_infra_pipeline`): `rds-db:connect` and
+        `textract:DetectDocumentText`, **and `bedrock:InvokeModel`** (P1 to P3); its
+        statements are then held word for word by a new test.
+     2. The isolation role's services (`test_infra_tenancy`): **and `bedrock`** (P4).
+     3. "The worker cannot write a model call" (`test_db_worker_stage2`): `model_id` was
+        refused for want of the column; with P7 the same statement is refused by row
+        security. The chat column and the row's own ID are refused as before.
+     4. The worker's updatable columns of `documents`: eight, **and `fields_version_id`**
+        (P10), in `test_db_worker`, `test_db_worker_stage2` and the probe.
+     5. The lookup owner's columns of `tenants`: three, **and `extraction_model`** (P9).
+        The test the owner asked for on 2026-11-29 is renamed from "three" to "four" and
+        says so; `tenant_models` and `ai_models` are new entries.
+     6. The lookup functions: **and `worker_model`**. `app_worker`'s column grants: the new
+        ones. The head revision: `0014`.
+     7. `check_deployment.py`'s last line: **and `logging_ok`**.
+     8. The isolation image's test files: **and `test_bedrock.py`**.
+     9. The probe's "no usage row when Textract refused" and "exactly one new usage row":
+        both now count Textract's rows, because the model call writes its own.
+     10. The shared test seed (`pgtest`): its two documents now have `content_attempt` 1, so
+         that the part each has still counts as a form found. The assertion did not change.
+   - **Tested (2026-11-29).** The whole suite with the test PostgreSQL and the image tests
+     required: 2,129 passed, none failed, none skipped (1,987 before). Ruff, the format
+     check, mypy and Bandit pass. The portal is unchanged.
+   - **The preview** (2026-11-29, with everything that waits: the "Process again" fix, the
+     navigation, light sleep, the page limit and 3a; the stack was still at update 43):
+     **2 to create, 15 to update, 12 to replace, 338 unchanged.**
+     - Create: `assay-dev-bedrock-endpoint-policy`, `assay-dev-pipeline-bedrock-spend-day`.
+     - Update, 3a's own three: `assay-dev-db-params` (the log setting),
+       `assay-dev-pipeline-worker-task-policy` and `assay-dev-isolation-tests-policy` (the
+       Bedrock statements). The other twelve updates and the twelve replacements are the
+       same 24 as light sleep's and the page limit's preview: every image, the three task
+       definitions, nine functions, the API service, two state machines, the portal build.
+       The isolation function's environment gains `BEDROCK_PROBE_PROFILE`.
+     - No queue, topic, key, bucket or tenant stack change. No `update_tenants.py` run.
+   - **Deploy order** (owner). Rule 6 first: `uv run scripts/check_deployment.py
+     --ai-services`. Then wake (`uv run scripts/dev_sleep.py wake`): the update, the
+     migration to `0014`, the isolation suite, `check_deployment.py`. **Until `0014` is in,
+     the tenant's ingestion history and document panel fail** (their query names
+     `document_parts.attempt`), and Inspection fails as it does until `0013`. Upload nothing
+     in between; wake runs the migration straight after the update.
+   - **Expect after it:** 77, 28, **147** and 28; the marker search passes;
+     `check_deployment.py` clean, the database's log included.
+   - **Not verified until it has run in AWS** (each is a check's own answer, by name):
+
+     | What | Seen as |
+     | --- | --- |
+     | Whether Bedrock supplies `aws:SourceVpce` when it authorizes the models in a profile's other Regions (P3 on P2) | "bedrock: answers a fixed prompt (the task's role)" refused with `AccessDeniedException`. **Stop and tell the owner: removing the condition there is the owner's decision** |
+     | Whether the endpoint's policy must list the models as well as the profiles | It lists both; the same check |
+     | Bedrock's answer for the `global.` form of the profile, for the model's bare ID and for the streaming call | Each is expected as `AccessDeniedException`. If Bedrock names something else (a validation error before it checks permission), the check fails and shows the name: record it and change the expectation, as with Cognito's refusals |
+     | The words of the Bedrock endpoint policy's refusal ("VPC endpoint policy") | `test_bedrock.py` |
+     | `strict` and tool choice `auto` from inside the VPC, on the tenant's model | "bedrock: the reply is one call of the request's tool" |
+     | That "Isolation Test A" has a usable ingest model | "database: a bound session gets its tenant's ingest model" answers `none` if not: the master portal's Models panel shows it |
+     | The spend alarm's metrics (`ModelId` equal to the profile ID) | Read on 2026-11-28 from `AWS/Bedrock`; the alarm has never fired |
+     | That `terse` is in effect | `check_deployment.py`, and an error line in the cluster's log with no DETAIL |
+
+   - **Lessons.** PostgreSQL keeps 63 characters of a name: the naming convention's name
+     for a four-column foreign key is longer, so those two are named by hand. A worker that
+     can read nothing cannot use `RETURNING`. An exact-text test of a script's last line
+     breaks when a condition is added: say so in the test. And a test stand-in passed as
+     "Bedrock for everyone" also answered for the document's storage credentials: give a
+     stand-in to the one caller it stands for.
 4. **Stage 3b:** the three steps (split, signer details, fields), the portal panel, and the
    cost cap per attempt.
 
@@ -262,7 +424,7 @@ items and known gaps" and in the build notes.
 | The tenant page limit | Stops. Built as item 2 above |
 | A cost cap per attempt, in dollars | Stops. One platform value in stack config, proposed at 3; built with 3b. It replaces the `extractMaxCalls` of the plan |
 | The Textract pages alarm (2,000 a day) | Alert only, as it is |
-| `bedrockDailySpendAlarm`, 20 dollars in 24 hours | Alert only; built in 3a |
+| `bedrockDailySpendAlarm`, 20 dollars in 24 hours | Alert only. Built with 3a (2026-11-29), not deployed |
 | `ai_usage` | No read path, as before |
 
 **Designed, not built: revisit when real costs are known** (owner, 2026-11-28).
@@ -1409,7 +1571,11 @@ endpoint's policy. The runner searches the stack's log groups for the prompt's m
 - **Rule 6 before the deploy:** `uv run scripts/check_deployment.py --ai-services`, read
   with the owner. Bedrock gets tenant content for the first time in this stage.
 
-**What stage 3 starts from** (read from the repository and from AWS on 2026-11-27):
+**What stage 3 starts from** (read from the repository and from AWS on 2026-11-27). **Since
+3a was built (2026-11-29) the rows on the worker's steps, the test files and the statuses
+still hold; the rows on the tables, the next migration, the model lookup, the endpoint's
+policy and the Bedrock permissions describe what 3a started from, and 3a changed them**
+("Operating levels, cost and the order of work", item 3):
 
 | What | State |
 | --- | --- |
@@ -1539,6 +1705,11 @@ Each is recorded in full further down; this is the index.
 | A mock test's check must wait for `settled()` | A resource reaches the Pulumi mocks some time after its constructor returns. A check applied to a few chosen outputs can run first: it fails by chance, or "every registered X has ..." passes over a stack with resources missing. Use `conftest.after_settled(...)`; `registered()` refuses to answer too early | `tests/unit/conftest.py`, `test_mock_settling.py` |
 | Docker's save and load can lose a digest's name | On GitHub's runner an image loaded from a `docker save` file is not found under `name@sha256:...`, so it is pulled again (the manifest only: its layers are there). On Docker 29 with the containerd image store, as on the development machine, it keeps its name | `scripts/ci_base_images.py` |
 | "The latest row" by ID | IDs are random UUIDs: `ORDER BY id DESC LIMIT 1` is not the row written last. A test finds a run's own row as the one that was not there before | `tests/unit/test_worker_probe.py`, `usage_ids` |
+| A preview reads Bedrock | Since 3a the program asks Bedrock for each ingest profile's listing (`GetInferenceProfile`) at every preview and `pulumi up`: the IAM and endpoint policies are built from it. A mock test answers it in `conftest.Mocks.call` | "Operating levels, cost and the order of work", item 3 |
+| A restrictive policy narrows | Permissive policies are OR'ed, so a second one can only widen. The worker's model rule on `ai_usage` is `AS RESTRICTIVE`, and a check that comes out NULL refuses the row | Migration `0014` |
+| No `RETURNING` without SELECT | `app_worker` reads none of the five stage 3 tables, so it makes the IDs of parts and signers itself | Migration `0014` |
+| Names over 63 characters | PostgreSQL cuts a name at 63 characters. The naming convention's name for a four-column foreign key is longer: name it by hand in the model and the migration | `models.same_attempt` |
+| One Textract page and one model call per isolation run | Since 3a the worker probe also asks the tenant's ingest model one fixed question (two calls if the first reply is not one tool call). Each call has its `ai_usage` row at its real cost | "Operating levels, cost and the order of work", item 3 |
 
 ### Open items and known gaps
 
@@ -1561,9 +1732,23 @@ Decisions the owner has still to make, or things to do:
 - **Stage 4: the final status inside the task, the companion step before or beside it**
   (owner, 2026-11-27; "For stage 4" above). Nothing changes before then. Stage 4 also
   replaces the five-minute rule for "Process again".
-- **Stage 3's plan** ("For stage 3" above): presented to the owner on 2026-11-28, not
-  approved in full. Nothing is built until it is. Before it come light sleep and the tenant
-  page limit ("Operating levels, cost and the order of work").
+- **Stage 3's plan** ("For stage 3" above) is approved (2026-11-29) and 3a is built, not
+  deployed ("Operating levels, cost and the order of work", item 3, has what was built, the
+  ten decisions made while building for the owner to correct, and what only a run in AWS
+  can show).
+- **For 3b: the worker cannot read the text pointer** (`content_attempt`,
+  `text_version_id`), and text reuse on a retry needs an earlier attempt's text version.
+  That read is a grant to propose with 3b's plan of work, not taken in 3a.
+- **Advisories in CI: proposed on 2026-11-29, not built, for the owner's decision.** Today
+  CI audits the locked Python dependencies (`pip-audit`, every push) and the portal's shipped
+  npm dependencies (`npm audit --omit=dev`). It does not check the container images (the
+  pinned base images' operating-system packages, the Pulumi CLI and provider baked into the
+  provisioning image), the portal's development dependencies, or anything on a day with no
+  push. Proposed, with no AWS credentials and no registry sign-in: a scheduled daily run of
+  the two audits; an image scanner pinned by digest, run on the three pinned base images and
+  the built images, using its public database; `npm audit` including development
+  dependencies as a report that does not fail the build; and GitHub's Dependabot alerts
+  switched on for the repository (alerts only, no pull requests).
 - **The navigation's bold links** (commit db65474, 2026-11-28) are built and not deployed:
   they go out with the next `pulumi up`.
 - **Concurrency numbers**: 50 and 300 rest on a small sample (43 scan runs, 9 at once at
@@ -2160,7 +2345,7 @@ whenever a stage sends content somewhere new.
 | What | Where it is processed | Stored there | Since |
 | --- | --- | --- | --- |
 | Page pictures of pages that fail the quality score | Amazon Textract, `us-east-1`, as bytes through the VPC's endpoint | No: Textract is never pointed at a bucket, and the AI services opt-out policy is in effect | Stage 2, 2026-11-27 |
-| The source text of a document's pages (stage 3, once it is built) | Amazon Bedrock, through `us.` inference profiles called in `us-east-1`. **Processed in `us-east-2` in practice** (all 51 calls to the three profiles seen in CloudTrail were served there) **and possibly in `us-west-2`**: each profile lists `us-east-1`, `us-east-2` and `us-west-2` | **Not stored there** (owner, 2026-11-28): model invocation logging is off, the opt-out policy is in effect, and AWS's abuse-detection page lists no retention for the three configured models. Processed, not stored | Not yet: stage 3b |
+| The source text of a document's pages (stage 3, once it is built) | Amazon Bedrock, through `us.` inference profiles called in `us-east-1`. **Processed in `us-east-2` in practice** (all 51 calls to the three profiles seen in CloudTrail were served there) **and possibly in `us-west-2`**: each profile lists `us-east-1`, `us-east-2` and `us-west-2` | **Not stored there** (owner, 2026-11-28): model invocation logging is off, the opt-out policy is in effect, and AWS's abuse-detection page lists no retention for the three configured models. Processed, not stored | Tenant text: not yet (stage 3b). Stage 3a (built 2026-11-29, not deployed) sends one fixed prompt an isolation run, with nothing of any tenant's |
 
 - The Region that served a call is in CloudTrail (`additionalEventData.inferenceRegion`).
 - A model added to the catalog can change the "stored" column: Claude Fable 5.x is listed

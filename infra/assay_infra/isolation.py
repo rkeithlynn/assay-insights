@@ -16,11 +16,16 @@ It may also call the TSS, under the service name `isolation`, for the two test t
 Since stage 2 of build step 6's second half it also holds the worker task's Textract
 permission, word for word. The VPC's Textract endpoint admits only the worker task's role, so
 the runner's call must be refused there, by the endpoint's policy and nothing else.
+
+Since stage 3a the same holds for Bedrock: the runner's role has the worker task's Bedrock
+statements, word for word, and the VPC's `bedrock-runtime` endpoint must refuse it. What it
+would send is a fixed prompt, nothing of any tenant's.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import pulumi
@@ -29,7 +34,7 @@ import pulumi_aws as aws
 from assay_infra.database import Database, db_user_arn
 from assay_infra.images import WORKSPACE_MANIFESTS, ContainerImage
 from assay_infra.network import Network
-from assay_infra.pipeline import textract_statement
+from assay_infra.pipeline import BedrockProfile, bedrock_statements, textract_statement
 from assay_infra.tss import VPC_NETWORK_INTERFACE_STATEMENT, _service_trust
 from assay_tss import policies
 from assay_tss.naming import tenant_pattern
@@ -86,6 +91,8 @@ def runner_role_policy(
     db_user: str,
     tenant_role: str,
     textract_endpoint: str,
+    bedrock_endpoint: str,
+    bedrock_profiles: Sequence[BedrockProfile],
 ) -> str:
     pattern = tenant_pattern(name_prefix)
     bucket = f"arn:aws:s3:::{pattern}"
@@ -97,6 +104,9 @@ def runner_role_policy(
                 # 2026-11-27), so that the Textract endpoint's policy is the only thing left
                 # to refuse this role, and the test shows it doing so.
                 textract_statement("ProbeTextractEndpoint", textract_endpoint),
+                # Likewise for Bedrock (owner, 2026-11-28, P4): the worker task's statements,
+                # so that the `bedrock-runtime` endpoint's policy is what refuses this role.
+                *bedrock_statements("ProbeBedrockEndpoint", bedrock_profiles, bedrock_endpoint),
                 {
                     "Sid": "Logs",
                     "Effect": "Allow",
@@ -163,6 +173,11 @@ class IsolationRunner(pulumi.ComponentResource):
         api_cognito_function_arn: pulumi.Input[str],
         # The VPC's Textract endpoint, whose policy must refuse the runner (stage 2).
         textract_endpoint_id: pulumi.Input[str],
+        # The VPC's `bedrock-runtime` endpoint, likewise (stage 3a), the profiles the runner's
+        # role is allowed, and the one it tries: the stack's default ingest model.
+        bedrock_endpoint_id: pulumi.Input[str],
+        bedrock_profiles: pulumi.Input[Sequence[BedrockProfile]],
+        bedrock_probe_profile: str,
         aws_profile: str | None = None,
         opts: pulumi.ResourceOptions | None = None,
     ) -> None:
@@ -198,6 +213,8 @@ class IsolationRunner(pulumi.ComponentResource):
                 ),
                 tenant_role=tenant_role_arn,
                 textract_endpoint=textract_endpoint_id,
+                bedrock_endpoint=bedrock_endpoint_id,
+                bedrock_profiles=bedrock_profiles,
             ).apply(lambda a: runner_role_policy(region=region, name_prefix=name_prefix, **a)),
             opts=child,
         )
@@ -226,6 +243,8 @@ class IsolationRunner(pulumi.ComponentResource):
                     "TENANT_ROLE_ARN": tenant_role_arn,
                     "INVITE_FUNCTION": invite_function_arn,
                     "API_COGNITO_FUNCTION": api_cognito_function_arn,
+                    # From stack config (`defaultIngestModel`): no model ID in the tests.
+                    "BEDROCK_PROBE_PROFILE": bedrock_probe_profile,
                     "AWS_STS_REGIONAL_ENDPOINTS": "regional",
                 }
             ),

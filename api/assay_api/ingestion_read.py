@@ -242,8 +242,11 @@ TENANT_FROM = (
 _TENANT_COLUMNS = (
     "d.id, d.received_at, d.batch_id, b.name AS batch_name, d.file_name, d.page_count, "
     "d.size_bytes, d.has_companion, d.status, d.error_code, d.completed_at, "
+    # The parts of the document's current content only (migration 0014): an attempt in
+    # progress, or one that was superseded, is not counted.
     "u.name AS uploaded_by, (SELECT count(*) FROM assay.document_parts p "
-    "WHERE p.tenant_id = d.tenant_id AND p.document_id = d.id) AS forms_found"
+    "WHERE p.tenant_id = d.tenant_id AND p.document_id = d.id "
+    "AND p.attempt = d.content_attempt) AS forms_found"
 )
 # Two constants of this module joined; no request value is part of either.
 TENANT_SELECT = f"SELECT {_TENANT_COLUMNS}, {_STARTED} AS started_at "

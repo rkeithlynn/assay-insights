@@ -131,12 +131,35 @@ class EdgeConfig:
 
 
 @dataclass(frozen=True)
+class CatalogModel:
+    """One entry of the model catalog (`aiModels`). The profile ID is stack config's, never
+    code's. Prices are US dollars per million tokens, as text; blank until the owner sets
+    them."""
+
+    profile_id: str
+    jobs: tuple[str, ...]
+    price_in: str
+    price_out: str
+
+
+@dataclass(frozen=True)
 class ModelsConfig:
     # Bedrock inference profile IDs of the models every new tenant starts with (section 7b).
     default_ingest_model: str
     default_query_model: str
     # Every profile ID in the catalog (aiModels), which scripts/seed.py loads.
     catalog_profiles: tuple[str, ...]
+    # The catalog's entries, with the jobs and prices of each (stage 3a).
+    catalog: tuple[CatalogModel, ...] = ()
+    # The spend guard (`bedrockDailySpendAlarm`; owner, 2026-11-28): an alarm when the
+    # account's Bedrock calls to the catalog's models cost more than this many US dollars in
+    # 24 hours. An alert only: it stops nothing.
+    bedrock_daily_spend_alarm: str = ""
+
+    @property
+    def ingest_profiles(self) -> tuple[str, ...]:
+        """The profiles the worker task may call: the catalog's `ingest` models."""
+        return tuple(m.profile_id for m in self.catalog if INGEST_JOB in m.jobs)
 
 
 @dataclass(frozen=True)
@@ -326,16 +349,66 @@ def validate_edge(cfg: EdgeConfig) -> EdgeConfig:
     return cfg
 
 
-def build_models(raw_catalog: object, default_ingest: str, default_query: str) -> ModelsConfig:
-    """Only `us.` inference profiles (section 2), and the defaults must be in the catalog."""
+INGEST_JOB = "ingest"
+MODEL_JOBS = (INGEST_JOB, "query")  # assay_db.models.JOBS
+# A CloudWatch alarm on a math expression takes at most ten metrics, and the spend alarm
+# reads two of each model (tokens in, tokens out).
+SPEND_ALARM_MAX_MODELS = 5
+BEDROCK_DAILY_SPEND_RANGE = (Decimal("0.01"), Decimal("100000"))
+
+
+def _price(entry: dict[str, object], key: str, profile: str) -> str:
+    """A price as text: blank (not set yet), or a number of zero or more."""
+    raw = entry.get(key)
+    text = "" if raw is None else str(raw).strip()
+    if not text:
+        return ""
+    try:
+        price = Decimal(text)
+    except InvalidOperation:
+        raise ValueError(f"aiModels {key} of {profile!r} must be a number") from None
+    if not price.is_finite() or price < 0:
+        raise ValueError(f"aiModels {key} of {profile!r} must be zero or more")
+    return text
+
+
+def build_models(
+    raw_catalog: object,
+    default_ingest: str,
+    default_query: str,
+    daily_spend_alarm: str | None = None,
+) -> ModelsConfig:
+    """Only `us.` inference profiles (section 2), and the defaults must be in the catalog.
+
+    `daily_spend_alarm` (`bedrockDailySpendAlarm`) is required by `load_config`. Given, every
+    model's two prices must be set, because the alarm multiplies tokens by them."""
     if not isinstance(raw_catalog, list) or not raw_catalog:
         raise ValueError("aiModels must be a non-empty list")
     profiles: list[str] = []
+    catalog: list[CatalogModel] = []
     for entry in raw_catalog:
         profile = str(entry.get("profileId", "")) if isinstance(entry, dict) else ""
         if not _PROFILE_ID.match(profile):
             raise ValueError(f"aiModels profileId {profile!r} must be a us. inference profile")
         profiles.append(profile)
+        jobs = entry.get("jobs")
+        if (
+            not isinstance(jobs, list)
+            or not jobs
+            or len(set(jobs)) != len(jobs)
+            or any(job not in MODEL_JOBS for job in jobs)
+        ):
+            raise ValueError(
+                f"aiModels jobs of {profile!r} must be a list of {' and '.join(MODEL_JOBS)}"
+            )
+        catalog.append(
+            CatalogModel(
+                profile_id=profile,
+                jobs=tuple(str(job) for job in jobs),
+                price_in=_price(entry, "priceIn", profile),
+                price_out=_price(entry, "priceOut", profile),
+            )
+        )
     if len(set(profiles)) != len(profiles):
         raise ValueError("aiModels lists a profileId twice")
     for name, value in (
@@ -344,10 +417,36 @@ def build_models(raw_catalog: object, default_ingest: str, default_query: str) -
     ):
         if value not in profiles:
             raise ValueError(f"{name} must be one of the aiModels profile IDs")
+    by_profile = {m.profile_id: m for m in catalog}
+    if INGEST_JOB not in by_profile[default_ingest].jobs:
+        raise ValueError("defaultIngestModel must be an aiModels entry with the ingest job")
+    alarm = ""
+    if daily_spend_alarm is not None:
+        alarm = daily_spend_alarm.strip()
+        try:
+            dollars = Decimal(alarm)
+        except InvalidOperation:
+            raise ValueError("bedrockDailySpendAlarm must be a number of US dollars") from None
+        low, high = BEDROCK_DAILY_SPEND_RANGE
+        if not dollars.is_finite() or not low <= dollars <= high:
+            raise ValueError(f"bedrockDailySpendAlarm must be between {low} and {high}")
+        unpriced = [m.profile_id for m in catalog if not m.price_in or not m.price_out]
+        if unpriced:
+            raise ValueError(
+                "bedrockDailySpendAlarm needs the priceIn and priceOut of every aiModels "
+                f"entry; not set for: {', '.join(unpriced)}"
+            )
+        if len(catalog) > SPEND_ALARM_MAX_MODELS:
+            raise ValueError(
+                f"the Bedrock spend alarm reads at most {SPEND_ALARM_MAX_MODELS} models "
+                f"(a CloudWatch alarm takes ten metrics); aiModels has {len(catalog)}"
+            )
     return ModelsConfig(
         default_ingest_model=default_ingest,
         default_query_model=default_query,
         catalog_profiles=tuple(profiles),
+        catalog=tuple(catalog),
+        bedrock_daily_spend_alarm=alarm,
     )
 
 
@@ -438,6 +537,7 @@ def load_config() -> PlatformConfig:
             conf.require_object("aiModels"),
             conf.require("defaultIngestModel"),
             conf.require("defaultQueryModel"),
+            conf.require("bedrockDailySpendAlarm"),
         ),
         sleeping=sleep_setting(
             sleep=conf.get_bool("sleep"),

@@ -394,7 +394,9 @@ def test_isolation_image_collects_the_tests_as_lambdas_user(isolation_image: str
     assert result["exit"] == 0
     assert result["count"] >= 40
     # `test_textract.py` since stage 2: the Textract endpoint refuses the runner's role.
+    # `test_bedrock.py` since stage 3a: the Bedrock endpoint does too.
     assert result["files"] == [
+        "test_bedrock.py",
         "test_rows.py",
         "test_storage.py",
         "test_textract.py",

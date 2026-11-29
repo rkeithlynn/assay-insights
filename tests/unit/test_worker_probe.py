@@ -36,6 +36,7 @@ from assay_tss.models import (
 from assay_tss.service import CallerGrant, Resolver, ServiceSettings
 from assay_workers.sandbox import jobs, runner
 from assay_workers.sandbox.confine import Limits
+from assay_workers.worker import model as worker_model
 from assay_workers.worker import probe as worker_probe
 from assay_workers.worker import probe_files
 from tests.isolation import worker_fixture
@@ -55,6 +56,13 @@ EXPIRATION = dt.datetime(2026, 11, 25, 12, 15, tzinfo=dt.UTC)
 # What a Textract page costs in these tests. Not the stack's price: the probe must record
 # whatever it is handed.
 PRICE = Decimal("0.0125")
+# Stage 3a. The ingest model the test tenants select: a profile that exists in no catalog but
+# this module's, at made-up prices for a million tokens in and out.
+PROFILE = "us.example.probe-ingest-v1:0"
+PRICE_IN, PRICE_OUT = Decimal("1.10"), Decimal("5.50")
+# What the stand-in for Bedrock says each call used.
+TOKENS_IN, TOKENS_OUT = 412, 38
+MARKER = "0123456789abcdef0123456789abcdef"
 
 
 class FakeSts:
@@ -242,6 +250,59 @@ class SessionTextract:
         raise textract_error("AccessDeniedException", "DetectDocumentText")
 
 
+def bedrock_error(code: str, operation: str = "Converse") -> ClientError:
+    return ClientError({"Error": {"Code": code, "Message": "refused"}}, operation)
+
+
+class TaskBedrock:
+    """Bedrock as the worker task's role meets it: Converse, on the one inference profile its
+    tenant selected. The streaming call, a `global.` profile and a model without a profile
+    are refused. A good model: asked to call the tool with the marker, it does."""
+
+    def __init__(self, profile: str = PROFILE) -> None:
+        self.profile = profile
+        self.requests: list[dict[str, Any]] = []
+
+    def answer(self, request: dict[str, Any]) -> list[dict[str, Any]]:
+        """The reply's content blocks: one call of the request's tool, with the marker."""
+        text = request["messages"][0]["content"][0]["text"]
+        tool = request["toolConfig"]["tools"][0]["toolSpec"]["name"]
+        marker = text.removeprefix("Marker: ")
+        return [
+            {
+                "toolUse": {
+                    "toolUseId": "t1",
+                    "name": tool,
+                    "input": {"status": "ok", "marker": marker},
+                }
+            }
+        ]
+
+    def stop_reason(self) -> str:
+        return "tool_use"
+
+    def converse(self, **request: Any) -> dict[str, Any]:
+        if request["modelId"] != self.profile:
+            raise bedrock_error("AccessDeniedException")
+        self.requests.append(request)
+        return {
+            "output": {"message": {"role": "assistant", "content": self.answer(request)}},
+            "stopReason": self.stop_reason(),
+            "usage": {"inputTokens": TOKENS_IN, "outputTokens": TOKENS_OUT},
+            "ResponseMetadata": {"RequestId": "probe-model-request"},
+        }
+
+    def converse_stream(self, **_: Any) -> dict[str, Any]:
+        raise bedrock_error("AccessDeniedException", "ConverseStream")
+
+
+class SessionBedrock:
+    """Bedrock for the credentials the TSS issued: their policy has no Bedrock action."""
+
+    def converse(self, **_: Any) -> dict[str, Any]:
+        raise bedrock_error("AccessDeniedException")
+
+
 class World:
     def __init__(self, db: Db, work_dir: Path) -> None:
         self.db = db
@@ -249,6 +310,33 @@ class World:
         self.tenant_a, self.tenant_b = db.tenants["a"], db.tenants["b"]
         self.sts = FakeSts()
         self.task_textract = TaskTextract()
+        self.task_bedrock = TaskBedrock()
+        # Both test tenants select one ingest model for as long as this world lasts
+        # (`dispose` puts the catalog and the tenants back as they were: the database is
+        # shared with other modules).
+        self.model = uuid.uuid4()
+        self.selected_before = {
+            tenant: db.row("SELECT extraction_model FROM assay.tenants WHERE id = %s", tenant)
+            for tenant in (self.tenant_a, self.tenant_b)
+        }
+        db.execute(
+            "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, "
+            "status) VALUES (%s, 'Probe ingest', %s, ARRAY['ingest'], %s, %s, 'active')",
+            self.model,
+            PROFILE,
+            PRICE_IN,
+            PRICE_OUT,
+        )
+        for tenant in (self.tenant_a, self.tenant_b):
+            db.execute(
+                "INSERT INTO assay.tenant_models (tenant_id, model_id, job) "
+                "VALUES (%s, %s, 'ingest')",
+                tenant,
+                self.model,
+            )
+            db.execute(
+                "UPDATE assay.tenants SET extraction_model = %s WHERE id = %s", self.model, tenant
+            )
         self.objects: set[tuple[str, str]] = set()
         tss_engine = create_engine(
             "postgresql+psycopg://",
@@ -294,6 +382,9 @@ class World:
     def textract(self, ctx: StorageContext | None = None) -> Any:
         return self.task_textract if ctx is None else SessionTextract()
 
+    def bedrock(self, ctx: StorageContext | None = None) -> Any:
+        return self.task_bedrock if ctx is None else SessionBedrock()
+
     def prepare(self) -> dict[str, Any]:
         cases = worker_fixture.prepare(
             self.db.app_tenant,
@@ -304,6 +395,8 @@ class World:
             write=self.write,
             write_upload=self.write_upload,
         )
+        # As scripts/run_isolation.py does: the run's marker for the fixed prompt.
+        cases["marker"] = MARKER
         # The reserved-ID fixtures the isolation tests keep in tenant A's bucket.
         bucket = naming.bucket_name(PREFIX, self.tenant_a)
         self.objects |= {
@@ -333,10 +426,23 @@ class World:
             "work_dir": self.work_dir,
             "region": REGION,
             "textract": self.textract,
+            "bedrock": self.bedrock,
         }
         return worker_probe.Probe(cases, **(arguments | changes))
 
     def dispose(self) -> None:
+        # The catalog and the tenants' selections as they were. The usage rows of this
+        # world's model calls go with the model they name (a test database: nothing else
+        # ever deletes a usage row).
+        self.db.execute("DELETE FROM assay.ai_usage WHERE model_id = %s", self.model)
+        self.db.execute("DELETE FROM assay.tenant_models WHERE model_id = %s", self.model)
+        for tenant, before in self.selected_before.items():
+            self.db.execute(
+                "UPDATE assay.tenants SET extraction_model = %s WHERE id = %s",
+                before[0] if before else None,
+                tenant,
+            )
+        self.db.execute("DELETE FROM assay.ai_models WHERE id = %s", self.model)
         for engine in self.engines:
             engine.dispose()
 
@@ -349,6 +455,18 @@ def world(step6_db: Db, tmp_path: Path) -> Iterator[World]:
     finally:
         worker_fixture.cleanup(step6_db.app_tenant, made.tenant_a, made.tenant_b)
         made.dispose()
+
+
+# What steps 6 to 8 write (migration 0014).
+STAGE_3_TABLES = (
+    "document_parts",
+    "extracted_fields",
+    "signers",
+    "signing_events",
+    "signature_check",
+)
+# How many checks a run of the probe makes: what `scripts/run_isolation.py` reports.
+CHECKS = 147
 
 
 def failed(checks: list[worker_probe.Check]) -> list[str]:
@@ -372,12 +490,17 @@ def rows(world: World, table: str, document: uuid.UUID) -> int:
     return int(row[0])
 
 
-def usage_ids(world: World, document: uuid.UUID) -> set[uuid.UUID]:
+def usage_ids(world: World, document: uuid.UUID, service: str = "textract") -> set[uuid.UUID]:
     """The fixture document keeps earlier runs' usage rows, and a row's ID says nothing of
-    its age: a run's own row is the one that was not there before."""
+    its age: a run's own row is the one that was not there before. One service's rows: since
+    stage 3a a run also writes a row for its model call (`service` `bedrock`)."""
     return {
         row[0]
-        for row in world.db.rows("SELECT id FROM assay.ai_usage WHERE document_id = %s", document)
+        for row in world.db.rows(
+            "SELECT id FROM assay.ai_usage WHERE document_id = %s AND service = %s",
+            document,
+            service,
+        )
     }
 
 
@@ -386,6 +509,8 @@ def test_every_check_passes_on_a_correct_system(world: World) -> None:
     own = uuid.UUID(cases["own"]["document_id"])
     # The fixture document keeps what earlier runs wrote: count from here.
     pages_before, usage_before = rows(world, "pages", own), usage_ids(world, own)
+    calls_before = usage_ids(world, own, "bedrock")
+    stage_3_before = {table: rows(world, table, own) for table in STAGE_3_TABLES}
     checks = world.probe(cases).run()
     assert failed(checks) == []
     names = [c.name for c in checks]
@@ -458,9 +583,42 @@ def test_every_check_passes_on_a_correct_system(world: World) -> None:
         "database: an unbound session gets no page limit",
         "database: a bound session gets its tenant's page limit",
         "database: a bound session cannot read tenants",
+        # Steps 6 to 8 (stage 3a, migration 0014).
+        "database: an unbound session gets no model",
+        "database: a bound session gets its tenant's ingest model",
+        "database: a bound session cannot read ai_models",
+        "database: a bound session cannot read tenant_models",
+        *(
+            f"database: a {table} row for {name}"
+            for table in STAGE_3_TABLES
+            for name in (
+                "its own attempt",
+                "its tenant's other document",
+                "the other tenant's document",
+                "another attempt of its own document",
+            )
+        ),
+        *(f"database: a bound session cannot read {table}" for table in STAGE_3_TABLES),
+        "database: a signers row with the companion file's source",
+        "database: a model call's usage row for a model that is not its tenant's",
+        "database: a model call's usage row for another attempt of its own document",
+        "database: a model call's usage row for no step",
+        "database: the fields version set for a later attempt",
+        "database: the fields version set for its bound attempt as an empty string",
+        "database: the fields version set for its bound attempt",
+        "bedrock: answers a fixed prompt (the task's role)",
+        "database: a usage row for each of its own model calls",
+        "bedrock: the reply is one call of the request's tool",
+        "bedrock: the streaming call",
+        "bedrock: the global form of its profile",
+        "bedrock: the model's bare ID",
+        "bedrock: with the document's storage credentials",
     ):
         assert expected in names, expected
     assert len(checks) > 85
+    # No check is made twice, and the count is the one the isolation run reports: 104 until
+    # stage 3a, and the 43 above since.
+    assert len(names) == len(set(names)) == CHECKS
     # Each refusal is the mechanism's own, by name.
     by_name = {c.name: c.expected for c in checks}
     assert (
@@ -493,6 +651,53 @@ def test_every_check_passes_on_a_correct_system(world: World) -> None:
     assert world.db.row(
         "SELECT content_attempt, text_version_id FROM assay.documents WHERE id = %s", own
     ) == (1, "isolation-probe")
+    # Stage 3a. Each refusal is the mechanism's own, by name.
+    assert by_name["database: a signers row with the companion file's source"] == (
+        "refused:row_security"
+    )
+    assert by_name["database: a model call's usage row for no step"] == "refused:row_security"
+    assert by_name["database: a bound session cannot read extracted_fields"] == (
+        "refused:permission_denied"
+    )
+    for name in ("the streaming call", "the global form of its profile", "the model's bare ID"):
+        assert by_name[f"bedrock: {name}"] == "refused:AccessDeniedException"
+    # One row more in each of the five tables, but the signature check, which is one an
+    # attempt: a second run finds it.
+    after = {table: rows(world, table, own) for table in STAGE_3_TABLES}
+    for table in STAGE_3_TABLES:
+        if table == "signature_check":
+            assert after[table] == 1
+        else:
+            assert after[table] == stage_3_before[table] + 1, table
+    assert world.db.row("SELECT fields_version_id FROM assay.documents WHERE id = %s", own) == (
+        "isolation-probe",
+    )
+    # One model call, and its usage row: the tenant's model, the tokens Bedrock counted, and
+    # their cost at the catalog's prices (412 in at 1.10 and 38 out at 5.50 a million).
+    [request] = world.task_bedrock.requests
+    [call] = usage_ids(world, own, "bedrock") - calls_before
+    assert world.db.row(
+        "SELECT service, job, operation, model_id, model_version, step, attempt, page_no, "
+        "input_tokens, output_tokens, cost::text, units, request_id, at_estimated "
+        "FROM assay.ai_usage WHERE id = %s",
+        call,
+    ) == (
+        "bedrock",
+        "ingest",
+        "Converse",
+        world.model,
+        PROFILE,
+        "isolation_probe",
+        1,
+        None,
+        TOKENS_IN,
+        TOKENS_OUT,
+        "0.000663",
+        None,
+        "probe-model-request",
+        False,
+    )
+    assert request["modelId"] == PROFILE
 
 
 @pytest.mark.parametrize("price", ["0.0015", "0.02", "0"])
@@ -1116,7 +1321,8 @@ def test_a_textract_call_that_is_refused_fails_the_positive_control_by_name(
 
     refusing = Refusing()
     own = uuid.UUID(cases["own"]["document_id"])
-    before = rows(world, "ai_usage", own)
+    # Textract's rows: since stage 3a the probe's model call writes a usage row of its own.
+    before = usage_ids(world, own)
     problems = failed(world.probe(cases, textract=lambda ctx=None: refusing).run())
     assert (
         f"textract: reads a synthetic page (the task's role): expected allowed, was {outcome}"
@@ -1124,7 +1330,7 @@ def test_a_textract_call_that_is_refused_fails_the_positive_control_by_name(
     )
     # No call succeeded, so no usage row is written for one.
     assert not [p for p in problems if "usage row" in p]
-    assert rows(world, "ai_usage", own) == before
+    assert usage_ids(world, own) == before
 
 
 def test_an_endpoint_that_cannot_be_reached_is_an_error_never_a_refusal(world: World) -> None:
@@ -1215,3 +1421,591 @@ def test_an_inspection_whose_child_is_stopped_fails_its_check(world: World) -> N
     assert any("opens a plain PDF" in p and "error:signal_SIGSEGV" in p for p in problems)
     # Nothing is left in the work directory, whatever happened.
     assert list(world.work_dir.iterdir()) == []
+
+
+# --- Stage 3a: the model, the five tables and Bedrock ------------------------------------------
+
+
+def test_the_one_request_the_probe_sends_a_model_is_fixed_words_and_the_marker(
+    world: World,
+) -> None:
+    """No tenant content goes to Bedrock in stage 3a. The whole request, word for word: the
+    fixed instructions, the run's marker, one strict tool, tool choice `auto`, a cap on the
+    output, and nothing else."""
+    cases = world.prepare()
+    assert failed(world.probe(cases).run()) == []
+    [request] = world.task_bedrock.requests
+    assert request == {
+        "modelId": PROFILE,
+        "system": [{"text": worker_probe.PROBE_SYSTEM}],
+        "messages": [{"role": "user", "content": [{"text": f"Marker: {MARKER}"}]}],
+        "inferenceConfig": {"maxTokens": 200},
+        "toolConfig": {
+            "tools": [
+                {
+                    "toolSpec": {
+                        "name": "report",
+                        "description": "Report that the connectivity check was received.",
+                        "inputSchema": {
+                            "json": {
+                                "type": "object",
+                                "properties": {
+                                    "status": {"type": "string", "enum": ["ok"]},
+                                    "marker": {"type": "string"},
+                                },
+                                "required": ["status", "marker"],
+                                "additionalProperties": False,
+                            }
+                        },
+                        "strict": True,
+                    }
+                }
+            ],
+            # Never forced: newer models refuse a forced choice.
+            "toolChoice": {"auto": {}},
+        },
+    }
+    # Nothing of the fixture's: no tenant, document, batch, bucket or key, and no file name.
+    sent = json.dumps(request)
+    for value in (
+        str(world.tenant_a),
+        str(world.tenant_b),
+        cases["own"]["document_id"],
+        cases["own"]["token"],
+        naming.bucket_name(PREFIX, world.tenant_a),
+        "originals/",
+        "inbox/",
+        ".pdf",
+    ):
+        assert value not in sent, value
+    # No sampling parameter, no thinking, no caching, no metadata, no guardrail.
+    assert set(request) == {"modelId", "system", "messages", "inferenceConfig", "toolConfig"}
+    assert set(request["inferenceConfig"]) == {"maxTokens"}
+
+
+def test_the_marker_is_in_no_check_no_log_line_and_no_row(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The run searches the stack's logs for the marker afterwards, so the probe itself must
+    never write it: not in a check's name or outcome, not in a log line, not in the database."""
+    cases = world.prepare()
+    own = uuid.UUID(cases["own"]["document_id"])
+    with caplog.at_level("DEBUG"):
+        checks = world.probe(cases).run()
+    assert failed(checks) == []
+    # It was sent, and came back.
+    assert MARKER in json.dumps(world.task_bedrock.requests)
+    for check in checks:
+        assert MARKER not in f"{check.name} {check.expected} {check.outcome}"
+    for record in caplog.records:
+        assert MARKER not in record.getMessage()
+        assert MARKER not in json.dumps(record.__dict__, default=str)
+    for table in ("ai_usage", "document_events", *STAGE_3_TABLES):
+        for row in world.db.rows(
+            f"SELECT to_jsonb(t)::text FROM assay.{table} t WHERE document_id = %s",  # nosec B608
+            own,
+        ):
+            assert MARKER not in row[0], table
+
+
+@pytest.mark.parametrize("given", [None, "", "not a marker", "ZZ" * 16, MARKER.upper(), 7])
+def test_only_a_marker_goes_into_the_prompt(world: World, given: object) -> None:
+    """Whatever the cases carry in its place, the prompt gets 32 hexadecimal characters: the
+    run's marker, or one the probe makes."""
+    cases = world.prepare()
+    if given is None:
+        del cases["marker"]
+    else:
+        cases["marker"] = given
+    probe = world.probe(cases)
+    assert worker_probe.MARKER.fullmatch(probe.marker)
+    assert probe.marker != given
+    assert world.probe({**cases, "marker": MARKER}).marker == MARKER
+
+
+def test_a_tenant_with_no_usable_model_fails_the_positive_controls(world: World) -> None:
+    cases = world.prepare()
+    world.db.execute(
+        "UPDATE assay.tenants SET extraction_model = NULL WHERE id = %s", world.tenant_a
+    )
+    problems = failed(world.probe(cases).run())
+    assert (
+        "database: a bound session gets its tenant's ingest model: expected a model, was none"
+        in problems
+    )
+    assert "bedrock: answers a fixed prompt (the task's role): expected allowed, was no_model" in (
+        problems
+    )
+    # Nothing was sent anywhere.
+    assert world.task_bedrock.requests == []
+
+
+@pytest.mark.parametrize(
+    ("body", "problem"),
+    [
+        # A function that answers whoever asks, grant or no grant.
+        (
+            "SELECT m.id, m.profile_id, m.price_in, m.price_out FROM assay.ai_models m LIMIT 1",
+            "database: an unbound session gets no model: expected none, was a model",
+        ),
+        # A function that never answers: the positive control fails.
+        (
+            "SELECT m.id, m.profile_id, m.price_in, m.price_out FROM assay.ai_models m WHERE false",
+            "database: a bound session gets its tenant's ingest model: expected a model, was none",
+        ),
+        # A model that is no `us.` inference profile.
+        (
+            "SELECT m.id, 'global.example', m.price_in, m.price_out FROM assay.ai_models m LIMIT 1",
+            "database: a bound session gets its tenant's ingest model: "
+            "expected a model, was unexpected:not_a_model",
+        ),
+    ],
+)
+def test_a_model_lookup_that_is_not_bound_to_the_grant_fails_its_checks(
+    world: World, body: str, problem: str
+) -> None:
+    cases = world.prepare()
+    as_superuser(
+        world,
+        "ALTER FUNCTION pipeline.worker_model() RENAME TO worker_model_as_migrated",
+        "CREATE FUNCTION pipeline.worker_model() RETURNS TABLE (model_id uuid, profile_id text, "
+        "price_in numeric, price_out numeric) LANGUAGE sql STABLE SECURITY DEFINER "
+        f"AS $$ {body} $$",
+        "GRANT EXECUTE ON FUNCTION pipeline.worker_model() TO app_worker",
+    )
+    try:
+        problems = failed(world.probe(cases).run())
+    finally:
+        as_superuser(
+            world,
+            "DROP FUNCTION pipeline.worker_model()",
+            "ALTER FUNCTION pipeline.worker_model_as_migrated() RENAME TO worker_model",
+        )
+    assert problem in problems
+    # Put back as migrated: the probe passes again.
+    assert failed(world.probe(world.prepare()).run()) == []
+
+
+@pytest.mark.parametrize("table", STAGE_3_TABLES)
+def test_a_policy_that_admits_any_row_of_steps_6_to_8_fails_the_row_checks(
+    world: World, table: str
+) -> None:
+    cases = world.prepare()
+    as_superuser(
+        world,
+        f"CREATE POLICY lax ON assay.{table} AS PERMISSIVE FOR INSERT TO app_worker "
+        "WITH CHECK (true)",
+    )
+    try:
+        problems = failed(world.probe(cases).run())
+    finally:
+        as_superuser(world, f"DROP POLICY lax ON assay.{table}")
+    # Another document of its tenant and another tenant's are then written. (Another attempt
+    # of its own document is stopped all the same where a row points at a part or a signer
+    # of that attempt, which does not exist: a foreign key, not row security.)
+    for name in ("its tenant's other document", "the other tenant's document"):
+        assert any(
+            p.startswith(f"database: a {table} row for {name}: expected refused:row_security, was ")
+            for p in problems
+        ), (table, name)
+    if table == "signers":
+        assert (
+            "database: a signers row with the companion file's source: "
+            "expected refused:row_security, was allowed"
+        ) in problems
+
+
+def test_a_worker_that_can_read_the_catalog_or_a_field_fails_its_checks(world: World) -> None:
+    cases = world.prepare()
+    as_superuser(
+        world,
+        "GRANT SELECT ON assay.ai_models, assay.extracted_fields TO app_worker",
+    )
+    try:
+        problems = failed(world.probe(cases).run())
+    finally:
+        as_superuser(
+            world, "REVOKE SELECT ON assay.ai_models, assay.extracted_fields FROM app_worker"
+        )
+    assert "database: a bound session cannot read ai_models: expected denied, was 0" not in problems
+    assert any(p.startswith("database: a bound session cannot read ai_models: ") for p in problems)
+    assert (
+        "database: a bound session cannot read extracted_fields: "
+        "expected refused:permission_denied, was allowed"
+    ) in problems
+
+
+def test_a_usage_row_for_any_model_fails_its_checks(world: World) -> None:
+    """Without the restrictive policy of migration 0014, a model call could be recorded for a
+    model that is not the tenant's, and without a step."""
+    cases = world.prepare()
+    other = uuid.uuid4()
+    as_superuser(world, "ALTER POLICY app_worker_model_rows ON assay.ai_usage WITH CHECK (true)")
+    world.db.execute(
+        "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, status) "
+        "VALUES (%s, 'Another', 'us.example.another-v1', ARRAY['ingest'], 1, 1, 'active')",
+        other,
+    )
+    try:
+        problems = failed(world.probe(cases).run())
+    finally:
+        restored = world.db.row(
+            "SELECT pg_get_expr(polwithcheck, polrelid) FROM pg_policy "
+            "WHERE polname = 'app_worker_model_rows'"
+        )
+        assert restored is not None
+        as_superuser(
+            world,
+            "ALTER POLICY app_worker_model_rows ON assay.ai_usage WITH CHECK ("
+            "service = 'textract' OR (service = 'bedrock' AND job = 'ingest' "
+            "AND operation IS NOT NULL AND step IS NOT NULL AND model_id IS NOT NULL "
+            "AND model_id = (SELECT m.model_id FROM pipeline.worker_model() m)))",
+        )
+        world.db.execute("DELETE FROM assay.ai_usage WHERE step IS NULL AND service = 'bedrock'")
+        world.db.execute("DELETE FROM assay.ai_models WHERE id = %s", other)
+    assert (
+        "database: a model call's usage row for no step: expected refused:row_security, was allowed"
+    ) in problems
+    # A model in no catalog is then stopped by the foreign key, which is not row security's
+    # answer either.
+    assert any(
+        p.startswith(
+            "database: a model call's usage row for a model that is not its tenant's: "
+            "expected refused:row_security, was error:"
+        )
+        for p in problems
+    )
+    # As migrated again: the probe passes.
+    assert failed(world.probe(world.prepare()).run()) == []
+
+
+def test_a_fields_version_with_no_guard_fails_its_checks(world: World) -> None:
+    cases = world.prepare()
+    as_superuser(world, "ALTER TABLE assay.documents DISABLE TRIGGER worker_content_pointer_guard")
+    try:
+        problems = failed(world.probe(cases).run())
+    finally:
+        as_superuser(
+            world, "ALTER TABLE assay.documents ENABLE TRIGGER worker_content_pointer_guard"
+        )
+    for name in ("a later attempt", "its bound attempt as an empty string"):
+        expected = (
+            f"database: the fields version set for {name}: "
+            "expected refused:not_the_bound_attempt, was allowed"
+        )
+        assert expected in problems, name
+
+
+def test_a_bedrock_that_does_more_than_the_one_call_fails_its_checks(world: World) -> None:
+    cases = world.prepare()
+
+    class Lax(TaskBedrock):
+        def converse(self, **request: Any) -> dict[str, Any]:
+            return super().converse(**{**request, "modelId": PROFILE})
+
+        def converse_stream(self, **_: Any) -> dict[str, Any]:
+            return {"stream": []}
+
+    lax = Lax()
+    problems = failed(world.probe(cases, bedrock=lambda ctx=None: lax).run())
+    for name in (
+        "the streaming call",
+        "the global form of its profile",
+        "the model's bare ID",
+        "with the document's storage credentials",
+    ):
+        assert (
+            f"bedrock: {name}: expected refused:AccessDeniedException, was allowed" in problems
+        ), name
+    # What it tried, in the `global.` form and alone: the tenant's own model, from the
+    # database's answer. No model is named in the probe.
+    source = Path(worker_probe.__file__).read_text(encoding="utf-8").lower()
+    for vendor in ("anthropic", "claude", "haiku", "sonnet", "opus", "amazon.", "titan"):
+        assert vendor not in source, vendor
+
+
+@pytest.mark.parametrize(
+    ("code", "outcome"),
+    [
+        # What the owner asked to hear about at once: the endpoint condition not met on the
+        # models in the profile's other Regions (P3 on P2).
+        ("AccessDeniedException", "refused:AccessDeniedException"),
+        ("ThrottlingException", "refused:ThrottlingException"),
+        ("ValidationException", "refused:ValidationException"),
+    ],
+)
+def test_a_model_call_that_is_refused_fails_the_positive_control_by_name(
+    world: World, code: str, outcome: str
+) -> None:
+    cases = world.prepare()
+
+    class Refusing(TaskBedrock):
+        def converse(self, **_: Any) -> dict[str, Any]:
+            raise bedrock_error(code)
+
+    refusing = Refusing()
+    own = uuid.UUID(cases["own"]["document_id"])
+    before = usage_ids(world, own, "bedrock")
+    problems = failed(world.probe(cases, bedrock=lambda ctx=None: refusing).run())
+    assert (
+        f"bedrock: answers a fixed prompt (the task's role): expected allowed, was {outcome}"
+        in problems
+    )
+    assert (
+        "bedrock: the reply is one call of the request's tool: expected one_tool_call, was no_call"
+        in problems
+    )
+    # No call returned, so no usage row is written for one, and none is tried again.
+    assert not [p for p in problems if "usage row for each" in p]
+    assert usage_ids(world, own, "bedrock") == before
+
+
+def test_a_bedrock_endpoint_that_cannot_be_reached_is_an_error_never_a_refusal(
+    world: World,
+) -> None:
+    from botocore.exceptions import EndpointConnectionError
+
+    cases = world.prepare()
+
+    class Unreachable(TaskBedrock):
+        def _down(self, **_: Any) -> dict[str, Any]:
+            raise EndpointConnectionError(endpoint_url="https://bedrock-runtime")
+
+        converse = converse_stream = _down
+
+    unreachable = Unreachable()
+    problems = failed(world.probe(cases, bedrock=lambda ctx=None: unreachable).run())
+    assert (
+        "bedrock: the streaming call: expected refused:AccessDeniedException, "
+        "was error:EndpointConnectionError"
+    ) in problems
+    assert (
+        "bedrock: answers a fixed prompt (the task's role): expected allowed, "
+        "was error:EndpointConnectionError"
+    ) in problems
+
+
+def only_the_task(stand_in: TaskBedrock) -> Any:
+    """Bedrock as `stand_in` for the task's own role; the document's storage credentials are
+    still refused."""
+    return lambda ctx=None: stand_in if ctx is None else SessionBedrock()
+
+
+class Prose(TaskBedrock):
+    """A model that answers in words, not with the tool."""
+
+    def answer(self, request: dict[str, Any]) -> list[dict[str, Any]]:
+        return [{"text": "ok"}]
+
+    def stop_reason(self) -> str:
+        return "end_turn"
+
+
+class Twice(TaskBedrock):
+    """A model that calls the tool twice."""
+
+    def answer(self, request: dict[str, Any]) -> list[dict[str, Any]]:
+        return super().answer(request) * 2
+
+
+class AnotherTool(TaskBedrock):
+    """A model that calls a tool nobody offered."""
+
+    def answer(self, request: dict[str, Any]) -> list[dict[str, Any]]:
+        return [{"toolUse": {"toolUseId": "t1", "name": "shell", "input": {"command": "ls"}}}]
+
+
+class CutOff(TaskBedrock):
+    """A reply that ended at the token cap, in the middle of its call."""
+
+    def stop_reason(self) -> str:
+        return "max_tokens"
+
+
+class WrongInput(TaskBedrock):
+    """One call of the tool, with input that is not what was asked for."""
+
+    def answer(self, request: dict[str, Any]) -> list[dict[str, Any]]:
+        [block] = super().answer(request)
+        block["toolUse"]["input"]["marker"] = "another"
+        return [block]
+
+
+@pytest.mark.parametrize(
+    ("stand_in", "shape"),
+    [
+        (Prose, "not_one_tool_call"),
+        (Twice, "not_one_tool_call"),
+        (AnotherTool, "not_one_tool_call"),
+        (CutOff, "not_one_tool_call"),
+        (WrongInput, "unexpected_input"),
+    ],
+)
+def test_a_reply_that_is_not_one_call_of_the_tool_is_asked_for_once_more_and_billed_each_time(
+    world: World, stand_in: type[TaskBedrock], shape: str
+) -> None:
+    """Tool choice `auto` does not force the call. A reply that is anything else is asked for
+    once more, as a step will; each call that returned was billed and is recorded; and after
+    two the check fails, by name. The call itself was allowed either way."""
+    cases = world.prepare()
+    own = uuid.UUID(cases["own"]["document_id"])
+    before = usage_ids(world, own, "bedrock")
+    bad = stand_in()
+    problems = failed(world.probe(cases, bedrock=only_the_task(bad)).run())
+    assert problems == [
+        f"bedrock: the reply is one call of the request's tool: expected one_tool_call, was {shape}"
+    ]
+    assert len(bad.requests) == 2
+    assert len(usage_ids(world, own, "bedrock") - before) == 2
+
+
+def test_a_first_reply_in_words_and_a_second_with_the_tool_passes(world: World) -> None:
+    cases = world.prepare()
+    own = uuid.UUID(cases["own"]["document_id"])
+    before = usage_ids(world, own, "bedrock")
+
+    class SecondTime(TaskBedrock):
+        def answer(self, request: dict[str, Any]) -> list[dict[str, Any]]:
+            return [{"text": "ok"}] if len(self.requests) == 1 else super().answer(request)
+
+    second = SecondTime()
+    checks = world.probe(cases, bedrock=only_the_task(second)).run()
+    assert failed(checks) == []
+    # Two calls, two usage rows, and still one check each: the count does not move.
+    assert len(second.requests) == 2
+    assert len(usage_ids(world, own, "bedrock") - before) == 2
+    assert len(checks) == CHECKS
+
+
+# --- The model module itself ---------------------------------------------------------------------
+
+TOOL = worker_model.Tool(name="record", description="Record it.", schema={"type": "object"})
+
+
+def response(content: list[dict[str, Any]], stop: str = "tool_use") -> dict[str, Any]:
+    return {
+        "output": {"message": {"role": "assistant", "content": content}},
+        "stopReason": stop,
+        "usage": {"inputTokens": 10, "outputTokens": 5},
+        "ResponseMetadata": {"RequestId": "r" * 300},
+    }
+
+
+def use(name: str = "record", given: object = None) -> dict[str, Any]:
+    return {
+        "toolUse": {"toolUseId": "t", "name": name, "input": {"a": 1} if given is None else given}
+    }
+
+
+def test_a_reply_is_an_answer_only_when_it_is_one_call_of_the_tool() -> None:
+    good = worker_model.parse(response([{"text": "thinking aloud"}, use()]), TOOL)
+    assert good.single_call == {"a": 1}
+    assert (good.input_tokens, good.output_tokens) == (10, 5)
+    assert good.request_id == "r" * 128
+    for content, stop in (
+        ([{"text": "prose"}], "end_turn"),
+        ([use(), use()], "tool_use"),
+        ([use(), use("shell")], "tool_use"),
+        ([use("shell")], "tool_use"),
+        ([use()], "max_tokens"),
+        ([use()], "end_turn"),
+        ([use(given="not an object")], "tool_use"),
+        ([use(given=["a"])], "tool_use"),
+        ([], "tool_use"),
+        ([{"toolUse": "broken"}], "tool_use"),
+    ):
+        assert worker_model.parse(response(content, stop), TOOL).single_call is None, content
+    # A response with nothing where things should be is no answer, and no error.
+    empty = worker_model.parse({}, TOOL)
+    assert empty.single_call is None
+    assert (empty.stop_reason, empty.input_tokens, empty.output_tokens, empty.request_id) == (
+        "",
+        0,
+        0,
+        None,
+    )
+    odd = worker_model.parse({"usage": {"inputTokens": -4, "outputTokens": True}}, TOOL)
+    assert (odd.input_tokens, odd.output_tokens) == (0, 0)
+
+
+def test_a_calls_cost_is_its_tokens_at_the_catalogs_prices_rounded_up() -> None:
+    model = worker_model.WorkerModel(uuid.uuid4(), PROFILE, Decimal("1.10"), Decimal("5.50"))
+
+    def reply(tokens_in: int, tokens_out: int) -> worker_model.Reply:
+        return worker_model.Reply("tool_use", (), 0, tokens_in, tokens_out, None)
+
+    assert worker_model.cost(reply(1_000_000, 1_000_000), model) == Decimal("6.600000")
+    assert worker_model.cost(reply(412, 38), model) == Decimal("0.000663")
+    # Never less than the prices give: 1 token in is 0.0000011 dollars.
+    assert worker_model.cost(reply(1, 0), model) == Decimal("0.000002")
+    assert worker_model.cost(reply(0, 0), model) == Decimal("0.000000")
+
+
+def test_a_request_needs_a_cap_on_its_output() -> None:
+    for tokens in (0, -1):
+        with pytest.raises(ValueError, match="cap"):
+            worker_model.request(
+                profile_id=PROFILE, system="s", text="t", tool=TOOL, max_tokens=tokens
+            )
+
+
+class Flaky:
+    """Fails with each given error in turn, then answers."""
+
+    def __init__(self, *errors: Exception) -> None:
+        self.errors = list(errors)
+        self.calls = 0
+
+    def converse(self, **_: Any) -> dict[str, Any]:
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return response([use()])
+
+
+def bedrock_model(client: Any, clock: list[float]) -> worker_model.BedrockModel:
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    return worker_model.BedrockModel(
+        client, sleep=sleep, clock=lambda: clock[0], jitter=lambda: 1.0, retry_seconds=300.0
+    )
+
+
+def converse(model: worker_model.BedrockModel) -> worker_model.Reply:
+    return model.converse(profile_id=PROFILE, system="s", text="t", tool=TOOL, max_tokens=100)
+
+
+def test_throttling_is_tried_again_with_backoff_and_anything_else_fails_at_once() -> None:
+    from botocore.exceptions import ReadTimeoutError
+
+    clock = [0.0]
+    flaky = Flaky(
+        bedrock_error("ThrottlingException"),
+        bedrock_error("ServiceUnavailableException"),
+        ReadTimeoutError(endpoint_url="https://bedrock-runtime"),
+    )
+    assert converse(bedrock_model(flaky, clock)).single_call == {"a": 1}
+    assert flaky.calls == 4
+    # 1, 2 and 4 seconds: each wait twice the last.
+    assert clock[0] == 7.0
+
+    for code in ("AccessDeniedException", "ValidationException", "ResourceNotFoundException"):
+        refused = Flaky(bedrock_error(code))
+        with pytest.raises(worker_model.ModelFailed) as failure:
+            converse(bedrock_model(refused, [0.0]))
+        assert failure.value.error_type == code
+        assert refused.calls == 1
+
+
+def test_a_model_that_stays_busy_fails_after_five_minutes_with_the_errors_name() -> None:
+    clock = [0.0]
+    busy = Flaky(*[bedrock_error("ThrottlingException") for _ in range(100)])
+    with pytest.raises(worker_model.ModelFailed) as failure:
+        converse(bedrock_model(busy, clock))
+    assert failure.value.error_type == "ThrottlingException"
+    assert clock[0] <= 300.0
+    # A name only, whatever the service said.
+    assert str(failure.value) == "ThrottlingException"
+    odd = worker_model.ModelFailed("not a name; DROP TABLE")
+    assert odd.error_type == "UnknownError"

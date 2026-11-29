@@ -520,6 +520,8 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             "size_bytes",
             "page_count",
             "error_code",
+            # Migration 0014 (P10): the fields object's version.
+            "fields_version_id",
         },
         ("documents", "UPDATE"): {
             "status",
@@ -532,6 +534,8 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             # (tests/unit/test_db_worker_stage2.py).
             "content_attempt",
             "text_version_id",
+            # Migration 0014 (P10): under the same trigger.
+            "fields_version_id",
         },
         ("batch_files", "SELECT"): {
             "id",
@@ -580,6 +584,70 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             "unit_price",
             "cost",
             "request_id",
+            # Migration 0014 (P7): a model call's catalog model and the step that made it.
+            # Row security holds the model to the tenant's selected one
+            # (tests/unit/test_db_worker_stage3.py).
+            "model_id",
+            "step",
+        },
+        # Migration 0014 (P6): what steps 6 to 8 write, insert-only. It can read none of the
+        # five tables, so it makes the IDs of parts and signers itself.
+        ("document_parts", "INSERT"): {
+            "id",
+            "tenant_id",
+            "document_id",
+            "attempt",
+            "start_page",
+            "end_page",
+            "form_type",
+            "method",
+            "confidence",
+        },
+        ("extracted_fields", "INSERT"): {
+            "tenant_id",
+            "document_id",
+            "attempt",
+            "part_id",
+            "field",
+            "value",
+            "page_no",
+            "confidence",
+            "schema_version",
+            "model_version",
+            "grounded",
+            "text_layer_match",
+            "masked",
+        },
+        ("signing_events", "INSERT"): {
+            "tenant_id",
+            "document_id",
+            "attempt",
+            "signer_id",
+            "event",
+            "occurred_at",
+            "ip_address",
+            "auth_method",
+        },
+        ("signature_check", "INSERT"): {
+            "tenant_id",
+            "document_id",
+            "attempt",
+            "intact",
+            "envelope_id",
+            "result",
+            "signatures",
+        },
+        ("signers", "INSERT"): {
+            "id",
+            "tenant_id",
+            "document_id",
+            "attempt",
+            "name",
+            "email",
+            "phone",
+            "location",
+            "signed_at",
+            "source",
         },
     }
     found: dict[tuple[str, str], set[str]] = {}

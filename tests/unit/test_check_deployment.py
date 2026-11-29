@@ -213,7 +213,9 @@ def test_the_ai_services_check_runs_first_and_fails_every_mode() -> None:
     assert check < main.index("concurrency_report(") < main.index("reservation_report(")
     assert "return 0 if ai_ok else 1" in main[check : main.index("outputs = json.loads")]
     assert main.count("return 0 if ai_ok else 1") == 2  # --ai-services and --before-deploy
-    assert "return 0 if passed and reservations_ok and ai_ok else 1" in main
+    # The full run's last line. Since stage 3a it also requires the database's logging
+    # parameters (`logging_ok`): one condition more, and `ai_ok` is still among them.
+    assert "return 0 if passed and reservations_ok and logging_ok and ai_ok else 1" in main
 
 
 # --- Lambda concurrency -----------------------------------------------------------------------
@@ -676,3 +678,182 @@ def test_only_resources_with_the_stacks_tags_are_asked_for(script: ModuleType) -
         {"Key": "app", "Values": ["assay-insights"]},
         {"Key": "env", "Values": ["dev"]},
     ]
+
+
+# --- What the database's own log may hold (owner, 2026-11-29) ------------------------------------
+
+CLUSTER = "assay-dev-db"
+CLUSTER_GROUP = "assay-dev-db-aurora-postgresql17"
+INSTANCE_GROUP = "default.aurora-postgresql17"
+
+
+class Pages:
+    """A paginator over canned parameters, in two pages."""
+
+    def __init__(self, parameters: dict[str, str | None]) -> None:
+        self.parameters = parameters
+
+    def paginate(self, **_: Any) -> list[dict[str, Any]]:
+        items = [
+            {"ParameterName": name, **({} if value is None else {"ParameterValue": value})}
+            for name, value in self.parameters.items()
+        ]
+        return [{"Parameters": items[:3]}, {"Parameters": items[3:]}]
+
+
+def rds(
+    cluster: dict[str, str | None] | None = None,
+    instance: dict[str, str | None] | None = None,
+    *,
+    status: str = "in-sync",
+    members: int = 1,
+) -> Fake:
+    """Aurora as AWS lists it: every logging parameter at the engine's default (no value)
+    but what the stack sets, `log_error_verbosity`."""
+    untouched: dict[str, str | None] = {
+        "log_statement": None,
+        "log_min_duration_statement": None,
+        "log_min_duration_sample": None,
+        "log_duration": None,
+        "log_parameter_max_length_on_error": None,
+        "auto_explain.log_min_duration": None,
+        "pgaudit.log": None,
+        # Not one this check reads.
+        "log_rotation_age": "60",
+        "rds.force_ssl": "1",
+    }
+    by_group = {
+        CLUSTER_GROUP: {**untouched, "log_error_verbosity": "terse", **(cluster or {})},
+        INSTANCE_GROUP: {**untouched, "log_error_verbosity": None, **(instance or {})},
+    }
+
+    def paginator(operation: str) -> Pages:
+        group = CLUSTER_GROUP if operation == "describe_db_cluster_parameters" else INSTANCE_GROUP
+        return Pages(by_group[group])
+
+    return Fake(
+        describe_db_clusters={
+            "DBClusters": [
+                {
+                    "DBClusterIdentifier": CLUSTER,
+                    "DBClusterParameterGroup": CLUSTER_GROUP,
+                    "DBClusterMembers": [
+                        {
+                            "DBInstanceIdentifier": f"{CLUSTER}-{n + 1}",
+                            "DBClusterParameterGroupStatus": status,
+                        }
+                        for n in range(members)
+                    ],
+                }
+            ]
+        },
+        describe_db_instances={
+            "DBInstances": [{"DBParameterGroups": [{"DBParameterGroupName": INSTANCE_GROUP}]}]
+        },
+        get_paginator=lambda operation: paginator(operation),
+    )
+
+
+def get_paginator_fake(fake: Fake) -> Any:
+    """`Fake` passes keyword arguments; a paginator is asked for by position."""
+
+    class Client:
+        def __getattr__(self, name: str) -> Any:
+            if name == "get_paginator":
+                return lambda operation: fake.answers["get_paginator"](operation)
+            return getattr(fake, name)
+
+    return Client()
+
+
+def test_a_terse_log_with_nothing_else_switched_on_passes(script: ModuleType) -> None:
+    ok, lines = script.database_logging_report(get_paginator_fake(rds()), CLUSTER)
+    assert ok, lines
+    assert lines[0] == f"The database's own log ({CLUSTER}):"
+    assert "log_error_verbosity is terse" in lines[-1]
+    # Two groups read (the cluster's and the instance's), seven settings left alone in each.
+    assert "2 parameter groups read; 14 settings at the engine's default" in lines[-1]
+    # Setting a parameter to its off value outright passes as well.
+    ok, _ = script.database_logging_report(
+        get_paginator_fake(rds({"log_statement": "none", "log_min_duration_statement": "-1"})),
+        CLUSTER,
+    )
+    assert ok
+
+
+@pytest.mark.parametrize("value", [None, "default", "verbose"])
+def test_an_error_logged_with_its_detail_fails(script: ModuleType, value: str | None) -> None:
+    """The engine's default logs an error's DETAIL and CONTEXT, which can quote a value: the
+    stack must set `terse`, and this is what the check says before the deploy that does."""
+    fake = get_paginator_fake(rds({"log_error_verbosity": value}))
+    ok, lines = script.database_logging_report(fake, CLUSTER)
+    assert not ok
+    shown = "not set" if value is None else value
+    assert any(
+        f"log_error_verbosity is {shown} in the cluster parameter group" in line
+        and "must be terse" in line
+        for line in lines
+    ), lines
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("log_statement", "all"),
+        ("log_statement", "mod"),
+        ("log_statement", "ddl"),
+        ("log_min_duration_statement", "0"),
+        ("log_min_duration_statement", "250"),
+        ("log_min_duration_sample", "0"),
+        ("log_duration", "1"),
+        ("log_parameter_max_length_on_error", "-1"),
+        ("log_parameter_max_length_on_error", "64"),
+        ("auto_explain.log_min_duration", "0"),
+        ("pgaudit.log", "all"),
+        ("pgaudit.log", "write"),
+    ],
+)
+@pytest.mark.parametrize("where", ["cluster", "instance"])
+def test_anything_that_logs_a_statement_or_a_value_fails(
+    script: ModuleType, name: str, value: str, where: str
+) -> None:
+    """In the cluster's group or in an instance's: the instance's is the one in effect."""
+    setting: dict[str, str | None] = {name: value}
+    fake = rds(cluster=setting) if where == "cluster" else rds(instance=setting)
+    ok, lines = script.database_logging_report(get_paginator_fake(fake), CLUSTER)
+    assert not ok
+    assert any(f"FAILED: {name} is {value} in the " in line for line in lines), lines
+
+
+def test_an_instance_may_not_undo_the_clusters_setting(script: ModuleType) -> None:
+    fake = get_paginator_fake(rds(instance={"log_error_verbosity": "verbose"}))
+    ok, lines = script.database_logging_report(fake, CLUSTER)
+    assert not ok
+    assert any("of instance assay-dev-db-1" in line and "must be terse" in line for line in lines)
+
+
+@pytest.mark.parametrize("status", ["applying", "pending-reboot", None])
+def test_parameters_that_are_not_in_effect_yet_fail(script: ModuleType, status: Any) -> None:
+    fake = get_paginator_fake(rds(status=status))
+    ok, lines = script.database_logging_report(fake, CLUSTER)
+    assert not ok
+    assert any("does not have the cluster's parameters in effect" in line for line in lines)
+
+
+def test_a_cluster_with_no_instance_or_that_is_not_there_fails(script: ModuleType) -> None:
+    ok, lines = script.database_logging_report(get_paginator_fake(rds(members=0)), CLUSTER)
+    assert not ok and any("no instance" in line for line in lines)
+    missing = Fake(describe_db_clusters={"DBClusters": []})
+    ok, lines = script.database_logging_report(missing, CLUSTER)
+    assert not ok and "was not found" in lines[-1]
+
+
+def test_the_check_reads_the_parameter_the_stack_sets_and_fails_the_script(
+    script: ModuleType,
+) -> None:
+    from assay_infra import database
+
+    assert script.LOGGING_REQUIRED == {database.LOG_ERROR_VERBOSITY: database.TERSE}
+    source = SCRIPT.read_text(encoding="utf-8")
+    assert 'database_logging_report(client("rds"), outputs["db_cluster_identifier"])' in source
+    assert "return 0 if passed and reservations_ok and logging_ok and ai_ok else 1" in source

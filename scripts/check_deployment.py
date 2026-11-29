@@ -44,6 +44,18 @@ event and no object, only whether one exists.
    load balancer access and connection logs, and every CloudWatch Logs delivery (CloudFront).
    A new kind of log in the stack needs a function here.
 
+3. What the database's own log may hold (a failure; owner, 2026-11-29). The cluster's log
+   is exported to CloudWatch and keeps every error. From the cluster's parameter group, and
+   from each instance's, the script reads the parameters that decide what a log line
+   carries:
+   - `log_error_verbosity` must be `terse`: an error is logged without its DETAIL, HINT,
+     QUERY and CONTEXT lines, which can quote a value.
+   - No statement, duration, parameter value or audit record may be logged: `log_statement`,
+     `log_min_duration_statement`, `log_min_duration_sample`, `log_duration`,
+     `log_parameter_max_length_on_error`, `auto_explain.log_min_duration` and `pgaudit.log`
+     must each be off, either set so or left at the engine's default, which is off.
+   - Every instance must have the cluster's parameters in effect (`in-sync`).
+
 Run it after the stack has been used (the isolation run starts every task and calls the
 TSS): a log whose source has no activity metric, an ECS task's for one, is `EMPTY` until the
 task has run once.
@@ -353,6 +365,116 @@ def reservation_report(
         )
     else:
         lines.append(f"  ok: {unreserved} left unreserved for every other function.")
+    return passed, lines
+
+
+# --- What the database's own log may hold -----------------------------------------------------
+
+# assay_infra.database.LOG_ERROR_VERBOSITY and TERSE: the one parameter the stack sets.
+LOG_ERROR_VERBOSITY = "log_error_verbosity"
+# parameter -> its off value. Each decides whether a log line can carry a statement, a
+# parameter's value or a row: off is also every one's engine default, so a parameter that
+# nobody set passes.
+LOGGING_OFF = {
+    "log_statement": "none",
+    "log_min_duration_statement": "-1",
+    "log_min_duration_sample": "-1",
+    "log_duration": "0",
+    "log_parameter_max_length_on_error": "0",
+    "auto_explain.log_min_duration": "-1",
+    "pgaudit.log": "none",
+}
+# Must be set, and to this: its engine default (`default`) logs an error's DETAIL and CONTEXT.
+LOGGING_REQUIRED = {LOG_ERROR_VERBOSITY: "terse"}
+IN_SYNC = "in-sync"
+
+
+def _group_parameters(rds: Any, operation: str, key: str, group: str) -> dict[str, str | None]:
+    """The logging parameters of one parameter group: name -> value (None: never set)."""
+    wanted = {*LOGGING_OFF, *LOGGING_REQUIRED}
+    found: dict[str, str | None] = {}
+    for page in rds.get_paginator(operation).paginate(**{key: group}):
+        for parameter in page.get("Parameters", []):
+            name = parameter.get("ParameterName")
+            if name in wanted:
+                found[name] = parameter.get("ParameterValue")
+    return found
+
+
+def database_logging_report(rds: Any, cluster_identifier: str) -> tuple[bool, list[str]]:
+    """Whether the cluster's own log can hold more of an error than its message, or any
+    statement or parameter value. Read from the cluster's parameter group and from each
+    instance's (an instance's value, where one is set, is the one in effect)."""
+    lines = [f"The database's own log ({cluster_identifier}):"]
+    clusters = rds.describe_db_clusters(DBClusterIdentifier=cluster_identifier)["DBClusters"]
+    if len(clusters) != 1:
+        return False, [*lines, "  FAILED: the cluster was not found."]
+    cluster = clusters[0]
+    groups = [
+        (
+            f"cluster parameter group {cluster['DBClusterParameterGroup']}",
+            _group_parameters(
+                rds,
+                "describe_db_cluster_parameters",
+                "DBClusterParameterGroupName",
+                cluster["DBClusterParameterGroup"],
+            ),
+            True,
+        )
+    ]
+    passed = True
+    members = cluster.get("DBClusterMembers", [])
+    if not members:
+        passed = False
+        lines.append("  FAILED: the cluster has no instance.")
+    for member in members:
+        name = member["DBInstanceIdentifier"]
+        status = member.get("DBClusterParameterGroupStatus")
+        if status != IN_SYNC:
+            passed = False
+            lines.append(
+                f"  FAILED: instance {name} does not have the cluster's parameters in effect "
+                f"(status {status})."
+            )
+        instance = rds.describe_db_instances(DBInstanceIdentifier=name)["DBInstances"][0]
+        for group in instance.get("DBParameterGroups", []):
+            groups.append(
+                (
+                    f"parameter group {group['DBParameterGroupName']} of instance {name}",
+                    _group_parameters(
+                        rds,
+                        "describe_db_parameters",
+                        "DBParameterGroupName",
+                        group["DBParameterGroupName"],
+                    ),
+                    False,
+                )
+            )
+    defaults = 0
+    for where, parameters, is_cluster in groups:
+        for name, value in LOGGING_REQUIRED.items():
+            actual = parameters.get(name)
+            # The cluster's group must set it. An instance's group may leave it alone, and
+            # may not set it to anything else.
+            if actual != value and (is_cluster or actual is not None):
+                passed = False
+                lines.append(
+                    f"  FAILED: {name} is {actual if actual is not None else 'not set'} in the "
+                    f"{where}; it must be {value}."
+                )
+        for name, off in LOGGING_OFF.items():
+            actual = parameters.get(name)
+            if actual is None:
+                defaults += 1
+            elif actual != off:
+                passed = False
+                lines.append(f"  FAILED: {name} is {actual} in the {where}; it must be {off}.")
+    if passed:
+        lines.append(
+            f"  ok: {LOG_ERROR_VERBOSITY} is {LOGGING_REQUIRED[LOG_ERROR_VERBOSITY]}, and no "
+            f"statement, duration, parameter value or audit record is logged "
+            f"({len(groups)} parameter groups read; {defaults} settings at the engine's default)."
+        )
     return passed, lines
 
 
@@ -757,6 +879,9 @@ def main() -> int:
     reservations_ok, lines = reservation_report(client("lambda"), functions, reserved)
     print("\n" + "\n".join(lines), flush=True)
 
+    logging_ok, lines = database_logging_report(client("rds"), outputs["db_cluster_identifier"])
+    print("\n" + "\n".join(lines), flush=True)
+
     tags = json.loads(pulumi("config", "get", "aws:defaultTags", stack=args.stack))["tags"]
     account_id = client("sts").get_caller_identity()["Account"]
     arns = tagged_resources(client("resourcegroupstaggingapi"), tags)
@@ -769,9 +894,11 @@ def main() -> int:
         print("\nThe Lambda concurrency warning above still stands.")
     if not reservations_ok:
         print("\nFAILED: a function's reserved concurrency is not what the stack says (above).")
+    if not logging_ok:
+        print("\nFAILED: what the database's own log may hold (above).")
     if not ai_ok:
         print("\nFAILED: the AI services check (at the top).")
-    return 0 if passed and reservations_ok and ai_ok else 1
+    return 0 if passed and reservations_ok and logging_ok and ai_ok else 1
 
 
 if __name__ == "__main__":
