@@ -62,8 +62,8 @@ the record: read the part a task touches.
 
 **Where the build stands.**
 
-- **Stage 3b is built and pushed** (2026-11-29; the commit "Stage 3b: split, signers and extract ..." on
-  `build-step-6`): the
+- **Stage 3b is built and pushed** (2026-11-29; commit cfe77ed on `build-step-6`, and the test fix after it):
+  the
   `split`, `signers` and `extract` steps, the tenant's document panel, the cost cap per
   attempt, text reuse on a retry, the test files, migration `0015`, and the three small open
   items (the price display, the `status` times, the history row behind an open panel).
@@ -85,7 +85,15 @@ the record: read the part a task touches.
   format check, mypy, Bandit and the line-ending check pass. The portal, in its pinned Node
   container: the type check and lint pass, 170 of 170 unit tests pass, and the rendered
   check passes 76 of 76 (62 before; the 14 new ones are the panel's).
-- **CI:** pending when this was written; the note after this list has the result
+- **CI on cfe77ed** (2026-11-29): `portal` and `portal-render` passed. **`python` failed on
+  one test, and it was the test, not the change**: 2,374 passed and one of 3b's own new
+  tests failed, `test_files_01_to_11_are_byte_for_byte_what_they_were_before_stage_3b`. It
+  pinned a digest of the test files' bytes, and the scanned pages' pictures are compressed
+  with zlib, whose output is not the same bytes on the development machine and on CI's
+  Linux runner. The test now takes compression out before it compares
+  (`test_files_01_to_11_are_what_they_were_before_stage_3b`): with the pictures stored as
+  they are, the script before 3b and the script now give the same digests. The commit after
+  cfe77ed carries that fix; the pull request's checks show its run.
 - **Tried against a real model once** (`scripts/check_extraction_tools.py`, the owner's
   credentials, synthetic text, Claude Haiku 4.5, about two cents): all six tools were
   accepted with `strict`, each answered with one valid call, and 27 of 27 fields were
@@ -2532,6 +2540,7 @@ Each is recorded in full further down; this is the index.
 | A usage row needs a live grant | "Process again" cannot end a grant under a running task (it is refused), but the task's time limit can. A billed call whose row is then refused is logged at ERROR, "a billed call was not recorded", with its request ID; and the loop goes on, so every other call that returned is recorded or logged too | "A billed call and its usage row" |
 | A fixture document at a later attempt needs that attempt's `start` event | A document counts as started only if its current attempt has one; without it the sweeper queues the fixture | `tests/isolation/worker_fixture.py` |
 | A column instead of a grant on `detail` | `document_events.detail` holds who opened a PDF. What a lookup function needs from an event goes in a column of its own, held to its step by a check, so the lookup role never reads `detail` | Migration `0015` |
+| zlib's bytes are the machine's own | The same data compressed at the same level is not the same bytes on every build of zlib: a digest of the test files pinned on the development machine failed on CI's Linux runner. Compare with compression taken out, or compare what decompresses | `tests/unit/test_make_test_files.py` |
 | A lazily made object and two threads | The attempt's budget was made on first use; after a text reuse the first use was in two call threads at once. It is taken in the main thread before any call is submitted | `worker/ask.py` |
 | An escape typed in a file written by a tool | `\u2019` written through a tool arrives as the character itself. Build such characters from their code points (`chr(0x2019)`), or mark the line for the linter on purpose | `worker/grounding.py` |
 | PDFium's text has single spaces | Three spaces between two fields on a typed line come back as one. A pattern or a quote that expects the PDF's own spacing does not match | `tests/unit/stage3.py` |

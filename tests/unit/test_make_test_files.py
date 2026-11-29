@@ -212,9 +212,36 @@ TITLE_RULES = (
 PAGE_MARKER = r"\bpage (\d{1,4}) of (\d{1,4})\b"
 HEADING_CHARS = 600
 # Files 01 to 10 as the script wrote them before stage 3b: a digest of every name and body.
-PLAIN_DIGEST = "4071782df20cdce26944d4d033324ff60da4720132a3702a40778208e94f1e6c"
-RUN_A_DIGEST = "a64f423898e8044d643deef5a5d2212b648953c330c7c3f7eba687265bb55a18"
-SIX_SCANNED_PAGES = "ab4e4d4d4721e53cc7340f030f21efcde98a1f9db4f83851641b974df7677f75"
+# Digests of files 01 to 11 as the script made them before stage 3b (commit 9bd21e2), with
+# compression taken out (`Stored`, below). The scanned pages' pictures are compressed with
+# zlib, and zlib's output is not the same bytes on every build of it: the development
+# machine's digests failed on CI's Linux runner (2026-11-29). With the pictures stored as
+# they are, the digests depend on the script alone.
+PLAIN_DIGEST = "dedd26aee71aab828a3b47e73d66e41e106e518ae39ed50d2a4300e9cad194df"
+RUN_A_DIGEST = "1228b91226ff92f79e151eec5e7447f7a73ff874243d52b874d0a8d4521c7d97"
+SIX_SCANNED_PAGES = "2900c7f948ca29fb56d1312527707395d7070c9174d43482eb5760ecab09a240"
+
+
+class Stored:
+    """In place of `zlib` in the script, for a digest: the data as it is."""
+
+    @staticmethod
+    def compress(data: bytes, level: int = 6) -> bytes:
+        return b"stored:" + data
+
+
+def uncompressed_script() -> ModuleType:
+    """The script loaded once more, with its pictures stored and not compressed. A module
+    of its own, so that no other test sees it."""
+    spec = importlib.util.spec_from_file_location("make_test_files_stored", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["make_test_files_stored"] = module
+    spec.loader.exec_module(module)
+    module.zlib = Stored  # type: ignore[attr-defined]
+    return module
+
+
 STAGE_3B = (
     "14-id-document.pdf",
     "15-general-form.pdf",
@@ -260,9 +287,10 @@ def marker_of(text: str) -> tuple[int, int] | None:
     return next(iter(found)) if len(found) == 1 else None
 
 
-def test_files_01_to_11_are_byte_for_byte_what_they_were_before_stage_3b(
-    script: ModuleType,
-) -> None:
+def test_files_01_to_11_are_what_they_were_before_stage_3b() -> None:
+    """Every byte the script itself decides, for the same input: what zlib then makes of a
+    picture is the machine's own."""
+    script = uncompressed_script()
     plain, fresh = script.files(TENANT), script.files(TENANT, "run-a")
     assert len(plain) == len(fresh) == 12  # ten PDFs and two companion files
     assert digest(plain) == PLAIN_DIGEST
