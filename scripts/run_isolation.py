@@ -7,7 +7,18 @@ Usage (PowerShell, from the repository root):
 
 The tests need two active business tenants. Without arguments, their IDs come from stack
 config `isolationTenantIds` ("<id>,<id>"). The TSS and the database are private, so nothing
-here runs on this machine. Three things are started, and the script waits for each:
+here runs on this machine.
+
+**First, the endpoint policies.** A VPC endpoint's policy takes some minutes to take effect
+after it is set (the Bedrock endpoint's took between 3 minutes 38 seconds and 6 minutes 36
+seconds on 2026-11-29, and a test that ran in between failed for it). So before anything
+else the script asks the isolation Lambda whether the Textract and Bedrock endpoints refuse
+its role yet, and asks again every 20 seconds until both do, for at most 15 minutes. It says
+how long each took. If a refusal has not appeared by then, the run fails and nothing else is
+started. Usually both refuse at once and this costs nothing. The tests are unchanged: each
+still makes its call once and requires the refusal.
+
+Then three things are started, and the script waits for each:
 
 1. the isolation test Lambda (stack config `isolationTests: true`), which runs
    tests/isolation with pytest;
@@ -44,6 +55,7 @@ import subprocess  # nosec B404
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +80,16 @@ WORKER_POLL_SECONDS = 5
 WORKER_PROBE_TIMEOUT_SECONDS = 900
 # CloudWatch Logs takes some seconds to make a new line searchable.
 MARKER_SETTLE_SECONDS = 30
+# How long a VPC endpoint's policy may take to be in effect after it was set, and how often
+# the script asks. Seen on 2026-11-29: more than 3 minutes 38 seconds, less than 6 minutes 36.
+ENDPOINT_POLICY_LIMIT_SECONDS = 900
+ENDPOINT_POLICY_POLL_SECONDS = 20
+# tests/isolation/endpoint_policies.py: its action, its endpoints, and the one answer that
+# means a policy is in effect.
+ENDPOINT_POLICIES_ACTION = "endpoint_policies"
+ENDPOINT_POLICIES = ("bedrock", "textract")
+POLICY_IN_EFFECT = "refused_by_endpoint_policy"
+POLICY_NOT_IN_EFFECT = "allowed"
 
 
 def pulumi(*args: str, stack: str, check: bool = True) -> str:
@@ -228,6 +250,101 @@ def invoke_runner(session: boto3.Session, function: str, payload: dict[str, Any]
         # The function's error, never the request: the request can hold grant tokens.
         raise RuntimeError(f"the isolation Lambda failed on {payload.get('action')}")
     return result
+
+
+def minutes(seconds: float) -> str:
+    whole = round(seconds)
+    return f"{whole} seconds" if whole < 60 else f"{whole // 60} min {whole % 60} s"
+
+
+def wait_for_endpoint_policies(
+    ask: Callable[[list[str]], dict[str, str]],
+    *,
+    limit: float = ENDPOINT_POLICY_LIMIT_SECONDS,
+    interval: float = ENDPOINT_POLICY_POLL_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+    say: Callable[[str], None] = print,
+) -> bool:
+    """Wait until each endpoint's policy refuses the isolation Lambda's role, for at most
+    `limit` seconds. True when every one does.
+
+    `ask(endpoints)` makes one call through each named endpoint and answers
+    `refused_by_endpoint_policy`, `allowed`, or how else the call ended. Only the first
+    counts: a refusal for another reason, or no answer at all, is asked about again like an
+    answered call, and fails the wait if it is still the answer at the limit. An endpoint
+    that has refused is not asked again.
+    """
+    started = clock()
+    pending = list(ENDPOINT_POLICIES)
+    answered = dict.fromkeys(pending, 0)
+    last: dict[str, str] = {}
+    announced = False
+    while True:
+        answers = ask(pending)
+        elapsed = clock() - started
+        for endpoint in list(pending):
+            last[endpoint] = answers.get(endpoint, "no_answer")
+            if last[endpoint] == POLICY_IN_EFFECT:
+                pending.remove(endpoint)
+                waited = "at once" if not announced else f"after {minutes(elapsed)} of waiting"
+                billed = (
+                    f"; {answered[endpoint]} of this run's calls through it were answered "
+                    "first, each one billed"
+                    if answered[endpoint]
+                    else ""
+                )
+                say(
+                    f"PASS  the {endpoint} endpoint's policy is in effect: refused {waited}{billed}"
+                )
+            elif last[endpoint] == POLICY_NOT_IN_EFFECT:
+                answered[endpoint] += 1
+        if not pending:
+            return True
+        if elapsed + interval > limit:
+            for endpoint in pending:
+                say(
+                    f"FAIL  the {endpoint} endpoint's policy did not refuse the isolation role "
+                    f"within {minutes(limit)} (the last answer was {last[endpoint]})"
+                )
+            return False
+        if not announced:
+            announced = True
+            waiting = ", ".join(f"{endpoint} ({last[endpoint]})" for endpoint in pending)
+            say(
+                f"An endpoint policy is not in effect yet: {waiting}. Asking again every "
+                f"{minutes(interval)}, for at most {minutes(limit)} ..."
+            )
+        sleep(interval)
+
+
+def run_endpoint_policies(session: boto3.Session, stack: str) -> bool:
+    function = pulumi("stack", "output", "isolation_function_name", stack=stack)
+    print(
+        "Checking that the Textract and Bedrock endpoint policies are in effect "
+        f"(asked of {function}) ...",
+        flush=True,
+    )
+
+    def ask(endpoints: list[str]) -> dict[str, str]:
+        result = invoke_runner(
+            session, function, {"action": ENDPOINT_POLICIES_ACTION, "endpoints": endpoints}
+        )
+        answers = result.get("answers")
+        return {str(k): str(v) for k, v in answers.items()} if isinstance(answers, dict) else {}
+
+    try:
+        return wait_for_endpoint_policies(ask)
+    except RuntimeError:
+        # A function deployed before this script knew the question takes it for a test run
+        # and fails: the stack is older than this script, and nothing can be said either way.
+        print(
+            f"FAIL  {function} could not answer the endpoint policy question. If the stack was "
+            "deployed before this script learned to ask it, deploy the stack first (`pulumi "
+            "up`, or `uv run scripts/dev_sleep.py wake`): the question is in the isolation "
+            "function's image."
+        )
+        return False
 
 
 def new_marker() -> str:
@@ -473,6 +590,16 @@ def main() -> int:
     region = pulumi("config", "get", "aws:region", stack=args.stack)
     session = boto3.Session(profile_name=profile, region_name=region)
 
+    # Before anything that depends on them: an endpoint policy that was just set is not in
+    # effect at once. Nothing else runs until each is seen to refuse.
+    if not run_endpoint_policies(session, args.stack):
+        print(
+            "An endpoint policy is not in effect. Nothing else was run: read the policy on "
+            "the endpoint, and run this again.",
+            file=sys.stderr,
+        )
+        return 1
+    print()
     marker, since_ms = new_marker(), int(time.time() * 1000)
     tests_ok = run_tests(session, args.stack, tenants)
     probe_ok = run_probe(session, args.stack, tenants)

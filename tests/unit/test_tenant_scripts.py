@@ -322,3 +322,165 @@ def test_the_marker_reaches_the_task_and_never_the_lambda() -> None:
     assert source.count("marker") > 5
     for payload in source.split("invoke_runner(")[1:]:
         assert "marker" not in payload.split(")")[0]
+
+
+# --- Endpoint policies take effect some minutes after they are set (2026-11-29) ------------------
+
+IN_EFFECT, ALLOWED = "refused_by_endpoint_policy", "allowed"
+
+
+class Endpoints:
+    """The isolation Lambda's `endpoint_policies` action: each endpoint answers `allowed`
+    until its policy has been set for long enough, on a clock the test moves."""
+
+    def __init__(self, **in_effect_after: float | None) -> None:
+        self.in_effect_after = in_effect_after
+        self.now = 0.0
+        self.asked: list[tuple[float, list[str]]] = []
+        self.said: list[str] = []
+
+    def ask(self, endpoints: list[str]) -> dict[str, str]:
+        self.asked.append((self.now, list(endpoints)))
+        answers = {}
+        for endpoint in endpoints:
+            after = self.in_effect_after[endpoint]
+            answers[endpoint] = IN_EFFECT if after is not None and self.now >= after else ALLOWED
+        return answers
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+    def wait(self, **limits: float) -> bool:
+        return bool(
+            run_isolation.wait_for_endpoint_policies(
+                self.ask, clock=lambda: self.now, sleep=self.sleep, say=self.said.append, **limits
+            )
+        )
+
+
+def test_policies_already_in_effect_cost_one_question_and_no_wait() -> None:
+    endpoints = Endpoints(bedrock=0, textract=0)
+    assert endpoints.wait() is True
+    assert endpoints.asked == [(0.0, ["bedrock", "textract"])]
+    assert endpoints.now == 0.0
+    assert endpoints.said == [
+        "PASS  the bedrock endpoint's policy is in effect: refused at once",
+        "PASS  the textract endpoint's policy is in effect: refused at once",
+    ]
+
+
+def test_a_policy_that_was_just_set_is_waited_for_and_the_wait_is_reported() -> None:
+    """As on 2026-11-29: the Bedrock endpoint answered the isolation role for some minutes
+    after its policy was set. The wait asks every 20 seconds, only of the endpoint that has
+    not refused yet, and says how long it took and how many answered (billed) calls it made."""
+    endpoints = Endpoints(bedrock=250, textract=0)
+    assert endpoints.wait() is True
+    # Textract refused at once and was not asked again; Bedrock was asked until it refused.
+    assert endpoints.asked[0] == (0.0, ["bedrock", "textract"])
+    assert all(asked == ["bedrock"] for _at, asked in endpoints.asked[1:])
+    assert [at for at, _asked in endpoints.asked] == [float(n * 20) for n in range(14)]
+    assert endpoints.said == [
+        "PASS  the textract endpoint's policy is in effect: refused at once",
+        "An endpoint policy is not in effect yet: bedrock (allowed). Asking again every "
+        "20 seconds, for at most 15 min 0 s ...",
+        "PASS  the bedrock endpoint's policy is in effect: refused after 4 min 20 s of waiting; "
+        "13 of this run's calls through it were answered first, each one billed",
+    ]
+
+
+def test_a_refusal_that_has_not_appeared_by_the_limit_fails() -> None:
+    """A policy that never refuses is a loosened policy, or none: the run must fail, not wait
+    for ever and not pass."""
+    endpoints = Endpoints(bedrock=None, textract=0)
+    assert endpoints.wait() is False
+    assert endpoints.now <= run_isolation.ENDPOINT_POLICY_LIMIT_SECONDS == 900
+    assert endpoints.said[-1] == (
+        "FAIL  the bedrock endpoint's policy did not refuse the isolation role within "
+        "15 min 0 s (the last answer was allowed)"
+    )
+    # A shorter limit, as stated: one question at the start, and no more after it.
+    short = Endpoints(bedrock=None, textract=None)
+    assert short.wait(limit=30, interval=20) is False
+    assert [at for at, _asked in short.asked] == [0.0, 20.0]
+    assert len([line for line in short.said if line.startswith("FAIL")]) == 2
+
+
+@pytest.mark.parametrize(
+    "answer", ["refused:AccessDeniedException", "refused:ThrottlingException", "error:X", ""]
+)
+def test_only_the_endpoint_policys_own_refusal_counts(answer: str) -> None:
+    """A refusal for another reason (the role's own policy not there yet, throttling), no
+    answer, or an answer the Lambda did not give: none of them shows the endpoint policy in
+    effect."""
+    said: list[str] = []
+    now = [0.0]
+
+    def ask(endpoints: list[str]) -> dict[str, str]:
+        return {"textract": IN_EFFECT, **({"bedrock": answer} if answer else {})}
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    waited = run_isolation.wait_for_endpoint_policies(
+        ask, clock=lambda: now[0], sleep=sleep, say=said.append, limit=60, interval=20
+    )
+    assert waited is False
+    assert said[-1].endswith(f"(the last answer was {answer or 'no_answer'})")
+    # Nothing was answered, so nothing is called billed.
+    assert not [line for line in said if "billed" in line]
+
+
+def test_nothing_else_runs_until_the_endpoint_policies_are_in_effect() -> None:
+    source = (SCRIPTS / "run_isolation.py").read_text(encoding="utf-8")
+    main = source[source.index("def main() -> int:") :]
+    wait = main.index("run_endpoint_policies(session, args.stack)")
+    # First, and a failure returns before any test, probe or task is started.
+    for later in ("run_tests(", "run_probe(", "run_worker_probe(", "run_cognito_clients("):
+        assert wait < main.index(later), later
+    assert main.index("return 1", wait) < main.index("run_tests(")
+    # The wake script runs the isolation suite through this script, so it waits too, and its
+    # deployment check comes after.
+    wake = (SCRIPTS / "dev_sleep.py").read_text(encoding="utf-8")
+    assert 'WAKE_CHECKS = ("migrate.py", "run_isolation.py", "check_deployment.py")' in wake
+
+
+def test_the_lambda_says_a_policy_is_in_effect_only_for_the_endpoints_own_refusal() -> None:
+    from botocore.exceptions import ClientError, EndpointConnectionError
+
+    from tests.isolation import endpoint_policies
+
+    def refusing(code: str, message: str) -> None:
+        raise ClientError({"Error": {"Code": code, "Message": message}}, "Converse")
+
+    def unreachable() -> None:
+        raise EndpointConnectionError(endpoint_url="https://bedrock-runtime")
+
+    # AWS's own words, as CloudTrail kept them on 2026-11-29.
+    by_endpoint = (
+        "User: arn:aws:sts::000000000000:assumed-role/x/y is not authorized to perform: "
+        "bedrock:InvokeModel on resource: arn:aws:bedrock:us-east-1:000000000000:"
+        "inference-profile/us.example because no VPC endpoint policy allows the "
+        "bedrock:InvokeModel action"
+    )
+    by_role = by_endpoint.replace("VPC endpoint policy", "identity-based policy")
+    answer = endpoint_policies.answer
+    assert answer(lambda: refusing("AccessDeniedException", by_endpoint)) == IN_EFFECT
+    assert answer(lambda: refusing("AccessDeniedException", by_role)) == (
+        "refused:AccessDeniedException"
+    )
+    assert answer(lambda: refusing("ThrottlingException", by_endpoint)) == (
+        "refused:ThrottlingException"
+    )
+    assert answer(unreachable) == "error:EndpointConnectionError"
+    assert answer(lambda: None) == ALLOWED
+    assert (endpoint_policies.IN_EFFECT, endpoint_policies.ALLOWED) == (
+        run_isolation.POLICY_IN_EFFECT,
+        run_isolation.POLICY_NOT_IN_EFFECT,
+    )
+    assert tuple(sorted(endpoint_policies.ENDPOINTS)) == run_isolation.ENDPOINT_POLICIES
+    with pytest.raises(ValueError, match="no such endpoint"):
+        endpoint_policies.check(["s3"], region="us-east-1", profile="us.example")
+    # The runner's action is this module's, and runs no test.
+    runner = (SCRIPTS.parent / "tests" / "isolation" / "runner.py").read_text(encoding="utf-8")
+    assert 'ENDPOINT_POLICIES_ACTION = "endpoint_policies"' in runner
+    assert run_isolation.ENDPOINT_POLICIES_ACTION == "endpoint_policies"

@@ -1043,7 +1043,7 @@ All 2026-11-28. `CLAUDE.md` ("Operating levels, cost and the order of work") has
   customers, near SOC 2) and general availability (SOC 2). For now there are two modes,
   sleep and awake. Nothing is built or costed for pilot or general availability; every
   "before production" item is filed under one of the two.
-- **Sleep and wake, light variant** (built 2026-11-28; not yet deployed): the API service to
+- **Sleep and wake, light variant** (built 2026-11-28; deployed 2026-11-29): the API service to
   0 tasks, both schedules disabled and the `api-5xx` alarm's actions off, so that the
   database pauses. Stack config (`sleep`, and `allowSleep` on the development stack only)
   and `scripts/dev_sleep.py`, run by the owner; dev only, with two guards; sleep refuses
@@ -1051,7 +1051,7 @@ All 2026-11-28. `CLAUDE.md` ("Operating levels, cost and the order of work") has
   `check_deployment.py`. The isolation tenants are in stack config. The full
   variant, which also removes interface endpoints, is designed and not built, to be decided
   after a few weeks of real cost figures.
-- **A tenant page limit** (built 2026-11-28, migration `0013`; not yet deployed):
+- **A tenant page limit** (built 2026-11-28, migration `0013`; deployed 2026-11-29):
   `max_pages` per tenant, default 100, set by a tenant admin on Settings; a ceiling per
   tenant set by the master admin, default 250, at most `textMaxPages`. A document over the
   limit is rejected at Inspection as `failed` with `over_page_limit`, before anything goes to
@@ -1084,14 +1084,21 @@ failures, the permissions and what is not yet verified.
   fixed prompt, migration `0014`, the spend alarm, the database's log setting; no tenant
   content goes to Bedrock. 3b: the three steps, `pyHanko`, the panel, the cost cap, text
   reuse on a retry.
-- **3a is built (2026-11-29) and not yet deployed.** The worker task's role may call
+- **3a is deployed and verified in dev (2026-11-29).** The worker task's role may call
   `bedrock:InvokeModel` on the catalog's ingest inference profiles, and on each profile's
   models in the Regions Bedrock lists for it only for a call made through that profile, and
   in every case only through the VPC's endpoint; the endpoint's policy admits that role, that
   action and those resources alone. The profiles' ARNs and Regions are read from Bedrock at
   `pulumi up`: no model ID is in code. The isolation run asks the tenant's model one fixed
   question (no tenant content) and then searches the stack's logs for the question's marker,
-  which may be in none. `CLAUDE.md` has what was built and what only a run in AWS can show.
+  which may be in none. `CLAUDE.md` has what was built and what the run in AWS showed.
+- **A VPC endpoint's policy is not in effect the moment it is set** (seen 2026-11-29: the
+  Bedrock endpoint's took between 3 minutes 38 seconds and 6 minutes 36 seconds). A check of
+  an endpoint policy therefore waits first until the endpoint is seen to refuse, with a
+  stated limit (15 minutes), and fails if it has not by then; the isolation run does this
+  before it starts anything else. For the full sleep variant, which is not built: an endpoint
+  created on wake must have its policy in the request that creates it, and no check may run
+  until that policy is seen to be in effect.
 - **`pyHanko` arrives with 3b**, on or after 2026-12-03, at 0.38.2 or later if no advisory is
   open against it then; the release before it has one. The signature line reads "not
   modified since signing" or "modified after signing", never "valid" or "trusted".

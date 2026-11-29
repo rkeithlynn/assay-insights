@@ -23,7 +23,13 @@ With nothing connecting to it, the database pauses by itself after its auto-paus
 is not empty). `wake` ends with the migration, the isolation suite and `check_deployment.py`,
 in that order (the deployment check reads logs the isolation run has just written), and exits
 1 unless all three pass. The isolation suite's tenants come from stack config
-`isolationTenantIds`; each run costs one Textract page.
+`isolationTenantIds`; each run costs one Textract page and one small model call.
+
+**An endpoint policy the update just set is not in effect at once** (minutes, on 2026-11-29).
+The isolation run therefore begins by waiting until the Textract and Bedrock endpoints are
+seen to refuse its role, for at most 15 minutes, and says how long each took; if a refusal
+has not appeared by then it fails, and so does the wake. Nothing here skips that wait, and
+the deployment check runs only after it.
 
 Development only. Two guards, each enough by itself: this script refuses any stack but the
 development stack, and the Pulumi program refuses `sleep` on a stack whose config lacks
@@ -57,6 +63,7 @@ TENANTS_KEY = "isolationTenantIds"
 # The one line of the stack's config this script changes, and nothing else in the file.
 SLEEP_LINE = re.compile(r'^(?P<head>\s+[\w-]+:sleep:\s*)"(?P<value>true|false)"(?P<tail>\s*)$')
 # What the stack does after waking, in order. Each is one of this repository's scripts.
+# `run_isolation.py` waits first for the endpoint policies to be in effect (above).
 WAKE_CHECKS = ("migrate.py", "run_isolation.py", "check_deployment.py")
 SERVICE_WAIT_SECONDS = 600
 CAPACITY_METRIC = "ServerlessDatabaseCapacity"

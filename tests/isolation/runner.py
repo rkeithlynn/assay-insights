@@ -10,6 +10,10 @@ details never include credentials (they are `SecretStr` values, and tracebacks a
 With an `action`, it prepares or clears the worker probe's fixture instead
 (`tests/isolation/worker_fixture.py`): `worker_fixture`, `end_worker_grant`,
 `worker_cleanup`. The probe itself runs as the worker task, not here.
+
+The action `endpoint_policies` runs no test: it says whether the VPC endpoint policies that
+must refuse this role are in effect yet (`tests/isolation/endpoint_policies.py`). The script
+asks it before the tests, and waits until they are.
 """
 
 from __future__ import annotations
@@ -48,7 +52,14 @@ class Collector:
 FIXTURE_ACTIONS = frozenset({"worker_fixture", "end_worker_grant", "worker_cleanup"})
 
 
+ENDPOINT_POLICIES_ACTION = "endpoint_policies"
+
+
 def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
+    if event.get("action") == ENDPOINT_POLICIES_ACTION:
+        from tests.isolation import endpoint_policies
+
+        return endpoint_policies.handle(event)
     if event.get("action") in FIXTURE_ACTIONS:
         from tests.isolation import worker_fixture
 

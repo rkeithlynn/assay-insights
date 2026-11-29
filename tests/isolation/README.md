@@ -25,9 +25,20 @@ pulumi config set isolationTenantIds "<tenant id>,<tenant id>" --cwd infra --sta
 
 The script exits 1 unless every test passed. A skipped test counts as a failure.
 
-The script runs these and waits for each (and then two more parts on your own machine: the
-Cognito app client checks, and a search of the stack's logs for the model prompt's marker,
-below):
+**First, the script waits for the endpoint policies.** A VPC endpoint's policy takes some
+minutes to take effect after it is set (the Bedrock endpoint's took between 3 minutes 38
+seconds and 6 minutes 36 seconds on 2026-11-29, and `test_bedrock.py` failed in between). So
+before anything else the script asks the isolation Lambda (`endpoint_policies.py`, the
+runner's `endpoint_policies` action) whether the Textract and Bedrock endpoints refuse its
+role yet, by the endpoint policy's own words. It asks again every 20 seconds, for at most 15
+minutes, says how long each took, and fails without starting anything else if a refusal has
+not appeared by then. Usually both refuse at once. While a policy is not in effect, each
+question is an answered, billed call (a Textract page, or a few Bedrock tokens) with no
+`ai_usage` row. The tests are unchanged: each makes its call once and requires the refusal.
+
+Then the script runs these and waits for each (and then two more parts on your own machine:
+the Cognito app client checks, and a search of the stack's logs for the model prompt's
+marker, below):
 
 1. The isolation test Lambda, which runs the tests in this directory.
 2. The provisioning task with its `probe` command (`tss/assay_tss/provision/probe.py`).

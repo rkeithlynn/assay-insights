@@ -404,6 +404,29 @@ def test_isolation_image_collects_the_tests_as_lambdas_user(isolation_image: str
     ]
 
 
+@requires_docker
+def test_isolation_image_answers_the_endpoint_policy_question_without_running_a_test(
+    isolation_image: str,
+) -> None:
+    """The runner's `endpoint_policies` action, as Lambda runs it, with no network and no
+    credentials: each endpoint's answer is an error, which is never taken for a refusal and
+    never for a policy in effect (scripts/run_isolation.py keeps waiting on it)."""
+    code = (
+        "import json\n"
+        "from tests.isolation import runner\n"
+        "print(json.dumps(runner.handler({'action': 'endpoint_policies'}, None)))\n"
+    )
+    result = lambda_python(
+        isolation_image,
+        code,
+        env={"AWS_REGION": "us-east-1", "BEDROCK_PROBE_PROFILE": "us.example.probe-v1"},
+    )
+    assert result["ok"] is True
+    assert set(result["answers"]) == {"bedrock", "textract"}
+    for endpoint, answer in result["answers"].items():
+        assert answer.startswith("error:"), (endpoint, answer)
+
+
 # --- The Cognito admin Lambda -----------------------------------------------------------------
 
 
