@@ -1098,11 +1098,13 @@ failures, the permissions and what is not yet verified.
   Bedrock endpoint's took between 3 minutes 38 seconds and 6 minutes 36 seconds). A check of
   an endpoint policy therefore waits first until the endpoint is seen to refuse, with a
   stated limit (15 minutes), and fails if it has not by then; the isolation run does this
-  before it starts anything else (deployed 2026-11-29). For the full sleep variant, which is not built: an endpoint
-  created on wake must have its policy in the request that creates it, and no check may run
+  before it starts anything else (deployed 2026-11-29). For the full sleep variant, which is
+  not built: an endpoint created on wake must have its policy in the request that creates it, and no check may run
   until that policy is seen to be in effect.
 - **`pyHanko` arrives with 3b**, on or after 2026-12-03, at 0.38.2 or later if no advisory is
-  open against it then; the release before it has one. The signature line reads "not
+  open against it then; the release before it has one. That date applies to `pyHanko` only:
+  the rest of 3b is built before it, everything except the signature check's sandbox job
+  (owner, 2026-11-29). The signature line reads "not
   modified since signing" or "modified after signing", never "valid" or "trusted".
 - **Sensitive fields.** Government ID numbers, account and routing numbers and a general
   form's reference numbers are whole only in the tenant-encrypted fields object; the database

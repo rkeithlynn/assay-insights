@@ -52,10 +52,10 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. Stage 3b is next, on or after 2026-12-03; stage 4 not started. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. Stage 3b is next and may start now: everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03 (owner, 2026-11-29); stage 4 not started. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: stage 3a is deployed and verified in dev; stage 3b is next, on or after 2026-12-03 (state on 2026-11-29)
+## Start here: stage 3a is deployed and verified in dev; stage 3b starts now, with `pyHanko` on or after 2026-12-03 (state on 2026-11-29)
 
 A new session starts from this section and BUILD_SPEC.md section 8. Everything below it is
 the record: read the part a task touches.
@@ -87,19 +87,25 @@ the record: read the part a task touches.
   (`uv run scripts/dev_sleep.py wake`; owner, 2026-11-29).
 - **Checked in a browser by the owner on 2026-11-29, all passed:** the two checks of the
   "Process again" fix, the page limit in the tenant portal, the upload line, the
-  navigation's bold links. **Not yet checked:** the Limits panel in the admin portal (the
-  owner, at the next wake).
+  navigation's bold links. **Not yet checked, both for the owner at the next wake:** the
+  Limits panel in the admin portal, and whether every step of attempt 4 of the 04 document
+  passed (the "Process again" check).
 - **Two small defects to fix with the next change** (owner, 2026-11-29; "Open items and
   known gaps"): `dev_sleep.py status` labels local times as UTC, and an ingestion history
   row behind an open panel can keep a document's old status.
 - **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
 
-**Stage 3b is the next thing built. Do not start it before 2026-12-03** (`pyHanko`, below).
+**Stage 3b is the next thing built, and it starts now** (owner, 2026-11-29). **The
+2026-12-03 date applies to `pyHanko` only:** 3b builds everything except the signature
+check's sandbox job, and `pyHanko` is added on or after 2026-12-03, at 0.38.2 or later, if
+no advisory is open against it then. (An earlier version of this line said not to start 3b
+before that date. That was Claude's wording, wider than the owner's decision 11.)
 The plan is approved; the decisions (1 to 13) and the plan itself are under "For stage 3"
 and "The approved plan" below. In short:
 
 - **What 3b builds.** The three worker steps after `text`: `split`, `signers` and `extract`
-  (section 8, steps 6 to 8). `pyHanko` in a sandbox child. The tenant's document panel:
+  (section 8, steps 6 to 8). `pyHanko` in a sandbox child, **the one part that waits for
+  2026-12-03** (below). The tenant's document panel:
   forms, fields, signers, signing events, the signature line. The test files (a signed PDF
   and one changed after signing, an ID document, a form no schema fits, page markers, a
   document that gives instructions). The cost cap per attempt (3 dollars, stack config).
@@ -129,26 +135,32 @@ and "The approved plan" below. In short:
   | G | A form no schema fits | A `GeneralForm`, and the document goes on; one from which nothing was extracted is flagged `empty_form` |
   | H | Companion values | Never compared with extracted values. Nothing added |
 
-- **A grant to propose with 3b, before any code uses it: the worker's read of an earlier
-  attempt's text version.** Text reuse needs the S3 version of the text an earlier attempt
+- **Decided: the worker reads an earlier attempt's text version through a lookup function**
+  (owner, 2026-11-29). Text reuse needs the S3 version of the text an earlier attempt
   wrote, and that the attempt's text step passed. The worker can read neither the pointer
-  (`content_attempt`, `text_version_id`) nor an event's `detail`. Two ways, for the owner's
-  choice:
-  1. *A lookup function* (Claude's recommendation): `pipeline.worker_text_version()`, owned
-     by `pipeline_lookup` like its siblings, answering for the bound document with the
-     attempt and version ID of the latest earlier attempt whose `text` step passed. It needs
-     `pipeline_lookup` to read `document_events.status` and `detail`, and `app_worker` to
-     execute it. It also covers an attempt that failed after its text step.
-  2. *Two columns*: `app_worker` SELECT on `documents.content_attempt` and
-     `text_version_id` of its bound document. Simpler; it covers only a document whose
-     earlier attempt finished, because under pointer A the pointer moves at `extract`.
-  Either way the worker must also be able to read that version of its own text object
-  (check `s3:GetObjectVersion` in its session policy), and the reused text must be shown to
-  be the same PDF's (its hash) at the same quality threshold.
-- **`pyHanko` arrives with 3b, on or after 2026-12-03, at 0.38.2 or later, if no advisory is
-  open against it then** (0.38.1 has GHSA-639c-rx63-qgmx). Try leaving `aiohttp` out of the
-  image. A lock change rebuilds all eight images and needs
+  (`content_attempt`, `text_version_id`) nor an event's `detail`.
+  - **The grant, as approved:** `pipeline.worker_text_version()`, owned by
+    `pipeline_lookup` like its siblings, answering for the bound document with the attempt
+    and version ID of the latest earlier attempt whose `text` step passed. It needs
+    `pipeline_lookup` to read `document_events.status` and `detail`, and `app_worker` to
+    execute it. It also covers an attempt that failed after its text step. It goes into
+    3b's migration, and into the pull request's permission changes.
+  - **Not chosen:** `app_worker` SELECT on `documents.content_attempt` and
+    `text_version_id` (it covers only a document whose earlier attempt finished, because
+    under pointer A the pointer moves at `extract`). The worker still reads neither column.
+  - **Still to do in 3b:** the worker must be able to read that version of its own text
+    object (check `s3:GetObjectVersion` in its session policy; a change there is a
+    permission to show the owner first), and the reused text must be shown to be the same
+    PDF's (its hash) at the same quality threshold.
+- **`pyHanko` is the one part of 3b that waits: on or after 2026-12-03, at 0.38.2 or later,
+  if no advisory is open against it then** (0.38.1 has GHSA-639c-rx63-qgmx). Until then 3b
+  builds everything except the signature check's sandbox job. Try leaving `aiohttp` out of
+  the image. A lock change rebuilds all eight images and needs
   `uv run scripts/image_packages.py --write`.
+  - **Not decided, and to ask the owner before it matters** (Claude's note): what the
+    `signers` step records for the signature check if 3b is ready to deploy before the job
+    exists, or whether 3b's deploy waits for it. The signed test PDFs (one changed after
+    signing) may also need a signing library that is not in the lock today.
 - **Before 3b's deploy.** Rule 6: `uv run scripts/check_deployment.py --ai-services`, read
   with the owner: 3b is the first time tenant content goes to Bedrock. The Bedrock quotas
   (decision 13: 50, 50 and 25 requests a minute for the whole account; the owner runs the
@@ -420,6 +432,8 @@ when 3a was finished.
      1. **P10 was taken literally.** The worker reads and sets `fields_version_id`, and still
         cannot read `content_attempt` or `text_version_id`. **3b's text reuse on a retry
         needs an earlier attempt's text version: that read is a grant to propose with 3b.**
+        (Decided 2026-11-29: a lookup function, `pipeline.worker_text_version()`; "Start
+        here".)
      2. **No column for "the text version of the attempt in progress".** It is in the
         attempt's `text` event already and in the task's memory between its steps.
      3. **A worker's signer must have source `audit_trail`.** Companion signers are read
@@ -1420,7 +1434,8 @@ Eastern):
   the document until 11:21:21 (reasoned from the rule and these times, not seen).
 - Check 2 was made after the attempt had ended, inside its five minutes, and not while it
   ran: the same rule and the same message.
-- Not reported: whether every step of attempt 4 passed.
+- **Not reported: whether every step of attempt 4 passed.** The owner did not check it,
+  and will look at the next wake, with the admin portal's Limits panel (2026-11-29).
 
 ### For stage 3 (steps 6 to 8: split, signer details, field extraction)
 
@@ -1926,6 +1941,9 @@ Decisions the owner has still to make, or things to do:
     work", items 1 to 3).
 - **Look at the Limits panel in the admin portal** (owner, at the next wake): the one part
   of the page limit not yet checked in a browser.
+- **Look at attempt 4 of Infinity Loans' `04-with-companion.pdf`** (owner, at the next
+  wake): whether every step passed. It is the one part of the "Process again" fix's checks
+  not reported.
 - **Two small defects, to fix with the next change** (owner, 2026-11-29):
   1. **`dev_sleep.py status` labels the capacity times as UTC, and they are local time**
      (the rows read 10:35 to 11:30 when it was 11:36 Eastern).
@@ -1951,7 +1969,11 @@ Decisions the owner has still to make, or things to do:
   in AWS showed).
 - **For 3b: the worker cannot read the text pointer** (`content_attempt`,
   `text_version_id`), and text reuse on a retry needs an earlier attempt's text version.
-  That read is a grant to propose with 3b's plan of work, not taken in 3a.
+  **Decided (owner, 2026-11-29): a lookup function, `pipeline.worker_text_version()`**, in
+  3b's migration ("Start here").
+- **3b starts now; `pyHanko` on or after 2026-12-03** (owner, 2026-11-29). Not decided: what
+  the signature check records if 3b is ready to deploy before the sandbox job exists
+  ("Start here").
 - **Advisories in CI: proposed on 2026-11-29, not built, for the owner's decision.** Today
   CI audits the locked Python dependencies (`pip-audit`, every push) and the portal's shipped
   npm dependencies (`npm audit --omit=dev`). It does not check the container images (the
