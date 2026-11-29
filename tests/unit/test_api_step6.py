@@ -28,6 +28,7 @@ from assay_workers import scan
 from tests.unit.fakes import FakeCognito, FakeProvisioning
 from tests.unit.pgtest import requires_db
 from tests.unit.stage2 import SETTINGS, InProcessPages, NoOcr
+from tests.unit.stage3 import EXTRACT, FakeModels
 from tests.unit.step6 import (
     PREFIX,
     USERS,
@@ -302,6 +303,9 @@ def ready_doc(w: World, tmp_path_factory: pytest.TempPathFactory) -> dict[str, A
                 pages=InProcessPages(),
                 ocr=NoOcr(),
                 text=SETTINGS,
+                # Steps 6 to 8 (stage 3b): a stand-in model that finds nothing.
+                models=FakeModels(),
+                extract=EXTRACT,
             ),
         )
     finally:
@@ -689,9 +693,10 @@ def test_forms_found_counts_the_parts_of_the_current_content_in_every_view(
     before = w.db.row("SELECT content_attempt FROM assay.documents WHERE id = %s", doc_id)
     assert before is not None
     for attempt, first, last, form in (
-        (1, 1, 2, "LoanApplication"),
-        (1, 3, 3, "Paystub"),
-        (2, 1, 3, "GeneralForm"),
+        # Attempts no run of the document has: since stage 3b its own attempt 1 has a part.
+        (11, 1, 2, "LoanApplication"),
+        (11, 3, 3, "Paystub"),
+        (12, 1, 3, "GeneralForm"),
     ):
         w.db.execute(part, attempt, first, last, form, doc_id)
 
@@ -707,9 +712,9 @@ def test_forms_found_counts_the_parts_of_the_current_content_in_every_view(
     try:
         pointers: tuple[tuple[int | None, list[str]], ...] = (
             (None, []),
-            (1, ["LoanApplication", "Paystub"]),
-            (2, ["GeneralForm"]),
-            (3, []),
+            (11, ["LoanApplication", "Paystub"]),
+            (12, ["GeneralForm"]),
+            (13, []),
         )
         for pointer, forms in pointers:
             w.db.execute(
@@ -717,7 +722,9 @@ def test_forms_found_counts_the_parts_of_the_current_content_in_every_view(
             )
             assert found() == (len(forms), forms, len(forms)), pointer
     finally:
-        w.db.execute("DELETE FROM assay.document_parts WHERE document_id = %s", doc_id)
+        w.db.execute(
+            "DELETE FROM assay.document_parts WHERE document_id = %s AND attempt > 10", doc_id
+        )
         w.db.execute(
             "UPDATE assay.documents SET content_attempt = %s WHERE id = %s", before[0], doc_id
         )

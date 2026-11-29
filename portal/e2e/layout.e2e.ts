@@ -46,6 +46,20 @@ const SCREENS: Screen[] = [
     },
   },
   { id: "tenant-admin-settings", persona: "tenant-admin", path: "/settings", ready: "Claude Sonnet" },
+  {
+    // A model's prices in the Ingest model list (owner, 2026-11-29): two decimal places, or as
+    // many as the price needs; never "$1.000000".
+    id: "tenant-admin-settings-prices",
+    persona: "tenant-admin",
+    path: "/settings",
+    ready: "Claude Sonnet",
+    setup: async (page) => {
+      await page.getByText("Claude Haiku", { exact: true }).first().click();
+      await expect(page.getByText("$1.00 in / $5.00 out per million tokens").first()).toBeVisible();
+      await expect(page.getByText("$3.00 in / $15.00 out per million tokens").first()).toBeVisible();
+      expect(await page.getByText(SIX_PLACES).count(), "no price shows six decimal places").toBe(0);
+    },
+  },
   { id: "tenant-admin-upload", persona: "tenant-admin", path: "/upload", ready: "garcia-package.json" },
   {
     // Close with a rejected companion file asks what to do with its PDF (owner decision A1).
@@ -85,7 +99,59 @@ const SCREENS: Screen[] = [
       expect(await dialog.getByText(/must_be_a_number|must_be_a_date|invalid_key|not_json/).count()).toBe(0);
     },
   },
+  {
+    // What was read from the PDF (stage 3b): each form with its fields. A masked value shows
+    // as bullets and its last four characters; what to check shows in plain words; a long
+    // value wraps; and no stored name or code is on the screen.
+    id: "tenant-admin-ingestion-extracted",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-2.pdf",
+    setup: async (page) => {
+      const dialog = await openExtracted(page);
+      await dialog.getByText("Loan application", { exact: true }).scrollIntoViewIfNeeded();
+      await checkExtracted(dialog);
+    },
+  },
+  {
+    // The same panel, scrolled to the audit trail's signers, signing events and the signature
+    // line, which claims no check that was not made.
+    id: "tenant-admin-ingestion-signing",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-2.pdf",
+    setup: async (page) => {
+      const dialog = await openExtracted(page);
+      await dialog.getByText("Signing events", { exact: true }).scrollIntoViewIfNeeded();
+      await checkSigning(dialog);
+    },
+  },
+  {
+    // The steps of the same document: a line per new step with its counts, and each step's
+    // reasons for review in plain words.
+    id: "tenant-admin-ingestion-steps-6-to-8",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-2.pdf",
+    setup: async (page) => {
+      const dialog = await openExtracted(page);
+      await dialog.getByText("Field extraction", { exact: true }).scrollIntoViewIfNeeded();
+      await checkStepLines(dialog);
+    },
+  },
   { id: "tenant-user-home", persona: "tenant-user", path: "/", ready: "Welcome, Ada Lovelace" },
+  {
+    // A tenant user sees the same forms and fields as a tenant admin.
+    id: "tenant-user-ingestion-extracted",
+    persona: "tenant-user",
+    path: "/ingestion",
+    ready: "application-package-2.pdf",
+    setup: async (page) => {
+      const dialog = await openExtracted(page);
+      await dialog.getByText("General form", { exact: true }).scrollIntoViewIfNeeded();
+      await checkExtracted(dialog);
+    },
+  },
   { id: "tenant-user-ingestion", persona: "tenant-user", path: "/ingestion", ready: "application-package-1.pdf", fileNames: true },
   { id: "master-admin-tenants", persona: "master-admin", path: "/tenants", ready: "Northwind Credit" },
   {
@@ -127,6 +193,21 @@ const SCREENS: Screen[] = [
     },
   },
   {
+    // The same page, scrolled to the Models panel: each catalog model with its prices.
+    id: "master-admin-tenant-models",
+    persona: "master-admin",
+    path: "/tenants",
+    ready: "Northwind Credit",
+    setup: async (page) => {
+      await page.getByRole("radio", { name: "Infinity Loans" }).check();
+      const price = page.getByText("$15.00 in / $75.00 out per million tokens").first();
+      await price.scrollIntoViewIfNeeded();
+      await expect(price).toBeVisible();
+      await expect(page.getByText("$1.00 in / $5.00 out per million tokens \u00b7 selected by the tenant").first()).toBeVisible();
+      expect(await page.getByText(SIX_PLACES).count(), "no price shows six decimal places").toBe(0);
+    },
+  },
+  {
     // The master user sees the same panel and can change nothing in it.
     id: "master-user-tenant-limits",
     persona: "master-user",
@@ -161,10 +242,131 @@ const SCREENS: Screen[] = [
       await page.getByRole("dialog").getByText("Fingerprint", { exact: true }).waitFor();
     },
   },
+  {
+    // The master view's lines for steps 6 to 8: counts only.
+    id: "master-admin-ingestion-counts",
+    persona: "master-admin",
+    path: "/ingestion",
+    ready: "Northwind Credit",
+    setup: async (page) => {
+      await page.getByRole("row").nth(1).click();
+      const dialog = page.getByRole("dialog").filter({ visible: true });
+      await dialog.getByText("Field extraction", { exact: true }).first().scrollIntoViewIfNeeded();
+      await checkMasterCounts(dialog);
+    },
+  },
   { id: "master-user-tenants", persona: "master-user", path: "/tenants", ready: "Northwind Credit" },
   { id: "master-user-audit", persona: "master-user", path: "/audit", ready: "session_started", audit: true },
   { id: "master-user-ingestion", persona: "master-user", path: "/ingestion", ready: "Northwind Credit" },
 ];
+
+// A price as the API sends it: six decimal places. None may reach the screen.
+const SIX_PLACES = /\$\d+\.\d{6}/;
+
+// --- Steps 6 to 8 (stage 3b) -------------------------------------------------------------------
+
+// What must never show as it is stored: a form's type, a field's name, a reason's code, a
+// step's result code.
+const STORED_NAMES =
+  /loan_application|general_form|audit_trail|id_document|applicant_|loan_amount|loan_number|application_date|bank_account|employee_name|gross_pay|net_pay|reference_number|envelope_id|ungrounded_value|low_confidence|validation_failed|low_split_confidence|some_new_reason|text_reused|not_checked/;
+
+/** Open the panel of the fixtures' document that went through steps 6 to 8. */
+async function openExtracted(page: Page): Promise<Locator> {
+  await page.getByRole("link", { name: "application-package-2.pdf" }).click();
+  const dialog = page.getByRole("dialog").filter({ visible: true });
+  await dialog.getByText("Forms found", { exact: true }).waitFor();
+  return dialog;
+}
+
+/** Every piece of text in `scope` that is wider than the box it is in: a value that neither
+ * wraps nor is cut. */
+async function overflowing(scope: Locator): Promise<string[]> {
+  return scope.locator("td").evaluateAll((cells) =>
+    cells.filter((cell) => cell.scrollWidth > cell.clientWidth + 1).map((cell) => cell.textContent.trim().slice(0, 60)),
+  );
+}
+
+async function checkExtracted(dialog: Locator): Promise<void> {
+  // Each form by its plain name, with its pages and how it was found.
+  for (const text of ["Loan application", "Paystub", "General form", "E-signature audit trail"]) {
+    await expect(dialog.getByText(text, { exact: true })).toBeVisible();
+  }
+  await expect(dialog.getByText("Pages 1-4 \u00b7 By rule")).toBeVisible();
+  await expect(dialog.getByText("Pages 5-6 \u00b7 By the model (62%)")).toBeVisible();
+  // A masked value: bullets and the last four characters, and where the rest is.
+  await expect(dialog.getByText("\u2022\u2022\u2022\u2022 6789", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("\u2022\u2022\u2022\u2022 9012", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("The full value is in the PDF", { exact: false }).first()).toBeVisible();
+  // What to check, in plain words.
+  await expect(dialog.getByText("Not found on the page", { exact: true }).first()).toBeVisible();
+  await expect(dialog.getByText("Low confidence", { exact: true }).first()).toBeVisible();
+  await expect(dialog.getByText("Not in the page's text layer", { exact: true }).first()).toBeVisible();
+  // A general form's field: the form's own label, and its kind.
+  await expect(dialog.getByText("Policy number", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Earnest money deposit", { exact: true })).toBeVisible();
+  // A flag is on one line: it never breaks inside a word.
+  const flagLines = await dialog.locator("td").evaluateAll((cells) =>
+    cells
+      .flatMap((cell) => [...cell.querySelectorAll("div")])
+      .filter((div) => /^(Not found on the page|Low confidence|Not in the page's text layer)$/.test(div.textContent.trim()))
+      .map((div) => {
+        const tops = new Set<number>();
+        const walker = document.createTreeWalker(div, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.textContent?.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
+        }
+        return tops.size;
+      }),
+  );
+  expect(flagLines.length, "the fixtures' flags are on the screen").toBeGreaterThan(3);
+  expect(flagLines.every((lines) => lines === 1), "every flag is on one line").toBe(true);
+  // No stored name or code anywhere in the panel, and no value wider than its cell.
+  expect(await dialog.getByText(STORED_NAMES).count(), "no stored name or code shows").toBe(0);
+  expect(await overflowing(dialog), "every value wraps inside its cell").toEqual([]);
+}
+
+async function checkSigning(dialog: Locator): Promise<void> {
+  await expect(dialog.getByText("Signers in the audit trail", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Envelope sent", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("2001:db8:85a3:8d3:1319:8a2e:370:7348", { exact: true })).toBeVisible();
+  const line = dialog.getByTestId("signature-line");
+  await expect(line).toHaveText("Digital signatures are not checked yet.");
+  // The line never says who signed, and claims no check that was not made.
+  expect(await line.innerText()).not.toMatch(/valid|trusted|verified|not modified|modified after|could not be checked/i);
+  expect(await dialog.getByText(/\b(valid|trusted|verified)\b/i).count(), 'nothing in the panel says "valid", "trusted" or "verified"').toBe(0);
+  expect(await overflowing(dialog), "every value wraps inside its cell").toEqual([]);
+}
+
+async function checkStepLines(dialog: Locator): Promise<void> {
+  await expect(dialog.getByText("Form split", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Signers", { exact: true }).first()).toBeVisible();
+  await expect(dialog.getByText("Passed \u00b7 4 forms found")).toBeVisible();
+  await expect(dialog.getByText("Passed \u00b7 2 signers, 4 signing events")).toBeVisible();
+  await expect(dialog.getByText("Passed \u00b7 27 fields, 3 to check")).toBeVisible();
+  await expect(dialog.getByText("Text reused from an earlier attempt", { exact: false })).toBeVisible();
+  // The reasons for review, in words; one with no wording has its underscores replaced.
+  await expect(dialog.getByText("To check: Some values were not found on the page they were read from.")).toBeVisible();
+  await expect(dialog.getByText("To check: Some pages may be assigned to the wrong form.")).toBeVisible();
+  await expect(dialog.getByText("To check: Some new reason.")).toBeVisible();
+  expect(await dialog.getByText(STORED_NAMES).count(), "no stored name or code shows").toBe(0);
+  // Extract passed: the document passed every step there is, so the note shows.
+  await expect(dialog.getByText("passed every step there is so far", { exact: false })).toBeVisible();
+}
+
+async function checkMasterCounts(dialog: Locator): Promise<void> {
+  await expect(dialog.getByText("Passed \u00b7 4 forms found, 1 reason for review, 1 model call")).toBeVisible();
+  await expect(dialog.getByText("Passed \u00b7 2 signers, 4 signing events, 1 model call")).toBeVisible();
+  await expect(dialog.getByText("Passed \u00b7 27 fields, 3 to check, 4 reasons for review, 4 model calls, 1 retried")).toBeVisible();
+  // Counts only: no reason is named, in words or as a code, and no form or field.
+  expect(await dialog.getByText(/To check:|ungrounded_value|low_split_confidence|some_new_reason|Loan application|Applicant/).count()).toBe(0);
+  // A master admin does see a failed step's stored code and error type, as before.
+  await expect(dialog.getByText("split_failed \u00b7 NoIngestModel")).toBeVisible();
+  await expect(dialog.getByText("TextNotInHand", { exact: false }).first()).toBeVisible();
+  await expect(dialog.getByText("attempt_cost_cap", { exact: true })).toBeVisible();
+}
 
 // Cloudscape draws the banner logo at most 32 px high (24 px below 688 px wide).
 const LOGO_HEIGHT = 32;

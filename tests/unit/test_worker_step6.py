@@ -28,10 +28,12 @@ from assay_workers.sandbox.runner import InspectResult
 from assay_workers.worker import db as worker_db
 from assay_workers.worker import run as worker_run
 from assay_workers.worker.__main__ import job_from_env
+from assay_workers.worker.context import ModelClient, SignatureResult
 from assay_workers.worker.db import GrantRefused, Job
 from assay_workers.worker.ocr import Ocr
 from tests.unit.pgtest import requires_db
 from tests.unit.stage2 import SETTINGS, InProcessPages, NoOcr
+from tests.unit.stage3 import EXTRACT, FakeModels
 from tests.unit.step6 import Db, FakeQueue, FakeStorage
 from tests.unit.test_pipeline_step6 import (
     World,
@@ -108,10 +110,16 @@ def deps_for(
     pages: worker_run.Pages | None = None,
     ocr: Ocr | None = None,
     text: worker_run.TextSettings = SETTINGS,
+    models: ModelClient | None = None,
+    extract: worker_run.ExtractSettings = EXTRACT,
+    signature: Callable[[Path], SignatureResult] | None = None,
 ) -> worker_run.Deps:
     """The text step (stage 2) runs after the inspection. By default its page jobs run in
     this process and Textract must not be called: these tests' documents have blank pages or
-    a good text layer."""
+    a good text layer.
+
+    Steps 6 to 8 (stage 3b) run after it. By default the model is a stand-in that finds
+    nothing (`stage3.FakeModels`), and no signature check exists, as in the task today."""
     engine = worker_db.bound_engine(w.db.worker_connection, job)
     engines.append(engine)
     return worker_run.Deps(
@@ -122,6 +130,9 @@ def deps_for(
         pages=pages or InProcessPages(),
         ocr=ocr or NoOcr(),
         text=text,
+        models=models or FakeModels(),
+        extract=extract,
+        signature=signature,
     )
 
 
@@ -257,13 +268,20 @@ def test_the_worker_inspects_then_copies_the_pinned_version_to_originals(
     assert (b.bucket, pdf.key, version) in w.storage.buckets.reads
     # It asked for a worker context for this document, never a pipeline one.
     assert w.storage.asked[-1][:2] == (b.tenant_id, StorageAccess.WORKER)
-    # The text step (stage 2) follows the inspection in the same task.
-    assert events(w, doc_id)[-5:] == [
+    # The text step (stage 2) and steps 6 to 8 (stage 3b) follow the inspection in the same
+    # task.
+    assert events(w, doc_id)[-11:] == [
         ("worker", "running"),
         ("inspect", "running"),
         ("inspect", "continue"),
         ("text", "running"),
         ("text", "continue"),
+        ("split", "running"),
+        ("split", "continue"),
+        ("signers", "running"),
+        ("signers", "continue"),
+        ("extract", "running"),
+        ("extract", "continue"),
     ]
     # Nothing is left in the task's work directory.
     assert list(tmp_path.iterdir()) == []
@@ -569,6 +587,8 @@ def test_the_worker_refuses_the_reserved_document(
         pages=InProcessPages(),
         ocr=NoOcr(),
         text=SETTINGS,
+        models=FakeModels(),
+        extract=EXTRACT,
     )
     with pytest.raises(worker_run.Refused):
         worker_run.run(job, deps)

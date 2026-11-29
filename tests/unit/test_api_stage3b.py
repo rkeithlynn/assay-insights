@@ -1,0 +1,345 @@
+"""Build step 6, second half, stage 3b, through the API: the tenant's document panel shows
+each form's extracted fields, the signers and the signature check's state; no master route
+shows an extracted value (owner's decisions 6 and 10).
+
+Against a real PostgreSQL 17. The document is processed by the worker's own steps with a
+stand-in model (`tests/unit/stage3.py`) that returns values carrying a marker.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from typing import Any
+
+import pytest
+
+from tests.unit.pgtest import requires_db
+from tests.unit.stage2 import SETTINGS, InProcessPages, NoOcr
+from tests.unit.stage3 import EXTRACT, Call, FakeModels, audit_trail, paystub
+from tests.unit.test_api_step6 import World, fresh_batch, register, upload_scan, w  # noqa: F401
+from tests.unit.test_worker_stage2 import make, unique
+
+pytestmark = requires_db
+
+MARKER = "OCELOTHARBOR"
+SSN = "987-65-4329"
+
+
+def answers(call: Call) -> dict[str, Any]:
+    """A loan application's fields, with a marker in the values, a masked one, an invented
+    one and one the model was unsure of."""
+
+    def one(name: str, value: str, quote: str, confidence: float = 0.95) -> dict[str, Any]:
+        return {"name": name, "value": value, "page": 1, "confidence": confidence, "quote": quote}
+
+    return {
+        "fields": [
+            one("applicant_name", f"{MARKER} Testperson", f"Borrower: {MARKER} Testperson"),
+            one("applicant_ssn", SSN, f"SSN: {SSN}"),
+            one("loan_amount", "250000.00", "Amount: $250,000.00", confidence=0.4),
+            one("employer_name", f"{MARKER} Invented Corp", "Employer: nothing on the page"),
+        ]
+    }
+
+
+@pytest.fixture(scope="module")
+def extracted(w: World, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:  # noqa: F811
+    """One document of tenant A, processed through steps 6 to 8."""
+    from assay_workers import steps
+    from assay_workers.sandbox import jobs
+    from assay_workers.sandbox.runner import InspectResult
+    from assay_workers.worker import db as worker_db
+    from assay_workers.worker import run as worker_run
+    from assay_workers.worker.db import Job
+
+    pages = make.package("Package A", f"{MARKER} Testperson", "TEST-API", unique())
+    pages[0].append(f"SSN: {SSN}")
+    body: bytes = make.pdf(pages)
+    batch = fresh_batch(w, "a-admin2", "Extracted")
+    [registered] = register(w, batch["id"], [("Extracted.pdf", body)], "a-admin2").json()["files"]
+    upload_scan(w, "a", registered, body)
+    w.req("POST", f"/api/batches/{batch['id']}/close", "a-admin2")
+    tenant, document = w.db.tenants["a"], uuid.UUID(registered["id"])
+    deps = steps.Deps(engine=w.db.app_tenant, storage=w.storage)
+    event = {"tenant_id": str(tenant), "document_id": str(document)}
+    assert steps.handle({"step": "fingerprint", **event}, deps) == {"outcome": "continue"}
+    claim = steps.handle({"step": "claim", **event}, deps)
+    job = Job(document_id=document, attempt=claim["attempt"], token=claim["token"])
+    engine = worker_db.bound_engine(w.db.worker_connection, job)
+    models = FakeModels(
+        answers={
+            "record_loan_application": answers,
+            "record_paystub": paystub,
+            "record_signing": audit_trail,
+        }
+    )
+    try:
+        outcome = worker_run.run(
+            job,
+            worker_run.Deps(
+                engine=engine,
+                storage=lambda: w.storage.worker(tenant, document),
+                inspect=lambda path: InspectResult.model_validate(jobs.inspect(path)),
+                work_dir=tmp_path_factory.mktemp("worker"),
+                pages=InProcessPages(),
+                ocr=NoOcr(),
+                text=SETTINGS,
+                models=models,
+                extract=EXTRACT,
+            ),
+        )
+    finally:
+        engine.dispose()
+    assert outcome == "continue"
+    assert steps.handle({"step": "release", **event}, deps) == {"worker_started": True}
+    return {"id": registered["id"], "batch_id": batch["id"], "tenant": tenant}
+
+
+@pytest.mark.parametrize("sub", ["a-admin", "a-user"])
+def test_the_tenants_panel_shows_each_forms_fields_with_page_and_confidence(
+    w: World,  # noqa: F811
+    extracted: dict[str, Any],
+    sub: str,
+) -> None:
+    """Owner's decision 6: tenant admins and tenant users alike."""
+    response = w.req("GET", f"/api/documents/{extracted['id']}", sub)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [(p["form_type"], p["start_page"], p["method"]) for p in body["parts"]] == [
+        ("loan_application", 1, "rule"),
+        ("paystub", 2, "rule"),
+        ("audit_trail", 3, "rule"),
+    ]
+    assert body["forms_found"] == 3
+    loan = {f["field"]: f for f in body["fields"] if f["part"] == 0}
+    assert loan["applicant_name"] == {
+        "part": 0,
+        "field": "applicant_name",
+        "value": f"{MARKER} Testperson",
+        "masked": False,
+        "page": 1,
+        "confidence": 0.95,
+        "grounded": True,
+        "text_layer_match": None,
+    }
+    # A sensitive value: its last four characters, and marked as such. The whole value is in
+    # no response at all.
+    assert (loan["applicant_ssn"]["value"], loan["applicant_ssn"]["masked"]) == ("4329", True)
+    assert SSN not in response.text and "987654329" not in response.text
+    # The flags the panel shows: not grounded, and below the threshold the fields were held to.
+    assert loan["employer_name"]["grounded"] is False
+    assert loan["loan_amount"]["confidence"] == 0.4 and body["low_confidence_below"] == 0.7
+    assert len([f for f in body["fields"] if f["part"] == 1]) == 7  # the paystub's
+    # The audit trail: its envelope ID as a field, its signer and signing event.
+    [envelope] = [f for f in body["fields"] if f["part"] == 2]
+    assert envelope["field"] == "envelope_id" and envelope["grounded"] is True
+    assert body["signers"] == [
+        {
+            "name": f"{MARKER} Testperson",
+            "email": "signer@example.test",
+            "signed_at": "2026-11-02T14:05:00Z",
+        }
+    ]
+    assert body["signing_events"] == [
+        {
+            "signer": 0,
+            "event": "Signed",
+            "occurred_at": "2026-11-02T14:05:00Z",
+            "ip_address": "198.51.100.7",
+            "auth_method": "email",
+        }
+    ]
+    assert dt.datetime.fromisoformat(body["signers"][0]["signed_at"]).tzinfo is not None
+
+
+def test_the_signature_line_says_no_check_was_made(
+    w: World,  # noqa: F811
+    extracted: dict[str, Any],
+) -> None:
+    """Until the signature check's sandbox job exists, the document has no `signature_check`
+    row: the API says `not_checked`, never one of the check's own results."""
+    body = w.req("GET", f"/api/documents/{extracted['id']}", "a-user").json()
+    assert body["signature"] == {"state": "not_checked", "signatures": 0}
+    row = w.db.row(
+        "SELECT count(*) FROM assay.signature_check WHERE document_id = %s", extracted["id"]
+    )
+    assert row == (0,)
+    # A row that a later check writes is what the line then shows, by its own result.
+    for result, intact in (("not_modified", True), ("modified", False), ("none", None)):
+        w.db.execute("DELETE FROM assay.signature_check WHERE document_id = %s", extracted["id"])
+        w.db.execute(
+            "INSERT INTO assay.signature_check (tenant_id, document_id, attempt, intact, result, "
+            "signatures) VALUES (%s, %s, 1, %s, %s, 1)",
+            extracted["tenant"],
+            extracted["id"],
+            intact,
+            result,
+        )
+        body = w.req("GET", f"/api/documents/{extracted['id']}", "a-user").json()
+        assert body["signature"] == {"state": result, "signatures": 1}
+    w.db.execute("DELETE FROM assay.signature_check WHERE document_id = %s", extracted["id"])
+
+
+def test_a_document_with_no_stage_3b_content_has_no_signature_line_and_no_fields(
+    w: World,  # noqa: F811
+    extracted: dict[str, Any],
+) -> None:
+    """A document whose content pointer names no attempt (one still in progress, or one
+    processed before stage 3b) shows nothing of steps 7 and 8."""
+    saved = w.db.row(
+        "SELECT content_attempt, text_version_id, fields_version_id FROM assay.documents "
+        "WHERE id = %s",
+        extracted["id"],
+    )
+    assert saved is not None
+    w.db.execute(
+        "UPDATE assay.documents SET content_attempt = NULL, text_version_id = NULL, "
+        "fields_version_id = NULL WHERE id = %s",
+        extracted["id"],
+    )
+    try:
+        body = w.req("GET", f"/api/documents/{extracted['id']}", "a-user").json()
+        assert body["signature"] is None and body["low_confidence_below"] is None
+        assert body["fields"] == [] and body["signers"] == [] and body["signing_events"] == []
+        assert body["parts"] == [] and body["forms_found"] == 0
+    finally:
+        w.db.execute(
+            "UPDATE assay.documents SET content_attempt = %s, text_version_id = %s, "
+            "fields_version_id = %s WHERE id = %s",
+            *saved,
+            extracted["id"],
+        )
+
+
+def test_the_tenants_step_lines_have_counts_and_the_reasons_for_review(
+    w: World,  # noqa: F811
+    extracted: dict[str, Any],
+) -> None:
+    events = w.req("GET", f"/api/documents/{extracted['id']}", "a-user").json()["events"]
+    by_step = {e["step"]: e for e in events if e["status"] == "continue"}
+    assert by_step["split"]["summary"] == {
+        "parts": 3,
+        "signers": None,
+        "signing_events": None,
+        "fields": None,
+        "fields_flagged": None,
+        "model_calls": 0,
+        "model_retries": 0,
+        "review_reasons": 0,
+        "review": [],
+        "text_reused": False,
+    }
+    signers = by_step["signers"]["summary"]
+    assert (signers["signers"], signers["signing_events"], signers["model_calls"]) == (1, 1, 1)
+    extract = by_step["extract"]["summary"]
+    assert (extract["fields"], extract["fields_flagged"], extract["model_calls"]) == (11, 2, 2)
+    # The reasons, as codes the portal puts into words; the tenant sees which.
+    assert extract["review"] == ["low_confidence", "ungrounded_value"]
+    assert extract["review_reasons"] == 2
+    # A step of an earlier stage has no summary; the Text line says it was not reused.
+    assert by_step["inspect"]["summary"] is None and by_step["text"]["summary"] is None
+    # Nothing else of an event's detail: no version ID, no threshold.
+    text = str(events)
+    for hidden in ("version_id", "field_threshold", "pages_by_rule", "values_dropped"):
+        assert hidden not in text
+
+
+def test_another_tenant_cannot_see_the_document(
+    w: World,  # noqa: F811
+    extracted: dict[str, Any],
+) -> None:
+    assert w.req("GET", f"/api/documents/{extracted['id']}", "b-admin").status_code == 404
+
+
+@pytest.mark.parametrize("sub", ["m-admin", "m-user"])
+def test_no_master_route_shows_an_extracted_value(
+    w: World,  # noqa: F811
+    extracted: dict[str, Any],
+    sub: str,
+) -> None:
+    """Owner's decisions 6 and 10: master views show counts only. The values, the form types,
+    the field names, the signer and the reasons' codes are in no master response; the counts
+    are."""
+    tenant = extracted["tenant"]
+    detail = w.req("GET", f"/api/admin/ingestion/{extracted['id']}", sub)
+    assert detail.status_code == 200, detail.text
+    by_step = {e["step"]: e for e in detail.json()["events"] if e["status"] == "continue"}
+    assert by_step["split"]["counts"] == {
+        "parts": 3,
+        "signers": None,
+        "signing_events": None,
+        "fields": None,
+        "fields_flagged": None,
+        "model_calls": 0,
+        "model_retries": 0,
+        "review_reasons": 0,
+    }
+    assert by_step["signers"]["counts"]["signers"] == 1
+    assert by_step["extract"]["counts"]["fields"] == 11
+    assert by_step["extract"]["counts"]["review_reasons"] == 2
+    assert "review" not in by_step["extract"] and "summary" not in by_step["extract"]
+
+    responses = [
+        detail,
+        w.req("GET", f"/api/admin/ingestion?tenant_id={tenant}", sub),
+        w.req("GET", "/api/admin/ingestion", sub),
+        w.req("GET", "/api/admin/ingestion?format=csv", sub),
+        w.req("GET", "/api/admin/tenants", sub),
+        w.req("GET", f"/api/admin/tenants/{tenant}/admins", sub),
+        w.req("GET", f"/api/admin/tenants/{tenant}/models", sub),
+        w.req("GET", "/api/me", sub),
+        w.req("GET", "/api/admin/audit", sub),
+        w.req("GET", "/api/admin/audit?format=csv", sub),
+    ]
+    for response in responses:
+        assert response.status_code == 200, (response.request.url, response.text)
+        text = response.text
+        for hidden in (
+            MARKER,
+            "4329",
+            "signer@example.test",
+            "applicant_name",
+            "loan_application",
+            "low_confidence",
+            "ungrounded_value",
+            str(uuid.uuid5(uuid.NAMESPACE_URL, "TEST-API")),
+        ):
+            assert hidden not in text, (str(response.request.url), hidden)
+    # And the tenant's own routes are not theirs to call.
+    assert w.req("GET", f"/api/documents/{extracted['id']}", sub).status_code in (403, 404)
+
+
+def test_review_codes_and_counts_are_shown_only_if_they_are_what_they_should_be(
+    w: World,  # noqa: F811
+    extracted: dict[str, Any],
+) -> None:
+    """An event's detail is written by the worker, but the API still shows of it only what
+    looks like a count or a code."""
+    import json
+
+    w.db.execute(
+        "INSERT INTO assay.document_events (tenant_id, document_id, step, status, detail, attempt) "
+        "VALUES (%s, %s, 'extract', 'continue', %s, 1)",
+        extracted["tenant"],
+        extracted["id"],
+        json.dumps(
+            {
+                "fields": "many",
+                "fields_flagged": -3,
+                "model_calls": 2.5,
+                "review": ["low_confidence", "Not A Code!", 7, {"x": 1}, "x" * 50],
+            }
+        ),
+    )
+    try:
+        events = w.req("GET", f"/api/documents/{extracted['id']}", "a-user").json()["events"]
+        last = [e for e in events if e["step"] == "extract"][-1]["summary"]
+        assert (last["fields"], last["fields_flagged"], last["model_calls"]) == (None, None, None)
+        assert last["review"] == ["low_confidence"] and last["review_reasons"] == 5
+    finally:
+        w.db.execute(
+            "DELETE FROM assay.document_events WHERE document_id = %s AND step = 'extract' "
+            "AND detail ->> 'fields' = 'many'",
+            extracted["id"],
+        )

@@ -23,6 +23,7 @@ import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
 import { parsePages } from "./limits";
+import { pricePerMillion } from "./price";
 
 type Job = "ingest" | "query";
 const LABELS: Record<Job, { label: string; description: string }> = {
@@ -30,8 +31,9 @@ const LABELS: Record<Job, { label: string; description: string }> = {
   query: { label: "AI query model", description: "Writes the answers to questions." },
 };
 
+/** Two decimal places, or as many as the price needs (`price.ts`): never "$1.100000". */
 export function price(model: Pick<CatalogModel, "price_in" | "price_out">): string {
-  return `$${model.price_in} in / $${model.price_out} out per million tokens`;
+  return pricePerMillion(model);
 }
 
 function options(models: CatalogModel[]): SelectProps.Option[] {

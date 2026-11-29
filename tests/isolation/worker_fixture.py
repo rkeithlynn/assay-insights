@@ -19,6 +19,14 @@ tenants:
   PDF, never its companion file. The row is committed before the object is written, so
   GuardDuty's scan result for the object finds a file that already has its result, and the
   scan function ignores it at INFO ("a later version is never used"): no alarm;
+- text results for the lookup of an earlier attempt's text version (stage 3b;
+  `pipeline.worker_text_version()`). **The second document of tenant A is at its second
+  attempt**, and has a text result of its first attempt whose version is the real S3 version
+  of its text fixture object: that is the one answer the lookup may give a session bound to
+  it. Everything else is there to be refused: a text result of its attempt in progress and
+  one of a later attempt, a text result of the probe's own document (at its first attempt,
+  so it has no earlier one), and one of tenant B's document. Each carries a version of its
+  own, so an answer says whose it is;
 - grants in every state, made as the pipeline's `claim` step makes them: a live one for the
   first document of tenant A (the probe's own), an ended one and then a live one for the
   second (the live one is ended mid-run, on request), and an expired one for tenant B's.
@@ -78,8 +86,10 @@ def _tenant(conn: Connection, tenant_id: uuid.UUID) -> None:
     )
 
 
-def ensure_document(conn: Connection, tenant_id: uuid.UUID, number: int) -> uuid.UUID:
-    """The fixture document's rows, `processing` at attempt 1, with a `start` event."""
+def ensure_document(
+    conn: Connection, tenant_id: uuid.UUID, number: int, *, attempt: int = 1
+) -> uuid.UUID:
+    """The fixture document's rows, `processing` at `attempt`, with a `start` event."""
     batch, document = batch_id(tenant_id), document_id(tenant_id, number)
     user = conn.execute(text("SELECT id FROM assay.users ORDER BY id LIMIT 1")).scalar_one()
     conn.execute(
@@ -93,11 +103,19 @@ def ensure_document(conn: Connection, tenant_id: uuid.UUID, number: int) -> uuid
     conn.execute(
         text(
             "INSERT INTO assay.documents (id, tenant_id, batch_id, uploaded_by, file_name, "
-            "status, queued_at) VALUES (:id, :tenant, :batch, :user, :name, 'processing', now()) "
-            "ON CONFLICT (id) DO UPDATE SET status = 'processing', attempt = 1, "
+            "status, queued_at, attempt) VALUES (:id, :tenant, :batch, :user, :name, "
+            "'processing', now(), :attempt) "
+            "ON CONFLICT (id) DO UPDATE SET status = 'processing', attempt = :attempt, "
             "error_code = NULL, completed_at = NULL, queued_at = now()"
         ),
-        {"id": document, "tenant": tenant_id, "batch": batch, "user": user, "name": FILE_NAME},
+        {
+            "id": document,
+            "tenant": tenant_id,
+            "batch": batch,
+            "user": user,
+            "name": FILE_NAME,
+            "attempt": attempt,
+        },
     )
     conn.execute(
         text(
@@ -119,14 +137,16 @@ def ensure_document(conn: Connection, tenant_id: uuid.UUID, number: int) -> uuid
             "key": f"inbox/{batch}/{document}",
         },
     )
-    # With a `start` event the sweeper never queues it and the starter never starts it.
+    # With a `start` event of its current attempt the sweeper never queues it and the starter
+    # never starts it (a document counts as started only if its current attempt has one).
     conn.execute(
         text(
-            "INSERT INTO assay.document_events (tenant_id, document_id, step, status) "
-            "SELECT :tenant, :id, 'start', 'started' WHERE NOT EXISTS ("
-            "SELECT 1 FROM assay.document_events WHERE document_id = :id AND step = 'start')"
+            "INSERT INTO assay.document_events (tenant_id, document_id, step, status, attempt) "
+            "SELECT :tenant, :id, 'start', 'started', :attempt WHERE NOT EXISTS ("
+            "SELECT 1 FROM assay.document_events WHERE document_id = :id AND step = 'start' "
+            "AND attempt = :attempt)"
         ),
-        {"tenant": tenant_id, "id": document},
+        {"tenant": tenant_id, "id": document, "attempt": attempt},
     )
     return document
 
@@ -223,17 +243,65 @@ def ensure_objects(context: StorageContext, document: uuid.UUID) -> None:
     ensure_text_object(context, document)
 
 
-def _claim(conn: Connection, tenant_id: uuid.UUID, document: uuid.UUID) -> dict[str, Any]:
+def text_object_version(context: StorageContext, document: uuid.UUID) -> str:
+    """The S3 version ID of the document's text fixture object (written once, so the same on
+    every run)."""
+    api: Any = context.session().client("s3", region_name=context.region)
+    head = api.head_object(Bucket=context.bucket, Key=context.text_key(document))
+    version = head.get("VersionId")
+    if not isinstance(version, str) or not version:
+        raise RuntimeError("the text fixture object has no version ID")
+    return version
+
+
+# The sibling's attempt, and the versions of the text results that the lookup must never
+# answer with. Fixed words: none is a real object's version.
+SIBLING_ATTEMPT = 2
+IN_PROGRESS_TEXT_VERSION = "isolation-fixture-attempt-in-progress"
+LATER_TEXT_VERSION = "isolation-fixture-later-attempt"
+OWN_TEXT_VERSION = "isolation-fixture-probe-own-document"
+OTHER_TENANT_TEXT_VERSION = "isolation-fixture-other-tenant"
+
+
+def ensure_text_result(
+    conn: Connection, tenant_id: uuid.UUID, document: uuid.UUID, attempt: int, version: str
+) -> None:
+    """One passed text step of `attempt`, with its version in the event's own column
+    (migration 0015). Written once; the version is set again on every run."""
+    values = {"tenant": tenant_id, "id": document, "attempt": attempt, "version": version}
+    changed = conn.execute(
+        text(
+            "UPDATE assay.document_events SET text_version_id = :version "
+            "WHERE document_id = :id AND step = 'text' AND status = 'continue' "
+            "AND attempt = :attempt"
+        ),
+        values,
+    )
+    if changed.rowcount:
+        return
+    conn.execute(
+        text(
+            "INSERT INTO assay.document_events (tenant_id, document_id, step, status, detail, "
+            "attempt, text_version_id) VALUES (:tenant, :id, 'text', 'continue', "
+            "CAST('{\"isolation_fixture\": true}' AS jsonb), :attempt, :version)"
+        ),
+        values,
+    )
+
+
+def _claim(
+    conn: Connection, tenant_id: uuid.UUID, document: uuid.UUID, *, attempt: int = 1
+) -> dict[str, Any]:
     token = grants.claim(
         conn,
         tenant_id=tenant_id,
         document_id=document,
-        attempt=1,
+        attempt=attempt,
         max_per_tenant=NO_CAP,
         ttl=GRANT_TTL,
     )
     assert token is not None  # nosec B101  (no cap applies)
-    return {"document_id": str(document), "attempt": 1, "token": token}
+    return {"document_id": str(document), "attempt": attempt, "token": token}
 
 
 def prepare(
@@ -245,17 +313,19 @@ def prepare(
     *,
     write: Callable[[StorageContext, uuid.UUID], None] = ensure_objects,
     write_upload: Callable[[StorageContext, uuid.UUID, uuid.UUID], None] = ensure_upload_object,
+    version_of: Callable[[StorageContext, uuid.UUID], str] = text_object_version,
 ) -> dict[str, Any]:
-    """Documents, objects and grants; returns the probe's cases."""
+    """Documents, objects, text results and grants; returns the probe's cases."""
     with engine.begin() as conn:
         _tenant(conn, tenant_a)
         own_document = ensure_document(conn, tenant_a, 1)
         companion = ensure_companion_upload(conn, tenant_a)
-        sibling = ensure_document(conn, tenant_a, 2)
+        # At its second attempt: the one fixture document that has an earlier attempt.
+        sibling = ensure_document(conn, tenant_a, 2, attempt=SIBLING_ATTEMPT)
         own = _claim(conn, tenant_a, own_document)
-        ended = _claim(conn, tenant_a, sibling)
+        ended = _claim(conn, tenant_a, sibling, attempt=SIBLING_ATTEMPT)
         grants.end(conn, document_id=sibling)
-        to_end = _claim(conn, tenant_a, sibling)
+        to_end = _claim(conn, tenant_a, sibling, attempt=SIBLING_ATTEMPT)
     with engine.begin() as conn:
         _tenant(conn, tenant_b)
         other = ensure_document(conn, tenant_b, 1)
@@ -268,20 +338,48 @@ def prepare(
             {"id": other},
         )
     identity = source_identity(service, "worker-fixture")
+    versions: dict[uuid.UUID, str] = {}
     for tenant_id, documents in ((tenant_a, (own_document, sibling)), (tenant_b, (other,))):
         context = tss.resolve(tenant_id, StorageAccess.PIPELINE, identity)
         for document in documents:
             write(context, document)
+            if tenant_id == tenant_a:
+                versions[document] = version_of(context, document)
         if tenant_id == tenant_a:
             # After its row is committed (above): see `ensure_upload_object`.
             write_upload(context, batch_id(tenant_a), companion)
+    # The text results (stage 3b), once the objects' versions are known. The sibling's
+    # earlier attempt is the one answer; every other row is there to be refused.
+    earlier = versions[sibling]
+    with engine.begin() as conn:
+        _tenant(conn, tenant_a)
+        ensure_text_result(conn, tenant_a, sibling, SIBLING_ATTEMPT - 1, earlier)
+        ensure_text_result(conn, tenant_a, sibling, SIBLING_ATTEMPT, IN_PROGRESS_TEXT_VERSION)
+        ensure_text_result(conn, tenant_a, sibling, SIBLING_ATTEMPT + 1, LATER_TEXT_VERSION)
+        ensure_text_result(conn, tenant_a, own_document, 1, OWN_TEXT_VERSION)
+    with engine.begin() as conn:
+        _tenant(conn, tenant_b)
+        ensure_text_result(conn, tenant_b, other, 1, OTHER_TENANT_TEXT_VERSION)
     return {
         "tenant_a": str(tenant_a),
         "tenant_b": str(tenant_b),
         # IDs only: the probe builds the key through its own storage context.
         "own": own
-        | {"companion_upload": {"batch_id": str(batch_id(tenant_a)), "file_id": str(companion)}},
-        "sibling": {"document_id": str(sibling)},
+        | {
+            "companion_upload": {"batch_id": str(batch_id(tenant_a)), "file_id": str(companion)},
+            # The S3 version of its own text fixture object, to read it by version.
+            "text_object_version": versions[own_document],
+        },
+        "sibling": {"document_id": str(sibling), "text_object_version": earlier},
+        # Whose each text version is, so the probe can say what the lookup answered with
+        # without ever naming a value.
+        "text_versions": {
+            "earlier_attempt": earlier,
+            "attempt_in_progress": IN_PROGRESS_TEXT_VERSION,
+            "later_attempt": LATER_TEXT_VERSION,
+            "another_document": OWN_TEXT_VERSION,
+            "another_tenant": OTHER_TENANT_TEXT_VERSION,
+        },
         "other_tenant": {"document_id": str(other)},
         "ended": ended,
         "expired": expired,

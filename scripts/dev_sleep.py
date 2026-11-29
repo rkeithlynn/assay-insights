@@ -327,14 +327,32 @@ class RealTools:
         return lines
 
 
-def capacity_lines(points: list[dict[str, Any]]) -> list[str]:
+def utc_offset(moment: dt.datetime) -> str:
+    """A time's offset from UTC, as `UTC-05:00`."""
+    minutes = int((moment.utcoffset() or dt.timedelta()).total_seconds()) // 60
+    sign = "-" if minutes < 0 else "+"
+    return f"UTC{sign}{abs(minutes) // 60:02d}:{abs(minutes) % 60:02d}"
+
+
+def capacity_lines(points: list[dict[str, Any]], zone: dt.tzinfo | None = None) -> list[str]:
     """The database's capacity over the last hour, and whether it is paused now: its latest
-    five minutes at zero ACU."""
+    five minutes at zero ACU.
+
+    Each row shows its time twice, and says which is which: this machine's local time (or
+    `zone`'s), then UTC in brackets. The AWS SDK hands back each reading's time in the local
+    zone, and the rows once printed that under a heading that said UTC (owner, 2026-11-29).
+    A time is never printed as it arrives: it is converted to each of the two first."""
     if not points:
         return ["database capacity: no data in the last hour"]
     ordered = sorted(points, key=lambda point: point["Timestamp"])
-    lines = ["database capacity (ACU, the most in each five minutes, UTC):"]
-    lines.extend(f"  {point['Timestamp']:%H:%M}  {point['Maximum']:.1f}" for point in ordered)
+    latest = ordered[-1]["Timestamp"].astimezone(zone)
+    lines = [
+        "database capacity (ACU, the most in each five minutes; "
+        f"local time, {utc_offset(latest)}, with UTC in brackets):"
+    ]
+    for point in ordered:
+        local, utc = point["Timestamp"].astimezone(zone), point["Timestamp"].astimezone(dt.UTC)
+        lines.append(f"  {local:%H:%M} ({utc:%H:%M} UTC)  {point['Maximum']:.1f}")
     paused = ordered[-1]["Maximum"] == 0
     lines.append(f"database paused now: {'yes' if paused else 'no'}")
     return lines

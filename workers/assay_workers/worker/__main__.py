@@ -21,7 +21,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from assay_workers.worker import logs
-from assay_workers.worker.context import TextSettings
+from assay_workers.worker.context import ExtractSettings, TextSettings
 from assay_workers.worker.db import GrantRefused, Job
 
 log = logging.getLogger("assay.worker")
@@ -50,6 +50,17 @@ def text_settings(env: Mapping[str, str]) -> TextSettings:
     )
 
 
+def extract_settings(env: Mapping[str, str]) -> ExtractSettings:
+    """Steps 6 to 8's settings, from the task definition (stack config): the two confidence
+    thresholds and the cost cap per attempt. There is no default: a task without them does
+    not run."""
+    return ExtractSettings(
+        field_threshold=float(env["FIELD_CONFIDENCE_THRESHOLD"]),
+        split_threshold=float(env["SPLIT_CONFIDENCE_THRESHOLD"]),
+        cost_cap=Decimal(env["ATTEMPT_COST_CAP"]),
+    )
+
+
 def harden() -> None:
     """Not dumpable: no core dump, and no other user's process may read this one's memory
     or environment, whatever else changes. (The sandbox child is another user already.)"""
@@ -62,6 +73,7 @@ def run_job(env: Mapping[str, str]) -> int:
     from assay_workers.runtime import S3Objects, TenantStorage
     from assay_workers.sandbox import runner
     from assay_workers.worker import db
+    from assay_workers.worker.model import BedrockModel
     from assay_workers.worker.ocr import TextractOcr
     from assay_workers.worker.run import Deps, Refused, error_name, run
 
@@ -73,8 +85,9 @@ def run_job(env: Mapping[str, str]) -> int:
     fields = {"document_id": str(job.document_id), "attempt": job.attempt}
     try:
         settings = text_settings(env)
+        extraction = extract_settings(env)
     except KeyError, ValueError, ArithmeticError:
-        log.error("the task was started without usable settings for the text step", extra=fields)
+        log.error("the task was started without usable settings for its steps", extra=fields)
         return EXIT_FAILED
     tss = TssClient(env["TSS_ENDPOINT_URL"], region=env["AWS_REGION"])
 
@@ -95,6 +108,12 @@ def run_job(env: Mapping[str, str]) -> int:
                 pages=runner,
                 ocr=TextractOcr.for_region(env["AWS_REGION"]),
                 text=settings,
+                # Bedrock, with the task's own role, through the VPC's endpoint.
+                models=BedrockModel.for_region(env["AWS_REGION"]),
+                extract=extraction,
+                # The signature check's sandbox job does not exist yet (`pyHanko`, on or
+                # after 2026-12-03): no check is made, and `signers` says so.
+                signature=None,
             ),
         )
     except GrantRefused, Refused:

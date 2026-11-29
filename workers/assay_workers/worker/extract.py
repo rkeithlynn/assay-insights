@@ -1,0 +1,442 @@
+"""Step 8, extract fields (BUILD_SPEC.md section 8; build step 6, second half, stage 3b).
+
+For each part the split step found, except the audit trail (step 7 reads that):
+
+1. **One call a part**, with the part's schema as the only tool (`assay_schemas.extraction`:
+   `LoanApplication`, `Paystub`, `IdDocument`, or the fallback `GeneralForm`), and the part's
+   text as data (`ask`). A part longer than one call is read in windows of whole pages with
+   one page of overlap; the windows' answers are merged in code, the higher confidence wins,
+   and a disagreement is counted and flagged.
+2. **The same class validates the answer**: unknown keys refused, names from the form's own
+   set, lengths and list sizes, no name twice unless the form allows it, every page inside
+   the pages the call was shown. Anything else is asked once more; then the part has no
+   fields and the document goes on, flagged.
+3. **Grounding** (`grounding`): each value's quote must be on its page and must confirm the
+   value. A value that fails is kept, marked not grounded and flagged.
+4. **The text-layer flag**: for a value on a page read by OCR that kept its text layer,
+   whether the quote is in that text layer too. Stored; never a reason for review.
+5. **Sensitive fields** (question A): government ID, account and routing numbers and a
+   general form's reference numbers are whole only in the fields object, which is under the
+   tenant's key. The database row holds the last four characters and says so (`masked`).
+6. **The fields object**, `derived/fields/{doc}.json`: every part, every field with its whole
+   value, quote and flags, and what the audit trail said. Its S3 version ID goes into the
+   step's event and `documents.fields_version_id`.
+7. **The content pointer** (decision 6): this is the last content step, so it moves
+   `documents.content_attempt` to this attempt, with the text version this attempt read and
+   the fields version just written, in the transaction that writes the field rows and the
+   step's result. Until then readers see the previous attempt's content, whole.
+
+Reasons for review recorded here (applied in stage 4): `validation_failed`, `low_confidence`
+(a field below `fieldConfidenceThreshold`, or windows that disagreed), `ungrounded_value`,
+`empty_form` (a general form from which nothing at all was extracted), `page_text_truncated`
+and `extraction_incomplete` (the cost cap had no room for a call: that form is skipped).
+
+Every value here is content chosen by whoever made the PDF, by way of a model. None is
+logged; none becomes a key, a path or SQL; each is checked and cleaned before it is sent to
+the database.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import text as sql
+
+from assay_schemas.extraction import (
+    AUDIT_TRAIL,
+    FORMS,
+    GENERAL_FORM,
+    MAX_LABEL_CHARS,
+    MAX_QUOTE_CHARS,
+    MAX_VALUE_CHARS,
+    SCHEMA_VERSION,
+    FormSpec,
+    repeated,
+    strict_schema,
+)
+from assay_workers.worker import ask, grounding
+from assay_workers.worker.context import (
+    CONTINUE,
+    NOT_ELIGIBLE,
+    Deps,
+    Document,
+    Part,
+    Source,
+    event,
+)
+from assay_workers.worker.model import Tool
+from assay_workers.worker.pagetext import OCR, NotInHand, PageTexts
+from assay_workers.worker.signers import FIELD_ROW
+from assay_workers.worker.values import clean, json_text, masked
+
+log = logging.getLogger("assay.worker")
+
+STEP = "extract"
+MAX_OUTPUT_TOKENS = 4_096
+CONTENT_TYPE = "application/json"
+OBJECT_SCHEMA = 1
+
+VALIDATION_FAILED = "validation_failed"
+LOW_CONFIDENCE = "low_confidence"
+UNGROUNDED_VALUE = "ungrounded_value"
+EMPTY_FORM = "empty_form"
+PAGE_TEXT_TRUNCATED = "page_text_truncated"
+EXTRACTION_INCOMPLETE = "extraction_incomplete"
+
+FORMATS = (
+    "For each value you find, record: name (one of the names below), value, page (the "
+    "number of the page it is on), confidence (between 0 and 1) and quote: a few words "
+    "copied exactly from that page that show the value as the page writes it.\n"
+    "Write a date as YYYY-MM-DD. Write an amount of money or a number as a plain number, "
+    "without a currency sign or thousands separators (250000.00). Write names, addresses "
+    "and identifiers as the page writes them. Leave out any name whose value is not on "
+    "the pages."
+)
+FIELD_NOTES: Mapping[str, Mapping[str, str]] = {
+    "loan_application": {
+        "applicant_name": "the borrower or applicant",
+        "applicant_ssn": "the applicant's Social Security or tax ID number",
+        "loan_term_months": "the loan's term in months, a whole number",
+        "interest_rate": "the annual interest rate in percent, a number",
+        "bank_account_number": "a bank account number",
+        "bank_routing_number": "a bank routing number",
+    },
+    "paystub": {
+        "employee_ssn": "the employee's Social Security or tax ID number, as written",
+        "deductions": "total deductions for the pay period",
+        "ytd_gross_pay": "year-to-date gross pay",
+        "ytd_net_pay": "year-to-date net pay",
+        "deposit_account_number": "the account the pay was deposited to",
+    },
+    "id_document": {
+        "document_type": "what kind of identity document it is",
+        "document_number": "the licence, passport or ID number",
+    },
+    "general_form": {
+        "title": "the form's title (once)",
+        "party": "a person or organisation the form names",
+        "date": "a date the form gives",
+        "amount": "an amount of money the form gives",
+        "reference_number": "an account, policy, case or other reference number",
+    },
+}
+
+
+def instructions(spec: FormSpec) -> str:
+    """The fixed instructions for one form. Built from the schema: no document is in them."""
+    names = "\n".join(
+        f"- {name}" + (f": {note}" if (note := FIELD_NOTES[spec.form_type].get(name)) else "")
+        for name in spec.kinds
+    )
+    extra = (
+        "\nFor each value also record label: what the form itself calls it."
+        if spec.form_type == GENERAL_FORM
+        else ""
+    )
+    return f"The pages are a {spec.title}. {FORMATS}{extra}\nThe names:\n{names}"
+
+
+TOOLS: Mapping[str, Tool] = {
+    form_type: Tool(
+        name=spec.tool,
+        description=f"Record the values found in a {spec.title}.",
+        schema=strict_schema(spec.model),
+    )
+    for form_type, spec in FORMS.items()
+}
+
+
+@dataclass(frozen=True)
+class Found:
+    """One field, checked: what the model said, and what the checks made of it."""
+
+    name: str
+    label: str | None
+    value: str
+    page: int
+    confidence: float
+    quote: str
+    grounded: bool
+    text_layer_match: str | None
+    sensitive: bool
+
+    @property
+    def field(self) -> str:
+        """The row's `field`: the name, with a general form's own label."""
+        return self.name if self.label is None else f"{self.name}: {self.label}"
+
+
+def _check(spec: FormSpec, pages: Sequence[int], given: Mapping[str, Any]) -> list[Any]:
+    """The same class that was the tool, and what a class cannot say: no name twice unless
+    the form allows it, and every page one the call was shown."""
+    form = spec.model.model_validate(dict(given))
+    fields: list[Any] = list(form.fields)  # type: ignore[attr-defined]
+    if repeated(spec, [f.name for f in fields]):
+        raise ValueError("a name appears twice")
+    if any(f.page not in pages for f in fields):
+        raise ValueError("a page that was not shown")
+    return fields
+
+
+def _found(spec: FormSpec, texts: PageTexts, raw: Any) -> Found | None:
+    """One returned field, cleaned and checked against its page. None if nothing is left of
+    its value once it is cleaned."""
+    value = clean(raw.value, MAX_VALUE_CHARS)
+    quote = clean(raw.quote, MAX_QUOTE_CHARS)
+    if value is None:
+        return None
+    page = texts.page(raw.page)
+    label = clean(getattr(raw, "label", "") or "", MAX_LABEL_CHARS)
+    return Found(
+        name=raw.name,
+        label=label if spec.form_type == GENERAL_FORM else None,
+        value=value,
+        page=raw.page,
+        confidence=float(raw.confidence),
+        quote=quote or "",
+        grounded=quote is not None
+        and grounding.grounded(spec.kinds[raw.name], value, quote, page.text),
+        text_layer_match=(
+            grounding.text_layer_match(quote or "", page.text_layer) if page.source == OCR else None
+        ),
+        sensitive=raw.name in spec.sensitive,
+    )
+
+
+def merged(spec: FormSpec, windows: Sequence[Sequence[Found]]) -> tuple[list[Found], int]:
+    """The windows' answers as one list, and how many names the windows disagreed on. For a
+    name that appears once in a form, the higher confidence wins. A repeatable name keeps
+    each different value once."""
+    single: dict[str, Found] = {}
+    many: dict[tuple[str, str], Found] = {}
+    disagreed: set[str] = set()
+    for window in windows:
+        for found in window:
+            same_value = grounding.normalise(found.value)
+            if found.name in spec.repeatable:
+                key = (found.name, same_value)
+                if key not in many or found.confidence > many[key].confidence:
+                    many[key] = found
+                continue
+            kept = single.get(found.name)
+            if kept is None:
+                single[found.name] = found
+                continue
+            if grounding.normalise(kept.value) != same_value:
+                disagreed.add(found.name)
+            if found.confidence > kept.confidence:
+                single[found.name] = found
+    order = {name: index for index, name in enumerate(spec.kinds)}
+    fields = [*single.values(), *many.values()]
+    fields.sort(key=lambda f: (order[f.name], f.page, f.value))
+    return fields, len(disagreed)
+
+
+def write_fields_object(
+    target: Path,
+    *,
+    doc: Document,
+    text_version: str,
+    model_version: str | None,
+    parts: Sequence[tuple[Part, Sequence[Found]]],
+    trail: Mapping[str, Any] | None,
+) -> None:
+    """The fields object: the tenant's own copy, with every value whole."""
+    value = {
+        "schema": OBJECT_SCHEMA,
+        "document_id": str(doc.document_id),
+        "attempt": doc.attempt,
+        "text_version_id": text_version,
+        "schema_version": SCHEMA_VERSION,
+        "model_version": model_version,
+        "parts": [
+            {
+                "part_id": str(part.id),
+                "form_type": part.form_type,
+                "start_page": part.start_page,
+                "end_page": part.end_page,
+                "method": part.method,
+                "confidence": part.confidence,
+                "fields": [
+                    {
+                        "name": f.name,
+                        "label": f.label,
+                        "value": f.value,
+                        "page": f.page,
+                        "confidence": f.confidence,
+                        "quote": f.quote,
+                        "grounded": f.grounded,
+                        "text_layer_match": f.text_layer_match,
+                        "sensitive": f.sensitive,
+                    }
+                    for f in fields
+                ],
+            }
+            for part, fields in parts
+        ],
+        "audit_trail": trail,
+    }
+    target.write_bytes(json.dumps(value, separators=(",", ":")).encode("utf-8"))
+
+
+def extract(doc: Document, deps: Deps, source: Source) -> str:
+    texts = ask.texts_in_hand(source)
+    if source.parts is None or source.text_version is None:
+        raise NotInHand
+    forms = [part for part in source.parts if part.form_type != AUDIT_TRAIL]
+    review: set[str] = set()
+
+    # One question a window; `asked` says which part and pages each belongs to.
+    questions: list[ask.Question[list[Any]]] = []
+    asked: list[tuple[int, FormSpec]] = []
+    for index, part in enumerate(forms):
+        spec = FORMS[part.form_type]
+        pages = list(range(part.start_page, part.end_page + 1))
+        for window in ask.windows(texts, pages):
+            if window.cut:
+                review.add(PAGE_TEXT_TRUNCATED)
+
+            def check(
+                given: Mapping[str, Any],
+                spec: FormSpec = spec,
+                shown: tuple[int, ...] = window.pages,
+            ) -> list[Any]:
+                return _check(spec, shown, given)
+
+            questions.append(
+                ask.Question(
+                    step=STEP,
+                    instructions=instructions(spec),
+                    block=ask.window_block(window),
+                    tool=TOOLS[part.form_type],
+                    max_tokens=MAX_OUTPUT_TOKENS,
+                    page=window.first,
+                    check=check,
+                )
+            )
+            asked.append((index, spec))
+    answers = ask.ask(deps, doc, source, questions) if questions else []
+
+    per_part: list[list[list[Found]]] = [[] for _ in forms]
+    answered = [True] * len(forms)
+    for (index, spec), answer in zip(asked, answers, strict=True):
+        if answer.value is None:
+            answered[index] = False
+            review.add(EXTRACTION_INCOMPLETE if answer.skipped else VALIDATION_FAILED)
+            continue
+        found = [_found(spec, texts, raw) for raw in answer.value]
+        per_part[index].append([f for f in found if f is not None])
+
+    threshold = deps.extract.field_threshold
+    results: list[tuple[Part, list[Found]]] = []
+    disagreed = 0
+    for index, part in enumerate(forms):
+        fields, differing = merged(FORMS[part.form_type], per_part[index])
+        disagreed += differing
+        results.append((part, fields))
+        if part.form_type == GENERAL_FORM and not fields and answered[index]:
+            review.add(EMPTY_FORM)
+    every = [f for _part, fields in results for f in fields]
+    ungrounded = sum(1 for f in every if not f.grounded)
+    low = sum(1 for f in every if f.confidence < threshold)
+    if ungrounded:
+        review.add(UNGROUNDED_VALUE)
+    if low or disagreed:
+        review.add(LOW_CONFIDENCE)
+
+    with deps.engine.begin() as conn:
+        current = conn.execute(
+            sql(
+                "SELECT 1 FROM assay.documents WHERE id = :id AND status = 'processing' "
+                "AND attempt = :attempt"
+            ),
+            {"id": doc.document_id, "attempt": doc.attempt},
+        ).first()
+    if current is None:
+        # "Process again" started a newer attempt meanwhile: this one writes nothing.
+        log.warning("superseded while extracting; nothing written", extra=doc.fields)
+        return NOT_ELIGIBLE
+
+    model_version = None if source.model is None else source.model.profile_id
+    target = source.private / "fields.json"
+    # The audit-trail parts are in the object too, with no fields of this step's.
+    by_id = {part.id: fields for part, fields in results}
+    write_fields_object(
+        target,
+        doc=doc,
+        text_version=source.text_version,
+        model_version=model_version,
+        parts=[(part, by_id.get(part.id, [])) for part in source.parts],
+        trail=source.trail,
+    )
+    # Fresh credentials: the ones the PDF was downloaded with may have run out.
+    storage = deps.storage()
+    version = storage.objects.upload(
+        storage.context.fields_key(doc.document_id), target, CONTENT_TYPE
+    )
+    if not version:
+        raise RuntimeError("the fields object has no version ID")
+
+    rows = [
+        {
+            "tenant": doc.tenant_id,
+            "document": doc.document_id,
+            "attempt": doc.attempt,
+            "part": part.id,
+            "field": f.field,
+            # A sensitive value: its last four characters, and no more, leave the bucket.
+            "value": json_text(masked(f.value) if f.sensitive else f.value),
+            "page": f.page,
+            "confidence": f.confidence,
+            "schema": SCHEMA_VERSION,
+            "version": model_version,
+            "grounded": f.grounded,
+            "layer": f.text_layer_match,
+            "masked": f.sensitive,
+        }
+        for part, fields in results
+        for f in fields
+    ]
+    detail = {
+        "parts": len(forms),
+        "fields": len(every),
+        "fields_flagged": sum(1 for f in every if not f.grounded or f.confidence < threshold),
+        "fields_ungrounded": ungrounded,
+        "fields_low_confidence": low,
+        "fields_disagreed": disagreed,
+        "model_calls": sum(answer.calls for answer in answers),
+        "model_retries": sum(answer.retries for answer in answers),
+        "review": sorted(review),
+        # The threshold the fields were held to, so a reader can mark the same ones.
+        "field_threshold": threshold,
+        "version_id": version,
+    }
+    with deps.engine.begin() as conn:
+        if rows:
+            conn.execute(FIELD_ROW, rows)
+        # The last content step moves the pointer (decision 6): this attempt's text and
+        # fields become the document's content together.
+        moved = conn.execute(
+            sql(
+                "UPDATE assay.documents SET content_attempt = :attempt, "
+                "text_version_id = :text, fields_version_id = :fields "
+                "WHERE id = :id AND status = 'processing' AND attempt = :attempt RETURNING id"
+            ),
+            {
+                "id": doc.document_id,
+                "attempt": doc.attempt,
+                "text": source.text_version,
+                "fields": version,
+            },
+        ).first()
+        if moved is None:
+            raise RuntimeError("the document is no longer this attempt's to write")
+        event(conn, doc, STEP, CONTINUE, detail)
+    numbers = {k: v for k, v in detail.items() if isinstance(v, int) and not isinstance(v, bool)}
+    log.info("fields extracted", extra={**doc.fields, **numbers})
+    return CONTINUE

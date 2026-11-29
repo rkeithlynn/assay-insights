@@ -190,6 +190,111 @@ const EVENTS = [
   // Who opened it: sent to tenant admins only. A long address, to check it wraps.
   { step: "viewed", status: "pdf_url", at: "2026-11-24T15:10:00Z", error_code: null, viewer: "alexandra.richardson-whitfield@infinityloans.example", attempt: 1 },
 ];
+// Steps 6 to 8 (stage 3b), as the tenant's panel gets them: counts, the reasons for review
+// as codes (the panel puts them into words), and the Text step's reuse of stored text.
+const STAGE_3B_EVENTS = [
+  ...EVENTS.slice(0, 5),
+  {
+    step: "text",
+    status: "continue",
+    at: "2026-11-24T15:03:26Z",
+    error_code: null,
+    viewer: null,
+    attempt: 1,
+    text_pages: { total: 12, native: 9, ocr: 3, unread: 0 },
+    summary: { text_reused: true, review: [] },
+  },
+  {
+    step: "split",
+    status: "continue",
+    at: "2026-11-24T15:03:28Z",
+    error_code: null,
+    viewer: null,
+    attempt: 1,
+    summary: { parts: 4, model_calls: 1, model_retries: 0, review_reasons: 1, review: ["low_split_confidence"], text_reused: false },
+  },
+  {
+    step: "signers",
+    status: "continue",
+    at: "2026-11-24T15:03:31Z",
+    error_code: null,
+    viewer: null,
+    attempt: 1,
+    summary: { signers: 2, signing_events: 4, model_calls: 1, model_retries: 0, review_reasons: 0, review: [], text_reused: false },
+  },
+  {
+    step: "extract",
+    status: "continue",
+    at: "2026-11-24T15:03:40Z",
+    error_code: null,
+    viewer: null,
+    attempt: 1,
+    summary: {
+      parts: 3,
+      fields: 27,
+      fields_flagged: 3,
+      model_calls: 4,
+      model_retries: 1,
+      review_reasons: 4,
+      // Every kind the panel may have to put into words, and one it has no wording for.
+      review: ["ungrounded_value", "low_confidence", "validation_failed", "some_new_reason"],
+      text_reused: false,
+    },
+  },
+  { step: "companion", status: "none", at: "2026-11-24T15:03:45Z", error_code: null, viewer: null, attempt: 1 },
+];
+// What was read from the PDF: a masked value, flagged ones, long ones (one with no spaces),
+// and a general form whose fields carry the form's own labels.
+const field = (part: number, name: string, value: string, page: number, confidence: number | null, extra = {}) => ({
+  part,
+  field: name,
+  value,
+  masked: false,
+  page,
+  confidence,
+  grounded: true,
+  text_layer_match: null,
+  ...extra,
+});
+const STAGE_3B_CONTENT = {
+  parts: [
+    { start_page: 1, end_page: 4, form_type: "loan_application", method: "rule", confidence: null },
+    { start_page: 5, end_page: 6, form_type: "paystub", method: "model", confidence: 0.62 },
+    { start_page: 7, end_page: 10, form_type: "general_form", method: "model", confidence: 0.82 },
+    { start_page: 11, end_page: 12, form_type: "audit_trail", method: "rule", confidence: null },
+  ],
+  low_confidence_below: 0.7,
+  fields: [
+    field(0, "applicant_name", "Alexandra Bartholomea Richardson-Whitfield Featherstonehaugh-Montgomery", 1, 0.98),
+    field(0, "applicant_ssn", "6789", 1, 0.95, { masked: true }),
+    field(0, "applicant_address", "100 Example Street, Apartment 4B, Building C, Atlanta, GA 30301, United States of America", 1, 0.9),
+    field(0, "loan_amount", "250000.00", 2, 0.55, { grounded: false }),
+    field(0, "loan_number", "LN-2026-0000000000000000000000000000000000000000000000000000000000000123456789-ATL", 2, 0.93),
+    field(0, "application_date", "2026-10-28", 4, 0.99),
+    field(0, "bank_account_number", "4411", 3, 0.88, { masked: true, text_layer_match: "absent" }),
+    field(1, "employee_name", "Alexandra Richardson-Whitfield", 5, 0.97, { text_layer_match: "same" }),
+    field(1, "gross_pay", "4000.00", 5, 0.41, { grounded: false, text_layer_match: "absent" }),
+    field(1, "net_pay", "3000.00", 5, 0.96),
+    field(2, "title: Title", "Residential purchase and sale agreement, with addendum", 7, 0.9),
+    field(2, "party: Seller", "Bartholomew Featherstonehaugh-Montgomery", 7, 0.86),
+    field(2, "reference_number: Policy number", "9012", 8, 0.91, { masked: true }),
+    field(2, "amount: Earnest money deposit", "5000.00", 9, 0.67),
+    field(3, "envelope_id", "3f2d2180-2e99-4991-8cee-000000000401", 11, null),
+  ],
+  signers: [
+    { name: "Alexandra Richardson-Whitfield", email: "alexandra.richardson-whitfield@infinityloans.example", signed_at: "2026-11-02T14:05:00Z" },
+    { name: null, email: "cosigner@example.test", signed_at: null },
+  ],
+  signing_events: [
+    { signer: null, event: "Envelope sent", occurred_at: "2026-11-02T13:50:00Z", ip_address: null, auth_method: null },
+    { signer: 0, event: "Viewed", occurred_at: "2026-11-02T14:01:00Z", ip_address: "198.51.100.7", auth_method: "Email, and a one-time passcode sent by text message" },
+    { signer: 0, event: "Signed", occurred_at: "2026-11-02T14:05:00Z", ip_address: "2001:db8:85a3:8d3:1319:8a2e:370:7348", auth_method: "email" },
+    { signer: 1, event: "Signed", occurred_at: null, ip_address: "198.51.100.9", auth_method: null },
+  ],
+  // The check's sandbox job does not exist yet: the line says so, and claims no check.
+  signature: { state: "not_checked", signatures: 0 },
+};
+
 const MASTER_ROWS = DOCUMENTS.map((d, i) => ({
   document_id: d.id,
   tenant_id: TENANT_ID,
@@ -241,6 +346,22 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
   if (path === "/api/documents") {
     return { documents: DOCUMENTS, total: DOCUMENTS.length, page: 1, page_size: 50, start: "2026-11-17T16:00:00Z", end: "2026-11-24T16:00:00Z" };
   }
+  if (path === `/api/documents/${DOC(2)}`) {
+    // A document that went through steps 6 to 8 (stage 3b): forms, fields, signers.
+    return {
+      ...DOCUMENTS[2],
+      status: "processing",
+      error_code: null,
+      forms_found: STAGE_3B_CONTENT.parts.length,
+      duplicate_of: null,
+      pdf_available: true,
+      attempt: 1,
+      companion: null,
+      companion_files: [],
+      events: STAGE_3B_EVENTS,
+      ...STAGE_3B_CONTENT,
+    };
+  }
   if (/^\/api\/documents\/[^/]+$/.test(path)) {
     const row = DOCUMENTS[0];
     return {
@@ -278,9 +399,15 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
       ],
       events: EVENTS,
       parts: [
-        { start_page: 1, end_page: 4, form_type: "LoanApplication", method: "rule", confidence: null },
-        { start_page: 5, end_page: 12, form_type: "GeneralForm", method: "model", confidence: 0.82 },
+        { start_page: 1, end_page: 4, form_type: "loan_application", method: "rule", confidence: null },
+        { start_page: 5, end_page: 12, form_type: "general_form", method: "model", confidence: 0.82 },
       ],
+      // Processed before steps 7 and 8 existed: no fields, no signers, no signature line.
+      fields: [],
+      signers: [],
+      signing_events: [],
+      signature: null,
+      low_confidence_below: null,
     };
   }
   if (path === "/api/admin/ingestion") {
@@ -309,6 +436,18 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
         // The processing task's own marks and codes: a step that stopped, and why.
         { step: "inspect", status: "error", at: "2026-11-24T15:05:10Z", error_code: null, error_type: "TssRequestError" },
         { step: "failed", status: "failed", at: "2026-11-24T15:05:12Z", error_code: "inspect_failed", error_type: "TssRequestError" },
+        // Steps 6 to 8 (stage 3b), as the master view gets them: counts only. No form type,
+        // no field name, no value, and how many reasons for review, never which.
+        ...STAGE_3B_EVENTS.filter((e) => ["split", "signers", "extract"].includes(e.step)).map((e) => {
+          const summary = (e as { summary: Record<string, unknown> }).summary;
+          const counts = Object.fromEntries(Object.entries(summary).filter(([key]) => key !== "review" && key !== "text_reused"));
+          return { step: e.step, status: e.status, at: e.at, error_code: null, error_type: null, counts };
+        }),
+        // Their own stops: no usable model, the text not in the task's hands, the cost cap.
+        { step: "split", status: "error", at: "2026-11-24T15:06:10Z", error_code: null, error_type: "NoIngestModel" },
+        { step: "failed", status: "failed", at: "2026-11-24T15:06:12Z", error_code: "split_failed", error_type: "NoIngestModel" },
+        { step: "extract", status: "error", at: "2026-11-24T15:06:20Z", error_code: null, error_type: "TextNotInHand" },
+        { step: "text", status: "failed", at: "2026-11-24T15:06:30Z", error_code: "attempt_cost_cap", error_type: null },
       ],
     };
   }

@@ -247,9 +247,11 @@ def test_the_worker_sets_the_content_pointer_for_its_bound_attempt_only(
         with pytest.raises(errors.InsufficientPrivilege, match="bound attempt"):
             conn.execute("UPDATE assay.documents SET text_version_id = 'x' WHERE id = %s", (a1,))
         assert pointer(db, a1) == (None, None)
+        # Since migration 0015 the guard requires the fields version with the pointer (owner,
+        # 2026-11-29): the statement that is allowed names all three, as `extract` does.
         conn.execute(
-            "UPDATE assay.documents SET content_attempt = 1, text_version_id = 'version-1' "
-            "WHERE id = %s",
+            "UPDATE assay.documents SET content_attempt = 1, text_version_id = 'version-1', "
+            "fields_version_id = 'fields-1' WHERE id = %s",
             (a1,),
         )
     assert pointer(db, a1) == (1, "version-1")
@@ -281,8 +283,10 @@ def test_a_second_attempt_cannot_point_back_at_the_first(
                 "WHERE id = %s",
                 (a1,),
             )
+        # With its fields version, which the guard requires since migration 0015.
         conn.execute(
-            "UPDATE assay.documents SET content_attempt = 2, text_version_id = 'new' WHERE id = %s",
+            "UPDATE assay.documents SET content_attempt = 2, text_version_id = 'new', "
+            "fields_version_id = 'new-fields' WHERE id = %s",
             (a1,),
         )
     assert pointer(db, a1) == (2, "new")

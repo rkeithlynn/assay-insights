@@ -76,8 +76,16 @@ INGEST_PROFILES = [
 
 
 def _stack(
-    prefix: str, *, scan_reserved: int | None = None, sleeping: bool = False
+    prefix: str, *, scan_reserved: int | None = None, sleeping: bool = False, **settings: Any
 ) -> pipeline.Pipeline:
+    """`settings`: stage 3b's stack settings, for the tests that set them
+    (`test_infra_stage3b.py`); by default they are as the development stack has them."""
+    stage_3b: dict[str, Any] = {
+        "field_confidence_threshold": "0.7",
+        "split_confidence_threshold": "0.7",
+        "attempt_cost_cap": "3",
+        **settings,
+    }
     network = Network(prefix, cfg=NET, region=REGION, account_id=ACCOUNT_ID)
     database = Database(f"{prefix}-db", cfg=DB, network=network, account_id=ACCOUNT_ID)
     return pipeline.Pipeline(
@@ -108,6 +116,7 @@ def _stack(
         catalog=CATALOG,
         bedrock_daily_spend_alarm="20",
         sleeping=sleeping,
+        **stage_3b,
     )
 
 

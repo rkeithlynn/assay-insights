@@ -138,8 +138,11 @@ class PolicyS3:
         )
         raise ClientError({"Error": {"Code": "AccessDenied", "Message": message}}, action)
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+    def get_object(self, *, Bucket: str, Key: str, VersionId: str | None = None) -> dict[str, Any]:
         self._check("s3:GetObject", Bucket, Key)
+        if VersionId is not None:
+            # A read of a named version is authorized as its own action.
+            self._check("s3:GetObjectVersion", Bucket, Key)
         if (Bucket, Key) not in self._objects:
             raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "missing"}}, "GetObject")
 
@@ -379,6 +382,10 @@ class World:
         # The fixture's companion upload, in the inbox of the probe's own document.
         self.objects.add((context.bucket, context.inbox_key(batch, file)))
 
+    def version_of(self, context: StorageContext, document: uuid.UUID) -> str:
+        # Stage 3b: the version of a fixture text object, as S3 would name it.
+        return f"version-of-{document.hex[:12]}"
+
     def textract(self, ctx: StorageContext | None = None) -> Any:
         return self.task_textract if ctx is None else SessionTextract()
 
@@ -394,6 +401,7 @@ class World:
             self.tenant_b,
             write=self.write,
             write_upload=self.write_upload,
+            version_of=self.version_of,
         )
         # As scripts/run_isolation.py does: the run's marker for the fixed prompt.
         cases["marker"] = MARKER
@@ -466,7 +474,7 @@ STAGE_3_TABLES = (
     "signature_check",
 )
 # How many checks a run of the probe makes: what `scripts/run_isolation.py` reports.
-CHECKS = 147
+CHECKS = 158
 
 
 def failed(checks: list[worker_probe.Check]) -> list[str]:
@@ -617,7 +625,7 @@ def test_every_check_passes_on_a_correct_system(world: World) -> None:
         assert expected in names, expected
     assert len(checks) > 85
     # No check is made twice, and the count is the one the isolation run reports: 104 until
-    # stage 3a, and the 43 above since.
+    # stage 3a, the 43 above since, and 11 since stage 3b (text reuse, a named version, the guard).
     assert len(names) == len(set(names)) == CHECKS
     # Each refusal is the mechanism's own, by name.
     by_name = {c.name: c.expected for c in checks}

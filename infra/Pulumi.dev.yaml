@@ -133,3 +133,18 @@ config:
   # The spend guard: an alarm, sent to the alarms topic, when Textract has read more than this
   # many pages in a day across the account (every caller, the isolation probe included).
   assay-platform:textractDailyPagesAlarm: "2000"
+  # Steps 6 to 8: split, signer details, field extraction (build step 6, second half, stage
+  # 3b). All five are required: a stack without one fails `pulumi preview`. The worker task
+  # gets the first three in its environment.
+  # A field whose confidence is below this is a reason for review (0 to 1). Recorded in
+  # stage 3, applied in stage 4.
+  assay-platform:fieldConfidenceThreshold: "0.7"
+  # So is a page the model assigned to a form with less than this (0 to 1).
+  assay-platform:splitConfidenceThreshold: "0.7"
+  # The most one attempt of one document may cost, Textract and Bedrock together, in US
+  # dollars (owner, 2026-11-28). Each call's worst case is reserved before it is sent.
+  assay-platform:attemptCostCap: "3"
+  # How long one worker task may run, and how long its attempt grant lasts, in minutes
+  # (owner's decision 3: 60 and 70).
+  assay-platform:workerTimeoutMinutes: "60"
+  assay-platform:workerGrantMinutes: "70"

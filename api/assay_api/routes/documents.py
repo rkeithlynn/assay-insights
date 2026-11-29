@@ -4,7 +4,9 @@ own tenant (BUILD_SPEC.md sections 10 and 11).
     GET /documents                  ingestion history: from, to, status, batch_id, sort, page,
                                     format=csv
     GET /documents/{id}             detail: pipeline steps (each with its attempt), forms
-                                    found, the companion file's values and its uploads
+                                    found, each form's extracted fields, signers and signing
+                                    events, the signature check's state, the companion
+                                    file's values and its uploads
     GET /documents/{id}/pdf-url     a five-minute link to the original PDF
 
 Every route runs as `app_tenant` in the token's tenant: another tenant's document, guessed
@@ -14,6 +16,11 @@ The view link (build step 6, condition f) is signed only for a document whose PD
 `originals/` (never `inbox/` or `quarantine/`), with a READ context, which reaches nothing
 else. S3 serves it as `application/pdf` whatever was uploaded. Each link writes a `viewed`
 row to `document_events` with the user, IP address and browser, in the same transaction.
+
+Extracted values (stage 3b) are tenant content, shown to tenant admins and tenant users alike,
+on these tenant routes only. A sensitive value (a government ID, account, routing or reference
+number) is shown as its last four characters: that is all the database holds of it. The whole
+value is in the PDF, whose opening is audited. No master route shows any extracted value.
 """
 
 from __future__ import annotations
@@ -25,7 +32,7 @@ from typing import Annotated, Any, Literal, get_args
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi import status as http
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import Connection, text
 
 from assay_api import ingestion_read
@@ -53,6 +60,10 @@ STEP_EVENTS = (
     + ingestion_read.text_counts_sql("detail")
     + ", "
     + ingestion_read.page_limit_sql("detail")
+    + ", "
+    + ingestion_read.step_counts_sql("detail")
+    + ", "
+    + ingestion_read.tenant_summary_sql("detail")
     + " FROM assay.document_events WHERE document_id = :id ORDER BY at, id"
 )
 
@@ -125,6 +136,14 @@ class DocumentPage(BaseModel):
     end: dt.datetime
 
 
+class StepSummary(ingestion_read.StepCounts):
+    """A step's counts, as the master view has them, and what only the tenant sees."""
+
+    review: list[str] = Field(default_factory=list)
+    # The Text step reused an earlier attempt's stored text: nothing was read again.
+    text_reused: bool = False
+
+
 class DocumentEventOut(BaseModel):
     step: str
     status: str
@@ -139,6 +158,9 @@ class DocumentEventOut(BaseModel):
     # The tenant's page limit the document was held to (an inspection that rejected it for
     # its page count only). The document's own page count is `page_count`.
     page_limit: int | None = None
+    # What steps 6 to 8 did (split, signers, extract): counts, and the reasons for review
+    # the step recorded, as codes the portal puts into words.
+    summary: StepSummary | None = None
 
 
 class DocumentPartOut(BaseModel):
@@ -147,6 +169,52 @@ class DocumentPartOut(BaseModel):
     form_type: str
     method: str
     confidence: float | None
+
+
+class FieldOut(BaseModel):
+    """One extracted field of the document's current content. Tenant content."""
+
+    # Which form it belongs to: a position in `parts`.
+    part: int
+    field: str
+    # The value; for a masked field, its last four characters only.
+    value: str | None
+    masked: bool
+    page: int | None
+    confidence: float | None
+    # Whether the value's quote was found on its page and confirms it. None: not checked.
+    grounded: bool | None
+    # For a value on a page read by OCR that kept its text layer: `same` or `absent`.
+    text_layer_match: str | None
+
+
+class SignerOut(BaseModel):
+    """A signer the audit trail names (step 7). Tenant content."""
+
+    name: str | None
+    email: str | None
+    signed_at: dt.datetime | None
+
+
+class SigningEventOut(BaseModel):
+    # Which signer it is about: a position in `signers`, or none.
+    signer: int | None
+    event: str
+    occurred_at: dt.datetime | None
+    ip_address: str | None
+    auth_method: str | None
+
+
+# What the panel's signature line says. `not_checked`: no check was made for this content
+# (the check does not exist yet), and nothing may say one was. The other four are the
+# check's own results: whether the PDF changed after it was signed, never who signed it.
+SignatureState = Literal["not_checked", "none", "not_modified", "modified", "unchecked"]
+
+
+class SignatureOut(BaseModel):
+    state: SignatureState
+    # How many digital signatures the check found; 0 when no check was made.
+    signatures: int
 
 
 class CompanionSignerOut(BaseModel):
@@ -200,6 +268,16 @@ class DocumentDetail(DocumentRow):
     parts: list[DocumentPartOut]
     companion: CompanionValues | None
     companion_files: list[CompanionFileOut]
+    # The document's current content from steps 7 and 8 (stage 3b): each form's fields, the
+    # audit trail's signers and signing events, and the signature check's state (none while
+    # the document has no such content).
+    fields: list[FieldOut] = []
+    signers: list[SignerOut] = []
+    signing_events: list[SigningEventOut] = []
+    signature: SignatureOut | None = None
+    # The confidence below which a field was flagged when this content was extracted (stack
+    # config at the time, kept in the step's event), so the panel can mark the same fields.
+    low_confidence_below: float | None = None
 
 
 class PdfLink(BaseModel):
@@ -312,6 +390,7 @@ def _document(caller: Any, document_id: uuid.UUID) -> Any:
         text(
             ingestion_read.TENANT_SELECT
             + ", d.duplicate_of, d.s3_key, d.attempt, d.companion_attempt, "
+            "d.content_attempt, d.fields_version_id, "
             "d.companion_file_id, d.application_ref, d.loan_number, d.cosigner_name, "
             "d.package_created_on, d.package_completed_on "
             + ingestion_read.TENANT_FROM
@@ -401,6 +480,107 @@ def _companion_files(conn: Connection, row: Any) -> list[CompanionFileOut]:
     ]
 
 
+def _summary(e: Any) -> StepSummary | None:
+    counts = ingestion_read.step_counts(e)
+    review = ingestion_read.review_codes(e.review)
+    reused = bool(e.text_reused)
+    if counts is None and not review and not reused:
+        return None
+    return StepSummary(
+        **(counts.model_dump() if counts is not None else {}), review=review, text_reused=reused
+    )
+
+
+def _content(
+    conn: Connection, row: Any, part_ids: list[uuid.UUID]
+) -> tuple[
+    list[FieldOut], list[SignerOut], list[SigningEventOut], SignatureOut | None, float | None
+]:
+    """What steps 7 and 8 found, for the attempt the document's content pointer names and no
+    other: an attempt in progress, or one that was superseded, is not shown."""
+    if row.content_attempt is None:
+        return [], [], [], None, None
+    keys_ = {"id": row.id, "attempt": row.content_attempt}
+    position = {part_id: index for index, part_id in enumerate(part_ids)}
+    fields = conn.execute(
+        text(
+            "SELECT part_id, field, value, masked, page_no, confidence, grounded, "
+            "text_layer_match FROM assay.extracted_fields WHERE document_id = :id "
+            "AND attempt = :attempt ORDER BY page_no NULLS LAST, field, id"
+        ),
+        keys_,
+    ).all()
+    signers = conn.execute(
+        text(
+            "SELECT id, name, email, signed_at FROM assay.signers WHERE document_id = :id "
+            "AND source = 'audit_trail' AND attempt = :attempt "
+            "ORDER BY signed_at NULLS LAST, name NULLS LAST, id"
+        ),
+        keys_,
+    ).all()
+    signer_position = {s.id: index for index, s in enumerate(signers)}
+    events = conn.execute(
+        text(
+            "SELECT signer_id, event, occurred_at, host(ip_address) AS ip_address, auth_method "
+            "FROM assay.signing_events WHERE document_id = :id AND attempt = :attempt "
+            "ORDER BY occurred_at NULLS LAST, id"
+        ),
+        keys_,
+    ).all()
+    check = conn.execute(
+        text(
+            "SELECT result, signatures FROM assay.signature_check WHERE document_id = :id "
+            "AND attempt = :attempt"
+        ),
+        keys_,
+    ).one_or_none()
+    stored = conn.execute(
+        text(
+            "SELECT detail ->> 'field_threshold' FROM assay.document_events "
+            "WHERE document_id = :id AND attempt = :attempt AND step = 'extract' "
+            "AND status = 'continue' AND detail ->> 'field_threshold' ~ '^[01](\\.[0-9]{1,6})?$' "
+            "ORDER BY at DESC LIMIT 1"
+        ),
+        keys_,
+    ).scalar_one_or_none()
+    threshold = None if stored is None else float(stored)
+    signature: SignatureOut | None = None
+    if check is not None:
+        signature = SignatureOut(state=check.result, signatures=check.signatures)
+    elif row.fields_version_id is not None:
+        # The steps ran and no check was made: the panel says exactly that.
+        signature = SignatureOut(state="not_checked", signatures=0)
+    return (
+        [
+            FieldOut(
+                part=position[f.part_id],
+                field=f.field,
+                value=None if f.value is None else str(f.value),
+                masked=f.masked,
+                page=f.page_no,
+                confidence=f.confidence,
+                grounded=f.grounded,
+                text_layer_match=f.text_layer_match,
+            )
+            for f in fields
+            if f.part_id in position
+        ],
+        [SignerOut(name=s.name, email=s.email, signed_at=s.signed_at) for s in signers],
+        [
+            SigningEventOut(
+                signer=signer_position.get(e.signer_id),
+                event=e.event,
+                occurred_at=e.occurred_at,
+                ip_address=e.ip_address,
+                auth_method=e.auth_method,
+            )
+            for e in events
+        ],
+        signature,
+        threshold,
+    )
+
+
 @router.get("/documents/{document_id}", response_model=DocumentDetail)
 def get_document(document_id: uuid.UUID, caller: TenantMember) -> DocumentDetail:
     row = _document(caller, document_id)
@@ -414,7 +594,7 @@ def get_document(document_id: uuid.UUID, caller: TenantMember) -> DocumentDetail
     parts = caller.conn.execute(
         text(
             # The parts of the document's current content (migration 0014).
-            "SELECT p.start_page, p.end_page, p.form_type, p.method, p.confidence "
+            "SELECT p.id, p.start_page, p.end_page, p.form_type, p.method, p.confidence "
             "FROM assay.document_parts p JOIN assay.documents d "
             "ON d.tenant_id = p.tenant_id AND d.id = p.document_id "
             "WHERE p.document_id = :id AND p.attempt = d.content_attempt "
@@ -422,6 +602,9 @@ def get_document(document_id: uuid.UUID, caller: TenantMember) -> DocumentDetail
         ),
         {"id": document_id},
     ).all()
+    fields, signers, signing_events, signature, threshold = _content(
+        caller.conn, row, [p.id for p in parts]
+    )
     # Who opened a PDF is for tenant admins only (owner decision, 2026-11-24).
     show_viewer = caller.account.role == TENANT_ADMIN
     return DocumentDetail(
@@ -441,9 +624,15 @@ def get_document(document_id: uuid.UUID, caller: TenantMember) -> DocumentDetail
                 attempt=e.attempt,
                 text_pages=ingestion_read.text_pages(e),
                 page_limit=ingestion_read.page_limit(e),
+                summary=_summary(e),
             )
             for e in events
         ],
+        fields=fields,
+        signers=signers,
+        signing_events=signing_events,
+        signature=signature,
+        low_confidence_below=threshold,
         parts=[
             DocumentPartOut(
                 start_page=p.start_page,

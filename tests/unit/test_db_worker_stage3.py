@@ -708,18 +708,23 @@ def test_the_fields_version_is_set_with_the_content_pointer_for_the_bound_attemp
                 conn.execute(f"SELECT {column} FROM assay.documents")
 
 
-def test_stage_2s_text_step_still_moves_the_pointer_without_a_fields_version(
+def test_stage_2s_statement_no_longer_moves_the_pointer_without_a_fields_version(
     db: TestDb, world: World
 ) -> None:
-    """The text step's own statement, unchanged by this migration."""
+    """Until stage 3b the text step moved the pointer with this statement, and migration
+    0014 let the fields version stay empty for it. Since stage 3b `extract` moves the pointer
+    with all three, and migration 0015's guard requires the fields version as it requires
+    the text version (owner, 2026-11-29): the old statement is refused."""
     s = db.seed
     with worker(db) as conn:
         bound(db, conn, world.a1, s.tenant_a)
-        conn.execute(
-            "UPDATE assay.documents SET content_attempt = 1, text_version_id = 'v' WHERE id = %s",
-            (world.a1,),
-        )
-    assert pointer(db, world.a1) == (1, "v", None)
+        with pytest.raises(errors.InsufficientPrivilege, match="bound attempt"):
+            conn.execute(
+                "UPDATE assay.documents SET content_attempt = 1, text_version_id = 'v' "
+                "WHERE id = %s",
+                (world.a1,),
+            )
+    assert pointer(db, world.a1) == (None, None, None)
 
 
 def test_the_worker_sets_no_other_documents_fields_version(db: TestDb, world: World) -> None:

@@ -106,6 +106,26 @@ class TextConfig:
 
 
 @dataclass(frozen=True)
+class ExtractConfig:
+    """Steps 6 to 8 (build step 6, second half, stage 3b). Every value is the owner's, from
+    stack config: none has a default here, and a stack without one fails its preview."""
+
+    # A field whose confidence is below this is a reason for review
+    # (`fieldConfidenceThreshold`).
+    field_confidence_threshold: str
+    # So is a page the model assigned to a form with less than this
+    # (`splitConfidenceThreshold`).
+    split_confidence_threshold: str
+    # The most one attempt of one document may cost, Textract and Bedrock together, in US
+    # dollars (`attemptCostCap`; owner, 2026-11-28).
+    attempt_cost_cap: str
+    # How long one worker task may run (`workerTimeoutMinutes`), and how long its attempt
+    # grant lasts (`workerGrantMinutes`): owner's decision 3, 60 and 70.
+    worker_timeout_minutes: int
+    worker_grant_minutes: int
+
+
+@dataclass(frozen=True)
 class TenancyConfig:
     # The only principal that may assume the break-glass role (an IAM role ARN).
     break_glass_principal_arn: str
@@ -176,6 +196,7 @@ class PlatformConfig:
     edge: EdgeConfig
     models: ModelsConfig
     text: TextConfig
+    extract: ExtractConfig
     pipeline: PipelineConfig = PipelineConfig()
     # Asleep (stack config `sleep`; owner, 2026-11-28): the API service has no task, the
     # sweeper's and the partition job's schedules are disabled and the API's 5xx alarm sends
@@ -300,7 +321,7 @@ def validate_pipeline(cfg: PipelineConfig) -> PipelineConfig:
     return cfg
 
 
-# The worker task has 30 minutes: more pages than this could not be read in them.
+# More pages than this could not be read in the worker task's time.
 TEXT_MAX_PAGES_RANGE = (1, 3000)
 TEXTRACT_DAILY_PAGES_RANGE = (1, 10_000_000)
 
@@ -329,6 +350,46 @@ def validate_text(cfg: TextConfig) -> TextConfig:
     low, high = TEXTRACT_DAILY_PAGES_RANGE
     if not low <= cfg.textract_daily_pages_alarm <= high:
         raise ValueError(f"textractDailyPagesAlarm must be between {low} and {high}")
+    return cfg
+
+
+# One attempt's cost cap: at least a cent, and never so high that it is no cap.
+ATTEMPT_COST_CAP_RANGE = (Decimal("0.01"), Decimal("1000"))
+# A worker task: at least five minutes, and at most ten hours (inside the execution's twelve).
+WORKER_TIMEOUT_MINUTES_RANGE = (5, 600)
+# A grant outlives its task by at least the time a task takes to start, and by no more than
+# an hour: a grant is also the tenant's worker slot.
+WORKER_GRANT_MARGIN_MINUTES = (5, 60)
+
+
+def _threshold(name: str, value: str) -> None:
+    try:
+        number = Decimal(value)
+    except InvalidOperation:
+        raise ValueError(f"{name} must be a number") from None
+    if not number.is_finite() or not 0 <= number <= 1:
+        raise ValueError(f"{name} must be between 0 and 1")
+
+
+def validate_extract(cfg: ExtractConfig) -> ExtractConfig:
+    _threshold("fieldConfidenceThreshold", cfg.field_confidence_threshold)
+    _threshold("splitConfidenceThreshold", cfg.split_confidence_threshold)
+    try:
+        cap = Decimal(cfg.attempt_cost_cap)
+    except InvalidOperation:
+        raise ValueError("attemptCostCap must be a number of US dollars") from None
+    low_cap, high_cap = ATTEMPT_COST_CAP_RANGE
+    if not cap.is_finite() or not low_cap <= cap <= high_cap:
+        raise ValueError(f"attemptCostCap must be between {low_cap} and {high_cap}")
+    low, high = WORKER_TIMEOUT_MINUTES_RANGE
+    if not low <= cfg.worker_timeout_minutes <= high:
+        raise ValueError(f"workerTimeoutMinutes must be between {low} and {high}")
+    least, most = WORKER_GRANT_MARGIN_MINUTES
+    margin = cfg.worker_grant_minutes - cfg.worker_timeout_minutes
+    if not least <= margin <= most:
+        raise ValueError(
+            f"workerGrantMinutes must be {least} to {most} minutes more than workerTimeoutMinutes"
+        )
     return cfg
 
 
@@ -525,6 +586,15 @@ def load_config() -> PlatformConfig:
                 max_pages=conf.require_int("textMaxPages"),
                 textract_price_per_page=(conf.get("textractPricePerPage") or "").strip(),
                 textract_daily_pages_alarm=conf.require_int("textractDailyPagesAlarm"),
+            )
+        ),
+        extract=validate_extract(
+            ExtractConfig(
+                field_confidence_threshold=conf.require("fieldConfidenceThreshold").strip(),
+                split_confidence_threshold=conf.require("splitConfidenceThreshold").strip(),
+                attempt_cost_cap=conf.require("attemptCostCap").strip(),
+                worker_timeout_minutes=conf.require_int("workerTimeoutMinutes"),
+                worker_grant_minutes=conf.require_int("workerGrantMinutes"),
             )
         ),
         edge=validate_edge(

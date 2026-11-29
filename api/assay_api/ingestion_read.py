@@ -16,6 +16,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import io
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -94,6 +95,100 @@ def text_pages(event: Any) -> TextPages | None:
         ocr=event.pages_ocr or 0,
         unread=event.pages_unread or 0,
     )
+
+
+# --- Steps 6 to 8: what each did, in numbers (build step 6, second half, stage 3b) -----------
+#
+# The worker's `split`, `signers` and `extract` events hold counts, and the reasons for review
+# each recorded, as codes. The master view shows the counts and how many reasons there were
+# (owner's decision 10: counts only). The tenant's own panel also shows which reasons, in
+# plain words. No form type, field name or value is in an event at all.
+MODEL_STEPS = ("split", "signers", "extract")
+# (the count, the steps whose events hold it), as migration 0015's view has them.
+STEP_COUNTS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("parts", ("split",)),
+    ("signers", ("signers",)),
+    ("signing_events", ("signers",)),
+    ("fields", ("extract",)),
+    ("fields_flagged", ("extract",)),
+    ("model_calls", MODEL_STEPS),
+    ("model_retries", MODEL_STEPS),
+)
+REVIEW_REASONS = "review_reasons"
+# A reason for review, as the worker writes it: a short code.
+REVIEW_CODE = re.compile(r"[a-z_]{1,40}")
+MAX_REVIEW_CODES = 20
+
+
+def _steps_sql(steps: tuple[str, ...]) -> str:
+    return ", ".join(f"'{step}'" for step in steps)
+
+
+def step_counts_sql(detail: str) -> str:
+    """The counts as columns, from an event's `detail`: each only for its own steps' events,
+    and only if the stored value is a plain whole number; the number of reasons for review
+    only if the stored value is a list. `detail` is a column name from this module's callers,
+    never anything from a request."""
+    counts = [
+        f"CASE WHEN step IN ({_steps_sql(steps)}) AND {detail} ->> '{key}' ~ '^[0-9]{{1,7}}$' "
+        f"THEN ({detail} ->> '{key}')::integer END AS {key}"
+        for key, steps in STEP_COUNTS
+    ]
+    counts.append(
+        f"CASE WHEN step IN ({_steps_sql(MODEL_STEPS)}) "
+        f"AND jsonb_typeof({detail} -> 'review') = 'array' "
+        f"THEN jsonb_array_length({detail} -> 'review') END AS {REVIEW_REASONS}"
+    )
+    return ", ".join(counts)
+
+
+def tenant_summary_sql(detail: str) -> str:
+    """What only the tenant's own panel shows, beside the counts: which reasons for review
+    a step recorded (codes), and whether the text step reused an earlier attempt's text."""
+    return (
+        f"CASE WHEN step IN ({_steps_sql(MODEL_STEPS)}) "
+        f"AND jsonb_typeof({detail} -> 'review') = 'array' THEN {detail} -> 'review' END "
+        f"AS review, (step = '{TEXT_STEP}' AND {detail} ->> 'reused' = 'true') AS text_reused"
+    )
+
+
+class StepCounts(BaseModel):
+    """What one of steps 6 to 8 did. Numbers only."""
+
+    # Forms found (split).
+    parts: int | None = None
+    # Signers and signing events read from the audit trail (signers).
+    signers: int | None = None
+    signing_events: int | None = None
+    # Fields extracted, and how many of them are flagged: not grounded, or below the
+    # confidence threshold (extract).
+    fields: int | None = None
+    fields_flagged: int | None = None
+    # Calls to the model that returned, and how many of them were a second try.
+    model_calls: int | None = None
+    model_retries: int | None = None
+    # How many reasons for review the step recorded.
+    review_reasons: int | None = None
+
+
+def step_counts(event: Any) -> StepCounts | None:
+    """The counts of an event's row (from `step_counts_sql`, or the master view's own
+    columns), or None for an event of any other step and for one that has none."""
+    if event.step not in MODEL_STEPS:
+        return None
+    values = {key: getattr(event, key) for key, _steps in STEP_COUNTS}
+    values[REVIEW_REASONS] = getattr(event, REVIEW_REASONS)
+    if all(value is None for value in values.values()):
+        return None
+    return StepCounts(**values)
+
+
+def review_codes(value: Any) -> list[str]:
+    """The reasons for review of an event's row: codes only, and only what looks like one."""
+    if not isinstance(value, list):
+        return []
+    codes = [v for v in value if isinstance(v, str) and REVIEW_CODE.fullmatch(v)]
+    return codes[:MAX_REVIEW_CODES]
 
 
 # --- The page limit a document was held to (the tenant page limit; owner, 2026-11-28) --------

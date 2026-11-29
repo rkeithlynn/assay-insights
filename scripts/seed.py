@@ -9,7 +9,11 @@ Everything comes from the stack's config (`aiModels`, `defaultIngestModel`,
 
 1. **Models.** One short test call to each `aiModels` inference profile through Bedrock
    (section 7b: verify before seeding), with your credentials, from this machine. The prompt
-   is fixed text; no tenant content goes to Bedrock. Then the catalog is loaded as
+   is fixed text; no tenant content goes to Bedrock. The call has the shape the pipeline's
+   steps use (owner's decision 2, 2026-11-28): one tool marked `strict`, tool choice `auto`,
+   a cap on output tokens, and the instruction to call the tool. A model that does not
+   answer with exactly one call of the tool is asked once more, and then the seed stops:
+   such a model could not be used for ingestion. Then the catalog is loaded as
    `migrator` through the migration Lambda (`seed_models`). Refused while any price in
    `aiModels` is blank.
 2. **Platform tenant and its users.** The Cognito users are created in the platform pool
@@ -43,6 +47,8 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
+from assay_workers.worker import model as worker_model
+
 if TYPE_CHECKING:
     from mypy_boto3_cognito_idp import CognitoIdentityProviderClient
     from mypy_boto3_lambda import LambdaClient
@@ -51,7 +57,25 @@ INFRA_DIR = Path(__file__).resolve().parent.parent / "infra"
 DEFAULT_STACK = "pilartech/assay-platform/dev"
 PLATFORM_ROLES = ("master-admin", "master-user")
 TENANT_ROLES = ("tenant-admin", "tenant-user")
-TEST_PROMPT = "Reply with the single word OK."
+# The test call: fixed words, in the request shape the pipeline's steps use.
+TEST_SYSTEM = (
+    "You are being checked for reachability. Call the tool `report_status` exactly once "
+    'with the status "ok". Do not write prose.'
+)
+TEST_PROMPT = "Report your status."
+TEST_TOOL = worker_model.Tool(
+    name="report_status",
+    description="Report that the model was reached.",
+    schema={
+        "type": "object",
+        "properties": {"status": {"type": "string"}},
+        "required": ["status"],
+        "additionalProperties": False,
+    },
+)
+TEST_MAX_TOKENS = 200
+# One retry, as a step allows (decision 2).
+TEST_TRIES = 2
 POLL_SECONDS = 15
 PROVISION_TIMEOUT_SECONDS = 45 * 60
 
@@ -133,11 +157,23 @@ def check_models(session: boto3.Session, models: list[dict[str, Any]]) -> None:
     bedrock = session.client("bedrock-runtime", config=Config(read_timeout=60))
     for model in models:
         print(f"  test call: {model['name']} ({model['profile_id']}) ... ", end="", flush=True)
-        bedrock.converse(
-            modelId=model["profile_id"],
-            messages=[{"role": "user", "content": [{"text": TEST_PROMPT}]}],
-            inferenceConfig={"maxTokens": 10},
+        arguments = worker_model.request(
+            profile_id=model["profile_id"],
+            system=TEST_SYSTEM,
+            text=TEST_PROMPT,
+            tool=TEST_TOOL,
+            max_tokens=TEST_MAX_TOKENS,
         )
+        for _ in range(TEST_TRIES):
+            reply = worker_model.parse(bedrock.converse(**arguments), TEST_TOOL)
+            if reply.single_call is not None:
+                break
+        else:
+            print("no tool call")
+            raise SeedFailed(
+                f"{model['name']} did not answer with one call of the request's tool, twice: "
+                "it cannot be used with a strict tool and tool choice auto"
+            )
         print("ok")
 
 

@@ -907,6 +907,11 @@ export interface components {
             error_code: string | null;
             /** Events */
             events: components["schemas"]["DocumentEventOut"][];
+            /**
+             * Fields
+             * @default []
+             */
+            fields: components["schemas"]["FieldOut"][];
             /** File Name */
             file_name: string;
             /** Forms Found */
@@ -918,6 +923,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Low Confidence Below */
+            low_confidence_below?: number | null;
             /** Page Count */
             page_count: number | null;
             /** Parts */
@@ -929,6 +936,17 @@ export interface components {
              * Format: date-time
              */
             received_at: string;
+            signature?: components["schemas"]["SignatureOut"] | null;
+            /**
+             * Signers
+             * @default []
+             */
+            signers: components["schemas"]["SignerOut"][];
+            /**
+             * Signing Events
+             * @default []
+             */
+            signing_events: components["schemas"]["SigningEventOut"][];
             /** Size Bytes */
             size_bytes: number | null;
             /**
@@ -956,6 +974,7 @@ export interface components {
             status: string;
             /** Step */
             step: string;
+            summary?: components["schemas"]["StepSummary"] | null;
             text_pages?: components["schemas"]["TextPages"] | null;
             /** Viewer */
             viewer: string | null;
@@ -1037,6 +1056,28 @@ export interface components {
             /** Uploaded By */
             uploaded_by: string;
         };
+        /**
+         * FieldOut
+         * @description One extracted field of the document's current content. Tenant content.
+         */
+        FieldOut: {
+            /** Confidence */
+            confidence: number | null;
+            /** Field */
+            field: string;
+            /** Grounded */
+            grounded: boolean | null;
+            /** Masked */
+            masked: boolean;
+            /** Page */
+            page: number | null;
+            /** Part */
+            part: number;
+            /** Text Layer Match */
+            text_layer_match: string | null;
+            /** Value */
+            value: string | null;
+        };
         /** FileIn */
         FileIn: {
             /** Name */
@@ -1114,6 +1155,7 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            counts?: components["schemas"]["StepCounts"] | null;
             /** Error Code */
             error_code: string | null;
             /** Error Type */
@@ -1312,6 +1354,16 @@ export interface components {
                 [key: string]: string | null;
             };
         };
+        /** SignatureOut */
+        SignatureOut: {
+            /** Signatures */
+            signatures: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_checked" | "none" | "not_modified" | "modified" | "unchecked";
+        };
         /**
          * SignedOut
          * @description Why the portal signed the user out: the Sign out button (`user`), or no activity in
@@ -1327,6 +1379,82 @@ export interface components {
              * @enum {string}
              */
             reason: "user" | "idle_timeout";
+        };
+        /**
+         * SignerOut
+         * @description A signer the audit trail names (step 7). Tenant content.
+         */
+        SignerOut: {
+            /** Email */
+            email: string | null;
+            /** Name */
+            name: string | null;
+            /** Signed At */
+            signed_at: string | null;
+        };
+        /** SigningEventOut */
+        SigningEventOut: {
+            /** Auth Method */
+            auth_method: string | null;
+            /** Event */
+            event: string;
+            /** Ip Address */
+            ip_address: string | null;
+            /** Occurred At */
+            occurred_at: string | null;
+            /** Signer */
+            signer: number | null;
+        };
+        /**
+         * StepCounts
+         * @description What one of steps 6 to 8 did. Numbers only.
+         */
+        StepCounts: {
+            /** Fields */
+            fields?: number | null;
+            /** Fields Flagged */
+            fields_flagged?: number | null;
+            /** Model Calls */
+            model_calls?: number | null;
+            /** Model Retries */
+            model_retries?: number | null;
+            /** Parts */
+            parts?: number | null;
+            /** Review Reasons */
+            review_reasons?: number | null;
+            /** Signers */
+            signers?: number | null;
+            /** Signing Events */
+            signing_events?: number | null;
+        };
+        /**
+         * StepSummary
+         * @description A step's counts, as the master view has them, and what only the tenant sees.
+         */
+        StepSummary: {
+            /** Fields */
+            fields?: number | null;
+            /** Fields Flagged */
+            fields_flagged?: number | null;
+            /** Model Calls */
+            model_calls?: number | null;
+            /** Model Retries */
+            model_retries?: number | null;
+            /** Parts */
+            parts?: number | null;
+            /** Review */
+            review?: string[];
+            /** Review Reasons */
+            review_reasons?: number | null;
+            /** Signers */
+            signers?: number | null;
+            /** Signing Events */
+            signing_events?: number | null;
+            /**
+             * Text Reused
+             * @default false
+             */
+            text_reused: boolean;
         };
         /** TenantChange */
         TenantChange: {

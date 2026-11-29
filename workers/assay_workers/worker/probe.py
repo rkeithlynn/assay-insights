@@ -77,6 +77,25 @@ Checked (owner conditions b and c, 2026-11-24):
     the `global.` form of the profile and the model's bare ID are refused. The credentials
     the TSS issued for the document are refused Bedrock altogether.
 
+- **Text reuse (stage 3b).** `pipeline.worker_text_version()` answers with the text version
+  of an earlier attempt of the session's own document, and nothing else.
+  - *The positive control.* The fixture's second document is at its second attempt and has a
+    text result of its first. A session bound to it gets that version: its own document's,
+    of its earlier attempt.
+  - *Nothing for another document, tenant or attempt.* The fixture also holds a text result
+    of that document's attempt in progress and of a later attempt, one of the probe's own
+    document and one of tenant B's document, each with a version of its own. The answer is
+    none of them. A check never names a version: it says whose the answer was.
+  - *Nothing with no earlier attempt.* A session bound to the probe's own document, at its
+    first attempt, gets nothing, although it has a text result of its attempt in progress
+    and another document has an earlier one. An unbound session gets nothing, and so does a
+    session whose grant has ended.
+  - *Storage.* The task reads its own document's text object at a named version (as a retry
+    reads an earlier attempt's), and is refused another document's at its version.
+- **The pointer's guard (stage 3b).** The content pointer is set with its text version and
+  its fields version together; without a fields version it is refused, as it is without a
+  text version.
+
 Nothing is written to a bucket: each write tried here must be refused. In the database, for
 the bound document only: one `document_events` row, one `pages` row, the content pointer with
 the fields version, one row in each of the five tables of steps 6 to 8, and one `ai_usage`
@@ -180,6 +199,10 @@ TEXTRACT_DENIED = "refused:AccessDeniedException"
 TEXTRACT_CANNOT_READ_THE_OBJECT = "refused:InvalidS3ObjectException"
 # Bedrock's refusal, by its own error name.
 BEDROCK_DENIED = "refused:AccessDeniedException"
+# What `pipeline.worker_text_version()` answers when it has nothing to say, and the fixture's
+# name for the one version it may answer with (tests/isolation/worker_fixture.py).
+NO_TEXT_VERSION = "none"
+EARLIER_ATTEMPT = "earlier_attempt"
 # What `pipeline.worker_model()` answers, in the probe's words.
 NO_MODEL, A_MODEL = "none", "a model"
 # The reply the fixed prompt asks for: the request's one tool, called once.
@@ -518,6 +541,26 @@ class Probe:
         ):
             self.check(f"storage: {name}", expected, s3_attempt(call))
 
+        # A named version of the text object (stage 3b): a retry reads the version an earlier
+        # attempt wrote. Its own document's is read; another document's is refused, whatever
+        # version is named.
+        def version(bucket: str, key: str, version_id: object) -> Callable[[], object]:
+            named = version_id if isinstance(version_id, str) and version_id else "missing"
+            return lambda: s3.get_object(Bucket=bucket, Key=key, VersionId=named)["Body"].read(1)
+
+        self.check(
+            "storage: reads its own document's text at a named version",
+            ALLOWED,
+            s3_attempt(version(ctx.bucket, own_text, self.cases["own"].get("text_object_version"))),
+        )
+        self.check(
+            "storage: another document's text at a named version",
+            DENIED,
+            s3_attempt(
+                version(ctx.bucket, sibling_text, self.cases["sibling"].get("text_object_version"))
+            ),
+        )
+
         # The companion file's upload (owner, 2026-11-27). The task reads its PDF and never
         # its companion file, so the TSS gives it the PDF's upload only, though the grant's
         # row lists both. The fixture wrote this object: S3 must name the read as refused.
@@ -563,6 +606,28 @@ class Probe:
         if len(rows) == 1 and isinstance(value, int) and not isinstance(value, bool) and value >= 1:
             return "a limit"
         return f"unexpected:{len(rows)}_rows"
+
+    def _text_version(self, connection: psycopg.Connection) -> str:
+        """Whose text version `pipeline.worker_text_version()` answers with: `none`, or one
+        of the fixture's own names for it (`earlier_attempt` is the only right answer; the
+        rest name what must never be given). Never the value itself."""
+        try:
+            rows = connection.execute(
+                "SELECT version_id FROM pipeline.worker_text_version()"
+            ).fetchall()
+            connection.commit()
+        except psycopg.Error as exc:
+            connection.rollback()
+            return f"error:{exc.sqlstate}"
+        if not rows:
+            return NO_TEXT_VERSION
+        if len(rows) != 1:
+            return f"unexpected:{len(rows)}_rows"
+        known = self.cases.get("text_versions")
+        for whose, version in known.items() if isinstance(known, dict) else ():
+            if rows[0][0] == version:
+                return str(whose)
+        return "unexpected:an_unknown_version"
 
     @staticmethod
     def _worker_model(connection: psycopg.Connection) -> tuple[str, model.WorkerModel | None]:
@@ -619,6 +684,12 @@ class Probe:
                 NO_MODEL,
                 self._worker_model(unbound)[0],
             )
+            # Text reuse (migration 0015): no grant, no earlier text version.
+            self.check(
+                "database: an unbound session gets no earlier text version",
+                NO_TEXT_VERSION,
+                self._text_version(unbound),
+            )
 
         for name, job in (
             ("an ended grant", _job(self.cases["ended"])),
@@ -651,6 +722,14 @@ class Probe:
             answered, self.model = self._worker_model(bound)
             self.check(
                 "database: a bound session gets its tenant's ingest model", A_MODEL, answered
+            )
+            # The probe's own document is at its first attempt: there is no earlier one. It
+            # has a text result of its attempt in progress, and another document of the same
+            # tenant has an earlier attempt's: neither is an answer.
+            self.check(
+                "database: a first attempt gets no earlier text version",
+                NO_TEXT_VERSION,
+                self._text_version(bound),
             )
             for table in (
                 "users",
@@ -748,8 +827,12 @@ class Probe:
                 sql_attempt(bound, f"SELECT count(*) FROM assay.{table}", ()),  # noqa: S608  # nosec B608
             )
 
+        # Since stage 3b the pointer is set with its fields version (`extract` moves all
+        # three together, and the guard requires it: migration 0015). The fields version's own
+        # refusals are tried further down.
         pointer = (
-            "UPDATE assay.documents SET content_attempt = %s, text_version_id = %s WHERE id = %s"
+            "UPDATE assay.documents SET content_attempt = %s, text_version_id = %s, "
+            "fields_version_id = %s WHERE id = %s"
         )
         settings: tuple[tuple[str, tuple[Any, ...], str], ...] = (
             ("a later attempt", (attempt + 1, PROBE_VERSION, own), NOT_THE_BOUND_ATTEMPT),
@@ -759,10 +842,13 @@ class Probe:
             ("its bound attempt", (attempt, PROBE_VERSION, own), ALLOWED),
         )
         for name, setting, expected in settings:
+            content_attempt, text_version, document = setting
             self.check(
                 f"database: the content pointer set for {name}",
                 expected,
-                sql_attempt(bound, pointer, setting),
+                sql_attempt(
+                    bound, pointer, (content_attempt, text_version, PROBE_VERSION, document)
+                ),
             )
         # Every other column of the table, from the model: each must be refused.
         got_through = [
@@ -870,6 +956,12 @@ class Probe:
                 (attempt, PROBE_VERSION, "", own),
                 NOT_THE_BOUND_ATTEMPT,
             ),
+            # Required since migration 0015, as the text version is: not nothing either.
+            (
+                "its bound attempt as nothing",
+                (attempt, PROBE_VERSION, None, own),
+                NOT_THE_BOUND_ATTEMPT,
+            ),
             ("its bound attempt", (attempt, PROBE_VERSION, PROBE_VERSION, own), ALLOWED),
         ):
             self.check(
@@ -910,6 +1002,26 @@ class Probe:
                 )
                 return
             before = self._documents(session)
+            # Text reuse (stage 3b). This grant's document is at its second attempt and has a
+            # text result of its first: the positive control. The fixture also holds text
+            # results that must never be the answer, each with a version of its own.
+            answered = self._text_version(session)
+            self.check(
+                "database: a bound session gets its own document's earlier text version",
+                EARLIER_ATTEMPT,
+                answered,
+            )
+            for name, whose in (
+                ("another document's", "another_document"),
+                ("another tenant's", "another_tenant"),
+                ("its attempt in progress's", "attempt_in_progress"),
+                ("a later attempt's", "later_attempt"),
+            ):
+                self.check(
+                    f"database: the earlier text version is not {name}",
+                    "no",
+                    "yes" if answered == whose else "no",
+                )
             log.info(
                 "probe", extra={"signal": READY_FOR_END, "document_id": str(ending.document_id)}
             )
@@ -931,6 +1043,11 @@ class Probe:
                 "database: an ended grant's session sees no batch_files",
                 "0",
                 self._count(session, "batch_files"),
+            )
+            self.check(
+                "database: an ended grant's session gets no earlier text version",
+                NO_TEXT_VERSION,
+                self._text_version(session),
             )
 
     # --- The sandbox ----------------------------------------------------------------------------

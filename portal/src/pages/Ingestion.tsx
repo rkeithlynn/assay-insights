@@ -5,6 +5,15 @@
  * view adds tenant. A row opens a panel with each pipeline step, its time and any error;
  * tenants also see the forms found and can open the PDF.
  *
+ * The tenant's panel also shows what was read from the PDF (stage 3b), to tenant admins and
+ * tenant users alike: each form's fields with page, confidence and what to check; the audit
+ * trail's signers and signing events; and the signature line. A sensitive value shows as its
+ * last four characters, which is all the API has of it. The master view shows counts only.
+ *
+ * The table's row is read again when the panel learns something newer about its document,
+ * and when the panel closes (owner, 2026-11-29: a row behind an open panel kept its old
+ * status and showed no page count).
+ *
  * Tenant admins can also (build step 6, second half; owner decisions 3 and 7): select
  * documents and process them again, after a confirmation that says how many are Ready (their
  * AI steps run again, which costs money); mark a document that needs review as reviewed; and
@@ -52,12 +61,25 @@ import {
   companionErrorLines,
   companionFileText,
   type CompanionProblem,
+  confidenceText,
   DOCUMENT_STATUS,
   reprocessSummary,
   errorCodeText,
   errorText,
+  fieldFlags,
+  fieldLabel,
+  formPagesText,
+  formText,
+  foundByText,
   laterStepsPending,
+  MASKED_NOTE,
+  maskedText,
   resultText,
+  reviewLines,
+  rowIsStale,
+  signatureText,
+  stepCountsText,
+  type StepSummary,
   formatBytes,
   formatDuration,
   formatShortTime,
@@ -84,6 +106,9 @@ const WRAP_WORDS = { overflowWrap: "break-word" } as const;
 // The width grows a little with the window. It cannot grow far: the page's content stops at
 // about 1280 px however wide the window is, and a wide window also shows Size and Duration.
 export const FILE_NAME_MIN_WIDTH = 200;
+// A form's fields: the "To check" column holds its longest flag ("Not in the page's text
+// layer") on one line.
+export const CHECK_MIN_WIDTH = 230;
 const FILE_NAME = {
   display: "inline-block",
   verticalAlign: "bottom",
@@ -169,6 +194,10 @@ interface StepEvent {
   text_pages?: TextPages | null;
   // Both views, on an inspection that rejected the document for its page count: the limit.
   page_limit?: number | null;
+  // Steps 6 to 8 (stage 3b). The tenant view: counts, the reasons for review as codes, and
+  // whether the text was reused. The master view: counts only.
+  summary?: StepSummary | null;
+  counts?: StepSummary | null;
 }
 
 /** The limit the document's latest rejection for its page count held it to, if it has one. */
@@ -232,11 +261,34 @@ export function ReprocessResult({ outcome, onDismiss }: { outcome: ReprocessOutc
   );
 }
 
-function result(e: StepEvent): string {
+/** A step's result in plain words, with what the step did in numbers. */
+export function resultLine(e: StepEvent, forMaster = false): string {
   const words = resultText(e.status);
+  const said = [e.step === "viewed" && e.viewer ? `${words} by ${e.viewer}` : words];
   // The Text step says what it did with the pages, the unread count included.
-  if (e.step === "text" && e.text_pages) return `${words} \u00b7 ${textPagesText(e.text_pages)}`;
-  return e.step === "viewed" && e.viewer ? `${words} by ${e.viewer}` : words;
+  if (e.step === "text" && e.text_pages) said.push(textPagesText(e.text_pages));
+  // Steps 6 to 8 say how many forms, signers and fields; the Text step, that it reused text.
+  const counts = stepCountsText(e.step, e.summary ?? e.counts, { forMaster });
+  if (counts) said.push(counts);
+  return said.join(" \u00b7 ");
+}
+
+/** The Result cell: the line above and, for the tenant, the step's reasons for review in
+ * plain words (never the stored codes). The master view has their number in the line. */
+function Result({ event, forMaster }: { event: StepEvent; forMaster: boolean }) {
+  const line = resultLine(event, forMaster);
+  const reasons = forMaster ? [] : reviewLines(event.summary?.review);
+  if (reasons.length === 0) return <>{line}</>;
+  return (
+    <>
+      {line}
+      {reasons.map((reason) => (
+        <Box key={reason} display="block" fontSize="body-s" color="text-status-warning">
+          To check: {reason}.
+        </Box>
+      ))}
+    </>
+  );
 }
 
 /** A document's pipeline steps. `showCodes` (master admins only) adds each error's code and
@@ -268,7 +320,7 @@ export function Steps({
         columnDefinitions={[
           ...(latest > 1 ? [{ id: "attempt", header: "Attempt", cell: (e: StepEvent) => e.attempt ?? 1 }] : []),
           { id: "step", header: "Step", cell: (e) => stepText(e.step) },
-          { id: "status", header: "Result", cell: result },
+          { id: "status", header: "Result", cell: (e) => <Result event={e} forMaster={showCodes} /> },
         { id: "at", header: "Time", cell: (e) => <span style={ONE_LINE}>{new Date(e.at).toLocaleString()}</span> },
         {
           id: "error",
@@ -395,17 +447,192 @@ export function CompanionValues({ companion }: { companion: NonNullable<Document
   );
 }
 
+type DetailPart = DocumentDetail["parts"][number];
+type DetailField = NonNullable<DocumentDetail["fields"]>[number];
+type DetailSigner = NonNullable<DocumentDetail["signers"]>[number];
+type DetailSigningEvent = NonNullable<DocumentDetail["signing_events"]>[number];
+
+// What the panel reads of a document's stage 3b content. The API always sends these; an
+// answer without them (an older API, for the minutes a deploy takes) shows as none found.
+interface FormsContent {
+  parts: DetailPart[];
+  fields?: DetailField[];
+  low_confidence_below?: number | null;
+}
+interface SigningContent {
+  signers?: DetailSigner[];
+  signing_events?: DetailSigningEvent[];
+  signature?: DocumentDetail["signature"];
+}
+
+/** One form's fields: what was read, where, how surely, and what to check about it. */
+function FormFields({ part, fields, threshold }: { part: DetailPart; fields: DetailField[]; threshold: number | null }) {
+  return (
+    <Table
+      variant="embedded"
+      items={fields}
+      wrapLines
+      header={
+        <Header
+          variant="h3"
+          counter={fields.length ? `(${fields.length})` : undefined}
+          description={`${formPagesText(part)} \u00b7 ${foundByText(part)}`}
+        >
+          {formText(part.form_type)}
+        </Header>
+      }
+      empty={<Box textAlign="center">No values were read from this form.</Box>}
+      footer={
+        fields.some((f) => f.masked) ? (
+          <Box fontSize="body-s" color="text-body-secondary">
+            {MASKED_NOTE}
+          </Box>
+        ) : undefined
+      }
+      columnDefinitions={[
+        {
+          id: "field",
+          header: "Field",
+          cell: (f) => {
+            const { label, kind } = fieldLabel(f.field);
+            return (
+              <span style={WRAP_WORDS}>
+                <span>{label}</span>
+                {kind && (
+                  <Box display="block" fontSize="body-s" color="text-body-secondary">
+                    {kind}
+                  </Box>
+                )}
+              </span>
+            );
+          },
+        },
+        {
+          id: "value",
+          header: "Value",
+          // A value may be one long token: it breaks anywhere, and never widens the table.
+          cell: (f) => <span style={WRAP_NAME}>{f.masked ? maskedText(f.value) : (f.value ?? "-")}</span>,
+        },
+        { id: "page", header: "Page", cell: (f) => f.page ?? "-" },
+        { id: "confidence", header: "Confidence", cell: (f) => confidenceText(f.confidence) },
+        {
+          id: "check",
+          header: "To check",
+          // Wide enough for the longest flag on one line: a flag must not break inside a word.
+          minWidth: CHECK_MIN_WIDTH,
+          cell: (f) => {
+            const flags = fieldFlags(f, threshold);
+            if (flags.length === 0) return "-";
+            return (
+              <>
+                {flags.map((flag) => (
+                  <div key={flag} style={ONE_LINE}>
+                    <StatusIndicator type="warning">{flag}</StatusIndicator>
+                  </div>
+                ))}
+              </>
+            );
+          },
+        },
+      ]}
+    />
+  );
+}
+
+/** The forms the document was split into, each with its fields (the tenant's own data). */
+export function FormsFound({ detail }: { detail: FormsContent }) {
+  const fields = detail.fields ?? [];
+  return (
+    <SpaceBetween size="s">
+      <Header variant="h3" description="Read from the PDF. Check a value against the PDF before relying on it.">
+        Forms found
+      </Header>
+      {detail.parts.length === 0 ? (
+        <Box textAlign="center">No forms found yet.</Box>
+      ) : (
+        detail.parts.map((part, index) => (
+          <FormFields
+            key={`${part.start_page}-${part.end_page}-${index}`}
+            part={part}
+            fields={fields.filter((f) => f.part === index)}
+            threshold={detail.low_confidence_below ?? null}
+          />
+        ))
+      )}
+    </SpaceBetween>
+  );
+}
+
+function signerName(signers: DetailSigner[], index: number | null | undefined): string {
+  if (index === null || index === undefined) return "-";
+  const signer = signers[index];
+  return signer?.name ?? signer?.email ?? `Signer ${index + 1}`;
+}
+
+/**
+ * What the PDF's own e-signature audit trail says, and the signature line. Kept apart from
+ * the companion file's signers, which the tenant supplied. Nothing shows for a document that
+ * has none of it.
+ */
+export function Signing({ detail }: { detail: SigningContent }) {
+  const signers = detail.signers ?? [];
+  const events = detail.signing_events ?? [];
+  const line = signatureText(detail.signature);
+  if (signers.length === 0 && events.length === 0 && !line) return null;
+  const text = (value: string | null | undefined) => (value ? value : "-");
+  const time = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : "-");
+  return (
+    <SpaceBetween size="s">
+      <Header variant="h3" description="Read from the PDF's e-signature audit trail, not from the companion file.">
+        Signing
+      </Header>
+      {line && <Box data-testid="signature-line">{line}</Box>}
+      {signers.length > 0 && (
+        <Table
+          variant="embedded"
+          items={signers}
+          wrapLines
+          header={<Header variant="h3">Signers in the audit trail</Header>}
+          columnDefinitions={[
+            { id: "name", header: "Name", cell: (s) => <span style={WRAP_WORDS}>{text(s.name)}</span> },
+            { id: "email", header: "Email", cell: (s) => <span style={WRAP_NAME}>{text(s.email)}</span> },
+            { id: "signed", header: "Signed", cell: (s) => time(s.signed_at) },
+          ]}
+        />
+      )}
+      {events.length > 0 && (
+        <Table
+          variant="embedded"
+          items={events}
+          wrapLines
+          header={<Header variant="h3">Signing events</Header>}
+          columnDefinitions={[
+            { id: "time", header: "Time", cell: (e: DetailSigningEvent) => time(e.occurred_at) },
+            { id: "signer", header: "Signer", cell: (e) => <span style={WRAP_WORDS}>{signerName(signers, e.signer)}</span> },
+            { id: "event", header: "Event", cell: (e) => <span style={WRAP_WORDS}>{e.event}</span> },
+            { id: "ip", header: "IP address", cell: (e) => <span style={WRAP_NAME}>{text(e.ip_address)}</span> },
+            { id: "auth", header: "Authentication", cell: (e) => <span style={WRAP_WORDS}>{text(e.auth_method)}</span> },
+          ]}
+        />
+      )}
+    </SpaceBetween>
+  );
+}
+
 function DocumentPanel({
   id,
   canAct,
   onDismiss,
   onChanged,
+  onLearned,
 }: {
   id: string | null;
   // A tenant admin: process again, mark as reviewed, attach or replace the companion file.
   canAct: boolean;
   onDismiss: () => void;
   onChanged: () => void;
+  // Called with every detail the panel loads, so the table behind it can catch up.
+  onLearned?: (detail: DocumentDetail) => void;
 }) {
   const { api } = useSession();
   // What was loaded, and for which document: a panel opened on another document shows nothing
@@ -426,13 +653,23 @@ function DocumentPanel({
       ),
     [api],
   );
+  // The latest `onLearned`, without making the loads below depend on it: the table's data
+  // changes when it catches up, and that must not load the detail again.
+  const learned = useRef(onLearned);
+  useEffect(() => {
+    learned.current = onLearned;
+  }, [onLearned]);
+  const keep = useCallback((next: { id: string; detail?: DocumentDetail; error?: string }) => {
+    setLoaded(next);
+    if (next.detail) learned.current?.(next.detail);
+  }, []);
   useEffect(() => {
     if (!id) return;
-    void fetchDetail(id).then(setLoaded);
-  }, [fetchDetail, id]);
+    void fetchDetail(id).then(keep);
+  }, [fetchDetail, id, keep]);
   const load = useCallback(async () => {
-    if (id) setLoaded(await fetchDetail(id));
-  }, [fetchDetail, id]);
+    if (id) keep(await fetchDetail(id));
+  }, [fetchDetail, id, keep]);
   const current = loaded?.id === id ? loaded : null;
   const detail = current?.detail ?? null;
   const error = current?.error ?? linkError;
@@ -614,17 +851,8 @@ function DocumentPanel({
                 ]}
               />
             )}
-            <Table
-              variant="embedded"
-              items={detail.parts}
-              header={<Header variant="h3">Forms found</Header>}
-              empty={<Box textAlign="center">No forms found yet.</Box>}
-              columnDefinitions={[
-                { id: "form", header: "Form", cell: (p) => p.form_type },
-                { id: "pages", header: "Pages", cell: (p) => (p.start_page === p.end_page ? p.start_page : `${p.start_page}-${p.end_page}`) },
-                { id: "method", header: "Found by", cell: (p) => (p.method === "rule" ? "Rule" : "Model") },
-              ]}
-            />
+            <FormsFound detail={detail} />
+            <Signing detail={detail} />
           </>
         )}
       </SpaceBetween>
@@ -898,7 +1126,20 @@ export function Ingestion() {
           pagination={<Pagination currentPageIndex={page} pagesCount={pages} onChange={({ detail }) => setPage(detail.currentPageIndex)} />}
         />
       </SpaceBetween>
-      <DocumentPanel id={open} canAct={isAdmin} onDismiss={() => setOpen(null)} onChanged={() => void reload()} />
+      <DocumentPanel
+        id={open}
+        canAct={isAdmin}
+        onDismiss={() => {
+          setOpen(null);
+          // Whatever happened while the panel was open, the table shows it once it closes.
+          void reload();
+        }}
+        onChanged={() => void reload()}
+        onLearned={(detail) => {
+          // The panel knows something newer about this document than its row shows.
+          if (rowIsStale(data?.documents.find((d) => d.id === detail.id), detail)) void reload();
+        }}
+      />
       <Confirm
         request={confirm}
         busy={reprocessing}

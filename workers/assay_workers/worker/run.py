@@ -4,6 +4,9 @@ The steps, in order (`assay_workers.progress.WORKER_STEPS`):
 
 - **`inspect`** (build step 6, second half, part 1), below.
 - **`text`** (stage 2, step 5 of BUILD_SPEC.md section 8), in `assay_workers.worker.text`.
+- **`split`**, **`signers`**, **`extract`** (stage 3b, steps 6 to 8), each in its own module.
+  They ask the tenant's ingest model (`assay_workers.worker.ask`): from here on tenant text
+  goes to Bedrock.
 
 How the attempt runs:
 
@@ -31,9 +34,18 @@ How the attempt runs:
    - otherwise the PDF is copied to `originals/`, and the document gets its key and page
      count.
 4. `text`: the text layer, Textract for the pages that fail the quality score, the text
-   object and the `pages` rows.
-5. Steps 6 to 8 and 10 follow in the later stages. Until then the document stays
-   `processing`.
+   object and the `pages` rows; or, on a retry, the stored text reused.
+5. `split`: every page assigned to a form, by rules and then by the model.
+6. `signers`: the audit trail's signers and signing events. (The signature check's sandbox
+   job is not built yet: `signers` says so.)
+7. `extract`: each form's fields, grounded against their pages; the fields object; and the
+   content pointer, which this last content step moves.
+8. Step 10 follows in stage 4. Until then a document that passes stays `processing`.
+
+The steps after `text` work from what the task holds in memory (`context.Source`): the
+attempt's page text, the forms, the model. The task can read none of it back, so a step
+that finds it missing (the task was repeated for the same attempt) fails by name
+(`TextNotInHand`); "Process again" then starts an attempt that reuses the stored text.
 
 Each step writes a `running` mark before it starts and its result when it ends
 (`assay_workers.progress`). A repeat of the task finds the result and does nothing again.
@@ -55,6 +67,9 @@ from assay_db import batches
 from assay_tss import keys
 from assay_workers import progress
 from assay_workers.sandbox.runner import SandboxError, SandboxLimit, SandboxNotStarted
+from assay_workers.worker import extract as extract_step
+from assay_workers.worker import signers as signers_step
+from assay_workers.worker import split as split_step
 from assay_workers.worker import text as text_step
 from assay_workers.worker.context import (
     CHECKSUM_MISMATCH,
@@ -66,6 +81,7 @@ from assay_workers.worker.context import (
     ChecksumMismatch,
     Deps,
     Document,
+    ExtractSettings,
     Pages,
     Source,
     TextSettings,
@@ -99,6 +115,7 @@ __all__ = [
     "STEPS",
     "Deps",
     "Document",
+    "ExtractSettings",
     "Pages",
     "Refused",
     "Source",
@@ -286,12 +303,15 @@ def inspect(doc: Document, deps: Deps, source: Source) -> str:
 STEPS: dict[str, Callable[[Document, Deps, Source], str]] = {
     INSPECT: inspect,
     text_step.STEP: text_step.text,
+    split_step.STEP: split_step.split,
+    signers_step.STEP: signers_step.signers,
+    extract_step.STEP: extract_step.extract,
 }
 
 
 def run(job: Job, deps: Deps) -> str:
     """Run the attempt's steps in order. Returns the last outcome; raises on a failure that
-    is not the document's (the database, storage, the TSS, Textract)."""
+    is not the document's (the database, storage, the TSS, Textract, Bedrock)."""
     if keys.is_reserved(job.document_id):
         raise Refused("the reserved isolation-test document ID is never processed")
     with deps.engine.begin() as conn:
@@ -313,24 +333,30 @@ def run(job: Job, deps: Deps) -> str:
         private = shared / "parent"
         private.mkdir(mode=0o700)
         source = Source(doc=doc, deps=deps, shared=shared, private=private)
-        for step in progress.WORKER_STEPS:
-            with deps.engine.begin() as conn:
-                previous = _result(conn, doc, step)
-                if previous is None:
-                    event(conn, doc, step, progress.RUNNING)
-            if previous is not None:
-                log.info(
-                    "step already done", extra=doc.fields | {"step": step, "outcome": previous}
-                )
-                outcome = previous
-            else:
-                try:
-                    outcome = STEPS[step](doc, deps, source)
-                except Exception as exc:
-                    _record_error(deps, doc, step, exc)
-                    raise
-            if outcome != CONTINUE:
-                break
+        try:
+            for step in progress.WORKER_STEPS:
+                with deps.engine.begin() as conn:
+                    previous = _result(conn, doc, step)
+                    if previous is None:
+                        event(conn, doc, step, progress.RUNNING)
+                if previous is not None:
+                    log.info(
+                        "step already done",
+                        extra=doc.fields | {"step": step, "outcome": previous},
+                    )
+                    outcome = previous
+                else:
+                    try:
+                        outcome = STEPS[step](doc, deps, source)
+                    except Exception as exc:
+                        _record_error(deps, doc, step, exc)
+                        raise
+                if outcome != CONTINUE:
+                    break
+        finally:
+            # The page text's file is open while the steps read it; the directory goes next.
+            if source.texts is not None:
+                source.texts.close()
     return outcome
 
 

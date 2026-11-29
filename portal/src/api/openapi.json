@@ -992,6 +992,14 @@
             "title": "Events",
             "type": "array"
           },
+          "fields": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FieldOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
           "file_name": {
             "title": "File Name",
             "type": "string"
@@ -1008,6 +1016,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "low_confidence_below": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Confidence Below"
           },
           "page_count": {
             "anyOf": [
@@ -1035,6 +1054,32 @@
             "format": "date-time",
             "title": "Received At",
             "type": "string"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignatureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SignerOut"
+            },
+            "title": "Signers",
+            "type": "array"
+          },
+          "signing_events": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SigningEventOut"
+            },
+            "title": "Signing Events",
+            "type": "array"
           },
           "size_bytes": {
             "anyOf": [
@@ -1134,6 +1179,16 @@
           "step": {
             "title": "Step",
             "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "text_pages": {
             "anyOf": [
@@ -1387,6 +1442,90 @@
         "title": "DocumentRow",
         "type": "object"
       },
+      "FieldOut": {
+        "description": "One extracted field of the document's current content. Tenant content.",
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "grounded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grounded"
+          },
+          "masked": {
+            "title": "Masked",
+            "type": "boolean"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "part": {
+            "title": "Part",
+            "type": "integer"
+          },
+          "text_layer_match": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Layer Match"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "part",
+          "field",
+          "value",
+          "masked",
+          "page",
+          "confidence",
+          "grounded",
+          "text_layer_match"
+        ],
+        "title": "FieldOut",
+        "type": "object"
+      },
       "FileIn": {
         "additionalProperties": false,
         "properties": {
@@ -1595,6 +1734,16 @@
             "format": "date-time",
             "title": "At",
             "type": "string"
+          },
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "error_code": {
             "anyOf": [
@@ -2096,6 +2245,31 @@
         "title": "SettingsModels",
         "type": "object"
       },
+      "SignatureOut": {
+        "properties": {
+          "signatures": {
+            "title": "Signatures",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "not_checked",
+              "none",
+              "not_modified",
+              "modified",
+              "unchecked"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "signatures"
+        ],
+        "title": "SignatureOut",
+        "type": "object"
+      },
       "SignedOut": {
         "additionalProperties": false,
         "description": "Why the portal signed the user out: the Sign out button (`user`), or no activity in\nany of its tabs for the portal's idle timeout (`idle_timeout`, owner decision 2026-11-24).\nThe reason is the portal's report, like the rest of this row.",
@@ -2124,6 +2298,316 @@
           }
         },
         "title": "SignedOut",
+        "type": "object"
+      },
+      "SignerOut": {
+        "description": "A signer the audit trail names (step 7). Tenant content.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "signed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed At"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "signed_at"
+        ],
+        "title": "SignerOut",
+        "type": "object"
+      },
+      "SigningEventOut": {
+        "properties": {
+          "auth_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Method"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "ip_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Address"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
+          "signer": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signer"
+          }
+        },
+        "required": [
+          "signer",
+          "event",
+          "occurred_at",
+          "ip_address",
+          "auth_method"
+        ],
+        "title": "SigningEventOut",
+        "type": "object"
+      },
+      "StepCounts": {
+        "description": "What one of steps 6 to 8 did. Numbers only.",
+        "properties": {
+          "fields": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "fields_flagged": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields Flagged"
+          },
+          "model_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Calls"
+          },
+          "model_retries": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Retries"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
+          },
+          "review_reasons": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Reasons"
+          },
+          "signers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signers"
+          },
+          "signing_events": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signing Events"
+          }
+        },
+        "title": "StepCounts",
+        "type": "object"
+      },
+      "StepSummary": {
+        "description": "A step's counts, as the master view has them, and what only the tenant sees.",
+        "properties": {
+          "fields": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "fields_flagged": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields Flagged"
+          },
+          "model_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Calls"
+          },
+          "model_retries": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Retries"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
+          },
+          "review": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Review",
+            "type": "array"
+          },
+          "review_reasons": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Reasons"
+          },
+          "signers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signers"
+          },
+          "signing_events": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signing Events"
+          },
+          "text_reused": {
+            "default": false,
+            "title": "Text Reused",
+            "type": "boolean"
+          }
+        },
+        "title": "StepSummary",
         "type": "object"
       },
       "TenantChange": {

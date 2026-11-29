@@ -344,6 +344,47 @@ def test_the_database_is_reported_paused_only_when_its_latest_reading_is_zero(
     assert script.capacity_lines([]) == ["database capacity: no data in the last hour"]
 
 
+def test_a_readings_time_is_shown_as_local_time_and_as_utc_each_labelled(
+    script: ModuleType,
+) -> None:
+    """Owner, 2026-11-29: the rows read 10:35 to 11:30 under a heading that said UTC, when it
+    was 11:36 Eastern. The AWS SDK hands back each reading's time in the machine's own zone,
+    and it was printed as it came. Now each row is converted, and shows local time and UTC."""
+    eastern = dt.timezone(dt.timedelta(hours=-5))
+    # 16:30 UTC, as the SDK returns it on a machine in US Eastern: 11:30 at UTC-05:00.
+    as_returned = dt.datetime(2026, 11, 29, 11, 30, tzinfo=eastern)
+    earlier = as_returned - dt.timedelta(minutes=5)
+    points: list[dict[str, Any]] = [
+        {"Timestamp": as_returned, "Maximum": 0.0},
+        {"Timestamp": earlier, "Maximum": 0.5},
+    ]
+
+    lines = script.capacity_lines(points, eastern)
+    assert lines == [
+        "database capacity (ACU, the most in each five minutes; "
+        "local time, UTC-05:00, with UTC in brackets):",
+        "  11:25 (16:25 UTC)  0.5",
+        "  11:30 (16:30 UTC)  0.0",
+        "database paused now: yes",
+    ]
+    # The same readings handed over in UTC give the same rows: nothing is printed as it came.
+    in_utc = [{**point, "Timestamp": point["Timestamp"].astimezone(dt.UTC)} for point in points]
+    assert script.capacity_lines(in_utc, eastern) == lines
+
+    # Whatever zone this machine is in, the time in brackets is UTC, and no row's time stands
+    # under a bare "UTC" heading any more.
+    here = script.capacity_lines(points)
+    assert here[1].endswith("(16:25 UTC)  0.5") and here[2].endswith("(16:30 UTC)  0.0")
+    assert "local time, UTC" in here[0] and not here[0].endswith("UTC):")
+    # A zone east of UTC, with minutes, is named the same way.
+    india = dt.timezone(dt.timedelta(hours=5, minutes=30))
+    assert script.capacity_lines(points, india)[:2] == [
+        "database capacity (ACU, the most in each five minutes; "
+        "local time, UTC+05:30, with UTC in brackets):",
+        "  21:55 (16:25 UTC)  0.5",
+    ]
+
+
 # --- The program: exactly three things change ----------------------------------------------
 
 

@@ -105,7 +105,10 @@ WORKER_CPU = "1024"
 WORKER_MEMORY = "4096"
 WORK_VOLUME = "work"
 WORK_DIR = "/work"  # workers/worker.Dockerfile
-WORKER_TIMEOUT_SECONDS = 1800
+# How long one worker task may run, and how long its attempt grant lasts (owner's decision
+# 3, 2026-11-28: 60 minutes and 70). Both come from stack config (`workerTimeoutMinutes`,
+# `workerGrantMinutes`); these are what the component uses when it is given neither.
+WORKER_TIMEOUT_SECONDS = 3600
 # A grant lasts as long as its task may, plus the time a task takes to start.
 WORKER_GRANT_SECONDS = WORKER_TIMEOUT_SECONDS + 600
 # What the task's main process keeps: to switch a child to the sandbox user and group, and
@@ -166,6 +169,11 @@ WORKER_VARIABLES = (
     "TEXT_QUALITY_THRESHOLD",
     "TEXT_MAX_PAGES",
     "TEXTRACT_PRICE_PER_PAGE",
+    # Steps 6 to 8 (stage 3b), all from stack config: the two confidence thresholds and the
+    # cost cap per attempt, in US dollars.
+    "FIELD_CONFIDENCE_THRESHOLD",
+    "SPLIT_CONFIDENCE_THRESHOLD",
+    "ATTEMPT_COST_CAP",
 )
 # The spend guard reads Textract's own count of successful calls. Each call is one page.
 TEXTRACT_NAMESPACE = "AWS/Textract"
@@ -733,7 +741,13 @@ ECS_RETRY: dict[str, object] = {
 
 
 def state_machine_definition(
-    *, steps_function: str, cluster: str, task_definition: str, subnet: str, security_group: str
+    *,
+    steps_function: str,
+    cluster: str,
+    task_definition: str,
+    subnet: str,
+    security_group: str,
+    worker_timeout_seconds: int = WORKER_TIMEOUT_SECONDS,
 ) -> str:
     """Input: `{"tenant_id", "document_id", "attempt"}`, from the starter. Every Lambda step
     gets the attempt and does nothing unless it is still the document's current one.
@@ -830,7 +844,7 @@ def state_machine_definition(
         },
         # Discarded: the task's description repeats the overrides, the token among them.
         "ResultPath": None,
-        "TimeoutSeconds": WORKER_TIMEOUT_SECONDS,
+        "TimeoutSeconds": worker_timeout_seconds,
         "Retry": [ECS_RETRY],
         "Catch": [
             {"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "ReleaseAfterFailure"}
@@ -1094,6 +1108,16 @@ class Pipeline(pulumi.ComponentResource):
         # dollars: the spend guard.
         catalog: Sequence[CatalogModel],
         bedrock_daily_spend_alarm: str,
+        # Steps 6 to 8 (stage 3b), from stack config: `fieldConfidenceThreshold`,
+        # `splitConfidenceThreshold` and `attemptCostCap` (US dollars). The worker task gets
+        # all three in its environment and does not start without them.
+        field_confidence_threshold: str,
+        split_confidence_threshold: str,
+        attempt_cost_cap: str,
+        # How long one worker task may run and how long its grant lasts, in seconds (stack
+        # config `workerTimeoutMinutes` and `workerGrantMinutes`).
+        worker_timeout_seconds: int = WORKER_TIMEOUT_SECONDS,
+        worker_grant_seconds: int = WORKER_GRANT_SECONDS,
         # The cap on one tenant's concurrent worker tasks (stack config workerMaxPerTenant).
         worker_max_per_tenant: int = 5,
         # The scan function's reserved concurrency (stack config scanReservedConcurrency):
@@ -1211,7 +1235,7 @@ class Pipeline(pulumi.ComponentResource):
             if function == "steps":
                 # The claim step: the tenant's worker slots, and how long a grant lasts.
                 variables["WORKER_MAX_PER_TENANT"] = str(worker_max_per_tenant)
-                variables["WORKER_GRANT_SECONDS"] = str(WORKER_GRANT_SECONDS)
+                variables["WORKER_GRANT_SECONDS"] = str(worker_grant_seconds)
             self.log_groups[function] = log_group
             self.functions[function] = aws.lambda_.Function(
                 f"{fn_name}-fn",
@@ -1389,6 +1413,9 @@ class Pipeline(pulumi.ComponentResource):
                 "TEXT_QUALITY_THRESHOLD": text_quality_threshold,
                 "TEXT_MAX_PAGES": str(text_max_pages),
                 "TEXTRACT_PRICE_PER_PAGE": textract_price_per_page,
+                "FIELD_CONFIDENCE_THRESHOLD": field_confidence_threshold,
+                "SPLIT_CONFIDENCE_THRESHOLD": split_confidence_threshold,
+                "ATTEMPT_COST_CAP": attempt_cost_cap,
             }
         )
         self.worker_task_definition = aws.ecs.TaskDefinition(
@@ -1477,7 +1504,11 @@ class Pipeline(pulumi.ComponentResource):
                 task_definition=self.worker_task_definition.arn,
                 subnet=network.workload_subnet.id,
                 security_group=network.workload_security_group.id,
-            ).apply(lambda a: state_machine_definition(**a)),
+            ).apply(
+                lambda a: state_machine_definition(
+                    worker_timeout_seconds=worker_timeout_seconds, **a
+                )
+            ),
             # Errors only, and never the execution's data.
             logging_configuration=aws.sfn.StateMachineLoggingConfigurationArgs(
                 level="ERROR",

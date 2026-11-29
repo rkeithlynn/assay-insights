@@ -6,8 +6,9 @@ role, through the VPC's `bedrock-runtime` endpoint; never from a sandbox child, 
 tenant credentials. Which model, and its prices, come from the database for the task's own
 grant (`pipeline.worker_model()`): no model ID is written here.
 
-**In stage 3a the only caller is the isolation probe, with a fixed prompt. No tenant content
-goes to a model.** The three steps arrive with stage 3b and call the same way.
+**Two callers.** The steps of stage 3b (`split`, `signers`, `extract`), through
+`assay_workers.worker.ask`: that is where tenant text goes to a model, framed as data. And
+the isolation probe, with a fixed prompt and nothing of any tenant's, as in stage 3a.
 
 - **The request** (owner's decision 2, 2026-11-28): the instructions in the system prompt,
   one tool, marked `strict`, and tool choice `auto`. Never a forced choice: newer models

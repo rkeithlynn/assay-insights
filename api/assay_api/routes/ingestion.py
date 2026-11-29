@@ -92,6 +92,9 @@ class IngestionEvent(BaseModel):
     text_pages: ingestion_read.TextPages | None = None
     # The tenant's page limit a rejected document was held to: a number only.
     page_limit: int | None = None
+    # What steps 6 to 8 did: counts only (owner's decision 10). No form type, no field name,
+    # no value and no reason's code.
+    counts: ingestion_read.StepCounts | None = None
 
 
 class IngestionDetail(BaseModel):
@@ -213,7 +216,8 @@ def ingestion_detail(document_id: uuid.UUID, caller: PlatformMember) -> Ingestio
         caller.conn.execute(
             text(
                 "SELECT step, status, at, error_code, error_type, pages, pages_native, "
-                "pages_ocr, pages_unread, page_limit "
+                "pages_ocr, pages_unread, page_limit, parts, signers, signing_events, "
+                "fields, fields_flagged, model_calls, model_retries, review_reasons "
                 "FROM platform.ingestion_events_v WHERE document_id = :id ORDER BY at"
             ),
             {"id": document_id},
@@ -230,6 +234,7 @@ def ingestion_detail(document_id: uuid.UUID, caller: PlatformMember) -> Ingestio
                 error_type=e.error_type,
                 text_pages=ingestion_read.text_pages(e),
                 page_limit=ingestion_read.page_limit(e),
+                counts=ingestion_read.step_counts(e),
             )
             for e in events
         ],

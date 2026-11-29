@@ -133,24 +133,44 @@ def document_event(
     step: str,
     status: str,
     detail: dict[str, Any] | None = None,
+    text_version_id: str | None = None,
 ) -> None:
     """One `document_events` row, stamped with the document's current attempt. `detail`
-    holds IDs, codes and counts, never content."""
+    holds IDs, codes and counts, never content.
+
+    `text_version_id` is for a text step's result only (migration 0015; the table's own check
+    refuses it on any other event): the S3 version of the text object the attempt wrote or
+    reused. The column is named in the statement only when it is given, so that no other
+    event depends on that migration."""
+    values = {
+        "tenant_id": tenant_id,
+        "document_id": document_id,
+        "step": step,
+        "status": status,
+        "detail": None if detail is None else json.dumps(detail, default=str),
+    }
+    if text_version_id is None:
+        conn.execute(
+            text(
+                "INSERT INTO assay.document_events "
+                "(tenant_id, document_id, step, status, at, detail, attempt) "
+                "VALUES (:tenant_id, :document_id, :step, :status, clock_timestamp(), "
+                "CAST(:detail AS jsonb), "
+                "(SELECT d.attempt FROM assay.documents d WHERE d.id = :document_id))"
+            ),
+            values,
+        )
+        return
     conn.execute(
         text(
             "INSERT INTO assay.document_events "
-            "(tenant_id, document_id, step, status, at, detail, attempt) "
+            "(tenant_id, document_id, step, status, at, detail, attempt, text_version_id) "
             "VALUES (:tenant_id, :document_id, :step, :status, clock_timestamp(), "
             "CAST(:detail AS jsonb), "
-            "(SELECT d.attempt FROM assay.documents d WHERE d.id = :document_id))"
+            "(SELECT d.attempt FROM assay.documents d WHERE d.id = :document_id), "
+            ":text_version_id)"
         ),
-        {
-            "tenant_id": tenant_id,
-            "document_id": document_id,
-            "step": step,
-            "status": status,
-            "detail": None if detail is None else json.dumps(detail, default=str),
-        },
+        values | {"text_version_id": text_version_id},
     )
 
 

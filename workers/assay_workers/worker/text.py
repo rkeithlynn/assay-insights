@@ -16,8 +16,29 @@ For one document's attempt, in the worker task's main process:
    into the step's event and into `documents.text_version_id`: readers use that version, so
    a late write by a superseded attempt is never read, and an older attempt's version can be
    found without listing (owner decision, 2026-11-27: every version is kept).
-4. **The rows.** One `pages` row a page, for this attempt, and the content pointer
-   (`documents.content_attempt`), in the transaction that writes the step's result.
+4. **The rows.** One `pages` row a page, for this attempt, in the transaction that writes the
+   step's result. **The content pointer is not moved here** (owner's decision 6, 2026-11-28:
+   one pointer, moved by the last content step): the version this attempt read is in its
+   `text` event and in the task's hands, and `extract` moves the pointer to the attempt's
+   text and fields together.
+5. **The steps after this one** read the text from the task's own copy (`pagetext`), built
+   from the very object that was uploaded.
+
+**A retry reuses the stored text** (owner, question E, 2026-11-29). "Process again" starts a
+new attempt from the same upload. If an earlier attempt's text step passed
+(`pipeline.worker_text_version()` answers with that attempt's S3 version of the text object,
+and nothing else; it reads the version from the text event's own column,
+`text_version_id`), the stored object is read at exactly that version, and it is reused only
+if it says it is this document's, written from a PDF with this PDF's SHA-256, at today's
+quality threshold and in today's schema, with a page for every page. Then this attempt's
+`pages` rows are rebuilt from it, its event names the same version, and nothing is read
+again: no sandbox child, no Textract call, no new version of the object. Anything else, and
+the text is read afresh. An object written before stage 3b does not say which PDF it came
+from, so it is not reused.
+
+**The cost cap** (`budget`): each Textract page is reserved at its price before it is sent.
+If the attempt's total would pass the cap, the page is not sent and the document fails
+(`attempt_cost_cap`), with every page that was billed recorded.
 
 A page is `native` (its text is the text layer's) or `ocr` (its text is what Textract read on
 the page's picture, the typed parts included). When a page goes to Textract although its text
@@ -38,6 +59,7 @@ What stops a document here, and its code:
 | More pages than `textMaxPages` | `failed` | `too_many_pages` |
 | A sandbox child did not end well | `failed` | `page_unreadable`, error type `sandbox.<ending>` |
 | The text object would exceed 128 MB | `failed` | `text_too_large` |
+| The next Textract page would pass the attempt's cost cap | `failed` | `attempt_cost_cap` |
 | Textract busy for five minutes, or refusing the task | the step fails | `text_failed` |
 
 A failed step's event keeps the error's own name (`ThrottlingException`, for one), never its
@@ -55,10 +77,11 @@ from collections.abc import Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, TypeGuard
 
 from sqlalchemy import text as sql
 
+from assay_db import batches
 from assay_workers.sandbox import runner
 from assay_workers.sandbox.runner import (
     PageImage,
@@ -68,6 +91,7 @@ from assay_workers.sandbox.runner import (
     SandboxNotStarted,
 )
 from assay_workers.worker import quality
+from assay_workers.worker.budget import ATTEMPT_COST_CAP, Budget, CostCapReached
 from assay_workers.worker.context import (
     CONTINUE,
     FAILED,
@@ -82,6 +106,7 @@ from assay_workers.worker.context import (
     finish,
 )
 from assay_workers.worker.ocr import OPERATION, SERVICE, OcrPage, PageRefused
+from assay_workers.worker.pagetext import PageTexts
 
 log = logging.getLogger("assay.worker")
 
@@ -89,6 +114,8 @@ STEP = "text"
 TOO_MANY_PAGES = "too_many_pages"
 PAGE_UNREADABLE = "page_unreadable"
 TEXT_TOO_LARGE = "text_too_large"
+# The log line that stands in for a usage row that could not be written (as in `ask.py`).
+NOT_RECORDED = "a billed call was not recorded"
 STOPPED_AT_A_LIMIT = "reading a page was stopped at a sandbox limit"
 ENDED_UNEXPECTEDLY = "reading a page ended unexpectedly"
 
@@ -181,35 +208,72 @@ def _chunks(pages: Sequence[int], size: int) -> Iterator[Sequence[int]]:
 
 
 def _usage(deps: Deps, doc: Document, page: int, result: OcrPage) -> None:
-    """One Textract call, recorded as soon as it succeeded (owner decision C)."""
+    """One Textract call, recorded as soon as it succeeded (owner decision C).
+
+    If the row cannot be written (the database refuses it because the grant ended while the
+    call was in flight, or cannot be reached), what it would have held is logged at ERROR in
+    its place, and the step fails: a billed page is recorded one way or the other."""
     price = deps.text.price_per_page
-    with deps.engine.begin() as conn:
-        conn.execute(
-            USAGE,
-            {
-                "tenant": doc.tenant_id,
-                "job": JOB,
+    try:
+        with deps.engine.begin() as conn:
+            conn.execute(
+                USAGE,
+                {
+                    "tenant": doc.tenant_id,
+                    "job": JOB,
+                    "service": SERVICE,
+                    "operation": OPERATION,
+                    "version": result.model_version,
+                    "document": doc.document_id,
+                    "attempt": doc.attempt,
+                    "page": page,
+                    "unit": UNIT,
+                    "price": price,
+                    "request": result.request_id,
+                },
+            )
+    except Exception:
+        # Numbers, names and Textract's request ID: no content.
+        log.error(
+            NOT_RECORDED,
+            extra=doc.fields
+            | {
                 "service": SERVICE,
                 "operation": OPERATION,
-                "version": result.model_version,
-                "document": doc.document_id,
+                "model_version": result.model_version,
+                "step": STEP,
                 "attempt": doc.attempt,
-                "page": page,
-                "unit": UNIT,
-                "price": price,
-                "request": result.request_id,
+                "page_no": page,
+                "units": 1,
+                "cost": str(price),
+                "request_id": result.request_id,
             },
         )
+        raise
 
 
-def _read_one(deps: Deps, path: Path, stop: threading.Event) -> OcrPage | PageRefused | None:
+def _read_one(
+    deps: Deps, path: Path, stop: threading.Event, budget: Budget
+) -> OcrPage | PageRefused | None:
     """In a worker thread: one picture to Textract. The bytes are read and passed on; they
     are never decoded here. None: the picture was not sent, because an earlier call had
-    already failed the step (`stop`)."""
+    already failed the step (`stop`).
+
+    The page's price is reserved before it is sent (`CostCapReached` if the attempt's cap
+    has no room for it: the page is then not sent), and counted once Textract has read it. A
+    page Textract refused, or never answered for, was not billed."""
+    price = deps.text.price_per_page
     try:
         if stop.is_set():
             return None
-        return deps.ocr.read(path.read_bytes())
+        held = budget.reserve(price)
+        try:
+            page = deps.ocr.read(path.read_bytes())
+        except BaseException:
+            budget.release(held)
+            raise
+        budget.settle(held, price)
+        return page
     except PageRefused as refused:
         return refused
     except BaseException:
@@ -228,6 +292,7 @@ def _send_to_textract(
     facts: dict[int, PageFacts],
     spool: Spool,
     private: Path,
+    budget: Budget,
 ) -> None:
     """Draw `pages` in sandbox children, 8 a child, and have Textract read each picture."""
     for chunk in _chunks(pages, runner.RENDER_PAGES_PER_CHILD):
@@ -242,7 +307,7 @@ def _send_to_textract(
         stop = threading.Event()
         with ThreadPoolExecutor(max_workers=OCR_CONCURRENCY) as pool:
             calls: list[tuple[int, Future[OcrPage | PageRefused | None]]] = [
-                (page, pool.submit(_read_one, deps, pictures[page], stop)) for page in chunk
+                (page, pool.submit(_read_one, deps, pictures[page], stop, budget)) for page in chunk
             ]
             failure: Exception | None = None
             try:
@@ -263,7 +328,15 @@ def _send_to_textract(
                     if isinstance(result, PageRefused):
                         fact.problem = result.code
                         continue
-                    _usage(deps, doc, page, result)
+                    try:
+                        _usage(deps, doc, page, result)
+                    except Exception as exc:
+                        # Its bill is in the log. No further page is sent, and every page
+                        # already under way is still waited for and recorded or logged.
+                        stop.set()
+                        if failure is None:
+                            failure = exc
+                        continue
                     fact.ocr_at = spool.add({"text": result.text, "words": result.words})
                     fact.ocr_chars = quality.legibility(result.text)[0]
                     fact.confidence = result.confidence
@@ -314,14 +387,20 @@ def write_text_object(
     facts: Sequence[PageFacts],
     reader: BinaryIO,
     limit: int = MAX_TEXT_OBJECT_BYTES,
+    pdf_sha256: str | None = None,
 ) -> bool:
-    """The text object, written page by page. False if it would exceed `limit`."""
-    head = {
+    """The text object, written page by page. False if it would exceed `limit`.
+
+    `pdf_sha256` is the SHA-256 of the PDF the text was read from: a later attempt reuses
+    the object only if it names that attempt's PDF (stage 3b)."""
+    head: dict[str, Any] = {
         "schema": SCHEMA_VERSION,
         "document_id": str(document_id),
         "attempt": attempt,
         "threshold": threshold,
     }
+    if pdf_sha256 is not None:
+        head["pdf_sha256"] = pdf_sha256
     written = 0
     with target.open("wb") as out:
         opening = json.dumps(head, separators=(",", ":")).encode("utf-8")[:-1] + b',"pages":['
@@ -357,6 +436,13 @@ def text(doc: Document, deps: Deps, source: Source) -> str:
         path = source.fetch()
     except ChecksumMismatch:
         return checksum_mismatch(deps, doc, STEP)
+    # The registered hash, which the download above was just checked against.
+    pdf = doc.file(batches.PDF)
+    pdf_sha256 = None if pdf is None else pdf.sha256
+
+    reused = _reuse(doc, deps, source, total, pdf_sha256)
+    if reused is not None:
+        return reused
 
     spool = Spool(source.private / "pages.jsonl")
     facts: dict[int, PageFacts] = {}
@@ -390,7 +476,19 @@ def text(doc: Document, deps: Deps, source: Source) -> str:
                 last = min(first + runner.TEXT_PAGES_PER_CHILD - 1, total)
                 deps.pages.read_text(path, first, last, scored)
             failing = [page for page in sorted(facts) if facts[page].to_textract]
-            _send_to_textract(deps, doc, path, failing, facts, spool, source.private)
+            _send_to_textract(deps, doc, path, failing, facts, spool, source.private, source.budget)
+        except CostCapReached:
+            # A handled outcome: the document stops here, and every page that was billed
+            # has its usage row.
+            return finish(
+                deps,
+                doc,
+                step=STEP,
+                status="failed",
+                outcome=FAILED,
+                code=ATTEMPT_COST_CAP,
+                level=logging.WARNING,
+            )
         except SandboxNotStarted:
             # The task could not start the child as the sandbox user. Not the file's fault.
             raise
@@ -422,6 +520,7 @@ def text(doc: Document, deps: Deps, source: Source) -> str:
                 threshold=settings.threshold,
                 facts=ordered,
                 reader=reader,
+                pdf_sha256=pdf_sha256,
             )
         if not fits:
             return finish(
@@ -433,13 +532,131 @@ def text(doc: Document, deps: Deps, source: Source) -> str:
                 code=TEXT_TOO_LARGE,
                 level=logging.WARNING,
             )
-        return _store(doc, deps, target, ordered)
+        return _store(doc, deps, source, target, ordered)
     finally:
         spool.close()
 
 
-def _store(doc: Document, deps: Deps, target: Path, facts: Sequence[PageFacts]) -> str:
-    """Upload the text object, then write the rows, the pointer and the step's result."""
+def _number(value: object) -> TypeGuard[int | float]:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _stored_rows(
+    stored: Any, doc: Document, *, threshold: float, pdf_sha256: str | None, total: int
+) -> list[dict[str, Any]]:
+    """The `pages` rows a stored text object gives this attempt. Raises ValueError unless the
+    object says it is this document's text, read from this PDF, at this threshold, in this
+    schema, with a page for each of the document's pages."""
+    if not isinstance(stored, dict) or not isinstance(stored.get("pages"), list):
+        raise ValueError("not a text object")
+    same = (
+        stored.get("schema") == SCHEMA_VERSION
+        and stored.get("document_id") == str(doc.document_id)
+        and _number(stored.get("threshold"))
+        and float(stored["threshold"]) == threshold
+        and isinstance(pdf_sha256, str)
+        and stored.get("pdf_sha256") == pdf_sha256
+        and len(stored["pages"]) == total
+    )
+    if not same:
+        raise ValueError("not this document's text as it would be read today")
+    rows: list[dict[str, Any]] = []
+    for number, page in enumerate(stored["pages"], start=1):
+        if not isinstance(page, dict) or page.get("page") != number:
+            raise ValueError("the pages are not in order")
+        source, quality_score = page.get("source"), page.get("quality_score")
+        confidence, chars = page.get("ocr_confidence"), page.get("char_count")
+        if source not in (NATIVE, OCR):
+            raise ValueError("not a page's source")
+        if not (_number(quality_score) and 0.0 <= float(quality_score) <= 1.0):
+            raise ValueError("not a quality score")
+        if confidence is not None and not _number(confidence):
+            raise ValueError("not a confidence")
+        if not (isinstance(chars, int) and not isinstance(chars, bool) and chars >= 0):
+            raise ValueError("not a count of characters")
+        problem = page.get("problem")
+        if problem is not None and not isinstance(problem, str):
+            raise ValueError("not a problem's name")
+        rows.append(
+            {
+                "tenant": doc.tenant_id,
+                "document": doc.document_id,
+                "attempt": doc.attempt,
+                "page": number,
+                "source": source,
+                "quality": float(quality_score),
+                "confidence": None if confidence is None else float(confidence),
+                "chars": chars,
+                "unread": problem is not None,
+            }
+        )
+    return rows
+
+
+def _reuse(
+    doc: Document, deps: Deps, source: Source, total: int, pdf_sha256: str | None
+) -> str | None:
+    """Reuse an earlier attempt's stored text, if there is one and it is this PDF's as it
+    would be read today. None: the text is to be read afresh."""
+    with deps.engine.begin() as conn:
+        version = conn.execute(
+            sql("SELECT version_id FROM pipeline.worker_text_version()")
+        ).scalar_one_or_none()
+    if not isinstance(version, str) or not version:
+        return None
+    storage = deps.storage()
+    earlier = source.private / "text-earlier.json"
+    try:
+        storage.objects.download(storage.context.text_key(doc.document_id), version, earlier)
+        stored = json.loads(earlier.read_bytes())
+        rows = _stored_rows(
+            stored, doc, threshold=deps.text.threshold, pdf_sha256=pdf_sha256, total=total
+        )
+        texts = PageTexts.from_pages(stored["pages"], source.private / "page-texts.jsonl")
+    except ValueError:
+        # Not JSON, or not this PDF's text as it would be read today.
+        log.info("an earlier attempt's text is not reused", extra=doc.fields)
+        return None
+    finally:
+        earlier.unlink(missing_ok=True)
+
+    counts = {
+        "pages": len(rows),
+        "pages_native": sum(1 for r in rows if r["source"] == NATIVE),
+        "pages_ocr": sum(1 for r in rows if r["source"] == OCR and not r["unread"]),
+        "pages_unread": sum(1 for r in rows if r["unread"]),
+    }
+    with deps.engine.begin() as conn:
+        current = conn.execute(
+            sql(
+                "SELECT 1 FROM assay.documents WHERE id = :id AND status = 'processing' "
+                "AND attempt = :attempt FOR UPDATE"
+            ),
+            {"id": doc.document_id, "attempt": doc.attempt},
+        ).first()
+        if current is None:
+            texts.close()
+            log.warning("superseded while reusing text; nothing written", extra=doc.fields)
+            return NOT_ELIGIBLE
+        conn.execute(PAGE_ROW, [{k: v for k, v in r.items() if k != "unread"} for r in rows])
+        event(
+            conn,
+            doc,
+            STEP,
+            CONTINUE,
+            counts | {"threshold": deps.text.threshold, "version_id": version, "reused": True},
+            # The same version as the earlier attempt's, now this attempt's too.
+            text_version_id=version,
+        )
+    source.texts, source.text_version = texts, version
+    log.info("text reused", extra={**doc.fields, **counts})
+    return CONTINUE
+
+
+def _store(
+    doc: Document, deps: Deps, source: Source, target: Path, facts: Sequence[PageFacts]
+) -> str:
+    """Upload the text object, then write the rows and the step's result."""
     with deps.engine.begin() as conn:
         current = conn.execute(
             sql(
@@ -479,24 +696,32 @@ def _store(doc: Document, deps: Deps, target: Path, facts: Sequence[PageFacts]) 
         }
         for f in facts
     ]
+    # What the later steps of this task read: the object that was just uploaded.
+    texts = PageTexts.from_text_object(target, source.private / "page-texts.jsonl")
     with deps.engine.begin() as conn:
-        conn.execute(PAGE_ROW, rows)
-        moved = conn.execute(
+        # The content pointer stays where it is (decision 6): `extract` moves it. The row is
+        # locked so that "Process again" cannot start a newer attempt under this write.
+        mine = conn.execute(
             sql(
-                "UPDATE assay.documents SET content_attempt = :attempt, "
-                "text_version_id = :version WHERE id = :id AND status = 'processing' "
-                "AND attempt = :attempt RETURNING id"
+                "SELECT 1 FROM assay.documents WHERE id = :id AND status = 'processing' "
+                "AND attempt = :attempt FOR UPDATE"
             ),
-            {"id": doc.document_id, "attempt": doc.attempt, "version": version},
+            {"id": doc.document_id, "attempt": doc.attempt},
         ).first()
-        if moved is None:
+        if mine is None:
+            texts.close()
             raise RuntimeError("the document is no longer this attempt's to write")
+        conn.execute(PAGE_ROW, rows)
         event(
             conn,
             doc,
             STEP,
             CONTINUE,
             counts | {"threshold": deps.text.threshold, "version_id": version},
+            # In a column of its own: a later attempt's lookup reads it there, never in
+            # `detail` (migration 0015).
+            text_version_id=version,
         )
+    source.texts, source.text_version = texts, version
     log.info("text read", extra={**doc.fields, **counts})
     return CONTINUE

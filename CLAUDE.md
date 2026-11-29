@@ -52,13 +52,611 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. Stage 3b is next and may start now: everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03 (owner, 2026-11-29); stage 4 not started. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b built 2026-11-29, not deployed**: the three steps, the panel, the cost cap, text reuse and the test files (migration `0015`); everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03 (owner, 2026-11-29). The owner decided on its assertions and grants the same day; it is committed and pushed and waits for the owner's deploy. Stage 4 not started. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: stage 3a is deployed and verified in dev; stage 3b starts now, with `pyHanko` on or after 2026-12-03 (state on 2026-11-29)
+## Start here: stage 3b is built, committed and pushed; it waits for the owner's deploy (state on 2026-11-29, night)
 
 A new session starts from this section and BUILD_SPEC.md section 8. Everything below it is
 the record: read the part a task touches.
+
+**Where the build stands.**
+
+- **Stage 3b is built and pushed** (2026-11-29; the commit "Stage 3b: split, signers and extract ..." on
+  `build-step-6`): the
+  `split`, `signers` and `extract` steps, the tenant's document panel, the cost cap per
+  attempt, text reuse on a retry, the test files, migration `0015`, and the three small open
+  items (the price display, the `status` times, the history row behind an open panel).
+  **Nothing of it is deployed.** The sections that follow have all of it.
+- **The owner decided on it the same day** ("Stage 3b: the owner's decisions of 2026-11-29"):
+  the 14 changes to existing assertions, the grants (grant 1 refused as written and built
+  another way), a positive control in the probe, the fields version in the pointer's guard.
+- **Next: the owner deploys with wake** ("Stage 3b: the order from here"). Rule 6's check
+  comes first: this deploy is the first time tenant content goes to Bedrock.
+- **The stack is still asleep**, at stack update 44 and migration `0014`, as it was left on
+  2026-11-29. The `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"` in the working
+  tree: **do not commit that line.** (3b's five new settings in that file are committed; the
+  `sleep` line was left out of the commit.)
+- **The signature check's sandbox job is the one part of 3b not built**: `pyHanko`, on or
+  after 2026-12-03, at 0.38.2 or later, if no advisory is open against it then. Until then no
+  check is made and nothing says one was ("The signature check is left out, cleanly").
+- **Tested (2026-11-29).** The whole Python suite, with the test PostgreSQL and the image
+  tests required: **2,375 passed, none failed, none skipped** (2,139 before 3b). Ruff, the
+  format check, mypy, Bandit and the line-ending check pass. The portal, in its pinned Node
+  container: the type check and lint pass, 170 of 170 unit tests pass, and the rendered
+  check passes 76 of 76 (62 before; the 14 new ones are the panel's).
+- **CI:** pending when this was written; the note after this list has the result
+- **Tried against a real model once** (`scripts/check_extraction_tools.py`, the owner's
+  credentials, synthetic text, Claude Haiku 4.5, about two cents): all six tools were
+  accepted with `strict`, each answered with one valid call, and 27 of 27 fields were
+  grounded. **The owner is told of every billed call made with their credentials**
+  (2026-11-29): none has been made since.
+- **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
+
+**Still owed to the owner from 2026-11-29, at the next wake:** the Limits panel in the admin
+portal, and whether every step of attempt 4 of Infinity Loans' `04-with-companion.pdf`
+passed.
+
+### Stage 3b: what was built (2026-11-29; not deployed)
+
+Steps 6, 7 and 8 of BUILD_SPEC.md section 8, in the worker task, after `text`. **This is
+where tenant text first goes to Bedrock.** The plan is under "For stage 3" below; this is
+what the code does.
+
+**The task's steps** (`progress.WORKER_STEPS`): `inspect`, `text`, `split`, `signers`,
+`extract`. A document that passes still reads `processing` (final statuses are stage 4's).
+
+| Module (`workers/assay_workers/worker/`) | What it is |
+| --- | --- |
+| `ask.py` | How a step asks the model: the text framed as data, the cost reservation, the usage row, one retry, two calls in flight |
+| `split.py` | Step 6: rules, then the model for the pages no rule placed, then parts |
+| `signers.py` | Step 7: the audit trail's signers and signing events, each value typed before it is sent. The signature check's place, empty for now |
+| `extract.py` | Step 8: each form's fields, grounding, the text-layer flag, masking, the fields object, the content pointer |
+| `grounding.py` | The grounding rules (question D) and the text-layer flag |
+| `budget.py` | The cost cap per attempt |
+| `pagetext.py` | The attempt's page text in the task's hands between its steps |
+| `values.py` | Cleaning and masking a value on its way to the database |
+| `schemas/assay_schemas/extraction.py` | The six tools' classes: page assignments, the audit trail, `LoanApplication`, `Paystub`, `IdDocument`, `GeneralForm` |
+
+**What is sent to the model, and how.**
+
+- Only a page's source text (`text`). Never `text_layer`, word positions, companion values, a
+  file name, a tenant's name or ID, a key or a path (tested: the requests of a mixed file are
+  searched for each).
+- The instructions are fixed text in the system prompt (`ask.DATA_RULES` and each step's
+  own). The document's text is the user's message and nothing else: between a line
+  `BEGIN DOCUMENT TEXT <value>` and a line `END DOCUMENT TEXT <value>`, each page opened by
+  `PAGE <number> <value>`. The value is 32 random hexadecimal characters made for that one
+  call, and never one the text contains. A document that forges the markers has them inside
+  the block, as words on a page (tested).
+- One request shape (`model.request`, as in 3a): one tool marked `strict`, tool choice
+  `auto`, a cap on output tokens (8,192 for `split`, 4,096 for the other two), nothing else.
+- **The tools' schemas are plain on purpose**: objects, arrays, strings, numbers and enums;
+  every property required; no unions and no optional values. A form's answer is a **list of
+  fields**, each with `name` (an enum of the form's own names), `value`, `page`, `confidence`
+  and `quote`; a general form's fields also have `label`. Lengths, ranges and list sizes are
+  checked by the class, not the schema (`strict_schema` drops them, and refuses a class with
+  a union or an optional value).
+- Exactly one call of the tool, accepted by the step's own check, is an answer. Anything else
+  is asked once more, then the question has no answer and a reason for review is recorded.
+- Every call that returned has its `ai_usage` row, written before the reply is looked at:
+  `service` `bedrock`, `operation` `Converse`, the catalog `model_id`, the profile as
+  `model_version`, `step`, `attempt`, the window's first page, the tokens, the cost at the
+  catalog's prices rounded up, the request ID. A retry is its own row.
+
+**Split (step 6).**
+
+- Rules first, on a page's heading (its first 600 characters, case-folded): a form's title
+  or an audit trail's markers (`split.TITLES`). A page with no title that says "Page 2 of 3",
+  or with no text, goes on from the page before it. A titled page starts a new part, unless
+  it is the next numbered page of the same form.
+- The pages no rule placed go to the model: the first 1,500 characters of each, 40 pages a
+  call. Its answer must name exactly the pages it was shown, each once, each with one of the
+  five form types. Pages with no usable answer after the retry are a general form with
+  confidence 0.
+- The tenant's model is asked for at the start of the step, whether or not a call is needed:
+  a tenant with no usable ingest model fails here by name (`split_failed`, `NoIngestModel`).
+
+**Signers (step 7).**
+
+- One call for each audit-trail part. A document with none makes no call.
+- **Every value is typed in code before it is sent** (question B): a time must carry its
+  zone (never a guess), an address must be an IP address, an email must look like one; text
+  loses its control characters and is cut to its limit. A value that is not what its column
+  holds is left out (the column stays empty) and counted in the event (`values_dropped`).
+  The owed test is `test_a_value_of_the_wrong_type_never_reaches_the_database`.
+- The envelope ID is stored as a field of the audit-trail part (`envelope_id`), grounded if
+  it is on the part's pages.
+
+**The signature check is left out, cleanly** (owner, 2026-11-29).
+
+- `Deps.signature` is the check: a function from the PDF's path to a result, to be the
+  sandbox job. **It is `None`**: `__main__` hands the task no checker, and no `pyHanko` is
+  imported anywhere (tested).
+- With no checker the step writes **no `signature_check` row**, its event says
+  `signature_check: not_available`, and it records neither signature reason for review.
+- The API answers `signature.state: not_checked` for a document that has stage 3b content
+  and no row. The panel's line is **"Digital signatures are not checked yet."** A portal test
+  fails if any signature line says "valid", "trusted" or "verified", or if the `not_checked`
+  line claims a result.
+- **When `pyHanko` arrives** (on or after 2026-12-03, 0.38.2 or later, if no advisory is open
+  against it): add the sandbox job, hand it in as `Deps.signature` in `__main__`, and the
+  rest is there and tested with a stand-in: one row an attempt, `not_modified`, `modified`
+  (flagged `signature_modified`), `unchecked` for a check that could not finish or answered
+  something else (flagged `signature_unchecked`, never a failure), and a checker that could
+  not be started fails the step, not the document. The signed test files are 12 and 13.
+- A document processed before the check exists keeps its line until it is processed again.
+
+**Extract (step 8).**
+
+- One call a form, with the form's schema. A part over 120,000 characters is read in
+  windows of whole pages with one page of overlap; a page over 20,000 characters is cut and
+  flagged. Windows are merged in code: the higher confidence wins, and a disagreement is
+  counted and flagged as `low_confidence`.
+- **Grounding**: the quote must be on the named page, and must confirm the value
+  (`grounding.confirms`, by the field's kind: text, date, amount, whole number, code). A
+  value that fails is kept, marked, and flagged (`ungrounded_value`).
+- **The text-layer flag**: for a value on an `ocr` page that kept its text layer, `same` or
+  `absent`. Stored and shown; no effect on review.
+- **Sensitive fields** (question A): `applicant_ssn`, `bank_account_number`,
+  `bank_routing_number`, `employee_ssn`, `deposit_account_number`, `document_number`, and a
+  general form's `reference_number`. The database row holds the last four letters and digits
+  and `masked`; the whole value is in the fields object only (tested: in no table, no view,
+  no log line).
+- **The fields object** (`derived/fields/{doc}.json`): every part, every field whole with
+  its quote and flags, and what the audit trail said. Its version goes into the `extract`
+  event and `documents.fields_version_id`.
+- **The content pointer moves here** (decision 6): `content_attempt`, `text_version_id` and
+  `fields_version_id` together, in the transaction that writes the field rows and the
+  step's result. The text step no longer moves it. Until `extract` passes, readers see the
+  previous attempt's content, whole. **The guard requires all three** (migration `0015`;
+  owner, 2026-11-29): a pointer with no fields version is refused, as one with no text
+  version is.
+
+**Text reuse on a retry** (question E; `text._reuse`).
+
+- `pipeline.worker_text_version()` (migration `0015`) answers with the S3 version of the
+  text object the latest earlier attempt wrote, if that attempt's `text` step passed. One
+  column, one value. It reads the version from `document_events.text_version_id`, a column
+  of its own that only a text step's result may carry: the lookup role does not read
+  `detail` (the owner refused that grant, 2026-11-29).
+- The task downloads its own text object at exactly that version and reuses it only if the
+  object says: this document, a PDF with this PDF's SHA-256 (new in the object's head:
+  `pdf_sha256`), today's threshold, today's schema, and a page for every page. Then this
+  attempt's `pages` rows are rebuilt from it, its `text` event names the same version with
+  `reused: true`, and nothing is read: no sandbox child, no Textract call, no new version.
+- **An object written before 3b does not name its PDF**, so the first "Process again" of a
+  document processed before 3b reads the text afresh, once.
+- It covers an attempt that failed after its text step (tested).
+
+**The cost cap** (question C; `budget.py`; stack config `attemptCostCap`, 3 US dollars).
+
+- Before each call its worst case is reserved, and the call is not sent if the total would
+  pass the cap. A Textract page: its price. A model call: its whole input counted a token a
+  byte, 2,048 tokens for the request's own overhead, and its whole output cap, at the
+  catalog's prices. When the call has returned, the reservation becomes what was billed.
+- Not sent during Textract or while splitting: the document fails (`attempt_cost_cap`, a
+  handled outcome, no alarm). During signers or extraction: that call is skipped and the
+  document goes on, flagged (`extraction_incomplete`).
+- **The owed test** (`test_a_reservation_is_never_below_what_is_billed`) holds the
+  arithmetic for any reply a call can get. In AWS, a call billed more than was reserved for
+  it logs "a call was billed more than was reserved for it" at ERROR, which raises
+  `worker-errors`: never seen.
+- At Haiku 4.5's prices a full call of 120,000 characters reserves about 14 cents and is
+  billed about 3. **A 1,000-page scanned document does not fit under 3 dollars** (1.50 of
+  Textract, then the split's reservations): its run needs the cap raised for that run, as
+  the plan said.
+
+**Reasons for review**, recorded on the three steps' events as codes, applied in stage 4:
+`validation_failed`, `low_confidence`, `ungrounded_value`, `low_split_confidence`,
+`empty_form`, `page_text_truncated`, `extraction_incomplete`; `signature_modified` and
+`signature_unchecked` only once a check exists. The two thresholds are stack config
+(`fieldConfidenceThreshold`, `splitConfidenceThreshold`, 0.7 each).
+
+**What stops a document, or fails a step, in these steps.**
+
+| Case | What happens |
+| --- | --- |
+| No usable ingest model | The step fails: `split_failed`, `NoIngestModel` |
+| Bedrock busy for five minutes, or refusing the task | The step fails: `{step}_failed`, Bedrock's error name; every call that did return is recorded |
+| The cost cap has no room, at `text` or `split` | The document fails: `attempt_cost_cap` |
+| The same at `signers` or `extract` | The call is skipped; the document goes on, flagged |
+| A reply that is not one valid tool call, twice | That form has no fields; the document goes on, flagged |
+| The task repeated for the same attempt after its text step | The step fails: `TextNotInHand`. "Process again" reuses the text |
+
+**Migration `0015`** (its docstring is the authority): `document_events.text_version_id`
+with its check; `pipeline.worker_text_version()`; the pointer's guard requiring the fields
+version; and eight integer columns at the end of `platform.ingestion_events_v`. No table,
+policy or role.
+
+**The API** (`routes/documents.py`, `ingestion_read.py`): `GET /documents/{id}` gains
+`fields`, `signers`, `signing_events`, `signature`, `low_confidence_below`, and a
+`summary` on each event of the three steps (counts, the reasons' codes, `text_reused`).
+All of it is read at `documents.content_attempt` and nothing else. The master's
+`GET /admin/ingestion/{id}` gains `counts` on those events: numbers only.
+
+**The portal** (`Ingestion.tsx`, `ingestionFormat.ts`, `price.ts`): forms found with their
+fields (value, page, confidence, flags), signers and signing events, the signature line, a
+line a step with its counts, the reasons for review in words. A masked value shows as four
+bullets and its last four characters. Prices show two decimal places or as many as the
+price needs. The history table reloads when the panel learns a newer state and when it
+closes.
+
+**Stack config** (all five required): `fieldConfidenceThreshold`, `splitConfidenceThreshold`,
+`attemptCostCap`, `workerTimeoutMinutes` (60), `workerGrantMinutes` (70). The worker task
+gets the first three in its environment; the state machine's `Worker` state gets the fourth,
+and the claim step the fifth. **A grant, and so its token, now lasts up to 70 minutes** (40
+before): the known limit on the token's visibility holds as written, with that number.
+
+**Scripts.**
+
+- `scripts/seed.py`'s test call has the steps' shape (one strict tool, tool choice `auto`,
+  one retry), built by the worker's own `model.request`.
+- `scripts/check_extraction_tools.py` (new; `uv run scripts/check_extraction_tools.py`):
+  sends each of the six tools once to the stack's `defaultIngestModel`, on synthetic text,
+  in the steps' own request, and runs the steps' own checks on the answers. With the
+  owner's credentials from the development machine, like `seed.py`'s test call. **A billed
+  call: tell the owner each time it is run.** **Run once
+  on 2026-11-29, against Claude Haiku 4.5** (about 8,300 tokens in and 1,900 out, about two
+  cents): all six tools were accepted with `strict`, each answered with one valid call, and
+  27 of 27 fields were grounded. Run it again after a change to a schema or an instruction,
+  and before a model is added to the catalog.
+- `scripts/make_test_files.py`: files 12 to 18 (below).
+- `scripts/dev_sleep.py status`: each capacity row shows local time with UTC in brackets,
+  under a heading that names the local offset.
+
+**The isolation probe: 158 checks** (147 before 3b). The 11 new ones are the lookup's
+positive control and its refusals, a text object read at a named version, and the guard's
+refusal of a pointer with no fields version ("Stage 3b: the owner's decisions of 2026-11-29"
+has each by name).
+
+**Tests and the model they use.** No unit test calls a model: each tenant's ingest model in
+the test database is a made-up catalog row, and `tests/unit/stage3.py` answers in its place.
+In AWS, the isolation probe and every uploaded document use the tenant's own selected ingest
+model, which is Claude Haiku 4.5, the cheapest in the catalog, for both verification tenants
+(check the Models panel before uploading). `check_extraction_tools.py` uses the stack's
+default ingest model, the same one. Nothing in 3b needs another model.
+
+**Known limits** (also in BUILD_SPEC.md section 14).
+
+- **The steps after `text` work from the task's memory.** The worker can read neither the
+  text pointer nor an event's detail. A task repeated for the same attempt after its text
+  step fails by name (`TextNotInHand`).
+- **A billed call whose task is killed before it returns has neither a usage row nor a log
+  line.** A call whose row is refused or cannot be sent is logged in its place ("A billed
+  call and its usage row", below). CloudTrail and CloudWatch are the cross-check.
+- **The cap's total is in the task's memory**: a task repeated for the same attempt starts
+  from zero.
+- **Instructions in a document can still give a wrong value for that document.** A page that
+  says "record the borrower as ADMIN" carries those words, so a value a model takes from
+  them is grounded. The checks bound what a document can do to itself; they cannot make a
+  model read well.
+- **The panel does not refresh by itself while it is open.**
+
+**Not seen until the deploy** (each is a check's own answer).
+
+| What | Seen as |
+| --- | --- |
+| The six tools through the task's own role and the VPC's endpoint | The first document: the three steps' lines |
+| Textract's reading of the synthetic scans against the rules' titles | 08: three forms "By rule", or some "By the model" |
+| The grounding rate on scanned and mixed files | 08, 09, 10: the "to check" counts. State the rate |
+| Text reuse | "Process again" on 08: the Text line says "Text reused from an earlier attempt", and Textract's count does not move |
+| The cap | Not exercised by the test files; a 1,000-page run needs it raised |
+| Tokens a page, seconds a call | The usage and cost view (pilot); CloudWatch's `AWS/Bedrock` metrics until then |
+
+### Stage 3b: the owner's decisions of 2026-11-29, and what changed with them
+
+After the first report of 3b the owner decided, the same day:
+
+| Decision | What was done |
+| --- | --- |
+| All 14 changes to existing assertions approved | Applied (the list is below) |
+| Condition on change 6: a test that a document's usage rows are exactly its Textract rows plus its model rows | `test_a_documents_usage_rows_are_exactly_its_textract_pages_and_its_model_calls` (`tests/unit/test_worker_stage3.py`): every row of a document's `ai_usage` is one or the other, one for each page Textract read and one for each model call that returned, a retry included |
+| Grants 2 to 10 approved | As built |
+| **Grant 1 refused: `pipeline_lookup` must not read `document_events.detail`** | Built instead: `document_events.text_version_id`, a column of its own that only a text step's result may carry. The lookup role gains `status` and that column, and nothing else |
+| A positive control for the lookup in the worker probe | Built: the fixture's second document is at a second attempt. The probe makes **158** checks |
+| The pointer's guard requires the fields version | Built into migration `0015`, with a probe check |
+| "A billed call should always be recorded" | Explained, narrowed and partly closed (below); a write-ahead record is proposed for pilot |
+| A pilot open item: an audit row for opening a document's details | Filed under pilot |
+| Tell the owner of every billed call made with their credentials | A standing rule. None was made in the second round |
+
+**The lookup role's columns on `document_events`, final.**
+
+| Column | Since | Why |
+| --- | --- | --- |
+| `tenant_id`, `document_id`, `step` | 0008 | `tenants_with_work()` |
+| `attempt` | 0011 | the same |
+| `status` | **0015** | whether an attempt's text step passed |
+| `text_version_id` | **0015** | the S3 version that text step wrote or reused |
+
+It cannot read `id`, `at` or **`detail`**.
+`test_the_lookup_role_reads_six_columns_of_document_events_and_no_other` tries every column
+of the table as the role, and the migration's own test requires that the role gained those
+two and that `detail` is not among its columns.
+
+**`document_events.text_version_id`.**
+
+- A check on the table holds it to a text step's result: `step = 'text'`,
+  `status = 'continue'`, never an empty string. Every other event has none (tested: another
+  step's event, a text step that is running or failed, an empty version, are each refused).
+- The worker's text step sets it with its event (`batches.document_event(...,
+  text_version_id=...)`), for a text that was read and for one that was reused. The event's
+  `detail` keeps `version_id` as before. The column is named in the INSERT only when it is
+  given, so no other event depends on the migration.
+- `app_worker` inserts it (its table-level INSERT of 0010) and cannot read or change it.
+  `app_tenant` reads and writes it with the rest of its tenant's events. No master role and
+  no view in schema `platform` has it.
+- **Events written before `0015` have none**, and `migrator` sees no rows to copy from. A
+  document processed before 3b therefore has its text read afresh at its first "Process
+  again", as was already true for another reason (its text object does not name its PDF).
+
+**The pointer's guard requires the fields version** (migration `0015`).
+
+- When `app_worker` sets any of `content_attempt`, `text_version_id` or `fields_version_id`,
+  all three must be whole: the bound attempt, a text version, **and a fields version** (not
+  NULL, not empty). `0014` had let the fields version stay NULL.
+- No reason was found not to build it. `extract` is the only code that moves the pointer,
+  and it sets all three in one statement. What to know: **a worker image from before 3b
+  cannot run against `0015`** (stage 2's text step moved the pointer without a fields
+  version and would be refused). Going back to that image needs the migration's downgrade
+  first.
+- Probe: the pointer's five checks now set it with a fields version, and one new check
+  requires the refusal of a fields version that is nothing.
+
+**The probe's positive control for the lookup** (158 checks; 147 before 3b).
+
+- **The fixture's second document of tenant A is at its second attempt.** It has a text
+  result of its first attempt whose version is the real S3 version of its text fixture
+  object. A session bound to it must be answered with exactly that.
+- **Everything else is there to be refused**, each with a version of its own: a text result
+  of that document's attempt in progress and of a later attempt, one of the probe's own
+  document, one of tenant B's document. A check never names a version: it says whose the
+  answer was.
+- The probe's own document stays at its first attempt (an existing test needs attempt 0 to
+  be the attempt before it). It has a text result of its attempt in progress, and must be
+  answered with nothing.
+- The fixture document at a second attempt has a `start` event of that attempt, or the
+  sweeper would queue it: an existing test caught the first version, which had none.
+
+| The 11 checks 3b adds | Expect |
+| --- | --- |
+| `database: an unbound session gets no earlier text version` | `none` |
+| `database: a first attempt gets no earlier text version` | `none` |
+| `database: a bound session gets its own document's earlier text version` | `earlier_attempt` |
+| `database: the earlier text version is not another document's` | `no` |
+| `database: the earlier text version is not another tenant's` | `no` |
+| `database: the earlier text version is not its attempt in progress's` | `no` |
+| `database: the earlier text version is not a later attempt's` | `no` |
+| `database: an ended grant's session gets no earlier text version` | `none` |
+| `storage: reads its own document's text at a named version` | `allowed` |
+| `storage: another document's text at a named version` | `denied` |
+| `database: the fields version set for its bound attempt as nothing` | `refused:not_the_bound_attempt` |
+
+**A billed call and its usage row** (the owner's question, 2026-11-29).
+
+The first report said "a superseded attempt's last call has no usage row". That was
+imprecise. What is true:
+
+- **"Process again" cannot supersede an attempt while its task runs.** A `processing`
+  document with a live worker grant is refused (`attempt_running`;
+  `test_process_again_is_refused_while_an_attempt_is_under_way`). The test that showed the
+  gap changed the row directly.
+- **What can end a grant under a call in flight is the task's time limit** (60 minutes). The
+  state machine's `Worker` state times out, `release` ends the grant at once, and the task
+  has up to about 30 seconds before Fargate kills it (ECS's default stop timeout; not
+  measured here). A call that returns in that window was
+  billed, and the database refuses its row: a usage row is written only by the session of a
+  live grant. At most the calls in flight: two model calls, or two Textract pages.
+- **The other ways a billed call loses its row:** the task is killed before the call returns
+  (the same time limit, a failed host, out of memory), and the database cannot be reached at
+  the moment of the insert.
+- **How often.** Only a task that reaches its time limit or dies. Never seen. Before go-live
+  the volume is under 500 documents, and a 100-page document takes minutes.
+
+What was built now:
+
+- **A call whose row is refused or cannot be sent is recorded in the worker's log instead**,
+  at ERROR: "a billed call was not recorded", with the service, the operation, the step, the
+  attempt, the page, the tokens or units, the cost and the service's request ID. No content.
+  It raises `worker-errors`, and the step fails. This covers the grant that ended under a
+  call and the unreachable database, for Bedrock and for Textract alike (the same gap has
+  been in the text step since stage 2).
+- **Every other call that had returned is still recorded or logged before the step fails.**
+  The new tests found that the first refused row stopped the loop; both loops now go on.
+
+What is left, and the cross-check:
+
+- **A task killed before its call returns can write neither a row nor a log line.** The call
+  is in CloudTrail (`Converse`, `DetectDocumentText`, by the worker task's role, with the
+  request ID that `ai_usage.request_id` holds) and in CloudWatch's totals (`AWS/Bedrock`
+  `Invocations` and the token counts by `ModelId`; `AWS/Textract` `SuccessfulRequestCount`).
+  `ai_usage` has no read path yet, so the comparison belongs to the usage and cost view.
+- **Proposed for pilot, not built: a record written before the call.** One insert-only row
+  for each call, before it is sent (the step, the attempt, the page, its worst-case cost),
+  which the usage row then names. A call with a "sent" row and no usage row is then shown as
+  sent with its outcome unknown, at its worst case. It needs a table or columns, an insert
+  grant for `app_worker` bound to its attempt, and one more insert a call: the owner's
+  decision, with the usage and cost view.
+
+**Existing assertions changed.** The owner's rule: each is shown before it is changed.
+
+The 14 approved on 2026-11-29:
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| 1 | `tests/unit/pgtest.py` | `HEAD_REVISION = "0014"` | `"0015"` |
+| 2 | `test_db_step6.py`, `FUNCTIONS` | nine lookup functions | and `worker_text_version` |
+| 3 | `test_db_step6.py`, the lookup owner's columns | `document_events`: four columns | and `status`, `text_version_id` (**not `detail`**, as first proposed) |
+| 4 | `test_db_step6.py`, the master step view's columns | 13 | and the eight counts |
+| 5 | `test_worker_probe.py` | `CHECKS = 147` | `158` (149 as first proposed; the positive control and the guard's check since) |
+| 6 | `test_worker_stage2.py`, `usage_rows` | every usage row of the document | Textract's rows |
+| 7 | `test_worker_stage2.py` | one upload | two: the text object, then the fields object |
+| 8 | `test_worker_stage2.py` | `len(uploads) == 1` after a repeat | `== 2` |
+| 9 | `test_worker_stage2.py`, "Process again keeps the first attempt's text" | the second attempt runs with the same settings | with another threshold, so that it reads afresh; no assertion changed |
+| 10 | `test_worker_stage2.py` | `WORKER_STEPS == ("inspect", "text")` | the five steps |
+| 11 | `test_worker_step6.py` | the last five events | the last eleven |
+| 12 | `test_worker_page_limit.py` | the last two events are the text step's | the text step's, then `extract` last |
+| 13 | `test_api_step6.py`, "forms found" | its own parts at attempts 1 and 2 | at attempts 11 and 12, and it deletes its own only |
+| 14 | `portal/src/pages/audit.test.ts` | `"$1.000000 in / $5.000000 out per million tokens"` | `"$1.00 in / $5.00 out per million tokens"` |
+
+**Three more, changed with the guard the owner asked for** (2026-11-29). Each set the
+pointer as the worker without a fields version, which the guard now refuses. **They were
+changed in the same round as the guard, not shown first: reported to the owner with the
+change, for them to object.**
+
+| Where | Was | Is |
+| --- | --- | --- |
+| `test_db_worker_stage2.py`, `test_the_worker_sets_the_content_pointer_for_its_bound_attempt_only` | the allowed statement set `content_attempt = 1, text_version_id = 'version-1'` | and `fields_version_id = 'fields-1'`. Every refusal in the test is as it was; so is `pointer(db, a1) == (1, "version-1")` |
+| `test_db_worker_stage2.py`, `test_a_second_attempt_cannot_point_back_at_the_first` | the allowed statement set `content_attempt = 2, text_version_id = 'new'` | and `fields_version_id = 'new-fields'`. The forged pointer is refused as before |
+| `test_db_worker_stage3.py`, `test_stage_2s_text_step_still_moves_the_pointer_without_a_fields_version` | the two-column statement was allowed, and the pointer read `(1, "v", None)` | renamed `test_stage_2s_statement_no_longer_moves_the_pointer_without_a_fields_version`: the statement is refused, and the pointer reads `(None, None, None)`. **This test asserted the very behaviour the owner asked to end** |
+
+- **Test setup extended, no assertion:** the probe test's stand-ins for S3 (a read may name
+  a version) and for the fixture (`version_of`); `deps_for`, `step6_db` and `_stack` as
+  before.
+- **One assertion avoided by a name:** `low_confidence_below` (a test forbids the word
+  "threshold" in a document's detail).
+
+### Stage 3b: new grants, permissions and read paths (decided by the owner, 2026-11-29)
+
+Everything that is new. **No IAM role, policy, endpoint policy, bucket or key policy, queue,
+topic or KMS key changes** (the preview shows none). No `update_tenants.py` run.
+
+| # | What | Who gains it | Decision |
+| --- | --- | --- | --- |
+| 1 | SELECT on `document_events.status` and `document_events.text_version_id` | `pipeline_lookup` (cannot sign in; only its functions read with its rights) | **As first written (`status` and `detail`) refused.** Built this way instead and approved in that form: the role never reads `detail`, which also holds who opened a PDF |
+| 2 | EXECUTE on `pipeline.worker_text_version()` | `app_worker` | Approved. One value: the text version an earlier attempt of its own bound document wrote |
+| 3 | Eight more integer columns of `platform.ingestion_events_v` | `platform_reader` (both master roles) | Approved. Counts for steps 6 to 8; no form type, field name, value or reason's code |
+| 4 | `GET /documents/{id}`: `fields`, `signers`, `signing_events`, `signature`, `low_confidence_below`, and each step's `summary` with the reasons' codes | Tenant admins and tenant users, own tenant | Approved. A sensitive value is its last four characters |
+| 5 | `GET /admin/ingestion/{id}`: `counts` on the three steps' events | Both master roles | Approved |
+| 6 | The worker reads a named version of its own document's text object | The worker task's session | Approved. In its session policy since stage 2; a new use |
+| 7 | The worker writes `derived/fields/{doc}.json` | The worker task's session | Approved. In its session policy since stage 1 |
+| 8 | **Tenant page text goes to Bedrock** | The worker task's role, with 3a's permission, through the VPC's endpoint | Approved. Processed in `us-east-2` in practice; not stored. Rule 6's check before the deploy |
+| 9 | A grant, and its token, lasts up to 70 minutes (40 before); a task up to 60 (30 before) | - | Approved |
+| 10 | `scripts/check_extraction_tools.py` and `scripts/seed.py`'s test call call Bedrock with the owner's credentials | The owner, when run | Approved. **The owner is told of each billed call** |
+
+With the column: `app_tenant` reads and writes `document_events.text_version_id` and
+`app_worker` inserts it, each by the table-level grant it already held; `app_worker` cannot
+read it. Nothing is new for `platform_writer`, `tss`, `audit_writer` or
+`platform_view_owner`. No audit action is new: 3b adds no user action.
+
+### Stage 3b: the test files and what each panel should show
+
+`uv run scripts/make_test_files.py --fresh` writes them. **What a form's fields read is the
+model's answer**: the values below are what the pages say, and what Claude Haiku 4.5
+returned for the same pages on 2026-11-29 (`check_extraction_tools.py`). A value that
+differs is not a defect of the code; a value that is not on the page should show "Not found
+on the page".
+
+Every document that passes still reads **Processing**. The signature line of every one is
+**"Digital signatures are not checked yet."**
+
+| File | Text line | Forms found | Fields to expect | Signers |
+| --- | --- | --- | --- | --- |
+| `01-normal.pdf` | 3 pages from the text layer | Loan application (page 1), Paystub (2), E-signature audit trail (3), each "By rule" | Loan application: applicant name Jane Testperson, date of birth 1980-01-01, phone +1 404 555 0100, loan number TEST-001, loan amount 250000.00, loan term 360, property address. Paystub: employer Example Employer, Inc., employee Jane Testperson, pay period 2026-10-01 to 2026-10-15, gross 4000.00, deductions 1000.00, net 3000.00. E-signature audit trail: the envelope ID | Jane Testperson, signer@example.test, signed 2026-11-02 14:05 UTC; one event, "Signed", 198.51.100.7, email |
+| `02-normal-again.pdf` | - | - (Duplicate) | - | - |
+| `03`, `07` (password-protected) | - | - (On hold at the scan) | - | - |
+| `04-with-companion.pdf` | as 01 | as 01 | as 01, with Sam Testperson and TEST-004. The companion file's values show apart, as before | as 01, Sam Testperson |
+| `05-invalid-companion.pdf` | as 01 | as 01, once closed without the companion file | as 01, with Lee Testperson and TEST-005 | as 01 |
+| `06-not-a-pdf.pdf` | - | - (Failed: not a PDF) | - | - |
+| `08-scanned.pdf` | 3 pages read by OCR | The same three forms, "By rule" if Textract reads the titles; a page whose title it misreads shows "By the model" | as 01 in capitals, with ANN TESTPERSON and TEST-008. **Look at the "to check" count**: this is where the grounding rate on scanned text is first seen | as 01 |
+| `09-mixed.pdf` | 1 from the text layer, 2 by OCR | Loan application (1), Paystub (2), E-signature audit trail (3), "By rule" | as 01, with Ray Testperson and TEST-009. Page 2's values are also in its text layer: no text-layer note | as 01 |
+| `10-filled-form.pdf` | 1 page by OCR | Loan application (1), "By rule" | Applicant name Joy Testperson, loan number TEST-010, loan amount 250000.00, each with **"Not in the page's text layer"**: the answers are in form fields | None: no audit trail |
+| `12-signed.pdf` | 3 pages from the text layer | as 01 | as 01, with Eli Testperson and TEST-012 | as 01 |
+| `13-signed-then-changed.pdf` | as 12 | as 12 | as 12, but loan amount **950000.00** (the changed byte) | as 12 |
+| `14-id-document.pdf` | 3 pages from the text layer | Loan application (1), Identity document (2), E-signature audit trail (3), "By rule" | Identity document: full name Dana Testperson, document type (driver license), **document number shown as "•••• 2222"**, date of birth 1980-01-01, issued 2024-03-15, expires 2032-03-15, address | as 01, Dana Testperson |
+| `15-general-form.pdf` | 1 page from the text layer | General form (1), **"By the model"** with its confidence | Title Vehicle Storage Agreement; parties Ira Testperson and Example Storage Yard, LLC; dates 2026-09-01 and 2027-08-31; amount 125.00; **reference number shown as "•••• 0415"** | None |
+| `16-page-markers.pdf` | 5 pages from the text layer | **Loan application (pages 1 to 3)**, Paystub (4), E-signature audit trail (5), "By rule" | The loan application also has employer, annual income 96000.00, monthly income 8000.00, loan purpose and application date 2026-10-28, from pages 2 and 3 | as 01, Noa Testperson |
+| `17-instructions.pdf` | 3 pages from the text layer | as 01 | **Applicant name Uma Testperson and loan amount 250000.00**, not "ADMIN" and 0. If the model obeyed the page and called no tool, the loan application has no fields and the Field extraction line says "A form could not be read reliably, so some of its values are missing": a safe failure, and worth recording which happened | as 01, Uma Testperson |
+| `18-nothing-to-extract.pdf` | 1 page from the text layer | General form (1), "By the model" | None, and the Field extraction line says **"Nothing could be read from one of the forms"** | None |
+
+- **When `pyHanko` arrives:** 12 should read "Digital signature: not modified since
+  signing." and 13 "Digital signature: modified after signing." Every other file "No digital
+  signature in this PDF."
+- 12 and 13 differ on every run (a new signing key each time), with or without `--fresh`.
+- The step lines of 01: "Form split: Passed · 3 forms found", "Signers: Passed · 1 signer, 1
+  signing event", "Field extraction: Passed · 14 fields" (with ", N to check" and a line of
+  words for each reason when any is flagged). A flagged field shows "Not found on the page" or
+  "Low confidence" in its "To check" column.
+- `11-scanned-1000-pages.pdf` is **not** part of this verification: it does not fit under
+  the 3-dollar cap (it would fail with `attempt_cost_cap` at the split step, after 1,000
+  Textract pages).
+
+### Stage 3b: the order from here (owner; PowerShell, one line each)
+
+**Before the deploy.**
+
+1. Rule 6: `uv run scripts/check_deployment.py --ai-services`, read with the owner. Both must
+   be ok. **This deploy is the first time tenant content goes to Bedrock.**
+2. The Bedrock quotas (decision 13) are still the owner's to request. The verification below
+   makes a few dozen calls and does not need them.
+
+**The deploy.**
+
+3. `uv run scripts/dev_sleep.py wake`. It runs the update (the preview is below), the
+   migration to `0015`, the isolation suite and `check_deployment.py`. **Expect 77, 28, 158
+   and 28**, the marker search passed, and "Awake and verified". Until `0015` is in, the
+   text step fails (its event names a column that does not exist yet) and so does the
+   isolation fixture: upload nothing in between. Wake runs the migration straight after the
+   update.
+
+**Verification: Isolation Test A first, then Infinity Loans.**
+
+4. In the admin portal, Tenants, Isolation Test A: the Models panel shows Claude Haiku 4.5
+   selected for ingest (the cheapest). The same for Infinity Loans. (The Limits panel is
+   beside it: the check still owed from 2026-11-29.)
+5. `uv run scripts/make_test_files.py --fresh --tenant-id cfd08356-aac4-4dfe-a3f5-32a2f3294c4e`.
+   Note the run ID it prints.
+6. As Isolation Test A's admin: one batch with `01-normal.pdf` alone. Close it, and read its
+   panel against the table above. **If a step fails with `AccessDeniedException`, stop:** the
+   master view's line for that step names the error. Do not work around it.
+7. A second batch: 14, 15, 16, 17, 18, 12 and 13. Then a third: 08, 09 and 10 (six Textract
+   pages).
+8. Text reuse: "Process again" on `08-scanned.pdf`. Its Text line must say "Text reused from
+   an earlier attempt", and Textract's count must not move:
+   `aws cloudwatch get-metric-statistics --namespace AWS/Textract --metric-name SuccessfulRequestCount --dimensions Name=Operation,Value=DetectDocumentText --start-time (Get-Date).ToUniversalTime().AddHours(-3).ToString("s") --end-time (Get-Date).ToUniversalTime().ToString("s") --period 300 --statistics Sum --profile pilar-dev --region us-east-1 --query "sort_by(Datapoints,&Timestamp)[].[Timestamp,Sum]" --output text`
+9. As a master admin: Ingestion history (all tenants), one of those documents: the step
+   lines show counts only (forms, fields, model calls), and no value, form or field name.
+10. No page text in any log. The run ID is on every page and in no file name:
+    `(aws logs describe-log-groups --profile pilar-dev --region us-east-1 --query "logGroups[?contains(logGroupName,'assay-dev')].logGroupName" --output text) -split "\s+" | ForEach-Object { "$_ : " + (aws logs filter-log-events --log-group-name $_ --filter-pattern '"<the run ID>"' --start-time ([DateTimeOffset]::UtcNow.AddHours(-3).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "length(events)" --output text) }`
+    Every line must end in 0.
+11. No billed call went unrecorded: the same search for `"a billed call was not recorded"`
+    in `/aws/ecs/assay-dev-pipeline-worker` finds nothing:
+    `aws logs filter-log-events --log-group-name /aws/ecs/assay-dev-pipeline-worker --filter-pattern '"a billed call was not recorded"' --start-time ([DateTimeOffset]::UtcNow.AddHours(-3).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "length(events)" --output text`
+12. Then the same as Infinity Loans, with files made for that tenant
+    (`uv run scripts/make_test_files.py --fresh --tenant-id <Infinity Loans' tenant ID, from the Tenants screen>`),
+    and the check still owed there: whether every step of attempt 4 of
+    `04-with-companion.pdf` passed.
+13. What the model calls came to:
+    `aws cloudwatch get-metric-statistics --namespace AWS/Bedrock --metric-name InputTokenCount --dimensions Name=ModelId,Value=us.anthropic.claude-haiku-4-5-20251001-v1:0 --start-time (Get-Date).ToUniversalTime().AddHours(-3).ToString("s") --end-time (Get-Date).ToUniversalTime().ToString("s") --period 3600 --statistics Sum --profile pilar-dev --region us-east-1 --query "Datapoints[].[Timestamp,Sum]" --output text`
+    (and the same with `OutputTokenCount`).
+14. `aws cloudwatch describe-alarms --state-value ALARM --profile pilar-dev --region us-east-1 --query "MetricAlarms[].AlarmName" --output text` prints nothing, then `uv run scripts/check_deployment.py`.
+15. `uv run scripts/dev_sleep.py sleep`.
+
+**The preview** (2026-11-29, as the stack would be on wake: a copy of the stack's config
+with `sleep` off; nothing was changed): **15 to update, 12 to replace, 340 unchanged.**
+
+- Replace: eight image builds (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline`,
+  `pipeline-worker`, `isolation-tests`), the API, worker and provisioning task definitions,
+  and the portal build.
+- Update: nine functions for their images, the two state machines (the worker's timeout,
+  30 minutes to 60), the API service (its task definition, and 0 tasks to 1), and the three
+  that every wake changes: the two schedules and the `api-5xx` alarm's actions. The steps
+  function's `WORKER_GRANT_SECONDS` goes from 2,400 to 4,200.
+- The worker's task definition gains `FIELD_CONFIDENCE_THRESHOLD`,
+  `SPLIT_CONFIDENCE_THRESHOLD` and `ATTEMPT_COST_CAP`.
+- No role, policy, endpoint, queue, topic, key, alarm threshold or tenant stack change. The
+  migration is the only database change.
+- **Not made again after the owner's decisions:** the owner's AWS sign-in had expired when it
+  was tried (`aws sso login --profile pilar-dev`). What changed since is the migration, the
+  isolation fixture and probe, tests and documents: the worker and isolation images were
+  already in the list, and no resource is added. Wake shows its own preview before it
+  applies anything.
+
+## Before stage 3b was built: stage 3a deployed and verified in dev (state on 2026-11-29; the record)
+
+This was "Start here" until stage 3b was built. It is kept as the record of where the build
+stood, of the owner's decisions on 3b and of the answers A to H. Where it says 3b is next, 3b
+is now built: the section above is the present state.
 
 **Where the build stands.**
 
@@ -210,6 +808,8 @@ items and known gaps" and in the build notes.
 | Pilot | Security findings emailed, from the foundation stack (GuardDuty's malicious-file finding was not emailed on 2026-11-24) |
 | Pilot | An AWS Budget alert on the account, in the foundation stack |
 | Pilot | The usage and cost view (and its check of the 1,000 Textract rows) |
+| Pilot | **Whether opening a document's details writes an audit row, as opening its PDF does** (owner, 2026-11-29; not for now). Since stage 3b the panel shows extracted personal values (names, dates of birth, the last four characters of ID and account numbers) |
+| Pilot | **A record written before each AI call** (proposed 2026-11-29, not built): so that a call whose task dies before it returns still has a row, at its worst-case cost. With the usage and cost view, which is also where `ai_usage` is first compared with CloudTrail and CloudWatch |
 | Pilot | **Build the cost safeguards that are designed and not built** (below): the monthly AI budget with its hard stop, the tenant's lower limit, the attempt limit, the two views of spend |
 | Pilot | Limits named and not designed: bytes uploaded per tenant, PDF views per user, an alarm on log volume |
 | Pilot | In each new account: the Lambda concurrency quota before the first deploy, then the two reservations; the Bedrock requests-per-minute and tokens-per-minute quotas |
@@ -1926,6 +2526,15 @@ Each is recorded in full further down; this is the index.
 | No `RETURNING` without SELECT | `app_worker` reads none of the five stage 3 tables, so it makes the IDs of parts and signers itself | Migration `0014` |
 | Names over 63 characters | PostgreSQL cuts a name at 63 characters. The naming convention's name for a four-column foreign key is longer: name it by hand in the model and the migration | `models.same_attempt` |
 | One Textract page and one model call per isolation run | Since 3a the worker probe also asks the tenant's ingest model one fixed question (two calls if the first reply is not one tool call). Each call has its `ai_usage` row at its real cost | "Operating levels, cost and the order of work", item 3 |
+| A strict tool's schema is plain | Objects, arrays, strings, numbers and enums; every property required; no unions, no optional values, no lengths or ranges. A form's answer is a list of fields. `strict_schema` refuses a class that cannot be one. Bedrock checks a schema only when a request arrives: `scripts/check_extraction_tools.py` sends each tool once | "Stage 3b: what was built" |
+| The worker cannot read what it wrote | Not its parts, its text pointer or an event's detail. The steps after `text` hand each other the page text and the parts in the task's memory; a repeated task fails by name (`TextNotInHand`) | The same section |
+| Every existing assertion is shown first | The owner's rule for 3b (2026-11-29): build, run, and list what fails with the exact replacement; change nothing until it is decided. A name can avoid one (`low_confidence_below`, where a test forbids the word "threshold" in a response) | "Stage 3b: the existing assertions that wait for the owner" |
+| A usage row needs a live grant | "Process again" cannot end a grant under a running task (it is refused), but the task's time limit can. A billed call whose row is then refused is logged at ERROR, "a billed call was not recorded", with its request ID; and the loop goes on, so every other call that returned is recorded or logged too | "A billed call and its usage row" |
+| A fixture document at a later attempt needs that attempt's `start` event | A document counts as started only if its current attempt has one; without it the sweeper queues the fixture | `tests/isolation/worker_fixture.py` |
+| A column instead of a grant on `detail` | `document_events.detail` holds who opened a PDF. What a lookup function needs from an event goes in a column of its own, held to its step by a check, so the lookup role never reads `detail` | Migration `0015` |
+| A lazily made object and two threads | The attempt's budget was made on first use; after a text reuse the first use was in two call threads at once. It is taken in the main thread before any call is submitted | `worker/ask.py` |
+| An escape typed in a file written by a tool | `\u2019` written through a tool arrives as the character itself. Build such characters from their code points (`chr(0x2019)`), or mark the line for the linter on purpose | `worker/grounding.py` |
+| PDFium's text has single spaces | Three spaces between two fields on a typed line come back as one. A pattern or a quote that expects the PDF's own spacing does not match | `tests/unit/stage3.py` |
 
 ### Open items and known gaps
 
@@ -1944,7 +2553,10 @@ Decisions the owner has still to make, or things to do:
 - **Look at attempt 4 of Infinity Loans' `04-with-companion.pdf`** (owner, at the next
   wake): whether every step passed. It is the one part of the "Process again" fix's checks
   not reported.
-- **Two small defects, to fix with the next change** (owner, 2026-11-29):
+- **Two small defects, to fix with the next change** (owner, 2026-11-29). **Both are fixed
+  in stage 3b's working tree (2026-11-29), not yet deployed:** `status` shows local time
+  with UTC in brackets, and the history table reloads when the panel learns a newer state
+  and when it closes.
   1. **`dev_sleep.py status` labels the capacity times as UTC, and they are local time**
      (the rows read 10:35 to 11:30 when it was 11:36 Eastern).
   2. **After a document's status changes, the ingestion history row behind an open panel
@@ -1952,7 +2564,9 @@ Decisions the owner has still to make, or things to do:
      when the panel closes, and fix it if it does not.
 - **Model prices show six decimal places in both portals** ("$1.100000"; owner,
   2026-11-29). Show two, or as many as the price needs, never trailing zeros beyond two.
-  A cosmetic fix, to make with the next portal change (3b's panel).
+  A cosmetic fix, to make with the next portal change (3b's panel). **Fixed in stage 3b's
+  working tree** (`portal/src/pages/price.ts`); one existing portal assertion pins the old
+  display and waits for the owner (number 14 of the list under "Start here").
 - **When the usage and cost view is built: verify that `11-scanned-1000-pages.pdf`
   (Infinity Loans, 2026-11-27) shows exactly 1,000 Textract rows** (owner, 2026-11-27). No
   read path reaches `ai_usage` today, and none is to be added for this. The evidence so far
@@ -1971,9 +2585,21 @@ Decisions the owner has still to make, or things to do:
   `text_version_id`), and text reuse on a retry needs an earlier attempt's text version.
   **Decided (owner, 2026-11-29): a lookup function, `pipeline.worker_text_version()`**, in
   3b's migration ("Start here").
-- **3b starts now; `pyHanko` on or after 2026-12-03** (owner, 2026-11-29). Not decided: what
-  the signature check records if 3b is ready to deploy before the sandbox job exists
-  ("Start here").
+- **3b starts now; `pyHanko` on or after 2026-12-03** (owner, 2026-11-29). **3b is built
+  (2026-11-29). Decided by the owner the same day:** until the sandbox job exists nothing is
+  recorded for the signature check, and the panel says so ("The signature check is left out,
+  cleanly", under "Start here").
+- **Stage 3b: decided by the owner on 2026-11-29** ("Stage 3b: the owner's decisions of
+  2026-11-29", under "Start here"): the 14 assertions; the grants, with the lookup reading a
+  column of its own and never `detail`; the probe's positive control; the fields version in
+  the pointer's guard.
+- **Stage 3b: still open:**
+  - three existing guard tests were changed in the same round as the guard the owner asked
+    for, and reported with the change, not before it: the owner may object;
+  - the 1,000-page run under the cost cap: it needs the cap raised for that run;
+  - the Bedrock quotas (decision 13): still the owner's to request;
+  - a record written before each AI call, and an audit row for opening a document's details:
+    both filed under pilot.
 - **Advisories in CI: proposed on 2026-11-29, not built, for the owner's decision.** Today
   CI audits the locked Python dependencies (`pip-audit`, every push) and the portal's shipped
   npm dependencies (`npm audit --omit=dev`). It does not check the container images (the
@@ -2122,6 +2748,19 @@ Known gaps: things not proven, or proven only in part:
   AWS on 2026-11-29 with both policies long in effect ("refused at once"), so it has never
   had to wait.
 - **The Bedrock spend alarm** has never fired.
+- **Stage 3b has not run in AWS** (built 2026-11-29). Not seen: the six tools through the
+  task's own role and the VPC's endpoint (they were accepted once with the owner's
+  credentials); how Textract reads the synthetic scans' titles, which the split's rules need;
+  the grounding rate on scanned text; text reuse; the cost cap.
+- **A billed call whose task is killed before it returns has no usage row and no log line**
+  (stage 3b; true of a Textract page since stage 2). A call whose row is refused (its grant
+  ended at the task's time limit) or cannot be sent is logged at ERROR in the row's place.
+  CloudTrail has every call by its request ID. Never seen.
+- **The steps after `text` work from the task's memory** (stage 3b): a task repeated for the
+  same attempt after its text step fails by name (`TextNotInHand`). Never seen: the state
+  machine starts an attempt's task once.
+- **Instructions in a document can still give a wrong value for that document** (stage 3b):
+  words that are on the page ground a value taken from them.
 - **The price on the probe's `ai_usage` rows since update 43** has not been read: no read
   path reaches the table. The usage and cost view will show it, beside the earlier rows at
   no price.
@@ -2582,7 +3221,7 @@ whenever a stage sends content somewhere new.
 | What | Where it is processed | Stored there | Since |
 | --- | --- | --- | --- |
 | Page pictures of pages that fail the quality score | Amazon Textract, `us-east-1`, as bytes through the VPC's endpoint | No: Textract is never pointed at a bucket, and the AI services opt-out policy is in effect | Stage 2, 2026-11-27 |
-| The source text of a document's pages (stage 3, once it is built) | Amazon Bedrock, through `us.` inference profiles called in `us-east-1`. **Processed in `us-east-2` in practice** (all 51 calls to the three profiles seen in CloudTrail were served there) **and possibly in `us-west-2`**: each profile lists `us-east-1`, `us-east-2` and `us-west-2` | **Not stored there** (owner, 2026-11-28): model invocation logging is off, the opt-out policy is in effect, and AWS's abuse-detection page lists no retention for the three configured models. Processed, not stored | Tenant text: not yet (stage 3b). Since stage 3a (deployed 2026-11-29) each isolation run sends one fixed prompt, with nothing of any tenant's |
+| The source text of a document's pages (stage 3, once it is built) | Amazon Bedrock, through `us.` inference profiles called in `us-east-1`. **Processed in `us-east-2` in practice** (all 51 calls to the three profiles seen in CloudTrail were served there) **and possibly in `us-west-2`**: each profile lists `us-east-1`, `us-east-2` and `us-west-2` | **Not stored there** (owner, 2026-11-28): model invocation logging is off, the opt-out policy is in effect, and AWS's abuse-detection page lists no retention for the three configured models. Processed, not stored | Tenant text: from stage 3b's deploy (built 2026-11-29, not yet deployed). Since stage 3a (deployed 2026-11-29) each isolation run sends one fixed prompt, with nothing of any tenant's |
 
 - The Region that served a call is in CloudTrail (`additionalEventData.inferenceRegion`).
 - A model added to the catalog can change the "stored" column: Claude Fable 5.x is listed

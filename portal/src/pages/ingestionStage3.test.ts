@@ -1,0 +1,280 @@
+/** Steps 6 to 8 in the portal (stage 3b): the wording, the counts, the flags, the signature
+ * line, and the row that catches up with its panel. */
+
+import { describe, expect, it } from "vitest";
+
+import {
+  confidenceText,
+  errorText,
+  fieldFlags,
+  fieldLabel,
+  formPagesText,
+  formText,
+  foundByText,
+  laterStepsPending,
+  LOW_CONFIDENCE,
+  MASKED_NOTE,
+  maskedText,
+  NOT_GROUNDED,
+  NOT_IN_TEXT_LAYER,
+  reviewLines,
+  reviewText,
+  rowIsStale,
+  SIGNATURE_TEXT,
+  signatureText,
+  stepCountsText,
+  stepText,
+  TEXT_REUSED,
+} from "./ingestionFormat";
+
+const REVIEW_CODES = [
+  "validation_failed",
+  "low_confidence",
+  "ungrounded_value",
+  "low_split_confidence",
+  "empty_form",
+  "signature_modified",
+  "signature_unchecked",
+  "page_text_truncated",
+  "extraction_incomplete",
+];
+
+describe("the signature line (owner, 2026-11-29)", () => {
+  it("is exactly these five lines", () => {
+    expect(SIGNATURE_TEXT).toEqual({
+      none: "No digital signature in this PDF.",
+      not_modified: "Digital signature: not modified since signing.",
+      modified: "Digital signature: modified after signing.",
+      unchecked: "Digital signature: could not be checked.",
+      not_checked: "Digital signatures are not checked yet.",
+    });
+  });
+
+  it('never says "valid", "trusted" or "verified"', () => {
+    for (const line of Object.values(SIGNATURE_TEXT)) {
+      expect(line).not.toMatch(/valid|trusted|verified/i);
+    }
+  });
+
+  it("does not claim a check was made when none was", () => {
+    const line = signatureText({ state: "not_checked" });
+    expect(line).toBe("Digital signatures are not checked yet.");
+    for (const claim of ["not modified", "modified after", "could not be checked"]) {
+      expect(line?.toLowerCase()).not.toContain(claim);
+    }
+  });
+
+  it("shows no line for a document with no such content, and never makes one up", () => {
+    expect(signatureText(null)).toBeNull();
+    expect(signatureText(undefined)).toBeNull();
+    expect(signatureText({ state: "valid" })).toBeNull();
+    expect(signatureText({ state: "something_new" })).toBeNull();
+  });
+});
+
+describe("the steps' names and lines", () => {
+  it("each new step has a plain name, and its failure plain words", () => {
+    expect(stepText("split")).toBe("Form split");
+    expect(stepText("signers")).toBe("Signers");
+    expect(stepText("extract")).toBe("Field extraction");
+    expect(errorText("split_failed")).toBe("The form split step failed.");
+    expect(errorText("signers_failed")).toBe("The signers step failed.");
+    expect(errorText("extract_failed")).toBe("The field extraction step failed.");
+  });
+
+  it("says what each step did in numbers", () => {
+    expect(stepCountsText("split", { parts: 3 })).toBe("3 forms found");
+    expect(stepCountsText("split", { parts: 1 })).toBe("1 form found");
+    expect(stepCountsText("signers", { signers: 1, signing_events: 2 })).toBe("1 signer, 2 signing events");
+    expect(stepCountsText("signers", { signers: 0, signing_events: 0 })).toBe("0 signers, 0 signing events");
+    expect(stepCountsText("extract", { fields: 27, fields_flagged: 2 })).toBe("27 fields, 2 to check");
+    expect(stepCountsText("extract", { fields: 1, fields_flagged: 0 })).toBe("1 field");
+  });
+
+  it("says when the text was reused, on the Text line only", () => {
+    expect(stepCountsText("text", { text_reused: true })).toBe(TEXT_REUSED);
+    expect(TEXT_REUSED).toBe("Text reused from an earlier attempt");
+    expect(stepCountsText("text", { text_reused: false })).toBe("");
+    expect(stepCountsText("split", { parts: 2, text_reused: true })).toBe("2 forms found");
+  });
+
+  it("says nothing for a step with no counts, or another step's", () => {
+    expect(stepCountsText("split", null)).toBe("");
+    expect(stepCountsText("split", {})).toBe("");
+    expect(stepCountsText("inspect", { parts: 3, fields: 9 })).toBe("");
+    expect(stepCountsText("extract", { parts: 3 })).toBe("");
+  });
+
+  it("gives the master view numbers only: how many reasons, how many model calls", () => {
+    const summary = { fields: 27, fields_flagged: 2, review_reasons: 2, model_calls: 3, model_retries: 1 };
+    expect(stepCountsText("extract", summary, { forMaster: true })).toBe(
+      "27 fields, 2 to check, 2 reasons for review, 3 model calls, 1 retried",
+    );
+    expect(stepCountsText("split", { parts: 1, review_reasons: 1, model_calls: 1 }, { forMaster: true })).toBe(
+      "1 form found, 1 reason for review, 1 model call",
+    );
+    // The tenant's line has neither: its reasons show in words under it.
+    expect(stepCountsText("extract", summary)).toBe("27 fields, 2 to check");
+  });
+});
+
+describe("reasons for review", () => {
+  it("every code the worker writes has plain words, and none is shown as stored", () => {
+    for (const code of REVIEW_CODES) {
+      const words = reviewText(code);
+      expect(words).not.toContain("_");
+      expect(words).not.toBe(code);
+      expect(words.length).toBeGreaterThan(15);
+    }
+  });
+
+  it("a code with no wording has its underscores replaced", () => {
+    expect(reviewText("something_quite_new")).toBe("Something quite new");
+    expect(reviewLines(["low_confidence", "brand_new"])).toEqual([
+      "Some values were read with low confidence",
+      "Brand new",
+    ]);
+    expect(reviewLines(null)).toEqual([]);
+    expect(reviewLines(undefined)).toEqual([]);
+  });
+});
+
+describe("the cost cap per attempt", () => {
+  it("says what stopped the document and who can change it", () => {
+    const words = errorText("attempt_cost_cap");
+    expect(words).toContain("cost limit for one attempt");
+    expect(words).toContain("platform administrator");
+    expect(words).not.toContain("_");
+  });
+});
+
+describe("forms and fields", () => {
+  it("names each kind of form, and never shows a stored name", () => {
+    expect(formText("loan_application")).toBe("Loan application");
+    expect(formText("paystub")).toBe("Paystub");
+    expect(formText("id_document")).toBe("Identity document");
+    expect(formText("audit_trail")).toBe("E-signature audit trail");
+    expect(formText("general_form")).toBe("General form");
+    expect(formText("something_else")).toBe("Something else");
+  });
+
+  it("says a form's pages and how it was found", () => {
+    expect(formPagesText({ start_page: 3, end_page: 3 })).toBe("Page 3");
+    expect(formPagesText({ start_page: 1, end_page: 4 })).toBe("Pages 1-4");
+    expect(foundByText({ method: "rule", confidence: null })).toBe("By rule");
+    expect(foundByText({ method: "model", confidence: 0.82 })).toBe("By the model (82%)");
+    expect(foundByText({ method: "model", confidence: null })).toBe("By the model");
+    expect(confidenceText(0.934)).toBe("93%");
+    expect(confidenceText(1)).toBe("100%");
+    expect(confidenceText(null)).toBe("-");
+  });
+
+  it("puts a field's name into words", () => {
+    expect(fieldLabel("applicant_name")).toEqual({ label: "Applicant name", kind: null });
+    // Initials are written as initials.
+    expect(fieldLabel("ytd_gross_pay")).toEqual({ label: "YTD gross pay", kind: null });
+    expect(fieldLabel("envelope_id")).toEqual({ label: "Envelope ID", kind: null });
+    expect(fieldLabel("applicant_ssn")).toEqual({ label: "Applicant SSN", kind: null });
+    expect(fieldLabel("id_valid_from")).toEqual({ label: "ID valid from", kind: null });
+  });
+
+  it("shows a general form's own label, with its kind", () => {
+    expect(fieldLabel("reference_number: Policy number")).toEqual({ label: "Policy number", kind: "Reference number" });
+    expect(fieldLabel("party: Seller")).toEqual({ label: "Seller", kind: "Party" });
+    // A label that itself has a colon keeps it.
+    expect(fieldLabel("date: Signed on: page 2")).toEqual({ label: "Signed on: page 2", kind: "Date" });
+    expect(fieldLabel("amount: ")).toEqual({ label: "Amount", kind: null });
+    // A label that only repeats its kind is said once.
+    expect(fieldLabel("title: Title")).toEqual({ label: "Title", kind: null });
+    expect(fieldLabel("date: DATE")).toEqual({ label: "DATE", kind: null });
+  });
+
+  it("shows a masked value as four bullets and its last four characters", () => {
+    expect(maskedText("6789")).toBe("•••• 6789");
+    // A value too short to hide anything has nothing kept of it.
+    expect(maskedText("")).toBe("••••");
+    expect(maskedText(null)).toBe("••••");
+    expect(MASKED_NOTE).toContain("PDF");
+  });
+
+  it("flags a value not found on its page, one below the threshold, and one not in the text layer", () => {
+    const field = { masked: false, confidence: 0.95, grounded: true, text_layer_match: null };
+    expect(fieldFlags(field, 0.7)).toEqual([]);
+    expect(fieldFlags({ ...field, grounded: false }, 0.7)).toEqual([NOT_GROUNDED]);
+    expect(fieldFlags({ ...field, confidence: 0.69 }, 0.7)).toEqual([LOW_CONFIDENCE]);
+    expect(fieldFlags({ ...field, confidence: 0.7 }, 0.7)).toEqual([]);
+    expect(fieldFlags({ ...field, text_layer_match: "absent" }, 0.7)).toEqual([NOT_IN_TEXT_LAYER]);
+    expect(fieldFlags({ ...field, text_layer_match: "same" }, 0.7)).toEqual([]);
+    expect(fieldFlags({ ...field, grounded: false, confidence: 0.2, text_layer_match: "absent" }, 0.7)).toEqual([
+      NOT_GROUNDED,
+      LOW_CONFIDENCE,
+      NOT_IN_TEXT_LAYER,
+    ]);
+    expect(NOT_GROUNDED).toBe("Not found on the page");
+    expect(LOW_CONFIDENCE).toBe("Low confidence");
+    expect(NOT_IN_TEXT_LAYER).toBe("Not in the page's text layer");
+  });
+
+  it("calls nothing low without the threshold the fields were held to", () => {
+    const field = { masked: false, confidence: 0.1, grounded: true, text_layer_match: null };
+    expect(fieldFlags(field, null)).toEqual([]);
+    expect(fieldFlags(field, undefined)).toEqual([]);
+    // A value that was not checked against its page is not called "not found".
+    expect(fieldFlags({ ...field, confidence: 0.9, grounded: null }, 0.7)).toEqual([]);
+  });
+});
+
+describe("laterStepsPending is keyed on the extract step (stage 3b)", () => {
+  const now = new Date("2026-11-29T12:00:00Z").getTime();
+  const passed = [
+    { step: "fingerprint", status: "continue", at: "2026-11-29T11:58:00Z" },
+    { step: "inspect", status: "continue", at: "2026-11-29T11:59:00Z" },
+    { step: "text", status: "continue", at: "2026-11-29T11:59:30Z" },
+  ];
+  const split = { step: "split", status: "continue" };
+  const signers = { step: "signers", status: "continue" };
+
+  it("waits for extract's own result once a step after the text step has started", () => {
+    expect(laterStepsPending("processing", [...passed, { step: "split", status: "running" }], now)).toBe(false);
+    expect(laterStepsPending("processing", [...passed, split, { step: "signers", status: "running" }], now)).toBe(false);
+    expect(laterStepsPending("processing", [...passed, split, signers, { step: "extract", status: "running" }], now)).toBe(
+      false,
+    );
+    expect(laterStepsPending("processing", [...passed, split, signers, { step: "extract", status: "error" }], now)).toBe(
+      false,
+    );
+    // A split that stopped: the failure handler is about to say so.
+    expect(laterStepsPending("processing", [...passed, { step: "split", status: "error" }], now)).toBe(false);
+  });
+
+  it("is shown once extract has passed, and only for a document still processing", () => {
+    const done = [...passed, split, signers, { step: "extract", status: "continue" }];
+    expect(laterStepsPending("processing", done, now)).toBe(true);
+    // The companion step follows the task; the note stays.
+    expect(laterStepsPending("processing", [...done, { step: "companion", status: "none" }], now)).toBe(true);
+    expect(laterStepsPending("ready", done, now)).toBe(false);
+    expect(laterStepsPending("failed", [...passed, split, { step: "failed", status: "failed" }], now)).toBe(false);
+  });
+});
+
+describe("the history's row catches up with its panel (owner, 2026-11-29)", () => {
+  const row = { status: "processing", page_count: null, error_code: null, forms_found: 0, completed_at: null };
+
+  it("is stale when the panel knows a newer status, page count, problem, forms or end", () => {
+    expect(rowIsStale(row, { ...row })).toBe(false);
+    expect(rowIsStale(row, { ...row, status: "failed" })).toBe(true);
+    expect(rowIsStale(row, { ...row, page_count: 3 })).toBe(true);
+    expect(rowIsStale(row, { ...row, error_code: "over_page_limit" })).toBe(true);
+    expect(rowIsStale(row, { ...row, forms_found: 2 })).toBe(true);
+    expect(rowIsStale(row, { ...row, completed_at: "2026-11-29T16:22:36Z" })).toBe(true);
+  });
+
+  it("is not stale for a document that is not on this page of the table, or with no detail", () => {
+    expect(rowIsStale(undefined, { ...row, status: "failed" })).toBe(false);
+    expect(rowIsStale(row, null)).toBe(false);
+    // Nothing and null are the same nothing.
+    expect(rowIsStale({ status: "ready" }, { status: "ready", page_count: null, error_code: null, forms_found: 0 })).toBe(
+      false,
+    );
+  });
+});

@@ -36,6 +36,8 @@ FUNCTIONS = {
     "worker_limits": "app_worker",
     # Migration 0014: the selected ingest model of the grant's tenant.
     "worker_model": "app_worker",
+    # Migration 0015: the text version an earlier attempt of the grant's document wrote.
+    "worker_text_version": "app_worker",
     "bind_worker": "app_worker",
     "worker_grant": "tss",
 }
@@ -88,7 +90,18 @@ def test_the_lookup_owner_reads_only_the_columns_the_lookups_need(db: TestDb) ->
         "documents": {"id", "tenant_id", "status", "queued_at", "attempt"},
         # `attempt` since migration 0011: a document counts as started only if its current
         # attempt has a `start` event.
-        "document_events": {"tenant_id", "document_id", "step", "attempt"},
+        # `status` and `text_version_id` since migration 0015 (owner, 2026-11-29), for
+        # `worker_text_version()`: whether an attempt's text step passed, and the S3 version
+        # it wrote, in a column of its own. Not `detail` (the owner refused that grant), not
+        # `id`, not `at` (tests/unit/test_db_stage3b.py tries each).
+        "document_events": {
+            "tenant_id",
+            "document_id",
+            "step",
+            "attempt",
+            "status",
+            "text_version_id",
+        },
         "worker_grants": {
             "tenant_id",
             "document_id",
@@ -212,6 +225,15 @@ def test_the_master_step_view_has_no_viewer_and_no_detail(db: TestDb) -> None:
         # Migration 0013 (owner, 2026-11-28): the limit an `inspect` event held a document to
         # when it was rejected for its page count. A number only.
         "page_limit",
+        # Migration 0015 (owner's decision 10): what steps 6 to 8 did. Counts only.
+        "parts",
+        "signers",
+        "signing_events",
+        "fields",
+        "fields_flagged",
+        "model_calls",
+        "model_retries",
+        "review_reasons",
     ]
     assert ("viewed",) not in rows and ("scan",) in rows
 

@@ -180,7 +180,9 @@ def test_process_again_works_after_the_limit_is_raised_with_no_new_upload(
     status, error, s3_key, _, _, _, pages = doc(w, doc_id)
     assert (status, error, pages) == ("processing", None, 2)
     assert s3_key is not None
-    assert events(w, doc_id)[-2:] == [("text", "running"), ("text", "continue")]
+    # (Steps 6 to 8 follow the text step since stage 3b.)
+    assert events(w, doc_id)[-8:-6] == [("text", "running"), ("text", "continue")]
+    assert events(w, doc_id)[-1] == ("extract", "continue")
     # No file was registered in between.
     assert (
         w.db.row("SELECT count(*) FROM assay.batch_files WHERE document_id = %s", doc_id) == uploads

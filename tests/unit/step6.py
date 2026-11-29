@@ -96,6 +96,13 @@ class Db:
         return psycopg.connect(_conninfo(self.name, APP_WORKER))
 
 
+# The ingest model every business tenant of the test database has selected (stage 3b). The
+# profile's name is made up: nothing in a unit test reaches Bedrock.
+TEST_INGEST_MODEL = uuid.UUID("0f1e2d3c-4b5a-4687-9a0b-1c2d3e4f5a6b")
+TEST_INGEST_PROFILE = "us.test.ingest-model-v1"
+TEST_PRICE_IN, TEST_PRICE_OUT = "1.00", "5.00"
+
+
 @pytest.fixture(scope="module")
 def step6_db(db: Any) -> Iterator[Db]:
     """`db` (the session fixture) resets the server and creates the roles first."""
@@ -117,6 +124,30 @@ def step6_db(db: Any) -> Iterator[Db]:
                 conn.execute(
                     "INSERT INTO assay.tenants (id, name, kind, status) VALUES (%s, %s, %s, %s)",
                     (tenants[key], tenant_name, kind, status),
+                )
+            # Stage 3b: every business tenant has a usable ingest model, as a provisioned
+            # tenant has (a made-up catalog row: no test calls a real model).
+            conn.execute(
+                "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, "
+                "status) VALUES (%s, %s, %s, %s, %s, %s, 'active')",
+                (
+                    TEST_INGEST_MODEL,
+                    "Test ingest model",
+                    TEST_INGEST_PROFILE,
+                    ["ingest", "query"],
+                    TEST_PRICE_IN,
+                    TEST_PRICE_OUT,
+                ),
+            )
+            for key in ("a", "b", "s"):
+                conn.execute(
+                    "UPDATE assay.tenants SET extraction_model = %s WHERE id = %s",
+                    (TEST_INGEST_MODEL, tenants[key]),
+                )
+                conn.execute(
+                    "INSERT INTO assay.tenant_models (tenant_id, model_id, job) "
+                    "VALUES (%s, %s, 'ingest')",
+                    (tenants[key], TEST_INGEST_MODEL),
                 )
             for sub, (tenant, role) in USERS.items():
                 users[sub] = uuid.uuid4()

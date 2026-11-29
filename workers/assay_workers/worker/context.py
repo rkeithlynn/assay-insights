@@ -1,7 +1,7 @@
 """What every step of the worker task works with: its document, its dependencies, the PDF.
 
-Shared by `run` (the loop and the `inspect` step) and `text` (step 5), so neither imports
-the other.
+Shared by `run` (the loop and the `inspect` step), `text` (step 5) and the steps that ask a
+model (`split`, `signers`, `extract`: steps 6 to 8), so none imports another.
 """
 
 from __future__ import annotations
@@ -19,7 +19,10 @@ from sqlalchemy import Connection, Engine, text
 from assay_db import batches
 from assay_workers.runtime import TenantStorage
 from assay_workers.sandbox.runner import InspectResult, PageImage, PageRecord
+from assay_workers.worker.budget import Budget
+from assay_workers.worker.model import Reply, Tool, WorkerModel
 from assay_workers.worker.ocr import Ocr
+from assay_workers.worker.pagetext import PageTexts
 
 log = logging.getLogger("assay.worker")
 
@@ -66,6 +69,45 @@ class TextSettings:
             raise ValueError("the price of a page must be zero or more")
 
 
+class ModelClient(Protocol):
+    """Bedrock's Converse, as the steps use it (`model.BedrockModel`): one call, tried again
+    while Bedrock is busy. Raises `model.ModelFailed`."""
+
+    def converse(
+        self, *, profile_id: str, system: str, text: str, tool: Tool, max_tokens: int
+    ) -> Reply: ...
+
+
+@dataclass(frozen=True)
+class ExtractSettings:
+    """Steps 6 to 8's settings, all from stack config (never from code)."""
+
+    # A field whose confidence is below this is a reason for review (`fieldConfidenceThreshold`).
+    field_threshold: float
+    # So is a page the model assigned to a form with less than this (`splitConfidenceThreshold`).
+    split_threshold: float
+    # The most one attempt may cost, Textract and Bedrock together, in US dollars
+    # (`attemptCostCap`).
+    cost_cap: Decimal
+
+    def __post_init__(self) -> None:
+        for threshold in (self.field_threshold, self.split_threshold):
+            if not 0.0 <= threshold <= 1.0:
+                raise ValueError("a confidence threshold is between 0 and 1")
+        if not self.cost_cap.is_finite() or self.cost_cap <= 0:
+            raise ValueError("the cost cap must be above zero")
+
+
+@dataclass(frozen=True)
+class SignatureResult:
+    """What the signature check's sandbox job answers: numbers and a code from a fixed set
+    (`none`, `not_modified`, `modified`, `unchecked`). Whether the PDF changed after it was
+    signed; never who signed it."""
+
+    result: str
+    signatures: int
+
+
 @dataclass(frozen=True)
 class Deps:
     # Bound to the job's grant: it sees one document of one tenant.
@@ -81,6 +123,13 @@ class Deps:
     pages: Pages
     ocr: Ocr
     text: TextSettings
+    # Steps 6 to 8 (stage 3b): Bedrock, through the task's own role, and the steps' settings.
+    models: ModelClient
+    extract: ExtractSettings
+    # The signature check, in a sandbox child. None until its job exists (`pyHanko` arrives on
+    # or after 2026-12-03; owner, 2026-11-29): the `signers` step then records that no check
+    # was made, writes no `signature_check` row and flags nothing.
+    signature: Callable[[Path], SignatureResult] | None = None
 
 
 @dataclass(frozen=True)
@@ -100,6 +149,21 @@ class Document:
         return {"tenant_id": str(self.tenant_id), "document_id": str(self.document_id)}
 
 
+@dataclass(frozen=True)
+class Part:
+    """One form the split step found: its pages, and how they were assigned. The task makes
+    the ID itself: it can read no part back."""
+
+    id: uuid.UUID
+    start_page: int
+    end_page: int
+    form_type: str
+    # `rule` or `model`.
+    method: str
+    # The least confidence of a page the model assigned; none for a part found by rule.
+    confidence: float | None
+
+
 @dataclass
 class Source:
     """The document's PDF, downloaded once for all the task's steps.
@@ -116,6 +180,24 @@ class Source:
     # The storage the PDF was downloaded with, for a step that goes on at once.
     storage: TenantStorage | None = field(default=None, repr=False)
     _path: Path | None = field(default=None, repr=False)
+    # What the steps of this task hand on to the ones after them. In memory only: the task
+    # can read none of it back from the database.
+    # - the attempt's page text and the S3 version of the text object it is (the text step);
+    texts: PageTexts | None = field(default=None, repr=False)
+    text_version: str | None = None
+    # - the tenant's ingest model and the document's forms (the split step);
+    model: WorkerModel | None = None
+    parts: tuple[Part, ...] | None = None
+    # - what the audit trail said, for the fields object (the signers step);
+    trail: dict[str, Any] | None = field(default=None, repr=False)
+    # - and what the attempt has spent against its cap.
+    _budget: Budget | None = field(default=None, repr=False)
+
+    @property
+    def budget(self) -> Budget:
+        if self._budget is None:
+            self._budget = Budget(self.deps.extract.cost_cap)
+        return self._budget
 
     def fetch(self) -> Path:
         """The PDF at exactly the version that scanned clean, its SHA-256 checked against
@@ -136,8 +218,15 @@ class Source:
 
 
 def event(
-    conn: Connection, doc: Document, step: str, status: str, detail: dict[str, Any] | None = None
+    conn: Connection,
+    doc: Document,
+    step: str,
+    status: str,
+    detail: dict[str, Any] | None = None,
+    *,
+    text_version_id: str | None = None,
 ) -> None:
+    """`text_version_id`: for the text step's result only (`batches.document_event`)."""
     batches.document_event(
         conn,
         tenant_id=doc.tenant_id,
@@ -145,6 +234,7 @@ def event(
         step=step,
         status=status,
         detail=detail,
+        text_version_id=text_version_id,
     )
 
 

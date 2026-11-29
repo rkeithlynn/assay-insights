@@ -489,6 +489,12 @@ class DocumentEvent(Base):
     __tablename__ = "document_events"
     __table_args__ = (
         CheckConstraint("attempt >= 1", name="attempt"),
+        # Only a text step's result has a text version (migration 0015).
+        CheckConstraint(
+            "text_version_id IS NULL OR "
+            "(step = 'text' AND status = 'continue' AND text_version_id <> '')",
+            name="text_version_id",
+        ),
         child_of("documents", "document_id"),
         Index("ix_document_events_tenant_id_document_id", "tenant_id", "document_id"),
     )
@@ -502,6 +508,10 @@ class DocumentEvent(Base):
     detail: Mapped[json_doc | None]
     # The document's attempt when the event was written (build step 6, second half).
     attempt: Mapped[int] = mapped_column(server_default=text("1"))
+    # For a text step's result: the S3 version of the text object the attempt wrote or
+    # reused (migration 0015). `pipeline.worker_text_version()` reads it, so that the lookup
+    # role never reads `detail`.
+    text_version_id: Mapped[str | None]
 
 
 class DocumentPart(Base):

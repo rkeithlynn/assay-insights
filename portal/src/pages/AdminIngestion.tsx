@@ -3,7 +3,9 @@
  * Metadata only: received, tenant, batch ID, document ID, pages, size, companion file,
  * status, forms found, duration. Never a file name, page text or score; the API reads it
  * through `platform.platform_ingestion_v`, which has none. Filters: date range, status,
- * tenant. A row opens its pipeline steps, times and errors.
+ * tenant. A row opens its pipeline steps, times and errors. For steps 6 to 8 (stage 3b) the
+ * steps show counts only: how many forms, signers, fields, model calls and reasons for
+ * review. Never a form's type, a field's name, a value or a reason's code.
  */
 
 import Alert from "@cloudscape-design/components/alert";
@@ -288,7 +290,16 @@ export function AdminIngestion() {
           pagination={<Pagination currentPageIndex={page} pagesCount={pages} onChange={({ detail }) => setPage(detail.currentPageIndex)} />}
         />
       </SpaceBetween>
-      <StepsPanel row={open} onDismiss={() => setOpen(null)} />
+      <StepsPanel
+        // The row as the table has it now, not as it was when the panel opened: the panel's
+        // status and page count keep up with the table, and its steps are read again with it.
+        row={open ? (data?.documents.find((d) => d.document_id === open.document_id) ?? open) : null}
+        onDismiss={() => {
+          setOpen(null);
+          // Whatever happened while the panel was open, the table shows it once it closes.
+          void reload();
+        }}
+      />
     </ContentLayout>
   );
 }

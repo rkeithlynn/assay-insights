@@ -98,6 +98,10 @@ export const ERROR_TEXT: Record<string, string> = {
   too_many_pages: "This PDF has more pages than can be processed. Split it into smaller files and upload them.",
   page_unreadable: "A page of this PDF could not be read. Check the file and upload it again.",
   text_too_large: "This PDF has more text than can be processed. Split it into smaller files and upload them.",
+  // The cost cap per attempt (stage 3b). The limit is the platform's: "Process again" would
+  // stop at the same place, so the words say who can change it.
+  attempt_cost_cap:
+    "Processing this document reached the cost limit for one attempt, so it was stopped. Processing it again will stop at the same limit: ask your platform administrator about it.",
   not_uploaded: "The file was never uploaded.",
   removed: "Removed from the batch.",
   timeout: "Processing took too long.",
@@ -194,6 +198,10 @@ export function resultText(status: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+// The last step there is, and the ones between the text step and it (stage 3b).
+const LAST_STEP = "extract";
+const STEPS_BEFORE_LAST: readonly string[] = ["split", "signers"];
+
 // A document that passed fingerprint before the inspection step existed has no task to
 // wait for. One uploaded since is waiting for its task, for a few minutes at most.
 const NO_TASK_COMING_MS = 10 * 60 * 1000;
@@ -210,9 +218,13 @@ export function laterStepsPending(
   now: number = Date.now(),
 ): boolean {
   if (status !== "processing") return false;
-  // The text step is the last one there is (stage 2). Once it has started, only its own
-  // result says the document has passed everything: while it runs, or after it stopped, the
-  // note would be wrong.
+  // The extract step is the last one there is (stage 3b). Once any of the steps after the
+  // text step has started, only extract's own result says the document has passed
+  // everything: while one of them runs, or after one stopped, the note would be wrong.
+  const last = events.filter((e) => e.step === LAST_STEP);
+  if (last.length > 0) return last.some((e) => e.status === "continue");
+  if (events.some((e) => STEPS_BEFORE_LAST.includes(e.step))) return false;
+  // A document processed before steps 6 to 8 existed stops after its text step.
   const text = events.filter((e) => e.step === "text");
   if (text.length > 0) return text.some((e) => e.status === "continue");
   // A document processed before the text step existed stops after its inspection.
@@ -253,6 +265,10 @@ export const STEP_TEXT: Record<string, string> = {
   inspect: "Inspection",
   // Step 5: each page's text, from its text layer or read from its picture.
   text: "Text",
+  // Steps 6 to 8 (stage 3b): the document's forms, its audit trail's signers, each form's fields.
+  split: "Form split",
+  signers: "Signers",
+  extract: "Field extraction",
   companion: "Companion file",
   review: "Review",
   failed: "Failed",
@@ -342,4 +358,223 @@ export function companionFileText(file: { status: string; current: boolean; repl
 
 export function stepText(step: string): string {
   return STEP_TEXT[step] ?? step;
+}
+
+// --- Steps 6 to 8 (stage 3b): forms, signers, fields -----------------------------------------
+
+function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+// Words that are initials: written in capitals wherever a stored name has them.
+const INITIALS = /\b(ssn|id|ytd|ip)\b/g;
+
+/** A stored name in words: `applicant_name` is "Applicant name", `applicant_ssn` is
+ * "Applicant SSN". Never shown raw. */
+export function humanise(name: string): string {
+  const words = name.replaceAll("_", " ").trim().replace(INITIALS, (word) => word.toUpperCase());
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** What a step of steps 6 to 8 did, as the API reports it: numbers, and (tenant view) the
+ * reasons for review as codes and whether the text was reused. */
+export interface StepSummary {
+  parts?: number | null;
+  signers?: number | null;
+  signing_events?: number | null;
+  fields?: number | null;
+  fields_flagged?: number | null;
+  model_calls?: number | null;
+  model_retries?: number | null;
+  review_reasons?: number | null;
+  review?: string[];
+  text_reused?: boolean;
+}
+
+export const TEXT_REUSED = "Text reused from an earlier attempt";
+
+/**
+ * A step's counts in plain words: "3 forms found", "1 signer, 2 signing events",
+ * "27 fields, 2 to check". Nothing for a step that has none. `forMaster` adds what only the
+ * master view shows as numbers: how many reasons for review, and the model calls.
+ */
+export function stepCountsText(
+  step: string,
+  summary: StepSummary | null | undefined,
+  { forMaster = false } = {},
+): string {
+  if (!summary) return "";
+  const said: string[] = [];
+  if (step === "text" && summary.text_reused) said.push(TEXT_REUSED);
+  if (step === "split" && typeof summary.parts === "number") said.push(`${plural(summary.parts, "form")} found`);
+  if (step === "signers" && typeof summary.signers === "number") {
+    said.push(plural(summary.signers, "signer"));
+    if (typeof summary.signing_events === "number") said.push(plural(summary.signing_events, "signing event"));
+  }
+  if (step === "extract" && typeof summary.fields === "number") {
+    said.push(plural(summary.fields, "field"));
+    if (summary.fields_flagged) said.push(`${summary.fields_flagged} to check`);
+  }
+  if (forMaster) {
+    if (summary.review_reasons) said.push(plural(summary.review_reasons, "reason for review", "reasons for review"));
+    if (typeof summary.model_calls === "number") {
+      said.push(plural(summary.model_calls, "model call"));
+      if (summary.model_retries) said.push(`${summary.model_retries} retried`);
+    }
+  }
+  return said.join(", ");
+}
+
+// Why a document is to be looked at, in plain words. The stored codes are never shown.
+const REVIEW_TEXT: Record<string, string> = {
+  validation_failed: "A form could not be read reliably, so some of its values are missing",
+  low_confidence: "Some values were read with low confidence",
+  ungrounded_value: "Some values were not found on the page they were read from",
+  low_split_confidence: "Some pages may be assigned to the wrong form",
+  empty_form: "Nothing could be read from one of the forms",
+  signature_modified: "The PDF was changed after it was digitally signed",
+  signature_unchecked: "The digital signature could not be checked",
+  page_text_truncated: "A page had more text than can be read at once, so its end was left out",
+  extraction_incomplete: "Not every form was read",
+  pages_unread: "Some pages could not be read",
+};
+
+/** A reason for review in plain words. One with no wording has its underscores replaced, as
+ * a companion file's problems do: the stored code is never shown as it is. */
+export function reviewText(code: string): string {
+  return REVIEW_TEXT[code] ?? humanise(code);
+}
+
+export function reviewLines(codes: string[] | null | undefined): string[] {
+  return (codes ?? []).map(reviewText);
+}
+
+// The kinds of form a document is split into (the API's fixed set).
+const FORM_TEXT: Record<string, string> = {
+  loan_application: "Loan application",
+  paystub: "Paystub",
+  id_document: "Identity document",
+  audit_trail: "E-signature audit trail",
+  general_form: "General form",
+};
+
+export function formText(formType: string): string {
+  return FORM_TEXT[formType] ?? humanise(formType);
+}
+
+export function formPagesText(part: { start_page: number; end_page: number }): string {
+  return part.start_page === part.end_page ? `Page ${part.start_page}` : `Pages ${part.start_page}-${part.end_page}`;
+}
+
+/** A confidence as a percentage: 0.934 is "93%". */
+export function confidenceText(confidence: number | null | undefined): string {
+  if (confidence === null || confidence === undefined) return "-";
+  return `${Math.round(confidence * 100)}%`;
+}
+
+/** How a form was found: by a rule, or by the model with its confidence. */
+export function foundByText(part: { method: string; confidence?: number | null }): string {
+  if (part.method === "rule") return "By rule";
+  return part.confidence === null || part.confidence === undefined
+    ? "By the model"
+    : `By the model (${confidenceText(part.confidence)})`;
+}
+
+/**
+ * A field's name for a person. Most are a name (`applicant_name`: "Applicant name"). A
+ * general form's is the form's own label with its kind (`reference_number: Policy number`:
+ * "Policy number", a "Reference number").
+ */
+export function fieldLabel(field: string): { label: string; kind: string | null } {
+  const at = field.indexOf(": ");
+  if (at < 0) return { label: humanise(field), kind: null };
+  const label = field.slice(at + 2).trim();
+  const kind = humanise(field.slice(0, at));
+  // A label that only repeats the kind ("Title", a title) is said once.
+  if (!label || label.toLowerCase() === kind.toLowerCase()) return { label: label || kind, kind: null };
+  return { label, kind };
+}
+
+export const MASK = "\u2022\u2022\u2022\u2022";
+export const MASKED_NOTE = "Only the last four characters are kept here. The full value is in the PDF.";
+
+/** A masked value: four bullets and the last four characters, which are all there is. */
+export function maskedText(value: string | null | undefined): string {
+  return value ? `${MASK} ${value}` : MASK;
+}
+
+export interface ExtractedField {
+  value?: string | null;
+  masked: boolean;
+  confidence?: number | null;
+  grounded?: boolean | null;
+  text_layer_match?: string | null;
+}
+
+export const NOT_GROUNDED = "Not found on the page";
+export const LOW_CONFIDENCE = "Low confidence";
+export const NOT_IN_TEXT_LAYER = "Not in the page's text layer";
+
+/** What to check about a field, in plain words. `threshold` is the confidence the fields
+ * were held to when they were extracted; without it nothing is called low. */
+export function fieldFlags(field: ExtractedField, threshold: number | null | undefined): string[] {
+  const flags: string[] = [];
+  if (field.grounded === false) flags.push(NOT_GROUNDED);
+  if (
+    threshold !== null &&
+    threshold !== undefined &&
+    field.confidence !== null &&
+    field.confidence !== undefined &&
+    field.confidence < threshold
+  ) {
+    flags.push(LOW_CONFIDENCE);
+  }
+  if (field.text_layer_match === "absent") flags.push(NOT_IN_TEXT_LAYER);
+  return flags;
+}
+
+/**
+ * The signature line, exactly (owner, 2026-11-29). It says whether the PDF changed after it
+ * was signed, never who signed it: none of these may say "valid", "trusted" or "verified".
+ * `not_checked`: no check was made (the check does not exist yet), and the line must not
+ * read as if one was.
+ */
+export const SIGNATURE_TEXT: Record<string, string> = {
+  none: "No digital signature in this PDF.",
+  not_modified: "Digital signature: not modified since signing.",
+  modified: "Digital signature: modified after signing.",
+  unchecked: "Digital signature: could not be checked.",
+  not_checked: "Digital signatures are not checked yet.",
+};
+
+/** The line for a signature state, or nothing for no state and for one this portal does not
+ * know (it never makes up a line). */
+export function signatureText(signature: { state: string } | null | undefined): string | null {
+  if (!signature) return null;
+  return SIGNATURE_TEXT[signature.state] ?? null;
+}
+
+/** What the history's table shows of a document, and the panel knows too. */
+export interface RowFacts {
+  status: string;
+  page_count?: number | null;
+  error_code?: string | null;
+  forms_found?: number;
+  completed_at?: string | null;
+}
+
+/**
+ * Whether the history's row is behind what the panel has just learned about the same
+ * document (owner, 2026-11-29: a row behind an open panel kept its old status and showed no
+ * page count). The table is then read again.
+ */
+export function rowIsStale(row: RowFacts | null | undefined, detail: RowFacts | null | undefined): boolean {
+  if (!row || !detail) return false;
+  return (
+    row.status !== detail.status ||
+    (row.page_count ?? null) !== (detail.page_count ?? null) ||
+    (row.error_code ?? null) !== (detail.error_code ?? null) ||
+    (row.forms_found ?? 0) !== (detail.forms_found ?? 0) ||
+    (row.completed_at ?? null) !== (detail.completed_at ?? null)
+  );
 }

@@ -339,6 +339,15 @@ and grants; section 14 says why):
   `signatures`; `documents.fields_version_id`; `ai_usage.step`. The worker learns its
   tenant's selected ingest model from `pipeline.worker_model()` and reads no catalog table.
   "Forms found" counts the parts of a document's current content only.
+- Stage 3b (migration `0015`; built 2026-11-29): no new table.
+  `document_events.text_version_id` is the S3 version of the text object a text step wrote
+  or reused; a check allows it on a text step's result and on no other event.
+  `pipeline.worker_text_version()` answers, for the worker's bound document, with that
+  version for the latest earlier attempt, and nothing else; for it the lookup role reads two
+  more columns of `document_events`, `status` and `text_version_id`, and never `detail`. The
+  guard on the content pointer requires the fields version as it requires the text version.
+  The master step view (`platform.ingestion_events_v`) gains eight integer columns for the
+  events of steps 6 to 8: counts only.
 - Attempts: `documents.attempt` and `document_events.attempt`; `attempt` on `signers`,
   `companion_loan_terms` and `document_labels`, with `documents.companion_attempt` pointing
   at the current version of the companion data and `documents.companion_file_id` at the
@@ -499,6 +508,31 @@ Trigger: a PDF starts only when its batch is closed **and** its malware scan is 
    `GeneralForm` (title, parties, dates, amounts, reference numbers). Every field
    carries `value`, `page` and `confidence`. Validation failure: retry once, then
    `needs_review`. Any field with confidence below 0.7 also sets `needs_review`.
+   As built in stage 3b (2026-11-29; section 14 and `CLAUDE.md` have each decision):
+   - **Split.** Rules in code first: a form's title or an audit trail's markers in a page's
+     heading; a page with no title that says "Page 2 of 3", or with no text, goes on from the
+     page before it. The pages no rule placed go to the model, the first 1,500 characters of
+     each, 40 pages a call, one of five form types a page (`loan_application`, `paystub`,
+     `id_document`, `audit_trail`, `general_form`). A titled page starts a new part.
+   - **Signer details.** One call for the audit-trail part. Every value is checked and typed
+     in code before it goes to the database: a time must carry its zone, an address must be
+     an IP address; a value that is not is left out and counted. **The signature check is not
+     made yet**: `pyHanko` and its sandbox job arrive on or after 2026-12-03. Until then no
+     `signature_check` row is written, nothing is flagged for it, and the panel reads
+     "Digital signatures are not checked yet."
+   - **Extract fields.** One call a part (windows of whole pages with a page of overlap for
+     a part longer than 120,000 characters). A form's answer is a list of fields, each with
+     its name (one of the form's own), value, page, confidence and a quote from the page. A
+     general form's fields also carry the form's own label. Each value is grounded against
+     its page. Sensitive values are masked in the database. The step writes the fields
+     object and moves the content pointer.
+   - **What is sent to the model** is the source text of the pages and nothing else of the
+     document, as data in its own block: the instructions are fixed text in the system
+     prompt.
+   - **Reasons for review** are recorded on the three steps' events (`validation_failed`,
+     `low_confidence`, `ungrounded_value`, `low_split_confidence`, `empty_form`,
+     `page_text_truncated`, `extraction_incomplete`, and the two signature reasons once the
+     check exists) and applied in stage 4.
 9. **Companion file.** Validate with plain code, never the model. Store reserved keys as
    set out below and every custom pair in `document_labels`. It runs as a Lambda step after
    the worker task, not inside it (it is plain JSON and needs no sandbox), and copies the
@@ -549,7 +583,7 @@ Stages of steps 5 to 10 (each a deploy and the owner's checks):
 | --- | --- | --- | --- |
 | 1 | The worker task, the attempt grant, the sandbox, `app_worker`; attempts and "Process again"; step 9; companion attach and replace; the quarantine notice; "Mark as reviewed" (migrations `0010`, `0011`) | None | Complete, verified 2026-11-27 |
 | 2 | Step 5: text layer, Textract for pages that fail the quality score (migration `0012`) | Textract | Complete, verified in dev 2026-11-27 |
-| 3 | Steps 6, 7, 8: split, signer details, `pyHanko`, field extraction | Bedrock (Claude) | Not started |
+| 3 | Steps 6, 7, 8: split, signer details, `pyHanko`, field extraction (migrations `0014`, `0015`) | Bedrock (Claude) | 3a (the Bedrock plumbing) deployed and verified in dev 2026-11-29. 3b (the three steps, the panel, the cost cap, text reuse) built 2026-11-29, not yet deployed. The signature check's sandbox job waits for `pyHanko`, on or after 2026-12-03 |
 | 4 | Step 10: chunk, embed, index; final statuses; the Titan catalog row | Bedrock (Titan) | Not started |
 
 Until stage 4, a document that passes its steps stays `processing`. In stage 4 the final
@@ -1148,6 +1182,72 @@ failures, the permissions and what is not yet verified.
   neutralises spreadsheet formulas, and they are handled as data when chat is built.
 - **Adding a model to the catalog** requires reading AWS's data-retention terms for it and
   running the AI services check first (section 7b).
+
+**Stage 3b as built (2026-11-29; not yet deployed)**
+
+`CLAUDE.md` ("Stage 3b: what was built") has what was built, the tests, and what is still
+to be seen in AWS.
+
+- **Text reuse on a retry: a lookup function** (owner, 2026-11-29).
+  `pipeline.worker_text_version()` answers for the worker's bound document with the S3
+  version of the text object the latest earlier attempt wrote, if that attempt's text step
+  passed, and nothing else. **The lookup role does not read an event's `detail`** (the owner
+  refused that grant: `detail` also holds who opened a PDF). The version has a column of its
+  own, `document_events.text_version_id`, which a check holds to a text step's result, and
+  the role gains that column and `status`. On that table it then reads `tenant_id`,
+  `document_id`, `step`, `attempt`, `status` and `text_version_id`; a test tries every column
+  as the role and requires `id`, `at` and `detail` refused. The worker still reads neither
+  the content pointer, nor that column, nor an event's detail.
+  The stored object is reused only if it names this document, this PDF's SHA-256, today's
+  threshold and schema, and has a page for every page; an object written before stage 3b
+  does not name its PDF and is read afresh once.
+- **The signature check is left out until `pyHanko` arrives** (owner, 2026-11-29). The task
+  has no checker: the `signers` step writes no `signature_check` row, records
+  `signature_check: not_available` in its event, and flags nothing. The API answers
+  `not_checked`, and the panel reads "Digital signatures are not checked yet." No line
+  claims a check was made. The four lines of a check that was made ("No digital signature in
+  this PDF.", "Digital signature: not modified since signing.", "Digital signature: modified
+  after signing.", "Digital signature: could not be checked.") are in place for when the
+  sandbox job is handed to the step.
+- **The content pointer's guard requires the fields version** (owner, 2026-11-29), as it
+  has required the text version since stage 2: `extract` moves the attempt, the text version
+  and the fields version together, and the worker may set none of them alone. A worker image
+  from before stage 3b cannot run against migration `0015`.
+- **The isolation run's worker probe makes 158 checks** (147 before): among the new ones, a
+  session bound to a document at its second attempt gets that document's earlier text
+  version, and not another document's, another tenant's, its attempt in progress's or a
+  later attempt's.
+- **The cost cap per attempt** is `attemptCostCap` in stack config, 3 US dollars, Textract
+  and Bedrock together. Each call's worst case is reserved before it is sent (a model call:
+  every byte of its input a token, and its whole output cap; a Textract page: its price),
+  and replaced by what the call was billed. A call the cap has no room for is not sent:
+  during Textract or while splitting, the document fails (`attempt_cost_cap`); during
+  signer details or extraction, the rest is skipped and the document is flagged
+  (`extraction_incomplete`).
+- **Stack config** (all required): `fieldConfidenceThreshold` and `splitConfidenceThreshold`
+  (0.7 each), `attemptCostCap` (3), `workerTimeoutMinutes` (60) and `workerGrantMinutes`
+  (70).
+- **Master views show counts only**: the step view's eight new columns are numbers (forms,
+  signers, signing events, fields, fields flagged, model calls, retries, reasons for review).
+  No form type, field name, value or reason's code.
+- **A sensitive value** shows in the panel as its last four characters, to tenant admins and
+  tenant users alike.
+- **Known limit: the steps after `text` work from the task's memory.** The worker can read
+  neither the text pointer nor an event's detail, so a task repeated for the same attempt
+  after its text step fails by name (`TextNotInHand`); "Process again" starts an attempt
+  that reuses the stored text. The state machine starts an attempt's task once, so this
+  needs a task that died and was started again by hand.
+- **A billed call is recorded, in its usage row or in the log** (owner, 2026-11-29). A usage
+  row is written by the session of a live grant. "Process again" cannot end a grant while its
+  task runs; the task's time limit can, with a call in flight. A call whose row is then
+  refused, or cannot be sent, is logged at ERROR in the row's place (the step, the attempt,
+  the tokens or units, the cost, the service's request ID; no content), and every other call
+  that had returned is still recorded or logged before the step fails.
+  **Known limit:** a task that is killed before its call returns can write neither. CloudTrail
+  has every call by its request ID, and CloudWatch the totals. Proposed for pilot, with the
+  usage and cost view: a record written before each call.
+- **For pilot, not now** (owner, 2026-11-29): whether opening a document's details, which
+  now shows extracted personal values, should write an audit row as opening the PDF does.
 
 **Audit and what master roles see (sections 5 and 7a)**
 

@@ -99,7 +99,9 @@ def usage_rows(w: World, doc_id: uuid.UUID) -> list[tuple[Any, ...]]:
     return w.db.rows(
         "SELECT service, operation, model_id, model_version, attempt, page_no, input_tokens, "
         "output_tokens, units, unit, unit_price, cost, request_id, job, tenant_id "
-        "FROM assay.ai_usage WHERE document_id = %s ORDER BY page_no",
+        # Textract's rows. Since stage 3b the steps after `text` ask the model, and each of
+        # those calls writes its own row (tests/unit/test_worker_stage3.py).
+        "FROM assay.ai_usage WHERE document_id = %s AND service = 'textract' ORDER BY page_no",
         doc_id,
     )
 
@@ -159,8 +161,10 @@ def test_a_typed_document_is_read_from_its_text_layer_and_nothing_goes_to_textra
     assert doc(w, doc_id)[0] == "processing"  # until stage 4 a document that passed stays so
 
     # The version that was written is in the event and is the one the document points at.
-    [(bucket, key)] = w.storage.buckets.uploads
+    # (Since stage 3b the fields object is uploaded after it, by `extract`.)
+    [(bucket, key), fields] = w.storage.buckets.uploads
     assert (bucket, key) == (b.bucket, keys.text_key(doc_id))
+    assert fields == (b.bucket, keys.fields_key(doc_id))
     version = w.storage.buckets.current(b.bucket, key).version_id  # type: ignore[union-attr]
     detail = text_event(w, doc_id)
     assert detail == {
@@ -541,7 +545,8 @@ def test_a_repeat_of_the_task_reads_nothing_again(
     pages = InProcessPages()
     again = deps_for(w, job, b.tenant_id, tmp_path, engines, pages=pages)
     assert worker_run.run(job, again) == "continue"
-    assert pages.text_calls == [] and len(w.storage.buckets.uploads) == 1
+    # The text object and (since stage 3b) the fields object, each once.
+    assert pages.text_calls == [] and len(w.storage.buckets.uploads) == 2
     assert len(page_rows(w, doc_id)) == 3
 
 
@@ -587,7 +592,11 @@ def test_process_again_keeps_the_first_attempts_text_and_moves_the_pointer(
     assert step(w, "fingerprint", b.tenant_id, doc_id, attempt=2) == {"outcome": "continue"}
     second_job = claimed(w, b.tenant_id, doc_id)
     assert second_job.attempt == 2
-    deps = deps_for(w, second_job, b.tenant_id, tmp_path, engines)
+    # Since stage 3b an attempt reuses the stored text if nothing changed (question E;
+    # tests/unit/test_worker_stage3.py). Here the threshold changed, so the text is read
+    # afresh and a second version is written.
+    changed = dataclasses.replace(SETTINGS, threshold=0.8)
+    deps = deps_for(w, second_job, b.tenant_id, tmp_path, engines, text=changed)
     assert worker_run.run(second_job, deps) == "continue"
 
     second = pointer(w, doc_id)
@@ -678,7 +687,8 @@ def test_the_pages_table_holds_numbers_and_a_source_and_no_search_text_yet(
 
 
 def test_text_is_a_worker_step_and_a_step_a_failure_can_name() -> None:
-    assert progress.WORKER_STEPS == ("inspect", "text")
+    # `split`, `signers` and `extract` since stage 3b.
+    assert progress.WORKER_STEPS == ("inspect", "text", "split", "signers", "extract")
     assert text_step.STEP == "text" and "text" in steps.PIPELINE_STEPS
     assert steps.failure_code("text") == "text_failed"
     assert set(worker_run.STEPS) == set(progress.WORKER_STEPS)
