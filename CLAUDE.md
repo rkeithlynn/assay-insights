@@ -52,7 +52,7 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The browser checks of the first three are not yet reported. Stage 3b is next, on or after 2026-12-03; stage 4 not started. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. Stage 3b is next, on or after 2026-12-03; stage 4 not started. See "Start here" below |
 | 7–9 | Not started |
 
 ## Start here: stage 3a is deployed and verified in dev; stage 3b is next, on or after 2026-12-03 (state on 2026-11-29)
@@ -75,13 +75,23 @@ the record: read the part a task touches.
   the order of work", item 3, has the whole record.
 - **The first isolation run after the deploy failed one test, and the second passed with
   no change**: the Bedrock endpoint's policy was not yet in effect ("An endpoint policy
-  takes minutes to take effect", in item 3). The isolation run now waits for it. **That wait
-  is built and not deployed** (2026-11-29): it needs the isolation function's new image, so
-  `uv run scripts/run_isolation.py` from this commit fails at its first step, saying so,
-  until the next `pulumi up` (a wake does both in the right order).
-- **Not yet reported by the owner:** the browser checks of the "Process again" fix (its two
-  checks), the page limit and the upload line; the first sleep, and whether the database
-  paused (`uv run scripts/dev_sleep.py status` reads it).
+  takes minutes to take effect", in item 3). The isolation run now waits for it. **The wait
+  is deployed and has run** (owner, 2026-11-29, by the wake script: 1 updated, 1 replaced):
+  both policies read "refused at once", then 77, 28, 147 and 28, the marker search passed,
+  `check_deployment.py` was clean, and the script ended "Awake and verified".
+- **The stack is asleep, and the database paused** (owner, 2026-11-29; the first sleep: 4
+  updates in 15 seconds). `status` at 14:24 Eastern showed 0.0 ACU for every five minutes
+  of the previous hour and "database paused now: yes". Asleep, the `sleep` line of
+  `infra/Pulumi.dev.yaml` reads `"true"` in the working tree: do not commit it.
+  **3b is built without the stack, and wake is its deploy command**
+  (`uv run scripts/dev_sleep.py wake`; owner, 2026-11-29).
+- **Checked in a browser by the owner on 2026-11-29, all passed:** the two checks of the
+  "Process again" fix, the page limit in the tenant portal, the upload line, the
+  navigation's bold links. **Not yet checked:** the Limits panel in the admin portal (the
+  owner, at the next wake).
+- **Two small defects to fix with the next change** (owner, 2026-11-29; "Open items and
+  known gaps"): `dev_sleep.py status` labels local times as UTC, and an ingestion history
+  row behind an open panel can keep a document's old status.
 - **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
 
 **Stage 3b is the next thing built. Do not start it before 2026-12-03** (`pyHanko`, below).
@@ -202,7 +212,8 @@ were deployed together, as stack update 44 on 2026-11-29**, because none had bee
 when 3a was finished.
 
 1. **Sleep and wake, light variant.** **Deployed 2026-11-29** (update 44; built 2026-11-28).
-   **No sleep has been reported yet, so that the database pauses is still not seen.**
+   **The first wake and the first sleep ran on 2026-11-29, and the database paused**
+   ("Verified in dev", below).
    - Sleep: the API service to 0 tasks, both schedules disabled (the sweeper and the monthly
      partition job), and the `api-5xx` alarm's actions off, so that the database pauses.
      Nothing else changes. Partitions exist 12 months ahead, and wake runs the migration.
@@ -220,7 +231,7 @@ when 3a was finished.
      order (the deployment check reads logs the isolation run has just written), and exits 1
      unless all pass. The isolation tenants come from stack config `isolationTenantIds`
      (set in dev on 2026-11-28, so `uv run scripts/run_isolation.py` needs no arguments).
-     **Each wake costs one Textract page.**
+     **Each wake costs one Textract page, and since 3a one small model call.**
    - `status` is read-only: the config line, the API service, both schedules, and the
      database's capacity over the last hour with "database paused now: yes" or "no".
    - Asleep, sign-in still works and is audited (that one event wakes the database for a
@@ -236,7 +247,17 @@ when 3a was finished.
      schedules (`assay-dev-pipeline-sweep`, `assay-dev-db-migrate-partitions`), and the API
      service's `desiredCount` going 1 to 0. Once the first deploy is in, a sleep is those
      four updates alone.
-   - **Not verified until it has run in AWS:** that the database pauses. `status` reads it.
+   - **Verified in dev** (owner, 2026-11-29).
+     - Wake: it deployed the isolation run's wait (1 updated, 1 replaced), and ended "Awake
+       and verified": both endpoint policies "refused at once", the isolation suite 77, 28,
+       147 and 28, the marker search passed, `check_deployment.py` clean.
+     - Sleep: 4 updates in 15 seconds, the four the preview named. `status` then showed the
+       API service at 0 wanted and 0 running and both schedules disabled.
+     - **The database paused.** `status` at 14:24 Eastern showed 0.0 ACU for every five
+       minutes of the previous hour and "database paused now: yes".
+   - **A defect in `status`, to fix with the next change** (owner, 2026-11-29): it labels
+     the capacity rows' times as UTC, and they are local time (the rows read 10:35 to 11:30
+     when it was 11:36 Eastern).
    - A mock test of the whole program now runs it as the stack whose config it is given
      (`dev`), not as the mocks' own stack name: `allowSleep` is checked against the stack.
    - **The full variant is designed and not built: to be decided after a few weeks of real
@@ -255,8 +276,15 @@ when 3a was finished.
      Not proposed in either: removing the load balancer (it sits behind CloudFront's VPC
      origin).
 2. **The tenant page limit.** **Deployed 2026-11-29** (update 44, migration `0013` in; built
-   2026-11-28; its browser checks are not yet reported). What
+   2026-11-28). **Verified in the tenant portal by the owner on 2026-11-29; the admin
+   portal's Limits panel is not yet checked.** What
    was built differs from the approved design in three places, each recorded below it.
+   - **Verified in dev** (owner, 2026-11-29, as Infinity Loans). With the limit at 2, a
+     fresh `01-normal.pdf` (3 pages) failed at Inspection at 11:22:36 Eastern with "This
+     document has 3 pages. Your limit is 2. Raise the limit in Settings, then choose Process
+     again.", and had no Text row. With the limit back at 100, "Process again" was accepted
+     at once as attempt 2 and every step passed. **Not yet checked: the Limits panel in the
+     admin portal** (the owner, at the next wake).
    - `tenants.max_pages`, default 100, changed by a tenant admin on Settings beside the
      models. `tenants.max_pages_ceiling`, set by the master admin per tenant, default 250,
      at most `textMaxPages` (1,000, still the platform's ceiling). The database refuses a
@@ -516,8 +544,8 @@ when 3a was finished.
        It was billed (24 tokens) and has no `ai_usage` row: the Lambda writes none.
      - **Not known:** whether the Textract endpoint's policy took as long on 2026-11-27. Its
        first isolation run passed, some minutes after that deploy.
-   - **The isolation run now waits for the endpoint policies** (owner, 2026-11-29; **built,
-     not deployed**: it needs the isolation function's new image).
+   - **The isolation run now waits for the endpoint policies** (owner, 2026-11-29;
+     **deployed the same day by the wake script, and it has run**).
      - Before anything else, `run_isolation.py` asks the isolation Lambda (a new runner
        action, `endpoint_policies`, in `tests/isolation/endpoint_policies.py`) whether the
        Bedrock and Textract endpoints refuse its role, by the endpoint policy's own words.
@@ -540,10 +568,11 @@ when 3a was finished.
        required: 2,139 passed, none failed, none skipped (2,129 before; the ten new ones are
        the wait's, on a clock the tests move, and the runner's action in the Lambda's image).
        **The preview: 1 to update, 1 to replace, 365 unchanged** (the isolation image and
-       its function). The wait itself has not run in AWS.
-     - **After the deploy** (owner): `uv run scripts/run_isolation.py` must begin with two
-       PASS lines, each "refused at once" (the policies have been in effect since
-       2026-11-29), and then pass 77, 28, 147 and 28 as before.
+       its function).
+     - **Deployed and run** (owner, 2026-11-29, by the wake script; 1 updated, 1 replaced,
+       as previewed). The run began with both PASS lines, each "refused at once", and then
+       passed 77, 28, 147 and 28; the marker search passed and `check_deployment.py` was
+       clean. **It has never had to wait:** both policies had been in effect for hours.
    - **What was not known before the deploy** (each was a check's own answer, by name; **all
      settled on 2026-11-29, above**, but the alarm, which has never fired):
 
@@ -656,8 +685,8 @@ when 3a was finished.
   with the test PostgreSQL and the image tests required: 1,832 passed, none failed, none
   skipped (1,796 before; the new ones are the tests of these two changes). CI passed on
   commits 41fa401, 3346624 and 4033506 (`python`, `portal`, `portal-render`).
-- **Deployed with update 44 (2026-11-29); its two browser checks are not yet reported**
-  (built 2026-11-27, commit e90b479; the owner's decisions of that day). No migration, no
+- **Deployed with update 44 (2026-11-29), and both browser checks passed that day**
+  (owner; built 2026-11-27, commit e90b479; the owner's decisions of that day). No migration, no
   grant, no permission change.
   1. **"Process again" is accepted straight after a companion replacement.** The event the
      scan step writes for a replacement is marked as written outside an attempt's run and
@@ -1263,11 +1292,12 @@ progress). Done on 2026-11-27; kept as the order for another stack:
 | `denied:s3:ListBucket` | The fixture's object is not there (the isolation Lambda could not write it). Nothing is shown either way |
 | `denied:no_reason` | S3 refused, in words the check does not know. Seen so far only for READ and UPLOAD sessions from the isolation Lambda (2026-11-24). The read was still refused; record S3's message before changing the check |
 
-### "Process again" after a companion replacement: it was refused for five minutes (fixed 2026-11-27; deployed 2026-11-29, its checks not yet reported)
+### "Process again" after a companion replacement: it was refused for five minutes (fixed 2026-11-27; deployed and verified in dev 2026-11-29)
 
 Found by the owner on 2026-11-27 and diagnosed from the logs, read-only. The owner decided
 on the fix the same day and it is built (commit e90b479). **It was deployed with stack
-update 44 on 2026-11-29. Its two checks, below, are not yet reported.**
+update 44 on 2026-11-29, and the owner ran its two checks that day: both passed** ("The
+checks after the deploy", below).
 
 **What happened** (Infinity Loans, `04-with-companion.pdf`, document `1e6adb9b-…`; the
 API's log and the pipeline's logs; UTC, with Eastern in brackets):
@@ -1374,6 +1404,23 @@ unchanged.**
    again shortly."
 3. The isolation suite's counts do not change for this fix (73, 28, 102 and 28, before
    stage 3's own additions).
+
+**Both checks passed** (owner, 2026-11-29, Infinity Loans, `04-with-companion.pdf`; times
+Eastern):
+
+| Time | What |
+| --- | --- |
+| 11:07:33 | Attempt 3 finished |
+| Within five minutes of that | "Process again" refused, with "This document is being processed, or was a few minutes ago. Try again shortly." (check 2) |
+| 11:16:21 | A companion replacement stored |
+| 11:16:43 | "Process again" accepted, 22 seconds after the replacement, as attempt 4 (check 1) |
+
+- At 11:16:43 the attempt's own last event was 9 minutes 10 seconds old, so the only event
+  of the last five minutes was the replacement's. Before the fix that event would have held
+  the document until 11:21:21 (reasoned from the rule and these times, not seen).
+- Check 2 was made after the attempt had ended, inside its five minutes, and not while it
+  ran: the same rule and the same message.
+- Not reported: whether every step of attempt 4 passed.
 
 ### For stage 3 (steps 6 to 8: split, signer details, field extraction)
 
@@ -1869,17 +1916,22 @@ Each is recorded in full further down; this is the index.
 
 Decisions the owner has still to make, or things to do:
 
-- **The upload fixes are deployed** (stack update 42). Not reported yet: the line after an
-  addition, looked at in a browser ("6 files chosen: 6 added.").
-- **Run the two checks of the "Process again" fix** (deployed with update 44, 2026-11-29;
-  "Process again after a companion replacement" above): a replacement followed at once by
-  "Process again" must be accepted, and a refusal must show the new message.
-- **Run the page limit's browser checks, and the first sleep** (both deployed with update
-  44). After the sleep, `uv run scripts/dev_sleep.py status` says whether the database
-  paused: tell Claude, to record it.
-- **Deploy the isolation run's wait for the endpoint policies** (built 2026-11-29): one
-  `pulumi up`, or the next wake. Until then `run_isolation.py` fails at its first step and
-  says why.
+- **Closed on 2026-11-29** (owner; each is recorded where it belongs):
+  - the upload line: "1 file chosen: 1 added." shows under the picker;
+  - the navigation's links: bold, with the current page marked;
+  - the two checks of the "Process again" fix ("Process again after a companion
+    replacement");
+  - the page limit in the tenant portal, the first sleep (the database paused) and the
+    isolation run's wait, deployed by the wake ("Operating levels, cost and the order of
+    work", items 1 to 3).
+- **Look at the Limits panel in the admin portal** (owner, at the next wake): the one part
+  of the page limit not yet checked in a browser.
+- **Two small defects, to fix with the next change** (owner, 2026-11-29):
+  1. **`dev_sleep.py status` labels the capacity times as UTC, and they are local time**
+     (the rows read 10:35 to 11:30 when it was 11:36 Eastern).
+  2. **After a document's status changes, the ingestion history row behind an open panel
+     can still show the old status and no page count.** Check whether the row refreshes
+     when the panel closes, and fix it if it does not.
 - **Model prices show six decimal places in both portals** ("$1.100000"; owner,
   2026-11-29). Show two, or as many as the price needs, never trailing zeros beyond two.
   A cosmetic fix, to make with the next portal change (3b's panel).
@@ -1893,10 +1945,10 @@ Decisions the owner has still to make, or things to do:
 - **Stage 4: the final status inside the task, the companion step before or beside it**
   (owner, 2026-11-27; "For stage 4" above). Nothing changes before then. Stage 4 also
   replaces the five-minute rule for "Process again".
-- **Stage 3's plan** ("For stage 3" above) is approved (2026-11-29) and 3a is built, not
-  deployed ("Operating levels, cost and the order of work", item 3, has what was built, the
-  ten decisions made while building for the owner to correct, and what only a run in AWS
-  can show).
+- **Stage 3's plan** ("For stage 3" above) is approved (2026-11-29), and 3a is deployed and
+  verified in dev ("Operating levels, cost and the order of work", item 3, has what was
+  built, the ten decisions made while building for the owner to correct, and what the run
+  in AWS showed).
 - **For 3b: the worker cannot read the text pointer** (`content_attempt`,
   `text_version_id`), and text reuse on a retry needs an earlier attempt's text version.
   That read is a grant to propose with 3b's plan of work, not taken in 3a.
@@ -1910,8 +1962,6 @@ Decisions the owner has still to make, or things to do:
   the built images, using its public database; `npm audit` including development
   dependencies as a report that does not fail the build; and GitHub's Dependabot alerts
   switched on for the repository (alerts only, no pull requests).
-- **The navigation's bold links** (commit db65474, 2026-11-28) were deployed with update 44
-  (2026-11-29). Not reported yet: how they look in a browser.
 - **Concurrency numbers**: 50 and 300 rest on a small sample (43 scan runs, 9 at once at
   most). Measure again once real batches have run.
 - **The 74 files Git checks out with CRLF** on the owner's machine (the portal's `.ts` and
@@ -2044,12 +2094,11 @@ Known gaps: things not proven, or proven only in part:
 - **The scan role's limit to `inbox/`**: every plan was still `ACTIVE` on 2026-11-28, a day
   after the change. Whether GuardDuty has checked a plan's role again in that time, and
   whether object tags are still written, have not been seen ("The scan role's reach").
-- **The fix for "Process again" after a companion replacement** is deployed (update 44) and
-  its two checks have not been reported. They are listed with it.
 - **How long an endpoint policy takes to be in effect** is known for one change only (the
   Bedrock endpoint's, 2026-11-29: between 3 minutes 38 seconds and 6 minutes 36 seconds).
-  The isolation run's wait has a limit of 15 minutes and reports what it sees; it has not
-  yet run in AWS, and has never had to wait.
+  The isolation run's wait has a limit of 15 minutes and reports what it sees. It ran in
+  AWS on 2026-11-29 with both policies long in effect ("refused at once"), so it has never
+  had to wait.
 - **The Bedrock spend alarm** has never fired.
 - **The price on the probe's `ai_usage` rows since update 43** has not been read: no read
   path reaches the table. The usage and cost view will show it, beside the earlier rows at
