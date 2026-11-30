@@ -87,7 +87,8 @@ the record: read the part a task touches.
   2026-11-30 in it. **CI passed on it, first time** (`python`, `portal`, `portal-render`).
   A second commit the same day, 7f8ebbc, has the evening's decisions (an empty value, the
   mark on a field, the tighter split rules, 22 written by the command): **CI passed on it
-  too, first time.**
+  too, first time.** A third, f69d0e1, has the command writing files 23 to 25: **CI passed
+  on it, first time.**
   **Not deployed**: wake is the deploy command, and expects 77, 28, 158 and 28 (the probe
   and the database are as they were).
 - **Notes in a list of their own (the owner's decision 2 of 2026-11-30) is built and set
