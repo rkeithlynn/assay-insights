@@ -80,6 +80,9 @@ the record: read the part a task touches.
 - **The change after the first run is committed and pushed** (2026-11-30, commit 071dada on
   `build-step-6`; "The change", below), with the owner's decisions of 2026-11-29 and
   2026-11-30 in it. **CI passed on it, first time** (`python`, `portal`, `portal-render`).
+  A second commit the same day, 7f8ebbc, has the evening's decisions (an empty value, the
+  mark on a field, the tighter split rules, 22 written by the command): **CI passed on it
+  too, first time.**
   **Not deployed**: wake is the deploy command, and expects 77, 28, 158 and 28 (the probe
   and the database are as they were).
 - **One decision of 2026-11-30 is not built yet: notes in a list of their own** (decision 2
