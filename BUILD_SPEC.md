@@ -1308,8 +1308,9 @@ to be seen in AWS.
   form. **A tenant's definitions are data**: validated and length-limited, and they can
   never change the instructions, the output rules or which tenant's content is read.
 - **Designed, not built: a flag from Textract's word confidence** for a field whose quote
-  includes a word read with low confidence, the threshold in stack config. To be decided
-  after a real printed-and-scanned document has been through (owner, 2026-11-29).
+  includes a word read with low confidence, the threshold in stack config. **Still not
+  built** (owner, 2026-11-30): a realistic rendered scan and an image version of a test file
+  both read correctly in dev. Revisit only if a real scanned document misreads.
 
 **Audit and what master roles see (sections 5 and 7a)**
 

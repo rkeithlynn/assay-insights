@@ -68,10 +68,10 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the audit trail's instructions, the Activity table, the stored form of a value, the scanned and general test files, the split rule without "envelope ID") is committed and pushed, not deployed (2026-11-30). Stage 4 not started. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the audit trail's instructions, the Activity table, the stored form of a value, the scanned and general test files, the split rules, notes in a list of their own) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). Stage 4 not started. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: stage 3b is deployed in dev; the change after its first run is committed and pushed, not deployed (state on 2026-11-30)
+## Start here: stage 3b and the change after its first run are deployed and verified in dev (state on 2026-11-30, evening)
 
 A new session starts from this section and BUILD_SPEC.md section 8. Everything below it is
 the record: read the part a task touches.
@@ -80,23 +80,64 @@ the record: read the part a task touches.
 
 - **Stage 3b is deployed and verified in dev** (owner, 2026-11-29, by wake: 15 updated, 12
   replaced, migration `0015`; isolation 77, 28, 158 and 28; "Awake and verified").
+- **The change after its first run is deployed and verified in dev** (owner, 2026-11-30, by
+  wake at commit 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28; "Awake and
+  verified"). "The second run in dev", below, has what passed.
 - **The stack is asleep again.** The `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"`
   in the working tree: **do not commit that line.**
 - **The change after the first run is committed and pushed** (2026-11-30, commit 071dada on
   `build-step-6`; "The change", below), with the owner's decisions of 2026-11-29 and
   2026-11-30 in it. **CI passed on it, first time** (`python`, `portal`, `portal-render`).
+  **Deployed on 2026-11-30** (above).
   A second commit the same day, 7f8ebbc, has the evening's decisions (an empty value, the
   mark on a field, the tighter split rules, 22 written by the command): **CI passed on it
   too, first time.** A third, f69d0e1, has the command writing files 23 to 25, and a
   fourth, eef8c29, has notes in a list of their own: **CI passed on each, first time.**
-  **Not deployed**: wake is the deploy command, and expects 77, 28, 158 and 28 (the probe
-  and the database are as they were).
-- **Every decision of 2026-11-30 is built, committed and pushed.** The last, notes in a list
-  of their own, is the fourth commit of the change. **Nothing waits for the owner but the
-  deploy**, and no stash is left.
+- **Every decision of 2026-11-30 is built, committed, pushed and deployed.** The last, notes
+  in a list of their own, is the fourth commit of the change. No stash is left.
+- **Owed to the owner: four read-only checks in AWS for the second run** ("The second run in
+  dev", below). The AWS sign-in on the development machine had expired when they were asked
+  for (2026-11-30, evening): `aws sso login --profile pilar-dev`, then they can be made.
 - **The working tree is clean apart from the `sleep` line**, so a wake deploys exactly what
   is committed.
 - **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
+
+### The second run in dev (owner, 2026-11-30, as Isolation Test A, after the wake at 7672247)
+
+**Passed, each matching the expected table.**
+
+| File | What the panel showed |
+| --- | --- |
+| 08 | 3 pages by OCR, 14 fields, **every value whole**, ANN TESTPERSON with one event, **the email read with its `@`** (so Textract reads the new glyphs) |
+| 19 | 3 pages by OCR, 14 fields correct, Val Testperson, signer and event: the printed page as a scanner returns it reads correctly |
+| 22 | Three forms by rule, 14 fields, Zoe Testperson: the stamp decided nothing |
+| 23 | Loan application on pages 1 to 3 with 12 fields, paystub on 4, audit trail on 5 |
+| 20 | General form by the model; three parties, the sender among them; dates 2026-11-03, 2021-03-01 and 2026-03-04; amount 96000; "•••• 0042" |
+| **An image version of 16** (the owner's own: five page images placed in Word and exported to PDF, 622 KB) | 5 pages by OCR, the loan application on pages 1 to 3 **by rule**, 19 fields, Noa Testperson, 1 signer and 1 event |
+| The panel | The Activity table shows "PDF opened"; the "To check / Notes" column is in place |
+
+**OCR word confidence: still not built** (owner, 2026-11-30). The realistic scan (19) and the
+image version of 16 both read correctly. **Revisit only if a real scanned document
+misreads.** The design is under "The change", above.
+
+**Seen by the owner, and to be explained from AWS** (read-only; owed, see "Where the build
+stands"):
+
+1. A search of every log group of the stack for the day's test pages' text and canaries:
+   nothing from a document may be in a log.
+2. The day's Textract page count and Bedrock token totals against what the documents'
+   events say was sent.
+3. **On the image version of 16 the Signers step took 61 seconds** (14:16:35 to 14:17:36
+   Eastern), where it usually takes 2. What the code allows (read 2026-11-30): the step's one
+   call is tried again, silently, after throttling, a server error or no answer, waiting
+   half to all of 1, 2, 4, 8, 16 and 30 seconds in turn (between 30 and 61 seconds for six
+   tries); or one call was answered slowly (the read timeout is 120 seconds). **The worker
+   logs no retry**, so only CloudTrail (each `Converse` attempt, with its error) and
+   CloudWatch (`AWS/Bedrock` `InvocationThrottles`, `InvocationLatency`) can say which.
+4. **Inspection took 95 to 175 seconds on some of the twelve documents uploaded together at
+   13:08 Eastern.** Expected to be the wait for a worker slot (5 at once a tenant, asked
+   again every 30 seconds, and about 20 seconds for a task to start); to be confirmed from
+   the steps function's log and the tasks' start times.
 
 ### Stage 3b's first run in dev, and what it showed (owner, 2026-11-29, as Isolation Test A)
 
@@ -189,7 +230,8 @@ tenant's panel already reads, and the master view already counts.
      each page drawn by PDFium at 150 dots an inch, in a scanner's greys, darker towards its
      foot, speckled, and laid 1.3 degrees crooked. No text layer: three Textract pages. Its
      bytes are not pinned (PDFium's drawing is the machine's own).
-   - **Not seen:** how Textract reads the six new glyphs, and 19 at all.
+   - **Seen in dev on 2026-11-30:** Textract reads the new glyphs (08's email came with its
+     `@`), and 19 reads correctly.
 6. **`check_extraction_tools.py --repeat N`** is the variation measurement, kept: names and
    numbers by default, the answers themselves with `--show-values`. 6 x N billed calls.
    `--only TOOL` sends one tool alone. `--general-forms` sends the general form's tool on
