@@ -77,9 +77,11 @@ the record: read the part a task touches.
   replaced, migration `0015`; isolation 77, 28, 158 and 28; "Awake and verified").
 - **The stack is asleep again.** The `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"`
   in the working tree: **do not commit that line.**
-- **The change after the first run is committed and pushed** (2026-11-30, on
+- **The change after the first run is committed and pushed** (2026-11-30, commit 071dada on
   `build-step-6`; "The change", below), with the owner's decisions of 2026-11-29 and
-  2026-11-30 in it. **Not deployed**: wake is the deploy command.
+  2026-11-30 in it. **CI passed on it, first time** (`python`, `portal`, `portal-render`).
+  **Not deployed**: wake is the deploy command, and expects 77, 28, 158 and 28 (the probe
+  and the database are as they were).
 - **Three of the owner's decisions of 2026-11-30 are not built yet**: each changes an
   existing assertion, which is shown first ("Waits for the owner", below): an empty value in
   a returned field, the mark on each field in the panel, and `22-stamped.pdf` written by the
