@@ -152,11 +152,11 @@ describe("what was read from the PDF (stage 3b)", () => {
     ],
     low_confidence_below: 0.7,
     fields: [
-      { part: 0, field: "applicant_name", value: "Jane Testperson", masked: false, page: 1, confidence: 0.98, grounded: true, text_layer_match: null },
-      { part: 0, field: "applicant_ssn", value: "6789", masked: true, page: 1, confidence: 0.91, grounded: true, text_layer_match: null },
-      { part: 0, field: "loan_amount", value: "250000.00", masked: false, page: 2, confidence: 0.55, grounded: false, text_layer_match: "absent" },
-      { part: 1, field: "reference_number: Policy number", value: "4411", masked: true, page: 3, confidence: 0.9, grounded: true, text_layer_match: "same" },
-      { part: 2, field: "envelope_id", value: "3f2d2180-0000-4000-8000-000000000001", masked: false, page: 4, confidence: null, grounded: true, text_layer_match: null },
+      { part: 0, field: "applicant_name", value: "Jane Testperson", masked: false, page: 1, confidence: 0.98, grounded: true, text_layer_match: null, as_written: false },
+      { part: 0, field: "applicant_ssn", value: "6789", masked: true, page: 1, confidence: 0.91, grounded: true, text_layer_match: null, as_written: false },
+      { part: 0, field: "loan_amount", value: "250000.00", masked: false, page: 2, confidence: 0.55, grounded: false, text_layer_match: "absent", as_written: false },
+      { part: 1, field: "reference_number: Policy number", value: "4411", masked: true, page: 3, confidence: 0.9, grounded: true, text_layer_match: "same", as_written: false },
+      { part: 2, field: "envelope_id", value: "3f2d2180-0000-4000-8000-000000000001", masked: false, page: 4, confidence: null, grounded: true, text_layer_match: null, as_written: false },
     ],
   });
 
@@ -191,6 +191,23 @@ describe("what was read from the PDF (stage 3b)", () => {
     for (const stored of ["loan_application", "general_form", "audit_trail", "applicant_name", "applicant_ssn", "reference_number", "envelope_id"]) {
       expect(shown).not.toContain(stored);
     }
+  });
+
+  it("marks the field whose value is kept as the page writes it, and no other (owner, 2026-11-30)", () => {
+    const fields = [
+      ...content.fields,
+      { part: 0, field: "loan_term_months", value: "360 months", masked: false, page: 2, confidence: 0.92, grounded: true, text_layer_match: null, as_written: true },
+    ];
+    render(<FormsFound detail={{ ...content, fields }} />);
+    // Exactly one mark (getByText fails on none and on two), in the row of its value.
+    const row = screen.getByText("Kept as the page writes it").closest("tr");
+    expect(row?.textContent).toContain("360 months");
+    expect(row?.textContent).not.toContain("Not found on the page");
+  });
+
+  it("shows no as-written mark when no field is kept as written", () => {
+    render(<FormsFound detail={content} />);
+    expect(screen.queryByText("Kept as the page writes it")).toBeNull();
   });
 
   it("says so when a document has no forms yet, and when a form has no values", () => {

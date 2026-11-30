@@ -1061,6 +1061,11 @@ export interface components {
          * @description One extracted field of the document's current content. Tenant content.
          */
         FieldOut: {
+            /**
+             * As Written
+             * @default false
+             */
+            as_written: boolean;
             /** Confidence */
             confidence: number | null;
             /** Field */

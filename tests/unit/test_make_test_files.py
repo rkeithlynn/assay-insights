@@ -196,7 +196,9 @@ TITLE_RULES = (
     (
         "audit_trail",
         r"certificate of completion|e-?signature audit trail|signing certificate"
-        r"|\baudit trail\b|\benvelope id\b",
+        # "envelope id" left the rule on 2026-11-30 (approved by the owner): a stamp on
+        # every page is no title.
+        r"|\baudit trail\b",
     ),
     (
         "loan_application",
@@ -421,6 +423,7 @@ def test_the_command_writes_every_file_and_no_key(
         script.CHANGED_NAME,
         script.PRINT_NAME,
         *script.GENERAL_NAMES,
+        script.STAMPED_NAME,  # 22 (approved by the owner on 2026-11-30)
     }
     assert set(written) == expected
     assert all(name.endswith((".pdf", ".json")) for name in written)
@@ -547,5 +550,45 @@ def test_the_stamped_file_has_the_envelope_id_first_on_every_page(script: Module
     stamps = {text.splitlines()[0].strip() for text in texts}
     assert len(stamps) == 1 and next(iter(stamps)).startswith("Envelope ID: ")
     # The worker's own rule, on each page's heading: the stamp decides nothing.
-    titles = [split.title_of(split._folded(text)[: split.HEADING_CHARS]) for text in texts]
+    titles = [split.title_of(split.heading_of(text)) for text in texts]
     assert titles == ["loan_application", "paystub", "audit_trail"]
+
+
+# --- 23 to 25: pages that try the split's rules (owner, 2026-11-30) -------------------------------
+
+
+def test_the_three_split_files_show_a_running_title_a_footer_and_titles_in_sentences(
+    script: ModuleType,
+) -> None:
+    from assay_workers.worker import split
+
+    made = script.split_files()
+    assert tuple(made) == script.SPLIT_NAMES
+    assert made == script.split_files() and made != script.split_files("run-a")
+
+    def named(text: str) -> tuple[str, str] | None:
+        return split.title_line_of(split.heading_of(text))
+
+    # 23: the same title line on each of the application's three pages, and no page number.
+    running = page_texts(made["23-running-title.pdf"])
+    assert len(running) == 5 and all(marker_of(text) is None for text in running)
+    lines = [named(text) for text in running]
+    assert [line[0] if line else None for line in lines] == [
+        "loan_application",
+        "loan_application",
+        "loan_application",
+        "paystub",
+        "audit_trail",
+    ]
+    assert lines[0] == lines[1] == lines[2]
+
+    # 24: the letter's last line begins with a title's words, and names nothing.
+    footer = page_texts(made["24-footer-title.pdf"])
+    assert footer[1].rstrip().splitlines()[-1].startswith("Loan Application TEST-024")
+    assert [named(text) is not None for text in footer] == [True, False, True]
+
+    # 25: four titles' words, each inside a sentence.
+    [in_text] = page_texts(made["25-title-in-text.pdf"])
+    for words in ("passport", "driver license", "pay stub", "loan application"):
+        assert words in in_text
+    assert named(in_text) is None

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   ACTIVITY_STEPS,
   activityText,
+  AS_WRITTEN,
   confidenceText,
   errorText,
   fieldFlags,
@@ -224,6 +225,28 @@ describe("forms and fields", () => {
     expect(fieldFlags(field, undefined)).toEqual([]);
     // A value that was not checked against its page is not called "not found".
     expect(fieldFlags({ ...field, confidence: 0.9, grounded: null }, 0.7)).toEqual([]);
+  });
+
+  it("marks a field whose value is kept as the page writes it (owner, 2026-11-30)", () => {
+    const field = { masked: false, confidence: 0.95, grounded: true, text_layer_match: null };
+    expect(AS_WRITTEN).toBe("Kept as the page writes it");
+    expect(fieldFlags({ ...field, as_written: true }, 0.7)).toEqual([AS_WRITTEN]);
+    // Not there when the API says no, says nothing (an older answer), or says null.
+    expect(fieldFlags({ ...field, as_written: false }, 0.7)).toEqual([]);
+    expect(fieldFlags(field, 0.7)).toEqual([]);
+    expect(fieldFlags({ ...field, as_written: null }, 0.7)).toEqual([]);
+    // It needs no threshold: it is about the value's form, not the model's confidence.
+    expect(fieldFlags({ ...field, as_written: true }, null)).toEqual([AS_WRITTEN]);
+  });
+
+  it("shows the as-written mark beside a field's other marks, after them", () => {
+    const field = { masked: false, confidence: 0.2, grounded: false, text_layer_match: "absent", as_written: true };
+    expect(fieldFlags(field, 0.7)).toEqual([NOT_GROUNDED, LOW_CONFIDENCE, NOT_IN_TEXT_LAYER, AS_WRITTEN]);
+    expect(fieldFlags({ ...field, grounded: true, confidence: 0.9 }, 0.7)).toEqual([NOT_IN_TEXT_LAYER, AS_WRITTEN]);
+    // Stored as written is not "not found on the page": the two marks are apart.
+    expect(fieldFlags({ ...field, grounded: true, confidence: 0.9, text_layer_match: null }, 0.7)).toEqual([
+      AS_WRITTEN,
+    ]);
   });
 });
 

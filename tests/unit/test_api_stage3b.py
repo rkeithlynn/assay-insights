@@ -122,6 +122,7 @@ def test_the_tenants_panel_shows_each_forms_fields_with_page_and_confidence(
         "confidence": 0.95,
         "grounded": True,
         "text_layer_match": None,
+        "as_written": False,  # approved by the owner on 2026-11-30 (decision 6)
     }
     # A sensitive value: its last four characters, and marked as such. The whole value is in
     # no response at all.
@@ -343,3 +344,24 @@ def test_review_codes_and_counts_are_shown_only_if_they_are_what_they_should_be(
             "AND detail ->> 'fields' = 'many'",
             extracted["id"],
         )
+
+
+def test_a_field_stored_as_the_page_writes_it_is_marked() -> None:
+    """Owner, 2026-11-30 (decision 6): the panel marks the field a note applies to. The mark
+    is worked out from the stored value and the form's own schema; nothing is stored for it."""
+    from assay_api.routes.documents import _as_written
+
+    assert _as_written("loan_application", "application_date", "03/04/2026", False)
+    assert _as_written("loan_application", "loan_term_months", "360 months", False)
+    assert _as_written("general_form", "date: Agreement date", "mid October", False)
+    assert not _as_written("loan_application", "application_date", "2026-03-04", False)
+    assert not _as_written("loan_application", "loan_amount", "250000.00", False)
+    assert not _as_written("general_form", "amount: Monthly fee", "125.00", False)
+    # Text, a code, a masked value, the audit trail's envelope ID, an unknown form or field.
+    assert not _as_written("loan_application", "applicant_name", "Jane Testperson", False)
+    assert not _as_written("loan_application", "applicant_phone", "+1 404 555 0100", False)
+    assert not _as_written("loan_application", "applicant_ssn", "4329", True)
+    assert not _as_written("audit_trail", "envelope_id", "abc-123", False)
+    assert not _as_written("loan_application", "no_such_field", "x", False)
+    assert not _as_written("no_such_form", "loan_amount", "x", False)
+    assert not _as_written("loan_application", "loan_amount", None, False)

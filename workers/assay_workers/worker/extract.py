@@ -309,6 +309,8 @@ def write_fields_object(
                         "grounded": f.grounded,
                         "text_layer_match": f.text_layer_match,
                         "sensitive": f.sensitive,
+                        # Why it is stored as the page writes it, if it is (`normal`).
+                        "as_written": f.as_written,
                     }
                     for f in fields
                 ],
@@ -361,12 +363,17 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
     per_part: list[list[list[Found]]] = [[] for _ in forms]
     answered = [True] * len(forms)
     dropped = 0
+    # Entries returned with no value at all: a field that is not there, said the long way.
+    # Left out, counted, never flagged (every field is optional).
+    empty = 0
     for (index, spec), answer in zip(asked, answers, strict=True):
         if answer.value is None:
             answered[index] = False
             review.add(EXTRACTION_INCOMPLETE if answer.skipped else VALIDATION_FAILED)
             continue
-        found = [_found(spec, texts, raw, deps.extract.date_order) for raw in answer.value]
+        given = [raw for raw in answer.value if raw.value.strip()]
+        empty += len(answer.value) - len(given)
+        found = [_found(spec, texts, raw, deps.extract.date_order) for raw in given]
         per_part[index].append([f for f in found if f is not None])
         dropped += sum(1 for f in found if f is None)
     if dropped:
@@ -451,6 +458,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         "fields_ungrounded": ungrounded,
         "fields_low_confidence": low,
         "fields_disagreed": disagreed,
+        "fields_empty": empty,
         "model_calls": sum(answer.calls for answer in answers),
         "model_retries": sum(answer.retries for answer in answers),
         "review": sorted(review),

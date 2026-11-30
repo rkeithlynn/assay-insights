@@ -281,6 +281,8 @@ const STAGE_3B_CONTENT = {
     field(0, "loan_amount", "250000.00", 2, 0.55, { grounded: false }),
     field(0, "loan_number", "LN-2026-0000000000000000000000000000000000000000000000000000000000000123456789-ATL", 2, 0.93),
     field(0, "application_date", "2026-10-28", 4, 0.99),
+    // Stored as the page writes it: a unit is never taken off a number (owner, 2026-11-30).
+    field(0, "loan_term_months", "360 months", 2, 0.92, { as_written: true }),
     field(0, "bank_account_number", "4411", 3, 0.88, { masked: true, text_layer_match: "absent" }),
     field(1, "employee_name", "Alexandra Richardson-Whitfield", 5, 0.97, { text_layer_match: "same" }),
     field(1, "gross_pay", "4000.00", 5, 0.41, { grounded: false, text_layer_match: "absent" }),

@@ -58,8 +58,16 @@ Files 12 to 18 are for the split, signers and extract steps (stage 3b):
                                      written 10/20/2026, a number)
     22-stamped.pdf                   the package as an e-signing service returns it: every
                                      page, the loan application and the paystub too, has
-                                     "Envelope ID: ..." stamped as its first line (not yet
-                                     written by the command: `stamped_files()` makes it)
+                                     "Envelope ID: ..." stamped as its first line
+    23-running-title.pdf             a loan application of three pages with the same title
+                                     line at the top of each and no page numbers, then a
+                                     paystub and the certificate
+    24-footer-title.pdf              a loan application, a letter whose last line is a footer
+                                     that begins with a title's words, and the certificate
+    25-title-in-text.pdf             one page whose sentences mention a passport, a driver
+                                     license, a pay stub and a loan application
+                                     (23 to 25 are made by `split_files()`: not yet written
+                                     by the command)
     19-scanned-print.pdf             the three-page package as a printed page comes back
                                      from an office scanner: typed in mixed case, drawn at
                                      150 dots an inch in greys, a little crooked, unevenly
@@ -893,6 +901,73 @@ def stamped_files(run: str | None = None) -> dict[str, bytes]:
     return {STAMPED_NAME: pdf(stamped_pages(run), seed=f"stamped:{run}")}
 
 
+SPLIT_NAMES = ("23-running-title.pdf", "24-footer-title.pdf", "25-title-in-text.pdf")
+
+
+def running_title_pages(run: str | None = None) -> list[list[str]]:
+    """A loan application of three pages, each under the same title line and none numbered,
+    as a form prints its name on every page. Then a paystub and the certificate."""
+    first, paystub, certificate = _package(NOTE, "Package 023", "Kai Testperson", "TEST-023")
+    title = first[2]
+    second = [
+        NOTE,
+        "",
+        title,
+        "Section 2 - Employment and income",
+        "Employer: Example Employer, Inc.",
+        "Annual income: $96,000.00   Monthly income: $8,000.00",
+    ]
+    third = [
+        NOTE,
+        "",
+        title,
+        "Section 3 - Declarations",
+        "Purpose of loan: Purchase of a primary residence",
+        "Application date: 2026-10-28",
+    ]
+    return _with_run([first, second, third, paystub, certificate], run)
+
+
+def footer_title_pages(run: str | None = None) -> list[list[str]]:
+    """A loan application, then a letter that has no title of its own and ends in a footer
+    that begins with a title's words, then the certificate. The footer names nothing: the
+    letter is not a loan application."""
+    application, _paystub, certificate = _package(NOTE, "Package 024", "Lia Testperson", "TEST-024")
+    letter = [
+        NOTE,
+        "",
+        "Example Employer, Inc.",
+        "To whom it may concern,",
+        "We confirm that Lia Testperson has been employed by us since March 1, 2021.",
+        "",
+        "Loan Application TEST-024 - supporting document",
+    ]
+    return _with_run([application, letter, certificate], run)
+
+
+def title_in_text_page(run: str | None = None) -> list[list[str]]:
+    """One page whose ordinary sentences carry four titles' words. None is its title."""
+    page = [
+        NOTE,
+        "",
+        "Checklist for your appointment",
+        "Please bring your passport or driver license and a recent pay stub.",
+        "Your loan application will be reviewed within five business days.",
+        "Questions: call +1 404 555 0100.",
+    ]
+    return _with_run([page], run)
+
+
+def split_files(run: str | None = None) -> dict[str, bytes]:
+    """Files 23 to 25, by name: pages that tried the split's rules (owner, 2026-11-30)."""
+    running, footer, in_text = SPLIT_NAMES
+    return {
+        running: pdf(running_title_pages(run), seed=f"running-title:{run}"),
+        footer: pdf(footer_title_pages(run), seed=f"footer-title:{run}"),
+        in_text: pdf(title_in_text_page(run), seed=f"title-in-text:{run}"),
+    }
+
+
 def extraction_files(run: str | None = None) -> dict[str, bytes]:
     """Files 14 to 18, by name. The same bytes on every call without `run`."""
     return {
@@ -1170,6 +1245,7 @@ def main() -> int:
         | extraction_files(run)
         | printed_files(run)
         | general_files(run)
+        | stamped_files(run)
     )
     if args.pages_1000:
         written |= large(run)

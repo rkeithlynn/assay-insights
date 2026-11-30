@@ -284,6 +284,7 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "fields_ungrounded": 0,
         "fields_low_confidence": 0,
         "fields_disagreed": 0,
+        "fields_empty": 0,  # approved by the owner on 2026-11-30 (decision 4)
         "model_calls": 2,
         "model_retries": 0,
         "review": [],
@@ -317,6 +318,7 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "grounded": True,
         "text_layer_match": None,
         "sensitive": False,
+        "as_written": None,  # approved by the owner on 2026-11-30 (decision 6)
     }
     assert stored["audit_trail"]["signature_check"] == "not_available"
     assert stored["audit_trail"]["trails"][0]["signers"][0]["email"] == "signer@example.test"
@@ -2069,6 +2071,10 @@ def test_a_value_is_stored_in_its_kinds_form_whatever_the_model_wrote(
     in_object = {f["name"]: f["value"] for f in fields_object(w, b, doc_id)["parts"][0]["fields"]}
     assert in_object["application_date"] == application_date
     assert in_object["loan_amount"] == "250000.00"
+    # And says, for each field, why it is stored as written if it is.
+    why = {f["name"]: f["as_written"] for f in fields_object(w, b, doc_id)["parts"][0]["fields"]}
+    assert why["loan_term_months"] == "value_as_written" and why["loan_amount"] is None
+    assert why["application_date"] == (None if order else "date_order_unclear")
 
 
 # --- The default date order, and a stamp on every page (owner, 2026-11-30) ----------------------
@@ -2134,3 +2140,144 @@ def test_a_stamp_alone_is_no_title(tmp_path: Path) -> None:
     # The first page goes to the model; the other two are what their titles say.
     assert {n: p.form_type for n, p in placed.items()} == {2: "audit_trail", 3: "paystub"}
     assert not any("envelope" in pattern.pattern for _form, pattern in split.TITLES)
+
+
+# --- An empty value; a title starts a line; a running title goes on (owner, 2026-11-30) ---------
+
+
+def test_a_returned_field_with_no_value_is_dropped_without_a_flag_and_counted(
+    w: World, tmp_path: Path, engines: list[Any]
+) -> None:
+    doc_id, b, job = start(w, pdf(package()))
+
+    def application(call: Call) -> dict[str, Any]:
+        good = loan_application(call)
+        nothing = [
+            _field(name="applicant_email", value="", quote="Borrower"),
+            _field(name="co_applicant_name", value="   ", quote="Borrower"),
+        ]
+        return {"fields": [*good["fields"], *nothing]}
+
+    models = reads_the_package(record_loan_application=application)
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
+    assert worker_run.run(job, deps) == "continue"
+    assert len(models.of("record_loan_application")) == 1  # accepted at once
+    result = detail(w, doc_id, "extract")
+    assert (result["fields"], result["fields_empty"], result["review"]) == (14, 2, [])
+    assert result["fields_flagged"] == 0 and result["model_retries"] == 0
+    names = {r[1] for r in field_rows(w, doc_id)}
+    assert "applicant_email" not in names and "co_applicant_name" not in names
+
+
+def placed_by_rules(tmp_path: Path, pages: list[str]) -> dict[int, tuple[str, bool]]:
+    texts = pages_store(tmp_path, pages)
+    try:
+        return {n: (p.form_type, p.starts) for n, p in split.by_rules(texts).items()}
+    finally:
+        texts.close()
+
+
+def test_a_title_counts_only_where_it_begins_a_line(tmp_path: Path) -> None:
+    assert placed_by_rules(
+        tmp_path,
+        [
+            "Checklist\nPlease bring your passport or driver's license and a recent pay stub.\n"
+            "Your loan application will be reviewed soon.\nThank you.",
+            "ABC Bank Loan Application\nBorrower: A\nSection 1",  # a word stands before it
+            "1. LOAN APPLICATION\nBorrower: A\nSection 1",  # numbering may
+            "  ** PAYSTUB **\nEmployee: A\nGross pay",
+        ],
+    ) == {3: ("loan_application", True), 4: ("paystub", True)}
+    assert split.title_of("see also your loan application") is None
+    assert split.title_line_of("a note\nloan application - package 1") == (
+        "loan_application",
+        "loan application - package 1",
+    )
+
+
+def test_a_footer_that_carries_a_titles_words_is_no_title(tmp_path: Path) -> None:
+    letter = "Example Employer, Inc.\nAtlanta\nTo whom it may concern,\nShe works here.\n"
+    assert (
+        placed_by_rules(tmp_path, [letter + "Loan Application TEST-1 - supporting document"]) == {}
+    )
+    # The page's own title, higher up, still places it.
+    assert placed_by_rules(
+        tmp_path, ["PAYSTUB - Example Employer\nEmployee: A\nLoan Application TEST-1 - attachment"]
+    ) == {1: ("paystub", True)}
+    assert split.heading_of("one\ntwo\nthree\nfour\nfive") == "one\ntwo\nthree\nfour"
+    # A page of fewer than five lines may be little but its title: its last line counts.
+    assert split.heading_of("one\ntwo\nthree\nfour") == "one\ntwo\nthree\nfour"
+    assert placed_by_rules(tmp_path, ["A note\nThis run\nPAYSTUB - Example Employer"]) == {
+        1: ("paystub", True)
+    }
+
+
+def test_a_running_title_with_no_page_numbers_is_one_part(tmp_path: Path) -> None:
+    title = "UNIFORM RESIDENTIAL LOAN APPLICATION - Package 9"
+    pages = [f"{title}\nBorrower: A\nSection 1", f"{title}\nSection 2\nEmployer: E"]
+    pages += [f"{title}\nSection 3\nDeclarations", "PAYSTUB - Example Employer\nEmployee: A\nx"]
+    assert placed_by_rules(tmp_path, pages) == {
+        1: ("loan_application", True),
+        2: ("loan_application", False),
+        3: ("loan_application", False),
+        4: ("paystub", True),
+    }
+    # Another title line of the same form is another form: it starts its own part.
+    other = "LOAN APPLICATION - Package 10\nBorrower: B\nSection 1"
+    assert placed_by_rules(tmp_path, [pages[0], other])[2] == ("loan_application", True)
+    # Numbered pages keep their own rule: page 1 of the next form starts a part.
+    numbered = [f"{title}\nBorrower: A\nPage 1 of 1", f"{title}\nBorrower: B\nPage 1 of 1"]
+    assert placed_by_rules(tmp_path, numbered)[2] == ("loan_application", True)
+
+
+def test_what_the_rules_still_get_wrong_is_known(tmp_path: Path) -> None:
+    """Recorded, not hidden (owner, 2026-11-30): each of these is a wrong placing the
+    tightened rules still make. A change that fixes one changes this test on purpose."""
+    title = "UNIFORM RESIDENTIAL LOAN APPLICATION"
+    # Two applications back to back under the very same title line, unnumbered: one part.
+    two = [f"{title}\nBorrower: A\nSection 1", f"{title}\nBorrower: B\nSection 1"]
+    assert placed_by_rules(tmp_path, two)[2] == ("loan_application", False)
+    # A sentence that begins with a title's words.
+    sentence = "Passport photos are required for every applicant.\nBring two.\nThank you."
+    assert placed_by_rules(tmp_path, [sentence]) == {1: ("id_document", True)}
+    # A footer on a page of under five lines: too short to tell a footer from a title.
+    assert placed_by_rules(tmp_path, ["Signature page\nLoan Application - continued"]) == {
+        1: ("loan_application", True)
+    }
+
+
+def test_the_split_test_files_are_placed_as_their_pages_are(
+    w: World, tmp_path: Path, engines: list[Any]
+) -> None:
+    made = make.split_files(unique())
+    # 23: one application of three pages under a running title, then the other two forms.
+    doc_id, b, job = start(w, made["23-running-title.pdf"])
+    models = reads_the_package()
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
+    assert worker_run.run(job, deps) == "continue"
+    assert parts(w, doc_id) == [
+        (1, 1, 3, "loan_application", "rule", None),
+        (1, 4, 4, "paystub", "rule", None),
+        (1, 5, 5, "audit_trail", "rule", None),
+    ]
+    assert models.of("assign_pages") == [] and len(models.of("record_loan_application")) == 1
+
+    # 24: the letter with the footer is not a loan application: it goes to the model.
+    doc_id, b, job = start(w, made["24-footer-title.pdf"])
+    models = reads_the_package()
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
+    assert worker_run.run(job, deps) == "continue"
+    assert [(p[1], p[2], p[3], p[4]) for p in parts(w, doc_id)] == [
+        (1, 1, "loan_application", "rule"),
+        (2, 2, "general_form", "model"),
+        (3, 3, "audit_trail", "rule"),
+    ]
+    [asked] = models.of("assign_pages")
+    assert list(asked.pages) == [2]
+
+    # 25: no rule places the page of sentences.
+    doc_id, b, job = start(w, made["25-title-in-text.pdf"])
+    models = reads_the_package()
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
+    assert worker_run.run(job, deps) == "continue"
+    assert [(p[1], p[2], p[3], p[4]) for p in parts(w, doc_id)] == [(1, 1, "general_form", "model")]

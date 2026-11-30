@@ -542,11 +542,15 @@ export interface ExtractedField {
   confidence?: number | null;
   grounded?: boolean | null;
   text_layer_match?: string | null;
+  /** A date, an amount or a whole number stored as the page writes it, not in its kind's
+   * standard form (owner, 2026-11-30). The API works it out; absent on older answers. */
+  as_written?: boolean | null;
 }
 
 export const NOT_GROUNDED = "Not found on the page";
 export const LOW_CONFIDENCE = "Low confidence";
 export const NOT_IN_TEXT_LAYER = "Not in the page's text layer";
+export const AS_WRITTEN = "Kept as the page writes it";
 
 /** What to check about a field, in plain words. `threshold` is the confidence the fields
  * were held to when they were extracted; without it nothing is called low. */
@@ -563,6 +567,8 @@ export function fieldFlags(field: ExtractedField, threshold: number | null | und
     flags.push(LOW_CONFIDENCE);
   }
   if (field.text_layer_match === "absent") flags.push(NOT_IN_TEXT_LAYER);
+  // The value itself is on the page: only its form is the page's own ("360 months").
+  if (field.as_written === true) flags.push(AS_WRITTEN);
   return flags;
 }
 

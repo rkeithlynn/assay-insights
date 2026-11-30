@@ -42,6 +42,7 @@ from assay_api.security import TENANT_ADMIN, TenantMember
 from assay_api.storage import view_link
 from assay_db import audit, batches
 from assay_db.models import DOCUMENT_STATUSES
+from assay_schemas.extraction import FORMS, in_stored_form
 from assay_schemas.pipeline import visible_events
 from assay_tss import keys
 from assay_tss.client import TssRequestError
@@ -186,6 +187,10 @@ class FieldOut(BaseModel):
     grounded: bool | None
     # For a value on a page read by OCR that kept its text layer: `same` or `absent`.
     text_layer_match: str | None
+    # A date, an amount or a whole number that is stored as the page writes it, not in its
+    # kind's stored form (owner, 2026-11-30): worked out from the stored value and the
+    # form's own schema. Always false for text, a code, and a masked value.
+    as_written: bool = False
 
 
 class SignerOut(BaseModel):
@@ -491,6 +496,18 @@ def _summary(e: Any) -> StepSummary | None:
     )
 
 
+def _as_written(form_type: str, field: str, value: Any, masked: bool) -> bool:
+    """Whether a field's value is stored as the page writes it where its kind has a stored
+    form: a date that is not `YYYY-MM-DD`, an amount or a whole number that is not plain
+    digits. The kind comes from the form's schema by the field's name (a general form's
+    field is `name: label`). Nothing is stored for this: the value says it."""
+    spec = FORMS.get(form_type)
+    if spec is None or masked or not isinstance(value, str):
+        return False
+    kind = spec.kinds.get(field.split(":", 1)[0])
+    return kind is not None and not in_stored_form(kind, value)
+
+
 def _content(
     conn: Connection, row: Any, part_ids: list[uuid.UUID]
 ) -> tuple[
@@ -504,9 +521,11 @@ def _content(
     position = {part_id: index for index, part_id in enumerate(part_ids)}
     fields = conn.execute(
         text(
-            "SELECT part_id, field, value, masked, page_no, confidence, grounded, "
-            "text_layer_match FROM assay.extracted_fields WHERE document_id = :id "
-            "AND attempt = :attempt ORDER BY page_no NULLS LAST, field, id"
+            "SELECT f.part_id, f.field, f.value, f.masked, f.page_no, f.confidence, "
+            "f.grounded, f.text_layer_match, p.form_type FROM assay.extracted_fields f "
+            "JOIN assay.document_parts p ON p.tenant_id = f.tenant_id AND p.id = f.part_id "
+            "WHERE f.document_id = :id AND f.attempt = :attempt "
+            "ORDER BY f.page_no NULLS LAST, f.field, f.id"
         ),
         keys_,
     ).all()
@@ -561,6 +580,7 @@ def _content(
                 confidence=f.confidence,
                 grounded=f.grounded,
                 text_layer_match=f.text_layer_match,
+                as_written=_as_written(f.form_type, f.field, f.value, f.masked),
             )
             for f in fields
             if f.part_id in position

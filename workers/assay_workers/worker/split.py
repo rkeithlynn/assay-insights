@@ -156,14 +156,46 @@ def _folded(text: str) -> str:
     return _SPACING.sub(" ", text.casefold()).strip()
 
 
+# A page with at least this many lines of text has a last line that may be a footer.
+FOOTER_FROM_LINES = 5
+# What may stand before a title on its line: numbering and punctuation, never a word.
+_LINE_LEAD = re.compile(r"^[^a-z]+")
+
+
+def heading_of(text: str) -> str:
+    """A page's heading, a line a line: the lines that begin in the page's first
+    `HEADING_CHARS` characters, each case-folded with its spacing collapsed. **The last line
+    of a page of `FOOTER_FROM_LINES` lines or more is never part of it**: that is where a
+    footer is, and a footer that carries a title's words ("Loan Application - page 4") is no
+    title. A shorter page may be little but its title, so its last line still counts."""
+    lines: list[tuple[int, str]] = []
+    at = 0
+    for line in text.split("\n"):
+        folded = _folded(line)
+        if folded:
+            lines.append((at, folded))
+        at += len(line) + 1
+    if len(lines) >= FOOTER_FROM_LINES:
+        lines.pop()
+    return "\n".join(folded for start, folded in lines if start < HEADING_CHARS)
+
+
+def title_line_of(heading: str) -> tuple[str, str] | None:
+    """The form a heading names, and the line that names it: the first line that **begins**
+    with a title (owner, 2026-11-30). A title's words inside a sentence ("bring your
+    passport") name nothing."""
+    for line in heading.split("\n"):
+        begins = _LINE_LEAD.sub("", line)
+        for form_type, pattern in TITLES:
+            if pattern.match(begins) is not None:
+                return form_type, line
+    return None
+
+
 def title_of(heading: str) -> str | None:
-    """The form a page's heading names: the title that comes first in it."""
-    best: tuple[int, str] | None = None
-    for form_type, pattern in TITLES:
-        match = pattern.search(heading)
-        if match is not None and (best is None or match.start() < best[0]):
-            best = (match.start(), form_type)
-    return None if best is None else best[1]
+    """The form a page's heading names: the first of its lines that begins with a title."""
+    found = title_line_of(heading)
+    return None if found is None else found[0]
 
 
 def marker_of(text: str) -> tuple[int, int] | None:
@@ -178,16 +210,21 @@ def by_rules(texts: PageTexts) -> dict[int, Placed]:
     """The pages the rules place. A page that is missing here goes to the model."""
     placed: dict[int, Placed] = {}
     markers: dict[int, tuple[int, int] | None] = {}
+    title_lines: dict[int, str] = {}
     for number in range(1, len(texts) + 1):
-        folded = _folded(texts.page(number).text)
+        raw = texts.page(number).text
+        folded = _folded(raw)
         marker = markers[number] = marker_of(folded)
         before = placed.get(number - 1)
-        title = title_of(folded[:HEADING_CHARS])
+        named = title_line_of(heading_of(raw))
+        title = None if named is None else named[0]
+        if named is not None:
+            title_lines[number] = named[1]
         if title is not None:
             # A titled page begins a part, unless it is the next numbered page of the same
             # form: "Page 2 of 3" after "Page 1 of 3", under a running title.
             previous = markers.get(number - 1)
-            goes_on = (
+            numbered_on = (
                 before is not None
                 and before.form_type == title
                 and marker is not None
@@ -195,7 +232,18 @@ def by_rules(texts: PageTexts) -> dict[int, Placed]:
                 and marker[0] > 1
                 and previous == (marker[0] - 1, marker[1])
             )
-            placed[number] = Placed(title, RULE, starts=not goes_on)
+            # Or it carries the very title line of the page before it, and neither page is
+            # numbered: a running title, on every page of one form (owner, 2026-11-30).
+            # Without this a nine-page application was nine applications.
+            running = (
+                before is not None
+                and before.form_type == title
+                and marker is None
+                and previous is None
+                and named is not None
+                and title_lines.get(number - 1) == named[1]
+            )
+            placed[number] = Placed(title, RULE, starts=not (numbered_on or running))
         elif before is not None and (not folded or (marker is not None and marker[0] > 1)):
             # No title: an empty page, or a later numbered page, goes on from the one before.
             placed[number] = Placed(before.form_type, RULE)

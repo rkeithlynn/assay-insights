@@ -1445,6 +1445,11 @@
       "FieldOut": {
         "description": "One extracted field of the document's current content. Tenant content.",
         "properties": {
+          "as_written": {
+            "default": false,
+            "title": "As Written",
+            "type": "boolean"
+          },
           "confidence": {
             "anyOf": [
               {

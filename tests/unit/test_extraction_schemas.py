@@ -138,7 +138,6 @@ def test_a_good_answer_is_accepted_whole() -> None:
         {"fields": [field(page=0)]},
         {"fields": [field(confidence=1.5)]},
         {"fields": [field(confidence="high")]},
-        {"fields": [field(value="")]},
         {"fields": [field(value="x" * 501)]},
         {"fields": [field(quote="q" * 301)]},
         {"fields": [field(value=["a", "list"])]},
@@ -309,3 +308,17 @@ def test_no_form_names_a_field_it_expects() -> None:
         assert not any("required" in name or "expected" in name for name in vars(spec)), (
             spec.form_type
         )
+
+
+def test_a_returned_field_with_no_value_is_valid_and_is_not_a_reason_to_refuse_an_answer() -> None:
+    """Owner, 2026-11-30: a model that returns a name with an empty value, where it should
+    have left the name out, has that entry dropped. The answer is not refused."""
+    for empty in ("", "   "):
+        form = LoanApplication.model_validate(
+            {"fields": [field(), field(name="loan_number", value=empty)]}
+        )
+        assert len(form.fields) == 2
+    # A value is still text, and still has its limit.
+    for bad in (None, 5, ["a"], "x" * 501):
+        with pytest.raises(ValidationError):
+            LoanApplication.model_validate({"fields": [field(value=bad)]})

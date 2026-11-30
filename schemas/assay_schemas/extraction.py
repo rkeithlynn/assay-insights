@@ -78,7 +78,10 @@ MAX_PAGES_PER_CALL = 40
 MAX_SIGNERS = 10
 MAX_SIGNING_EVENTS = 100
 
-Value = Annotated[str, StringConstraints(min_length=1, max_length=MAX_VALUE_CHARS)]
+# A value may be empty (owner, 2026-11-30): a model that returns a name with no value,
+# where it should have left the name out, has that entry dropped. It is a field that is not
+# there, and every field is optional: the answer is not refused and nothing is flagged.
+Value = Annotated[str, StringConstraints(max_length=MAX_VALUE_CHARS)]
 Quote = Annotated[str, StringConstraints(min_length=1, max_length=MAX_QUOTE_CHARS)]
 Label = Annotated[str, StringConstraints(min_length=1, max_length=MAX_LABEL_CHARS)]
 Short = Annotated[str, StringConstraints(max_length=200)]

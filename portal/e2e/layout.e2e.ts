@@ -314,6 +314,19 @@ async function checkExtracted(dialog: Locator): Promise<void> {
   await expect(dialog.getByText("Not found on the page", { exact: true }).first()).toBeVisible();
   await expect(dialog.getByText("Low confidence", { exact: true }).first()).toBeVisible();
   await expect(dialog.getByText("Not in the page's text layer", { exact: true }).first()).toBeVisible();
+  // A value kept as the page writes it says so on its own row, on one line (owner, 2026-11-30).
+  const asWritten = dialog.locator("tr").filter({ hasText: "360 months" });
+  await expect(asWritten).toHaveCount(1);
+  const keptAsWritten = asWritten.getByText("Kept as the page writes it", { exact: true });
+  await expect(keptAsWritten).toBeVisible();
+  const keptLines = await keptAsWritten.evaluate((element) => {
+    const tops = new Set<number>();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
+    return tops.size;
+  });
+  expect(keptLines, "the as-written mark is on one line").toBe(1);
   // A general form's field: the form's own label, and its kind.
   await expect(dialog.getByText("Policy number", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Earnest money deposit", { exact: true })).toBeVisible();

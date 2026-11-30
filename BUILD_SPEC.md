@@ -1277,9 +1277,24 @@ to be seen in AWS.
   in the tenant-level phase.
 - **"Envelope ID" in a page's heading is not an audit trail's title** (owner, 2026-11-30): an
   e-signing service stamps it on every page it signs. The audit trail's own titles place its
-  page. **Known limit:** the split's rules are words in a page's first 600 characters, so a
-  running title on every page with no page numbers makes every page a new part, and a
-  title's words in a footer or a sentence can place a page.
+  page. **The split's rules** (owner, 2026-11-30): a title counts only where it begins a line
+  of the page's heading; the last line of a page of five lines or more is a footer and no
+  title; a page that carries the very title line of the page before it, with neither page
+  numbered, continues that part. **Known limits:** two forms of the same kind back to back
+  under the same title line and unnumbered are one part; a sentence that begins with a
+  title's words places its page; a title with a word before it goes to the model.
+- **An empty value in a returned field** is a field that is not there: the answer is
+  accepted, the entry is left out, and nothing is flagged (owner, 2026-11-30).
+- **Notes and reasons for review are two kinds** (owner, 2026-11-30). A note describes the
+  document and is never a reason for review: `value_as_written`, `date_order_unclear`,
+  `empty_form`, `low_confidence`. Every other code of steps 5 to 8 is a reason for review,
+  which stage 4 applies. Notes are recorded and shown apart from the reasons.
+  `no_signing_event_read` is to be revisited if it fires often on real documents.
+- **Designed, not built: the envelope ID read from the stamp** an e-signing service puts on
+  every page: read in code, recorded once for the document, and compared with the
+  certificate's (a stamp that differs is a reason for review). To be built with the
+  signature check, on or after 2026-12-03, where it can share the migration (owner,
+  2026-11-30).
 - **How a tenant will define form types** (owner, 2026-11-30; the intended shape, nothing
   built). A definition is a form name and a few hints, such as phrases usually found in the
   title; required fields can be added later. Hints act first, as rules: a page that matches

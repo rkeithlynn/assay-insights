@@ -82,10 +82,9 @@ the record: read the part a task touches.
   2026-11-30 in it. **CI passed on it, first time** (`python`, `portal`, `portal-render`).
   **Not deployed**: wake is the deploy command, and expects 77, 28, 158 and 28 (the probe
   and the database are as they were).
-- **Three of the owner's decisions of 2026-11-30 are not built yet**: each changes an
-  existing assertion, which is shown first ("Waits for the owner", below): an empty value in
-  a returned field, the mark on each field in the panel, and `22-stamped.pdf` written by the
-  command. The table of codes is there for the owner's decision too.
+- **One decision of 2026-11-30 is not built yet: notes in a list of their own** (decision 2
+  of that evening). It changes existing assertions, which are shown first ("Waits for the
+  owner", below). So is the command writing files 23 to 25.
 - **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
 
 ### Stage 3b's first run in dev, and what it showed (owner, 2026-11-29, as Isolation Test A)
@@ -209,6 +208,35 @@ tenant's panel already reads, and the master view already counts.
     the tests use it; **the command does not write it yet** (the file-set assertion waits
     for the owner).
 12. **A party "including whoever signed or sent it"** in the general form's note.
+13. **An empty value in a returned field** (owner, 2026-11-30): the answer is accepted and
+    that entry is left out. It is a field that is not there: not flagged, and counted in the
+    `extract` event as `fields_empty`. (A value of which nothing is left once it is cleaned
+    is still `value_dropped`: the model returned something.)
+14. **The panel marks the field a note applies to** (owner, 2026-11-30). The API's field has
+    `as_written` (true when a date, an amount or a whole number is stored as the page writes
+    it: worked out from the stored value and the form's schema, no column), the fields
+    object has the reason's code for each field, and the panel's column says "Kept as the
+    page writes it". One new value on the tenant's document panel; no grant.
+15. **The command writes `22-stamped.pdf`.**
+16. **The split's rules are tighter** (owner, 2026-11-30; `split.heading_of`,
+    `title_line_of`, `by_rules`):
+    - **A title counts only where it begins a line** of the page's heading (numbering and
+      punctuation may stand before it, a word may not). "Bring your passport" names nothing.
+    - **The last line of a page of five lines or more is not part of its heading**: a footer
+      that begins with a title's words is no title. (Three lines was tried first and broke
+      an existing test whose page is little but its title: a short page keeps its last line.)
+    - **A running title goes on**: a page that carries the very title line of the page
+      before it, with neither page numbered, continues that part. A nine-page application is
+      one application.
+    - Files 23 to 25 try each (`split_files()`; **not yet written by the command**).
+    - **What the rules still get wrong**, each held by a test that says so
+      (`test_what_the_rules_still_get_wrong_is_known`): two forms of the same kind back to
+      back under the very same title line and unnumbered are one part; a sentence that
+      begins with a title's words ("Passport photos are required") places its page; a footer
+      on a page of under five lines still counts. And by design, not wrong: a title with a
+      word before it ("ABC Bank Loan Application", "Employee Pay Stub") is not placed by
+      rule and goes to the model, which costs a call; the tenant's hints of the tenant-level
+      phase are the answer to that.
 
 ### The stored form of a value (owner, 2026-11-30; `worker/normal.py`)
 
@@ -285,13 +313,12 @@ owner's question, 2026-11-30; tried that day with `split.by_rules`). Yes:
 | A title's words in ordinary text near the top | The page is placed by them | A checklist saying "bring your passport": `id_document` |
 | A fax or scanner header, a date and time stamp, a page number alone | Nothing: no rule has such words | - |
 
-The rules are words in the first 600 characters, and the title that comes first wins.
-**Proposed, not built:** a title counts only on a line of its own or at the start of a line
-(a heading, not a sentence); consecutive pages with the same title line and no page numbers
-go on as one part when the next page has no other title; and a tenant's own hints replace
-the guesswork in the tenant-level phase.
+That was the rules as they were. **Tightened the same day** (the change, item 16): the
+first three rows no longer happen, except in the cases that item lists.
 
-**How the envelope ID is still captured when it is only a stamp** (proposed, not built).
+**How the envelope ID is still captured when it is only a stamp** (designed, not built:
+**to be built with the signature check, on or after 2026-12-03, where it can share the
+migration**; owner, 2026-11-30).
 Today it is recorded only as a field of an audit-trail part, from the model's answer. A
 document with stamps and no certificate page records none.
 
@@ -341,39 +368,63 @@ printed-and-scanned document has been through).
   threshold is to be set from a real scan.
 - What it cannot catch: a confident misreading, and a page that is cropped or cut.
 
-**Tested (2026-11-30).** The whole Python suite, with the test PostgreSQL and the image
-tests required: **2,489 passed, none failed, none skipped** (2,375 before the change). Ruff,
-the format check, mypy, Bandit and the line-ending check pass. Portal: 183 of 183 unit tests
-(170 before), the type check and lint pass; the rendered check passes 78 of 78 (76 before).
+**Tested (2026-11-30, the second commit of the change).** The whole Python suite, with the
+test PostgreSQL and the image tests required: **2,497 passed, none failed, none skipped**
+(2,375 before the change). Ruff, the format check, mypy, Bandit and the line-ending check
+pass. Portal: 187 of 187 unit tests (170 before), the type check and lint pass; the rendered
+check passes 78 of 78 (76 before). Five rows of existing portal test data gained
+`as_written: false`, which the generated type requires; no portal assertion changed.
 **The preview as on wake: 9 to update, 6 to replace, 352 unchanged** (the `pipeline`,
 `pipeline-worker` and `api` images, the worker and API task definitions, the portal build;
 the pipeline's four functions, its state machine, the API service, and the three every wake
 changes). The worker's task definition gains `DEFAULT_DATE_ORDER`. No role, policy,
-endpoint, queue, topic, key or database change. **No new grant and no new read path.**
+endpoint, queue, topic, key or database change. **No new grant. One new value on an
+existing read path**: `as_written` on a field of the tenant's document panel.
 
-**Waits for the owner** (2026-11-30, after the commit). Each is an existing assertion, shown
-and not changed, or a decision.
+**Waits for the owner** (2026-11-30). Existing assertions, shown and not changed.
 
-| # | What | Where | Is | Would be |
-| --- | --- | --- | --- | --- |
-| 1 | Decision 4: an empty value in a returned field drops that entry | `test_extraction_schemas.py`, the list of answers that must be refused | `{"fields": [field(value="")]},` is in the list | Out of the list, and a new test that it validates. In the worker: the entry is left out, not flagged, and counted in the step's event |
-| 1b | The same: the count in the step's event | `test_worker_stage3.py`, `test_the_package_is_split_by_rules_read_and_extracted`: `assert detail(w, doc_id, "extract") == {"parts": 2, "fields": 14, "fields_flagged": 0, "fields_ungrounded": 0, "fields_low_confidence": 0, "fields_disagreed": 0, "model_calls": 2, "model_retries": 0, "review": [], "field_threshold": 0.7, "version_id": fields_version}` | Eleven keys | And `"fields_empty": 0` |
-| 2 | Decision 6: mark which field a note applies to | `test_api_stage3b.py`: `assert loan["applicant_name"] == {"part": 0, "field": "applicant_name", "value": ..., "masked": False, "page": 1, "confidence": 0.95, "grounded": True, "text_layer_match": None}` | Eight keys | And `"as_written": False` |
-| 3 | The same | `test_worker_stage3.py`: `assert amount == {"name": "loan_amount", "label": None, "value": "250000.00", "page": 1, "confidence": 0.95, "quote": "Amount: $250,000.00", "grounded": True, "text_layer_match": None, "sensitive": False}` | Nine keys | And `"as_written": None` (the reason's code when it has one) |
-| 4 | 22 written by the command | `test_make_test_files.py`, `test_the_command_writes_every_file_and_no_key` | `expected = {..., script.PRINT_NAME, *script.GENERAL_NAMES}` | And `script.STAMPED_NAME` |
-| 5 | The test files' own copy of the split rules | `test_make_test_files.py`, `TITLE_RULES`, the audit trail's line | `r"|\baudit trail\b|\benvelope id\b",` | `r"|\baudit trail\b",` |
+*Decision 2, notes in a list of their own.* As it would be built: the `extract` event gets a
+`notes` list beside `review`; the four note codes go there and no longer into `review`; the
+step's "to check" number counts fields with a reason for review only (not found on the
+page), no longer low confidence; the API's step summary gains `notes`; the panel prints
+notes as "Note: ..." and the field marks "Low confidence" and "Kept as the page writes it"
+as notes, not under "To check". Events written before the change keep their one list and
+show as they do now until the document is processed again.
 
-- **Decision 6 as it would be built:** the API's field gains `as_written` (true when a date,
-  an amount or a whole number is not in its kind's stored form: worked out from the stored
-  value and the form's own schema, no new column), the fields object gains the reason's
-  code, and the panel's "To check" column says "Kept as the page writes it". One new value
-  on an existing read path (the tenant's document panel), no grant.
-- **For decision: the table of codes** (below).
+| # | Where | Is | Would be |
+| --- | --- | --- | --- |
+| A | `test_worker_stage3.py`, `test_an_ungrounded_value_and_a_low_confidence_one_are_kept_and_flagged` | `assert result["review"] == ["low_confidence", "ungrounded_value"]` | `assert (result["review"], result["notes"]) == (["ungrounded_value"], ["low_confidence"])` |
+| B | the same file, `test_a_general_form_keeps_each_fields_own_label_and_an_empty_one_is_flagged` | `assert detail(w, doc_id, "extract")["review"] == ["empty_form"]` | `review == []` and `notes == ["empty_form"]` |
+| C | the same file, `test_a_value_is_stored_in_its_kinds_form_whatever_the_model_wrote` | `assert result["review"] == [*([] if order else ["date_order_unclear"]), "ungrounded_value", "value_as_written"]` | `review == ["ungrounded_value"]` and `notes == [*([] if order else ["date_order_unclear"]), "value_as_written"]` |
+| D | the same file, `test_the_package_is_split_by_rules_read_and_extracted` | `detail(w, doc_id, "extract") == {..., "review": [], ...}` (twelve keys) | and `"notes": []` |
+| E | `test_api_stage3b.py`, `test_the_tenants_step_lines_have_counts_and_the_reasons_for_review` | a step's summary `== {..., "review_reasons": 0, "review": [], "text_reused": False}` | and `"notes": []` |
+| F | Portal tests | not known until it is built: any that fails is shown, not changed | - |
 
-### Every code steps 6 to 8 can record: a note, or a reason for review (for the owner's decision; nothing changed)
+*Files 23 to 25 written by the command.*
 
-Stage 4 applies it. Nothing in how statuses work changed: every code is still recorded in
-its step's `review` list, as before.
+| # | Where | Is | Would be |
+| --- | --- | --- | --- |
+| G | `test_make_test_files.py`, `test_the_command_writes_every_file_and_no_key` | `expected = {..., *script.GENERAL_NAMES, script.STAMPED_NAME}` | and `*script.SPLIT_NAMES` |
+
+This assertion has waited a round for each new test file (19, then 20 and 21, then 22, now
+23 to 25). **Proposed:** the owner approves once that a test file the owner asked for joins
+this set with its commit, each named in the report.
+
+### Every code steps 6 to 8 can record: a note, or a reason for review (decided by the owner, 2026-11-30; not built yet)
+
+**The owner's decision (2026-11-30).** Notes: `value_as_written`, `date_order_unclear`,
+`empty_form`, **`low_confidence`** (the model's number is not calibrated). Reasons for
+review: `validation_failed`, `ungrounded_value`, `value_dropped`, `no_signer_read`,
+`no_signing_event_read`, `extraction_incomplete`, `page_text_truncated`, `pages_unread`,
+`low_split_confidence`, and the signature codes once they exist. **Notes get a place of
+their own**: a list apart from the reasons, shown in the panel as notes and not as "To
+check". Statuses do not change; stage 4 applies the reasons for review.
+**`no_signing_event_read` is to be revisited if it fires often on real documents** (an audit
+trail that lists a signer who has not signed yet is ordinary).
+
+Not built yet: until it is, every code is still recorded in its step's `review` list. The
+table below is as it was put to the owner; where its "Claude's view" says "Review, weakly"
+for `low_confidence`, the owner decided it is a note.
 
 **"Fired"**: in dev, the 13 runs of 12 documents on 2026-11-29 (from the owner's report and
 the worker's count-only log); in the measurements, 134 calls on clean synthetic pages and 10
@@ -1034,7 +1085,10 @@ Every document that passes still reads **Processing**. The signature line of eve
 | `19-scanned-print.pdf` | 3 pages read by OCR | as 01, "By rule" | as 01, in mixed case, with Val Testperson and TEST-019. A printed page as a scanner returns it (greys, specks, 1.3 degrees crooked): **look at the "to check" count** | as 01, Val Testperson |
 | `20-letter.pdf` | 1 page from the text layer | General form (1), "By the model" | Parties Example Employer, Inc., Jane Testperson and Pat Example; dates 2026-11-03, 2021-03-01 and **2026-03-04** (the page writes 03/04/2026: month first, the stack's default); amount **96000** (the page shows no decimals); reference number "•••• 0042". No note about a date | None |
 | `21-invoice.pdf` | 1 page from the text layer | General form (1), "By the model" | Title INVOICE; parties Example Appraisal Services, LLC and Ira Testperson; dates 2026-10-20 and 2026-11-19; amounts 550.00, 75.00 and 625.00; reference number "•••• 0317" | None |
-| `22-stamped.pdf` (not yet written by the command) | 3 pages from the text layer | Loan application (1), Paystub (2), E-signature audit trail (3), each "By rule": the "Envelope ID" stamped first on every page decides nothing | as 01, with Zoe Testperson and TEST-022 | as 01, Zoe Testperson |
+| `22-stamped.pdf` | 3 pages from the text layer | Loan application (1), Paystub (2), E-signature audit trail (3), each "By rule": the "Envelope ID" stamped first on every page decides nothing | as 01, with Zoe Testperson and TEST-022 | as 01, Zoe Testperson |
+| `23-running-title.pdf` (23 to 25: not yet written by the command) | 5 pages from the text layer | **Loan application (pages 1 to 3)**, Paystub (4), E-signature audit trail (5), each "By rule": the same title line tops each page of the application, with no page numbers | as 16: the application also has employer, annual income 96000.00, monthly income 8000.00, loan purpose and application date 2026-10-28; Kai Testperson, TEST-023 | as 01, Kai Testperson |
+| `24-footer-title.pdf` | 3 pages from the text layer | Loan application (1) "By rule"; **General form (2) "By the model"**: the letter's last line begins "Loan Application TEST-024" and is a footer, not a title; E-signature audit trail (3) "By rule" | the application as 01 (Lia Testperson, TEST-024); the letter: parties Example Employer, Inc. and Lia Testperson, date 2021-03-01 | as 01, Lia Testperson |
+| `25-title-in-text.pdf` | 1 page from the text layer | General form (1), "By the model": its sentences mention a passport, a driver license, a pay stub and a loan application, and none is its title | few or none (it is a checklist) | None |
 
 - **When `pyHanko` arrives:** 12 should read "Digital signature: not modified since
   signing." and 13 "Digital signature: modified after signing." Every other file "No digital
