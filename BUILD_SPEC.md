@@ -1280,15 +1280,20 @@ to be seen in AWS.
   page. **The split's rules** (owner, 2026-11-30): a title counts only where it begins a line
   of the page's heading; the last line of a page of five lines or more is a footer and no
   title; a page that carries the very title line of the page before it, with neither page
-  numbered, continues that part. **Known limits:** two forms of the same kind back to back
-  under the same title line and unnumbered are one part; a sentence that begins with a
-  title's words places its page; a title with a word before it goes to the model.
+  numbered, continues that part. **Known limits, accepted by the owner (2026-11-30):** two
+  forms of the same kind back to back under the same title line and unnumbered are one part;
+  a sentence that begins with a title's words places its page; a footer on a page of under
+  five lines still counts. A title with a word before it is not placed by rule and goes to
+  the model: a tenant's hints, in the tenant-level phase, are the answer to that.
 - **An empty value in a returned field** is a field that is not there: the answer is
   accepted, the entry is left out, and nothing is flagged (owner, 2026-11-30).
 - **Notes and reasons for review are two kinds** (owner, 2026-11-30). A note describes the
   document and is never a reason for review: `value_as_written`, `date_order_unclear`,
   `empty_form`, `low_confidence`. Every other code of steps 5 to 8 is a reason for review,
-  which stage 4 applies. Notes are recorded and shown apart from the reasons.
+  which stage 4 applies. Notes are recorded in a list of their own on the `extract` event
+  and shown apart from the reasons; the step's "to check" number counts the fields not found
+  on the page. Events written before this keep their one list until the document is
+  processed again.
   `no_signing_event_read` is to be revisited if it fires often on real documents.
 - **Designed, not built: the envelope ID read from the stamp** an e-signing service puts on
   every page: read in code, recorded once for the document, and compared with the

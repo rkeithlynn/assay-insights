@@ -424,6 +424,10 @@ def test_the_command_writes_every_file_and_no_key(
         script.PRINT_NAME,
         *script.GENERAL_NAMES,
         script.STAMPED_NAME,  # 22 (approved by the owner on 2026-11-30)
+        # 23 to 25 (approved on 2026-11-30). From here on a test file the owner asked for
+        # joins this set with the commit that adds it (the owner's standing approval of
+        # that day, for this one assertion only).
+        *script.SPLIT_NAMES,
     }
     assert set(written) == expected
     assert all(name.endswith((".pdf", ".json")) for name in written)

@@ -45,6 +45,11 @@ change. Where this file and the spec differ, the spec wins.
   convert that text, so the form each kind is written in (a date as `2026-10-15`, an amount
   as `250000.00`) is part of the contract. The rules: "The stored form of a value" under
   "Start here"; the code: `worker/normal.py`; the test: `tests/unit/test_worker_normal.py`.
+- **Existing assertions are shown to the owner before they are changed** (owner,
+  2026-11-29, and every round since). **One standing approval** (owner, 2026-11-30): a test
+  file the owner asked for joins the file-set assertion in `test_make_test_files.py`
+  (`test_the_command_writes_every_file_and_no_key`) with the commit that adds it, named in
+  the report. It covers that one assertion only.
 - **Every field is optional** (owner, 2026-11-30). Documents vary greatly, and not every
   document has a loan number. A missing field is never flagged, never a reason for review,
   and never fails a document. No list of expected or required fields is built.
@@ -85,9 +90,14 @@ the record: read the part a task touches.
   too, first time.**
   **Not deployed**: wake is the deploy command, and expects 77, 28, 158 and 28 (the probe
   and the database are as they were).
-- **One decision of 2026-11-30 is not built yet: notes in a list of their own** (decision 2
-  of that evening). It changes existing assertions, which are shown first ("Waits for the
-  owner", below). So is the command writing files 23 to 25.
+- **Notes in a list of their own (the owner's decision 2 of 2026-11-30) is built and set
+  aside, not committed.** The build surfaced five more existing assertions, which are shown
+  first ("Waits for the owner", below). The work is in a git stash on this machine:
+  `git stash list` shows "decision 2: notes in their own list (waits for assertions H to
+  L)". **Pop it (`git stash pop`) before going on with it, and do not deploy with it in the
+  working tree.** Everything else of 2026-11-30 is committed and pushed.
+- **The working tree is clean apart from the `sleep` line**, so a wake deploys exactly what
+  is committed.
 - **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
 
 ### Stage 3b's first run in dev, and what it showed (owner, 2026-11-29, as Isolation Test A)
@@ -231,15 +241,33 @@ tenant's panel already reads, and the master view already counts.
     - **A running title goes on**: a page that carries the very title line of the page
       before it, with neither page numbered, continues that part. A nine-page application is
       one application.
-    - Files 23 to 25 try each (`split_files()`; **not yet written by the command**).
-    - **What the rules still get wrong**, each held by a test that says so
+    - Files 23 to 25 try each, and the command writes them.
+    - **What the rules still get wrong: accepted by the owner as known limits**
+      (2026-11-30), each held by a test that says so
       (`test_what_the_rules_still_get_wrong_is_known`): two forms of the same kind back to
       back under the very same title line and unnumbered are one part; a sentence that
       begins with a title's words ("Passport photos are required") places its page; a footer
       on a page of under five lines still counts. And by design, not wrong: a title with a
       word before it ("ABC Bank Loan Application", "Employee Pay Stub") is not placed by
-      rule and goes to the model, which costs a call; the tenant's hints of the tenant-level
-      phase are the answer to that.
+      rule and goes to the model, which costs a call; **the tenant's hints of the
+      tenant-level phase are the answer to that** (owner, 2026-11-30).
+17. **Notes have a list of their own** (owner, 2026-11-30; `NOTE_CODES` in
+    `assay_schemas/extraction.py`). **Built and tested, in the stash, not committed** (it
+    waits for assertions H to L). As built:
+    - The `extract` event records `notes` beside `review`. The four note codes
+      (`value_as_written`, `date_order_unclear`, `empty_form`, `low_confidence`) go into
+      `notes` and never into `review`. No other step has a note to give.
+    - **The step's "to check" number (`fields_flagged`) counts the fields not found on the
+      page**, and no note: a low confidence no longer counts.
+    - The API's step summary has `notes` (the tenant's panel only; the master view still has
+      numbers only, and no count of notes).
+    - The panel prints a note as "Note: ...", not as "To check: ...", and shows a field's
+      "Low confidence", "Kept as the page writes it" and "Not in the page's text layer" as
+      notes, apart from "Not found on the page".
+    - **Events written before the change keep their one list** until the document is
+      processed again (owner, 2026-11-30): no migration, no rewrite. Their note codes still
+      print as "To check".
+    - Statuses do not change: stage 4 applies the reasons for review.
 
 ### The stored form of a value (owner, 2026-11-30; `worker/normal.py`)
 
@@ -371,49 +399,38 @@ printed-and-scanned document has been through).
   threshold is to be set from a real scan.
 - What it cannot catch: a confident misreading, and a page that is cropped or cut.
 
-**Tested (2026-11-30, the second commit of the change).** The whole Python suite, with the
-test PostgreSQL and the image tests required: **2,497 passed, none failed, none skipped**
-(2,375 before the change). Ruff, the format check, mypy, Bandit and the line-ending check
-pass. Portal: 187 of 187 unit tests (170 before), the type check and lint pass; the rendered
-check passes 78 of 78 (76 before). Five rows of existing portal test data gained
-`as_written: false`, which the generated type requires; no portal assertion changed.
-**The preview as on wake: 9 to update, 6 to replace, 352 unchanged** (the `pipeline`,
-`pipeline-worker` and `api` images, the worker and API task definitions, the portal build;
-the pipeline's four functions, its state machine, the API service, and the three every wake
-changes). The worker's task definition gains `DEFAULT_DATE_ORDER`. No role, policy,
-endpoint, queue, topic, key or database change. **No new grant. One new value on an
-existing read path**: `as_written` on a field of the tenant's document panel.
+**Tested (2026-11-30).** The second commit (7f8ebbc): the whole Python suite, with the test
+PostgreSQL and the image tests required, **2,497 passed, none failed, none skipped** (2,375
+before the change); ruff, the format check, mypy, Bandit and the line-ending check pass;
+portal 187 of 187 unit tests, the rendered check 78 of 78. The third commit adds only files
+23 to 25 to the command and its one approved assertion. **The preview as on wake: 9 to
+update, 6 to replace, 352 unchanged** (the `pipeline`, `pipeline-worker` and `api` images,
+the worker and API task definitions, the portal build; the pipeline's four functions, its
+state machine, the API service, and the three every wake changes). The worker's task
+definition gains `DEFAULT_DATE_ORDER`. No role, policy, endpoint, queue, topic, key or
+database change. **No new grant. One new value on an existing read path**: `as_written` on a
+field of the tenant's document panel.
 
-**Waits for the owner** (2026-11-30). Existing assertions, shown and not changed.
+**Waits for the owner** (2026-11-30). Assertions A to E (notes) and G (files 23 to 25 in the
+file set) were approved and are applied; G is committed. **The build of decision 2 surfaced
+five more existing assertions**, each in a test whose document has one field of low
+confidence beside fields not found on the page. Shown, not changed:
 
-*Decision 2, notes in a list of their own.* As it would be built: the `extract` event gets a
-`notes` list beside `review`; the four note codes go there and no longer into `review`; the
-step's "to check" number counts fields with a reason for review only (not found on the
-page), no longer low confidence; the API's step summary gains `notes`; the panel prints
-notes as "Note: ..." and the field marks "Low confidence" and "Kept as the page writes it"
-as notes, not under "To check". Events written before the change keep their one list and
-show as they do now until the document is processed again.
+| # | Where | Is | Would be | Why |
+| --- | --- | --- | --- | --- |
+| H | `test_worker_stage3.py`, `test_an_ungrounded_value_and_a_low_confidence_one_are_kept_and_flagged` | `assert result["fields_flagged"] == 3` | `== 2` | The "to check" number counts the two fields not found on the page, and no longer the one of low confidence |
+| I | `test_api_stage3b.py`, `test_the_tenants_step_lines_have_counts_and_the_reasons_for_review` | `assert (extract["fields"], extract["fields_flagged"], extract["model_calls"]) == (11, 2, 2)` | `== (11, 1, 2)` | The same number, through the API |
+| J | the same test | `assert extract["review"] == ["low_confidence", "ungrounded_value"]` | `extract["review"] == ["ungrounded_value"]` and `extract["notes"] == ["low_confidence"]` | The note is in its own list |
+| K | the same test | `assert extract["review_reasons"] == 2` | `== 1` | One reason for review; the note is not one |
+| L | the same file, `test_no_master_route_shows_an_extracted_value` (both master roles) | `assert by_step["extract"]["counts"]["review_reasons"] == 2` | `== 1` | The master view's count of reasons for review no longer counts a note |
 
-| # | Where | Is | Would be |
-| --- | --- | --- | --- |
-| A | `test_worker_stage3.py`, `test_an_ungrounded_value_and_a_low_confidence_one_are_kept_and_flagged` | `assert result["review"] == ["low_confidence", "ungrounded_value"]` | `assert (result["review"], result["notes"]) == (["ungrounded_value"], ["low_confidence"])` |
-| B | the same file, `test_a_general_form_keeps_each_fields_own_label_and_an_empty_one_is_flagged` | `assert detail(w, doc_id, "extract")["review"] == ["empty_form"]` | `review == []` and `notes == ["empty_form"]` |
-| C | the same file, `test_a_value_is_stored_in_its_kinds_form_whatever_the_model_wrote` | `assert result["review"] == [*([] if order else ["date_order_unclear"]), "ungrounded_value", "value_as_written"]` | `review == ["ungrounded_value"]` and `notes == [*([] if order else ["date_order_unclear"]), "value_as_written"]` |
-| D | the same file, `test_the_package_is_split_by_rules_read_and_extracted` | `detail(w, doc_id, "extract") == {..., "review": [], ...}` (twelve keys) | and `"notes": []` |
-| E | `test_api_stage3b.py`, `test_the_tenants_step_lines_have_counts_and_the_reasons_for_review` | a step's summary `== {..., "review_reasons": 0, "review": [], "text_reused": False}` | and `"notes": []` |
-| F | Portal tests | not known until it is built: any that fails is shown, not changed | - |
+With those five the whole Python suite passes (2,496 of 2,500 passed with them unchanged; the
+four failing tests are these). The portal has no failing assertion: 195 of 195 unit tests,
+78 of 78 rendered. One thing differs from what was asked: a "Notes" column of its own made
+the fields table too wide for ten existing table-fit checks, so the last column is headed
+"To check / Notes" and holds two separate groups.
 
-*Files 23 to 25 written by the command.*
-
-| # | Where | Is | Would be |
-| --- | --- | --- | --- |
-| G | `test_make_test_files.py`, `test_the_command_writes_every_file_and_no_key` | `expected = {..., *script.GENERAL_NAMES, script.STAMPED_NAME}` | and `*script.SPLIT_NAMES` |
-
-This assertion has waited a round for each new test file (19, then 20 and 21, then 22, now
-23 to 25). **Proposed:** the owner approves once that a test file the owner asked for joins
-this set with its commit, each named in the report.
-
-### Every code steps 6 to 8 can record: a note, or a reason for review (decided by the owner, 2026-11-30; not built yet)
+### Every code steps 6 to 8 can record: a note, or a reason for review (decided by the owner, 2026-11-30; built, not committed)
 
 **The owner's decision (2026-11-30).** Notes: `value_as_written`, `date_order_unclear`,
 `empty_form`, **`low_confidence`** (the model's number is not calibrated). Reasons for
@@ -425,9 +442,10 @@ check". Statuses do not change; stage 4 applies the reasons for review.
 **`no_signing_event_read` is to be revisited if it fires often on real documents** (an audit
 trail that lists a signer who has not signed yet is ordinary).
 
-Not built yet: until it is, every code is still recorded in its step's `review` list. The
-table below is as it was put to the owner; where its "Claude's view" says "Review, weakly"
-for `low_confidence`, the owner decided it is a note.
+Built the same day and set aside (the change, item 17): until it is committed, every code
+is still recorded in its step's `review` list. The table below is as it was put to the owner;
+where its "Claude's view" says "Review, weakly" for `low_confidence`, the owner decided it
+is a note.
 
 **"Fired"**: in dev, the 13 runs of 12 documents on 2026-11-29 (from the owner's report and
 the worker's count-only log); in the measurements, 134 calls on clean synthetic pages and 10
@@ -1089,7 +1107,7 @@ Every document that passes still reads **Processing**. The signature line of eve
 | `20-letter.pdf` | 1 page from the text layer | General form (1), "By the model" | Parties Example Employer, Inc., Jane Testperson and Pat Example; dates 2026-11-03, 2021-03-01 and **2026-03-04** (the page writes 03/04/2026: month first, the stack's default); amount **96000** (the page shows no decimals); reference number "•••• 0042". No note about a date | None |
 | `21-invoice.pdf` | 1 page from the text layer | General form (1), "By the model" | Title INVOICE; parties Example Appraisal Services, LLC and Ira Testperson; dates 2026-10-20 and 2026-11-19; amounts 550.00, 75.00 and 625.00; reference number "•••• 0317" | None |
 | `22-stamped.pdf` | 3 pages from the text layer | Loan application (1), Paystub (2), E-signature audit trail (3), each "By rule": the "Envelope ID" stamped first on every page decides nothing | as 01, with Zoe Testperson and TEST-022 | as 01, Zoe Testperson |
-| `23-running-title.pdf` (23 to 25: not yet written by the command) | 5 pages from the text layer | **Loan application (pages 1 to 3)**, Paystub (4), E-signature audit trail (5), each "By rule": the same title line tops each page of the application, with no page numbers | as 16: the application also has employer, annual income 96000.00, monthly income 8000.00, loan purpose and application date 2026-10-28; Kai Testperson, TEST-023 | as 01, Kai Testperson |
+| `23-running-title.pdf` | 5 pages from the text layer | **Loan application (pages 1 to 3)**, Paystub (4), E-signature audit trail (5), each "By rule": the same title line tops each page of the application, with no page numbers | as 16: the application also has employer, annual income 96000.00, monthly income 8000.00, loan purpose and application date 2026-10-28; Kai Testperson, TEST-023 | as 01, Kai Testperson |
 | `24-footer-title.pdf` | 3 pages from the text layer | Loan application (1) "By rule"; **General form (2) "By the model"**: the letter's last line begins "Loan Application TEST-024" and is a footer, not a title; E-signature audit trail (3) "By rule" | the application as 01 (Lia Testperson, TEST-024); the letter: parties Example Employer, Inc. and Lia Testperson, date 2021-03-01 | as 01, Lia Testperson |
 | `25-title-in-text.pdf` | 1 page from the text layer | General form (1), "By the model": its sentences mention a passport, a driver license, a pay stub and a loan application, and none is its title | few or none (it is a checklist) | None |
 

@@ -66,8 +66,6 @@ Files 12 to 18 are for the split, signers and extract steps (stage 3b):
                                      that begins with a title's words, and the certificate
     25-title-in-text.pdf             one page whose sentences mention a passport, a driver
                                      license, a pay stub and a loan application
-                                     (23 to 25 are made by `split_files()`: not yet written
-                                     by the command)
     19-scanned-print.pdf             the three-page package as a printed page comes back
                                      from an office scanner: typed in mixed case, drawn at
                                      150 dots an inch in greys, a little crooked, unevenly
@@ -1246,6 +1244,7 @@ def main() -> int:
         | printed_files(run)
         | general_files(run)
         | stamped_files(run)
+        | split_files(run)
     )
     if args.pages_1000:
         written |= large(run)
