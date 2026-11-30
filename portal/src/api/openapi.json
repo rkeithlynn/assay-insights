@@ -2555,6 +2555,13 @@
             ],
             "title": "Model Retries"
           },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
           "parts": {
             "anyOf": [
               {

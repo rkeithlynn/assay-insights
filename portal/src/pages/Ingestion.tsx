@@ -69,7 +69,8 @@ import {
   reprocessSummary,
   errorCodeText,
   errorText,
-  fieldFlags,
+  fieldChecks,
+  fieldNotes,
   fieldLabel,
   formPagesText,
   formText,
@@ -79,6 +80,7 @@ import {
   MASKED_NOTE,
   maskedText,
   resultText,
+  noteLines,
   reviewLines,
   rowIsStale,
   signatureText,
@@ -110,8 +112,8 @@ const WRAP_WORDS = { overflowWrap: "break-word" } as const;
 // The width grows a little with the window. It cannot grow far: the page's content stops at
 // about 1280 px however wide the window is, and a wide window also shows Size and Duration.
 export const FILE_NAME_MIN_WIDTH = 200;
-// A form's fields: the "To check" column holds its longest flag ("Not in the page's text
-// layer") on one line.
+// A form's fields: the "To check / Notes" column holds its longest mark ("Not in the page's
+// text layer") on one line.
 export const CHECK_MIN_WIDTH = 230;
 const FILE_NAME = {
   display: "inline-block",
@@ -278,17 +280,25 @@ export function resultLine(e: StepEvent, forMaster = false): string {
 }
 
 /** The Result cell: the line above and, for the tenant, the step's reasons for review in
- * plain words (never the stored codes). The master view has their number in the line. */
+ * plain words (never the stored codes), then its notes. A note describes the document and is
+ * nothing to check (owner, 2026-11-30): it says "Note:", and is not drawn as a warning. The
+ * master view has the reasons' number in the line, and no words. */
 function Result({ event, forMaster }: { event: StepEvent; forMaster: boolean }) {
   const line = resultLine(event, forMaster);
   const reasons = forMaster ? [] : reviewLines(event.summary?.review);
-  if (reasons.length === 0) return <>{line}</>;
+  const notes = forMaster ? [] : noteLines(event.summary?.notes);
+  if (reasons.length === 0 && notes.length === 0) return <>{line}</>;
   return (
     <>
       {line}
       {reasons.map((reason) => (
         <Box key={reason} display="block" fontSize="body-s" color="text-status-warning">
           To check: {reason}.
+        </Box>
+      ))}
+      {notes.map((note) => (
+        <Box key={note} display="block" fontSize="body-s" color="text-body-secondary" data-testid="step-note">
+          Note: {note}.
         </Box>
       ))}
     </>
@@ -541,19 +551,38 @@ function FormFields({ part, fields, threshold }: { part: DetailPart; fields: Det
         { id: "confidence", header: "Confidence", cell: (f) => confidenceText(f.confidence) },
         {
           id: "check",
-          header: "To check",
-          // Wide enough for the longest flag on one line: a flag must not break inside a word.
+          header: "To check / Notes",
+          // Two kinds, kept apart (owner, 2026-11-30). What a person should look at is only
+          // a value that was not found on its page: a warning, first. Notes describe the
+          // value and are nothing to check: a group of their own under it, drawn as
+          // information and never as a warning. (A column each was tried: six columns do not
+          // fit the panel.) Wide enough for the longest mark on one line: a mark must not
+          // break inside a word.
           minWidth: CHECK_MIN_WIDTH,
           cell: (f) => {
-            const flags = fieldFlags(f, threshold);
-            if (flags.length === 0) return "-";
+            const checks = fieldChecks(f);
+            const notes = fieldNotes(f, threshold);
+            if (checks.length === 0 && notes.length === 0) return "-";
             return (
               <>
-                {flags.map((flag) => (
-                  <div key={flag} style={ONE_LINE}>
-                    <StatusIndicator type="warning">{flag}</StatusIndicator>
+                {checks.length > 0 && (
+                  <div data-testid="field-checks">
+                    {checks.map((check) => (
+                      <div key={check} style={ONE_LINE}>
+                        <StatusIndicator type="warning">{check}</StatusIndicator>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
+                {notes.length > 0 && (
+                  <div data-testid="field-notes">
+                    {notes.map((note) => (
+                      <div key={note} style={ONE_LINE}>
+                        <StatusIndicator type="info">{note}</StatusIndicator>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </>
             );
           },

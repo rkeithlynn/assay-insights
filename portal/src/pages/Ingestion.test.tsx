@@ -380,3 +380,127 @@ describe("what people did is not a pipeline step (owner, 2026-11-29)", () => {
     expect(within(screen.getByTestId("activity")).getByText("Marked as reviewed")).toBeInTheDocument();
   });
 });
+
+describe("notes are shown as notes, not as things to check (owner, 2026-11-30)", () => {
+  const at = "2026-11-30T16:22:00Z";
+  const event = (step: string, summary: object) => ({ step, status: "continue", at, error_code: null, attempt: 1, summary });
+  const LOW = "Some values were read with low confidence";
+  const AS_WRITTEN_WORDS =
+    "A date, an amount or a number could not be put in its standard form, so it is kept as the page writes it";
+
+  it("prints a step's notes as Note: and its reasons for review as To check:", () => {
+    const { container } = render(
+      <Steps
+        documentStatus="processing"
+        events={[
+          event("extract", {
+            fields: 9,
+            fields_flagged: 1,
+            review_reasons: 1,
+            review: ["ungrounded_value"],
+            notes: ["low_confidence", "value_as_written"],
+          }),
+        ]}
+      />,
+    );
+    expect(container.textContent).toContain("To check: Some values were not found on the page they were read from.");
+    expect(screen.getAllByTestId("step-note").map((note) => note.textContent)).toEqual([
+      `Note: ${LOW}.`,
+      `Note: ${AS_WRITTEN_WORDS}.`,
+    ]);
+    // A note is never printed as something to check, and no stored code shows.
+    expect(container.textContent).not.toContain(`To check: ${LOW}`);
+    expect(container.textContent).not.toMatch(/low_confidence|value_as_written|ungrounded_value/);
+  });
+
+  it("shows a step with notes and no reason for review: nothing to check", () => {
+    const { container } = render(
+      <Steps documentStatus="processing" events={[event("extract", { fields: 0, fields_flagged: 0, review: [], notes: ["empty_form"] })]} />,
+    );
+    expect(screen.getByTestId("step-note").textContent).toBe("Note: Nothing could be read from one of the forms.");
+    expect(container.textContent).not.toMatch(/To check:/);
+  });
+
+  it("an event written before notes had their own list still says To check", () => {
+    const { container } = render(
+      <Steps
+        documentStatus="processing"
+        events={[event("extract", { fields: 9, fields_flagged: 2, review_reasons: 2, review: ["low_confidence", "empty_form"] })]}
+      />,
+    );
+    expect(container.textContent).toContain(`To check: ${LOW}.`);
+    expect(container.textContent).toContain("To check: Nothing could be read from one of the forms.");
+    expect(screen.queryByTestId("step-note")).toBeNull();
+    expect(container.textContent).not.toMatch(/Note:/);
+  });
+
+  it("puts a note with no wording into words, never the stored code", () => {
+    const { container } = render(
+      <Steps documentStatus="processing" events={[event("extract", { fields: 1, notes: ["brand_new_note"] })]} />,
+    );
+    expect(screen.getByTestId("step-note").textContent).toMatch(/^Note: .+\.$/);
+    expect(container.textContent).not.toMatch(/brand_new_note/);
+  });
+
+  it("shows a master role no note at all: numbers only", () => {
+    const { container } = render(
+      <Steps
+        showCodes
+        documentStatus="processing"
+        events={[
+          {
+            step: "extract",
+            status: "continue",
+            at,
+            error_code: null,
+            error_type: null,
+            counts: { fields: 9, fields_flagged: 1, review_reasons: 1, model_calls: 2, model_retries: 0 },
+            // Even if a summary with notes were sent, the master view prints none of it.
+            summary: { fields: 9, review: ["ungrounded_value"], notes: ["low_confidence"] },
+          },
+        ]}
+      />,
+    );
+    expect(screen.queryByTestId("step-note")).toBeNull();
+    expect(container.textContent).not.toMatch(/Note:|To check:|low confidence/i);
+  });
+
+  it("keeps a field's notes apart from what is to check about it", () => {
+    const fields = [
+      { part: 0, field: "loan_amount", value: "250000.00", masked: false, page: 2, confidence: 0.55, grounded: false, text_layer_match: "absent", as_written: false },
+      { part: 0, field: "loan_term_months", value: "360 months", masked: false, page: 2, confidence: 0.92, grounded: true, text_layer_match: null, as_written: true },
+      { part: 0, field: "applicant_name", value: "Jane Testperson", masked: false, page: 1, confidence: 0.98, grounded: true, text_layer_match: null, as_written: false },
+    ];
+    render(
+      <FormsFound
+        detail={detail({
+          parts: [{ start_page: 1, end_page: 2, form_type: "loan_application", method: "rule", confidence: null }],
+          low_confidence_below: 0.7,
+          fields,
+        })}
+      />,
+    );
+    const headers = screen.getAllByRole("columnheader").map((header) => header.textContent.trim());
+    expect(headers).toContain("To check / Notes");
+    // The one thing to check is in a group of its own; the notes are in another.
+    const check = screen.getByText("Not found on the page").closest('[data-testid="field-checks"]');
+    const notes = screen.getByText("Low confidence").closest('[data-testid="field-notes"]');
+    expect(check).not.toBeNull();
+    expect(notes).not.toBeNull();
+    expect(check).not.toBe(notes);
+    expect(check?.textContent).not.toMatch(/Low confidence|text layer|Kept as/);
+    expect(notes?.textContent).toContain("Not in the page's text layer");
+    expect(notes?.textContent).not.toContain("Not found on the page");
+    // What is to check comes first, and it is the only warning.
+    expect(check?.compareDocumentPosition(notes as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getAllByTestId("field-checks")).toHaveLength(1);
+    // A value kept as written has a note and nothing to check.
+    const written = screen.getByText("Kept as the page writes it").closest("tr");
+    expect(written?.textContent).toContain("360 months");
+    expect(written?.textContent).not.toContain("Not found on the page");
+    expect(screen.getByText("Kept as the page writes it").closest('[data-testid="field-notes"]')).not.toBeNull();
+    // A field with neither has no group at all.
+    const plain = screen.getByText("Jane Testperson").closest("tr");
+    expect(plain?.textContent).not.toMatch(/Not found|Low confidence|Kept as|text layer/);
+  });
+});

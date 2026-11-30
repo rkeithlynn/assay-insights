@@ -327,6 +327,18 @@ async function checkExtracted(dialog: Locator): Promise<void> {
     return tops.size;
   });
   expect(keptLines, "the as-written mark is on one line").toBe(1);
+  // Notes are kept apart from what is to check (owner, 2026-11-30): a group of their own in
+  // the cell, under the one warning, and not drawn in the warning's colour.
+  const checks = dialog.getByTestId("field-checks");
+  const fieldNotes = dialog.getByTestId("field-notes");
+  expect(await checks.count(), "something is to check").toBeGreaterThan(0);
+  expect(await fieldNotes.count(), "something is noted").toBeGreaterThan(0);
+  for (const text of await checks.allInnerTexts()) expect(text.trim(), "only this is to check").toBe("Not found on the page");
+  for (const text of await fieldNotes.allInnerTexts()) expect(text, "a note is never to check").not.toContain("Not found on the page");
+  await expect(keptAsWritten.locator('xpath=ancestor::*[@data-testid="field-notes"]')).toHaveCount(1);
+  const warningColour = await checks.first().locator("span").last().evaluate((element) => getComputedStyle(element).color);
+  const noteColour = await fieldNotes.first().locator("span").last().evaluate((element) => getComputedStyle(element).color);
+  expect(noteColour, "a field's note is not drawn in the warning's colour").not.toBe(warningColour);
   // A general form's field: the form's own label, and its kind.
   await expect(dialog.getByText("Policy number", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Earnest money deposit", { exact: true })).toBeVisible();
@@ -401,6 +413,19 @@ async function checkActivity(dialog: Locator): Promise<void> {
   // The signers step left a value out: it says so in words, under its line.
   await expect(steps.getByText("To check: A value was not in a form that could be stored, and was left out.")).toBeVisible();
   expect(await dialog.getByText(/value_dropped|no_signer_read|no_signing_event_read/).count(), "no stored code shows").toBe(0);
+  // A note is printed as a note, not as something to check, and not drawn as a warning
+  // (owner, 2026-11-30).
+  const note = steps.getByTestId("step-note");
+  await expect(note).toHaveCount(1);
+  await expect(note).toBeVisible();
+  await expect(note).toHaveText(
+    "Note: A date, an amount or a number could not be put in its standard form, so it is kept as the page writes it.",
+  );
+  const toCheck = steps.getByText("To check: A value was not in a form that could be stored, and was left out.");
+  const noteColour = await note.evaluate((element) => getComputedStyle(element).color);
+  const warningColour = await toCheck.evaluate((element) => getComputedStyle(element).color);
+  expect(noteColour, "a note is not drawn in the warning's colour").not.toBe(warningColour);
+  expect(await dialog.getByText(/To check: A date, an amount|value_as_written/).count(), "the note is no reason for review").toBe(0);
   // Activity comes after the steps, and the long address wraps inside its cell.
   const stepsBox = await steps.boundingBox();
   const activityBox = await activity.boundingBox();

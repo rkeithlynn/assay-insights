@@ -148,7 +148,9 @@ def tenant_summary_sql(detail: str) -> str:
     return (
         f"CASE WHEN step IN ({_steps_sql(MODEL_STEPS)}) "
         f"AND jsonb_typeof({detail} -> 'review') = 'array' THEN {detail} -> 'review' END "
-        f"AS review, (step = '{TEXT_STEP}' AND {detail} ->> 'reused' = 'true') AS text_reused"
+        f"AS review, CASE WHEN step IN ({_steps_sql(MODEL_STEPS)}) "
+        f"AND jsonb_typeof({detail} -> 'notes') = 'array' THEN {detail} -> 'notes' END "
+        f"AS notes, (step = '{TEXT_STEP}' AND {detail} ->> 'reused' = 'true') AS text_reused"
     )
 
 

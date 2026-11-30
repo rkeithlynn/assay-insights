@@ -91,12 +91,9 @@ the record: read the part a task touches.
   on it, first time.**
   **Not deployed**: wake is the deploy command, and expects 77, 28, 158 and 28 (the probe
   and the database are as they were).
-- **Notes in a list of their own (the owner's decision 2 of 2026-11-30) is built and set
-  aside, not committed.** The build surfaced five more existing assertions, which are shown
-  first ("Waits for the owner", below). The work is in a git stash on this machine:
-  `git stash list` shows "decision 2: notes in their own list (waits for assertions H to
-  L)". **Pop it (`git stash pop`) before going on with it, and do not deploy with it in the
-  working tree.** Everything else of 2026-11-30 is committed and pushed.
+- **Every decision of 2026-11-30 is built, committed and pushed.** The last, notes in a list
+  of their own, is the fourth commit of the change. **Nothing waits for the owner but the
+  deploy**, and no stash is left.
 - **The working tree is clean apart from the `sleep` line**, so a wake deploys exactly what
   is committed.
 - **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
@@ -253,8 +250,7 @@ tenant's panel already reads, and the master view already counts.
       rule and goes to the model, which costs a call; **the tenant's hints of the
       tenant-level phase are the answer to that** (owner, 2026-11-30).
 17. **Notes have a list of their own** (owner, 2026-11-30; `NOTE_CODES` in
-    `assay_schemas/extraction.py`). **Built and tested, in the stash, not committed** (it
-    waits for assertions H to L). As built:
+    `assay_schemas/extraction.py`). Committed with the fourth commit of the change:
     - The `extract` event records `notes` beside `review`. The four note codes
       (`value_as_written`, `date_order_unclear`, `empty_form`, `low_confidence`) go into
       `notes` and never into `review`. No other step has a note to give.
@@ -262,9 +258,13 @@ tenant's panel already reads, and the master view already counts.
       page**, and no note: a low confidence no longer counts.
     - The API's step summary has `notes` (the tenant's panel only; the master view still has
       numbers only, and no count of notes).
-    - The panel prints a note as "Note: ...", not as "To check: ...", and shows a field's
-      "Low confidence", "Kept as the page writes it" and "Not in the page's text layer" as
-      notes, apart from "Not found on the page".
+    - The panel prints a note as "Note: ...", not as "To check: ...". The fields table's
+      last column is headed "To check / Notes" and holds two separate groups: "Not found on
+      the page" as the check, and under it the notes "Low confidence", "Kept as the page
+      writes it" and "Not in the page's text layer". (A column of its own for notes made the
+      table too wide for ten existing table-fit checks; the owner accepted the one column,
+      2026-11-30.)
+    - The master view's count of reasons for review (`review_reasons`) counts no note.
     - **Events written before the change keep their one list** until the document is
       processed again (owner, 2026-11-30): no migration, no rewrite. Their note codes still
       print as "To check".
@@ -400,38 +400,26 @@ printed-and-scanned document has been through).
   threshold is to be set from a real scan.
 - What it cannot catch: a confident misreading, and a page that is cropped or cut.
 
-**Tested (2026-11-30).** The second commit (7f8ebbc): the whole Python suite, with the test
-PostgreSQL and the image tests required, **2,497 passed, none failed, none skipped** (2,375
-before the change); ruff, the format check, mypy, Bandit and the line-ending check pass;
-portal 187 of 187 unit tests, the rendered check 78 of 78. The third commit adds only files
-23 to 25 to the command and its one approved assertion. **The preview as on wake: 9 to
-update, 6 to replace, 352 unchanged** (the `pipeline`, `pipeline-worker` and `api` images,
-the worker and API task definitions, the portal build; the pipeline's four functions, its
-state machine, the API service, and the three every wake changes). The worker's task
-definition gains `DEFAULT_DATE_ORDER`. No role, policy, endpoint, queue, topic, key or
-database change. **No new grant. One new value on an existing read path**: `as_written` on a
-field of the tenant's document panel.
+**Tested (2026-11-30, the fourth commit of the change).** The whole Python suite, with the
+test PostgreSQL and the image tests required: **2,500 passed, none failed, none skipped**
+(2,375 before the change). Ruff, the format check, mypy, Bandit and the line-ending check
+pass. Portal: 195 of 195 unit tests (170 before), the type check and lint pass, the
+generated types match; the rendered check passes 78 of 78 (76 before). **The preview as on
+wake: 9 to update, 6 to replace, 352 unchanged** (the `pipeline`, `pipeline-worker` and
+`api` images, the worker and API task definitions, the portal build; the pipeline's four
+functions, its state machine, the API service, and the three every wake changes). The
+worker's task definition gains `DEFAULT_DATE_ORDER`. No role, policy, endpoint, queue,
+topic, key or database change. **No new grant. Two new values on an existing read path**,
+the tenant's document panel: `as_written` on a field, and `notes` on a step's summary.
 
-**Waits for the owner** (2026-11-30). Assertions A to E (notes) and G (files 23 to 25 in the
-file set) were approved and are applied; G is committed. **The build of decision 2 surfaced
-five more existing assertions**, each in a test whose document has one field of low
-confidence beside fields not found on the page. Shown, not changed:
+**Nothing waits for the owner** (2026-11-30, after the fourth commit). Every existing
+assertion the change touched was shown first and approved that day: A to E and H to L
+(notes), G (files 23 to 25 in the file set), and the earlier ones. The five the build of
+decision 2 surfaced (H to L) were each in a test whose document has a field of low
+confidence beside fields not found on the page: the "to check" number, the list of reasons
+and the master view's count of them each lost the note.
 
-| # | Where | Is | Would be | Why |
-| --- | --- | --- | --- | --- |
-| H | `test_worker_stage3.py`, `test_an_ungrounded_value_and_a_low_confidence_one_are_kept_and_flagged` | `assert result["fields_flagged"] == 3` | `== 2` | The "to check" number counts the two fields not found on the page, and no longer the one of low confidence |
-| I | `test_api_stage3b.py`, `test_the_tenants_step_lines_have_counts_and_the_reasons_for_review` | `assert (extract["fields"], extract["fields_flagged"], extract["model_calls"]) == (11, 2, 2)` | `== (11, 1, 2)` | The same number, through the API |
-| J | the same test | `assert extract["review"] == ["low_confidence", "ungrounded_value"]` | `extract["review"] == ["ungrounded_value"]` and `extract["notes"] == ["low_confidence"]` | The note is in its own list |
-| K | the same test | `assert extract["review_reasons"] == 2` | `== 1` | One reason for review; the note is not one |
-| L | the same file, `test_no_master_route_shows_an_extracted_value` (both master roles) | `assert by_step["extract"]["counts"]["review_reasons"] == 2` | `== 1` | The master view's count of reasons for review no longer counts a note |
-
-With those five the whole Python suite passes (2,496 of 2,500 passed with them unchanged; the
-four failing tests are these). The portal has no failing assertion: 195 of 195 unit tests,
-78 of 78 rendered. One thing differs from what was asked: a "Notes" column of its own made
-the fields table too wide for ten existing table-fit checks, so the last column is headed
-"To check / Notes" and holds two separate groups.
-
-### Every code steps 6 to 8 can record: a note, or a reason for review (decided by the owner, 2026-11-30; built, not committed)
+### Every code steps 6 to 8 can record: a note, or a reason for review (decided by the owner and built, 2026-11-30)
 
 **The owner's decision (2026-11-30).** Notes: `value_as_written`, `date_order_unclear`,
 `empty_form`, **`low_confidence`** (the model's number is not calibrated). Reasons for
@@ -443,8 +431,7 @@ check". Statuses do not change; stage 4 applies the reasons for review.
 **`no_signing_event_read` is to be revisited if it fires often on real documents** (an audit
 trail that lists a signer who has not signed yet is ordinary).
 
-Built the same day and set aside (the change, item 17): until it is committed, every code
-is still recorded in its step's `review` list. The table below is as it was put to the owner;
+Built the same day (the change, item 17). The table below is as it was put to the owner;
 where its "Claude's view" says "Review, weakly" for `low_confidence`, the owner decided it
 is a note.
 

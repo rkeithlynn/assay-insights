@@ -411,6 +411,10 @@ export interface StepSummary {
   model_retries?: number | null;
   review_reasons?: number | null;
   review?: string[];
+  /** Notes (owner, 2026-11-30): codes that describe the document and are never a reason for
+   * review. An event written before notes had a list of their own has none: its codes are
+   * all in `review`, and show as they always did. */
+  notes?: string[];
   text_reused?: boolean;
 }
 
@@ -479,6 +483,13 @@ export function reviewText(code: string): string {
 }
 
 export function reviewLines(codes: string[] | null | undefined): string[] {
+  return (codes ?? []).map(reviewText);
+}
+
+/** A step's notes in plain words (owner, 2026-11-30). A note describes the document; it is
+ * not something to check. The words are the code's own, as a reason for review's are, and a
+ * code with no wording has its underscores replaced. The panel writes "Note: <words>.". */
+export function noteLines(codes: string[] | null | undefined): string[] {
   return (codes ?? []).map(reviewText);
 }
 
@@ -552,11 +563,17 @@ export const LOW_CONFIDENCE = "Low confidence";
 export const NOT_IN_TEXT_LAYER = "Not in the page's text layer";
 export const AS_WRITTEN = "Kept as the page writes it";
 
-/** What to check about a field, in plain words. `threshold` is the confidence the fields
- * were held to when they were extracted; without it nothing is called low. */
-export function fieldFlags(field: ExtractedField, threshold: number | null | undefined): string[] {
-  const flags: string[] = [];
-  if (field.grounded === false) flags.push(NOT_GROUNDED);
+/** What to check about a field (owner, 2026-11-30): only that its value was not found on
+ * the page. Every other mark is a note (`fieldNotes`). */
+export function fieldChecks(field: ExtractedField): string[] {
+  return field.grounded === false ? [NOT_GROUNDED] : [];
+}
+
+/** A field's notes, in plain words: they describe the value and are never a reason for
+ * review. `threshold` is the confidence the fields were held to when they were extracted;
+ * without it nothing is called low. */
+export function fieldNotes(field: ExtractedField, threshold: number | null | undefined): string[] {
+  const notes: string[] = [];
   if (
     threshold !== null &&
     threshold !== undefined &&
@@ -564,12 +581,17 @@ export function fieldFlags(field: ExtractedField, threshold: number | null | und
     field.confidence !== undefined &&
     field.confidence < threshold
   ) {
-    flags.push(LOW_CONFIDENCE);
+    notes.push(LOW_CONFIDENCE);
   }
-  if (field.text_layer_match === "absent") flags.push(NOT_IN_TEXT_LAYER);
+  if (field.text_layer_match === "absent") notes.push(NOT_IN_TEXT_LAYER);
   // The value itself is on the page: only its form is the page's own ("360 months").
-  if (field.as_written === true) flags.push(AS_WRITTEN);
-  return flags;
+  if (field.as_written === true) notes.push(AS_WRITTEN);
+  return notes;
+}
+
+/** Every mark of a field, what to check first and then its notes. */
+export function fieldFlags(field: ExtractedField, threshold: number | null | undefined): string[] {
+  return [...fieldChecks(field), ...fieldNotes(field, threshold)];
 }
 
 /**

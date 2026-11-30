@@ -141,6 +141,10 @@ class StepSummary(ingestion_read.StepCounts):
     """A step's counts, as the master view has them, and what only the tenant sees."""
 
     review: list[str] = Field(default_factory=list)
+    # Notes (owner, 2026-11-30): codes that describe the document and are never a reason for
+    # review. An event written before notes had a list of their own has none here: its
+    # codes are all in `review`, until the document is processed again.
+    notes: list[str] = Field(default_factory=list)
     # The Text step reused an earlier attempt's stored text: nothing was read again.
     text_reused: bool = False
 
@@ -488,11 +492,15 @@ def _companion_files(conn: Connection, row: Any) -> list[CompanionFileOut]:
 def _summary(e: Any) -> StepSummary | None:
     counts = ingestion_read.step_counts(e)
     review = ingestion_read.review_codes(e.review)
+    notes = ingestion_read.review_codes(e.notes)
     reused = bool(e.text_reused)
-    if counts is None and not review and not reused:
+    if counts is None and not review and not notes and not reused:
         return None
     return StepSummary(
-        **(counts.model_dump() if counts is not None else {}), review=review, text_reused=reused
+        **(counts.model_dump() if counts is not None else {}),
+        review=review,
+        notes=notes,
+        text_reused=reused,
     )
 
 

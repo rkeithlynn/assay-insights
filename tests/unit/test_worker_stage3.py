@@ -288,6 +288,7 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "model_calls": 2,
         "model_retries": 0,
         "review": [],
+        "notes": [],  # D: approved by the owner on 2026-11-30
         "field_threshold": 0.7,
         "version_id": fields_version,
     }
@@ -768,9 +769,12 @@ def test_an_ungrounded_value_and_a_low_confidence_one_are_kept_and_flagged(
         "loan_number": ("TEST-T", True, 0.4),
     }
     result = detail(w, doc_id, "extract")
-    assert result["review"] == ["low_confidence", "ungrounded_value"]
+    # A: approved by the owner on 2026-11-30. A low confidence is a note, in its own list.
+    assert (result["review"], result["notes"]) == (["ungrounded_value"], ["low_confidence"])
     assert (result["fields_ungrounded"], result["fields_low_confidence"]) == (2, 1)
-    assert result["fields_flagged"] == 3
+    # H: approved by the owner on 2026-11-30. "To check" counts the two fields not found on
+    # the page, and no longer the one of low confidence.
+    assert result["fields_flagged"] == 2
 
 
 def test_a_sensitive_value_is_whole_only_in_the_tenants_fields_object(
@@ -882,7 +886,9 @@ def test_a_general_form_keeps_each_fields_own_label_and_an_empty_one_is_flagged(
     ]
     # A general form is a normal outcome. One from which nothing at all was extracted is
     # flagged (question G).
-    assert detail(w, doc_id, "extract")["review"] == ["empty_form"]
+    # B: approved by the owner on 2026-11-30. An empty general form is a note.
+    emptied = detail(w, doc_id, "extract")
+    assert (emptied["review"], emptied["notes"]) == ([], ["empty_form"])
 
 
 def test_the_text_layer_flag_is_stored_for_a_value_on_an_ocr_page(
@@ -2060,11 +2066,9 @@ def test_a_value_is_stored_in_its_kinds_form_whatever_the_model_wrote(
         "applicant_name": ("Jane Testperson", False),  # the quote does not hold the name
     }
     result = detail(w, doc_id, "extract")
-    assert result["review"] == [
-        *([] if order else ["date_order_unclear"]),
-        "ungrounded_value",
-        "value_as_written",
-    ]
+    # C: approved by the owner on 2026-11-30. The stored form's two codes are notes.
+    assert result["review"] == ["ungrounded_value"]
+    assert result["notes"] == [*([] if order else ["date_order_unclear"]), "value_as_written"]
     # Stored as written is its own reason: it does not make a field "not found on the page".
     assert (result["fields_ungrounded"], result["fields_flagged"]) == (1, 1)
     # The tenant's fields object holds the same stored forms.
@@ -2281,3 +2285,44 @@ def test_the_split_test_files_are_placed_as_their_pages_are(
     deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
     assert worker_run.run(job, deps) == "continue"
     assert [(p[1], p[2], p[3], p[4]) for p in parts(w, doc_id)] == [(1, 1, "general_form", "model")]
+
+
+# --- Notes have a list of their own (owner, 2026-11-30) ------------------------------------------
+
+
+def test_the_note_codes_are_these_four_and_only_extract_records_notes(
+    w: World, tmp_path: Path, engines: list[Any]
+) -> None:
+    from assay_schemas.extraction import NOTE_CODES
+
+    assert set(NOTE_CODES) == {
+        "value_as_written",
+        "date_order_unclear",
+        "empty_form",
+        "low_confidence",
+    }
+    doc_id, b, job = start(w, pdf(package()))
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=reads_the_package())
+    assert worker_run.run(job, deps) == "continue"
+    assert detail(w, doc_id, "extract")["notes"] == []
+    # No other step has a note to give: their events have reasons for review only.
+    assert "notes" not in detail(w, doc_id, "split")
+    assert "notes" not in detail(w, doc_id, "signers")
+
+
+def test_a_low_confidence_field_is_a_note_and_not_counted_as_to_check(
+    w: World, tmp_path: Path, engines: list[Any]
+) -> None:
+    doc_id, b, job = start(w, pdf(package()))
+
+    def application(call: Call) -> dict[str, Any]:
+        fields = loan_application(call)["fields"]
+        return {"fields": [f | {"confidence": 0.3} for f in fields]}
+
+    models = reads_the_package(record_loan_application=application)
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
+    assert worker_run.run(job, deps) == "continue"
+    result = detail(w, doc_id, "extract")
+    assert (result["review"], result["notes"]) == ([], ["low_confidence"])
+    # Seven fields under the threshold, and none of them "to check".
+    assert (result["fields_low_confidence"], result["fields_flagged"]) == (7, 0)

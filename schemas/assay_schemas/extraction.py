@@ -64,6 +64,15 @@ STORED_FORM: Mapping[str, re.Pattern[str]] = {
 }
 
 
+# Notes and reasons for review are two kinds (owner, 2026-11-30). **A note describes the
+# document and is never a reason for review**: a value stored as the page writes it, a date
+# whose order nothing decides, a general form that gave no value, a field the model gave a
+# low confidence (its number is not calibrated). Every other code a step records is a reason
+# for review, which stage 4 applies. Notes are recorded in a list of their own (`notes`),
+# never in `review`.
+NOTE_CODES = frozenset({"value_as_written", "date_order_unclear", "empty_form", "low_confidence"})
+
+
 def in_stored_form(kind: str, value: str) -> bool:
     """Whether `value` is in its kind's stored form. Always true for a kind that has none."""
     pattern = STORED_FORM.get(kind)

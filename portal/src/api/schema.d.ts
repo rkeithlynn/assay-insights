@@ -1445,6 +1445,8 @@ export interface components {
             model_calls?: number | null;
             /** Model Retries */
             model_retries?: number | null;
+            /** Notes */
+            notes?: string[];
             /** Parts */
             parts?: number | null;
             /** Review */

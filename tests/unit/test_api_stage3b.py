@@ -229,15 +229,19 @@ def test_the_tenants_step_lines_have_counts_and_the_reasons_for_review(
         "model_retries": 0,
         "review_reasons": 0,
         "review": [],
+        "notes": [],  # E: approved by the owner on 2026-11-30
         "text_reused": False,
     }
     signers = by_step["signers"]["summary"]
     assert (signers["signers"], signers["signing_events"], signers["model_calls"]) == (1, 1, 1)
     extract = by_step["extract"]["summary"]
-    assert (extract["fields"], extract["fields_flagged"], extract["model_calls"]) == (11, 2, 2)
+    # I, J, K: approved by the owner on 2026-11-30. The field of low confidence is a note:
+    # not counted as "to check", not a reason for review, and in a list of its own.
+    assert (extract["fields"], extract["fields_flagged"], extract["model_calls"]) == (11, 1, 2)
     # The reasons, as codes the portal puts into words; the tenant sees which.
-    assert extract["review"] == ["low_confidence", "ungrounded_value"]
-    assert extract["review_reasons"] == 2
+    assert extract["review"] == ["ungrounded_value"]
+    assert extract["notes"] == ["low_confidence"]
+    assert extract["review_reasons"] == 1
     # A step of an earlier stage has no summary; the Text line says it was not reused.
     assert by_step["inspect"]["summary"] is None and by_step["text"]["summary"] is None
     # Nothing else of an event's detail: no version ID, no threshold.
@@ -278,7 +282,9 @@ def test_no_master_route_shows_an_extracted_value(
     }
     assert by_step["signers"]["counts"]["signers"] == 1
     assert by_step["extract"]["counts"]["fields"] == 11
-    assert by_step["extract"]["counts"]["review_reasons"] == 2
+    # L: approved by the owner on 2026-11-30. The master view counts reasons for review,
+    # and a note is not one.
+    assert by_step["extract"]["counts"]["review_reasons"] == 1
     assert "review" not in by_step["extract"] and "summary" not in by_step["extract"]
 
     responses = [
@@ -365,3 +371,28 @@ def test_a_field_stored_as_the_page_writes_it_is_marked() -> None:
     assert not _as_written("loan_application", "no_such_field", "x", False)
     assert not _as_written("no_such_form", "loan_amount", "x", False)
     assert not _as_written("loan_application", "loan_amount", None, False)
+
+
+def test_a_steps_notes_are_in_its_summary_apart_from_its_reasons() -> None:
+    """Owner, 2026-11-30: notes have a list of their own. An event written before that has
+    all its codes in `review` and no notes, until the document is processed again."""
+    from types import SimpleNamespace
+
+    from assay_api import ingestion_read
+    from assay_api.routes.documents import _summary
+
+    counts = dict.fromkeys((key for key, _steps in ingestion_read.STEP_COUNTS))
+
+    def row(**given: Any) -> SimpleNamespace:
+        base = {"review_reasons": None, "step": "extract", "review": None, "notes": None}
+        return SimpleNamespace(**{**counts, **base, "text_reused": False, **given})
+
+    new = _summary(row(fields=3, review=["ungrounded_value"], notes=["low_confidence", "No!", 7]))
+    assert new is not None
+    assert (new.review, new.notes) == (["ungrounded_value"], ["low_confidence"])
+    old = _summary(row(fields=3, review=["empty_form", "low_confidence"]))
+    assert old is not None and (old.review, old.notes) == (["empty_form", "low_confidence"], [])
+    only = _summary(row(notes=["empty_form"]))
+    assert only is not None and only.notes == ["empty_form"]
+    assert _summary(row()) is None
+    assert " AS notes" in ingestion_read.tenant_summary_sql("detail")

@@ -32,12 +32,17 @@ For each part the split step found, except the audit trail (step 7 reads that):
    the fields version just written, in the transaction that writes the field rows and the
    step's result. Until then readers see the previous attempt's content, whole.
 
-Reasons for review recorded here (applied in stage 4): `validation_failed`, `low_confidence`
-(a field below `fieldConfidenceThreshold`, or windows that disagreed), `ungrounded_value`,
-`empty_form` (a general form from which nothing at all was extracted), `page_text_truncated`,
-`extraction_incomplete` (the cost cap had no room for a call: that form is skipped) and
-`value_dropped` (nothing was left of a returned value once it was cleaned, so it was left
-out), `date_order_unclear` and `value_as_written` (the stored form, point 3).
+Reasons for review recorded here, in the event's `review` list (applied in stage 4):
+`validation_failed`, `ungrounded_value`, `page_text_truncated`, `extraction_incomplete` (the
+cost cap had no room for a call: that form is skipped) and `value_dropped` (nothing was left
+of a returned value once it was cleaned, so it was left out).
+
+**Notes, in a list of their own (`notes`), never a reason for review** (owner, 2026-11-30):
+`low_confidence` (a field below `fieldConfidenceThreshold`, or windows that disagreed: the
+model's number is not calibrated), `empty_form` (a general form from which nothing at all
+was extracted), `date_order_unclear` and `value_as_written` (the stored form, point 3). The
+step's "to check" number (`fields_flagged`) counts the fields not found on the page, and no
+note.
 
 **Every field is optional** (owner, 2026-11-30): documents vary greatly, and not every
 document has a loan number. A missing field is never flagged, never a reason for review, and
@@ -66,6 +71,7 @@ from assay_schemas.extraction import (
     MAX_LABEL_CHARS,
     MAX_QUOTE_CHARS,
     MAX_VALUE_CHARS,
+    NOTE_CODES,
     SCHEMA_VERSION,
     FormSpec,
     repeated,
@@ -454,14 +460,18 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
     detail = {
         "parts": len(forms),
         "fields": len(every),
-        "fields_flagged": sum(1 for f in every if not f.grounded or f.confidence < threshold),
+        # The fields a person should look at: those not found on the page. A low confidence
+        # is a note (owner, 2026-11-30), and so is a value stored as written.
+        "fields_flagged": ungrounded,
         "fields_ungrounded": ungrounded,
         "fields_low_confidence": low,
         "fields_disagreed": disagreed,
         "fields_empty": empty,
         "model_calls": sum(answer.calls for answer in answers),
         "model_retries": sum(answer.retries for answer in answers),
-        "review": sorted(review),
+        # Two lists (owner, 2026-11-30): reasons for review, and notes, which never are one.
+        "review": sorted(review - NOTE_CODES),
+        "notes": sorted(review & NOTE_CODES),
         # The threshold the fields were held to, so a reader can mark the same ones.
         "field_threshold": threshold,
         "version_id": version,

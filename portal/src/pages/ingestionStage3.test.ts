@@ -9,8 +9,10 @@ import {
   AS_WRITTEN,
   confidenceText,
   errorText,
+  fieldChecks,
   fieldFlags,
   fieldLabel,
+  fieldNotes,
   formPagesText,
   formText,
   foundByText,
@@ -21,6 +23,7 @@ import {
   maskedText,
   NOT_GROUNDED,
   NOT_IN_TEXT_LAYER,
+  noteLines,
   reviewLines,
   reviewText,
   rowIsStale,
@@ -365,5 +368,46 @@ describe("what people did with a document (owner, 2026-11-29)", () => {
     expect(activityText({ step: "review" })).toBe("Marked as reviewed");
     // A review never names anyone, whatever the event carries.
     expect(activityText({ step: "review", viewer: "admin@example.test" })).toBe("Marked as reviewed");
+  });
+});
+
+describe("notes have a place of their own (owner, 2026-11-30)", () => {
+  const field = { value: "x", masked: false, confidence: 0.9, grounded: true, text_layer_match: null };
+
+  it("a step's notes read in the code's own words, and none is shown as it is stored", () => {
+    expect(noteLines(["low_confidence", "empty_form"])).toEqual([
+      "Some values were read with low confidence",
+      "Nothing could be read from one of the forms",
+    ]);
+    expect(noteLines(["date_order_unclear", "value_as_written"])).toEqual([
+      reviewText("date_order_unclear"),
+      reviewText("value_as_written"),
+    ]);
+    // A code with no wording has its underscores replaced, as a reason for review's has.
+    expect(noteLines(["brand_new_note"])).toEqual([reviewText("brand_new_note")]);
+    expect(noteLines(["brand_new_note"])[0]).not.toMatch(/_/);
+    expect(noteLines(undefined)).toEqual([]);
+    expect(noteLines(null)).toEqual([]);
+    // The panel writes "Note: <words>.": the words bring no full stop of their own.
+    for (const line of noteLines(["low_confidence", "empty_form", "date_order_unclear", "value_as_written"])) {
+      expect(line).not.toMatch(/_/);
+      expect(line.endsWith(".")).toBe(false);
+    }
+  });
+
+  it("only a value not found on its page is to check: every other mark is a note", () => {
+    const all = { ...field, grounded: false, confidence: 0.2, text_layer_match: "absent", as_written: true };
+    expect(fieldChecks(all)).toEqual([NOT_GROUNDED]);
+    expect(fieldNotes(all, 0.7)).toEqual([LOW_CONFIDENCE, NOT_IN_TEXT_LAYER, AS_WRITTEN]);
+    expect(fieldChecks(field)).toEqual([]);
+    expect(fieldNotes(field, 0.7)).toEqual([]);
+    expect(fieldChecks({ ...field, grounded: null })).toEqual([]);
+    // A low confidence, a missing text layer and a value kept as written are never to check.
+    expect(fieldChecks({ ...field, confidence: 0.2, text_layer_match: "absent", as_written: true })).toEqual([]);
+    // Without the threshold the fields were held to, nothing is called low.
+    expect(fieldNotes({ ...field, confidence: 0.2 }, null)).toEqual([]);
+    expect(fieldNotes({ ...field, confidence: 0.2 }, undefined)).toEqual([]);
+    // Together they are every mark of the field, what to check first.
+    expect(fieldFlags(all, 0.7)).toEqual([...fieldChecks(all), ...fieldNotes(all, 0.7)]);
   });
 });

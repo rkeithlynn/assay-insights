@@ -247,10 +247,14 @@ const STAGE_3B_EVENTS = [
 // signers step left a value out and says so, and someone opened the PDF afterwards, which
 // the panel lists under "Activity" and not among the steps. (The master view's fixture is
 // built from the list above, as it was.)
+// And a note on the extract step (owner, 2026-11-30): notes have a list of their own, apart
+// from the reasons for review, and are printed as "Note: ...".
 const STAGE_3B_PANEL_EVENTS = [
-  ...STAGE_3B_EVENTS.map((e) =>
-    e.step === "signers" && "summary" in e ? { ...e, summary: { ...e.summary, review_reasons: 1, review: ["value_dropped"] } } : e,
-  ),
+  ...STAGE_3B_EVENTS.map((e) => {
+    if (e.step === "signers" && "summary" in e) return { ...e, summary: { ...e.summary, review_reasons: 1, review: ["value_dropped"] } };
+    if (e.step === "extract" && "summary" in e) return { ...e, summary: { ...e.summary, notes: ["value_as_written"] } };
+    return e;
+  }),
   { step: "viewed", status: "pdf_url", at: "2026-11-24T15:12:00Z", error_code: null, viewer: "alexandra.richardson-whitfield@infinityloans.example", attempt: 1 },
 ];
 // What was read from the PDF: a masked value, flagged ones, long ones (one with no spaces),
