@@ -586,7 +586,7 @@ Stages of steps 5 to 10 (each a deploy and the owner's checks):
 | --- | --- | --- | --- |
 | 1 | The worker task, the attempt grant, the sandbox, `app_worker`; attempts and "Process again"; step 9; companion attach and replace; the quarantine notice; "Mark as reviewed" (migrations `0010`, `0011`) | None | Complete, verified 2026-11-27 |
 | 2 | Step 5: text layer, Textract for pages that fail the quality score (migration `0012`) | Textract | Complete, verified in dev 2026-11-27 |
-| 3 | Steps 6, 7, 8: split, signer details, `pyHanko`, field extraction (migrations `0014`, `0015`) | Bedrock (Claude) | 3a (the Bedrock plumbing) deployed and verified in dev 2026-11-29. 3b (the three steps, the panel, the cost cap, text reuse) built 2026-11-29, not yet deployed. The signature check's sandbox job waits for `pyHanko`, on or after 2026-12-03 |
+| 3 | Steps 6, 7, 8: split, signer details, `pyHanko`, field extraction (migrations `0014`, `0015`) | Bedrock (Claude) | 3a (the Bedrock plumbing) and 3b (the three steps, the panel, the cost cap, text reuse), with the change after 3b's first run, deployed and **verified in dev on Isolation Test A** (2026-11-29 and 2026-11-30). Still open: a short repeat on Infinity Loans, and the signature check's sandbox job with the envelope-stamp capture, on or after 2026-12-03 |
 | 4 | Step 10: chunk, embed, index; final statuses; the Titan catalog row | Bedrock (Titan) | Not started |
 
 Until stage 4, a document that passes its steps stays `processing`. In stage 4 the final

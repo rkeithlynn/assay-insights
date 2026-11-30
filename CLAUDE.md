@@ -68,39 +68,224 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the audit trail's instructions, the Activity table, the stored form of a value, the scanned and general test files, the split rules, notes in a list of their own) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). Stage 4 not started. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. Stage 4 not started. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: stage 3b and the change after its first run are deployed and verified in dev (state on 2026-11-30, evening)
+## Start here: stage 3 is verified on Isolation Test A; stage 4 is next and not started (state on 2026-11-30, night)
 
 A new session starts from this section and BUILD_SPEC.md section 8. Everything below it is
-the record: read the part a task touches.
+the record: read the part a task touches. **Do not start stage 4 unasked: its plan goes to
+the owner first.**
 
-**Where the build stands.**
+### Where the build stands
 
-- **Stage 3b is deployed and verified in dev** (owner, 2026-11-29, by wake: 15 updated, 12
-  replaced, migration `0015`; isolation 77, 28, 158 and 28; "Awake and verified").
-- **The change after its first run is deployed and verified in dev** (owner, 2026-11-30, by
-  wake at commit 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28; "Awake and
-  verified"). "The second run in dev", below, has what passed.
-- **The stack is asleep again.** The `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"`
-  in the working tree: **do not commit that line.**
-- **The change after the first run is committed and pushed** (2026-11-30, commit 071dada on
-  `build-step-6`; "The change", below), with the owner's decisions of 2026-11-29 and
-  2026-11-30 in it. **CI passed on it, first time** (`python`, `portal`, `portal-render`).
-  **Deployed on 2026-11-30** (above).
-  A second commit the same day, 7f8ebbc, has the evening's decisions (an empty value, the
-  mark on a field, the tighter split rules, 22 written by the command): **CI passed on it
-  too, first time.** A third, f69d0e1, has the command writing files 23 to 25, and a
-  fourth, eef8c29, has notes in a list of their own: **CI passed on each, first time.**
-- **Every decision of 2026-11-30 is built, committed, pushed and deployed.** The last, notes
-  in a list of their own, is the fourth commit of the change. No stash is left.
-- **The four read-only checks of the second run were made in AWS** (2026-11-30, evening): no
-  page text in any log, every billed call accounted for, and two timings explained ("The
-  second run in dev", below).
-- **The working tree is clean apart from the `sleep` line**, so a wake deploys exactly what
-  is committed.
-- **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
+- **Deployed and verified in dev**: stages 1 to 3 of step 6's second half, with the change
+  after 3b's first run. The owner woke the stack at commit 7672247 on 2026-11-30 (9 updated,
+  6 replaced; migration `0015`; isolation 77, 28, 158 and 28; "Awake and verified") and
+  verified it as Isolation Test A. Every commit since is documentation.
+- **Checked in AWS that day, read-only**: no page text in any log, every billed call
+  accounted for, and two timings explained ("The second run in dev", in the record below).
+- **The stack is asleep.** The `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"` in the
+  working tree: **do not commit that line.** The working tree is otherwise clean, and no
+  stash is left. Wake is the deploy command (`uv run scripts/dev_sleep.py wake`).
+- **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified. `main` is not
+  fast-forwarded before then.
+- **Tested** (commit eef8c29, the last that changed code; CI passed on it, first time): the
+  whole Python suite 2,500 passed with nothing skipped; portal 195 unit tests; the rendered
+  check 78.
+- **What the pipeline does now.** Upload, scan, close, fingerprint (Lambda), claim, the
+  worker task (`inspect`, `text`, `split`, `signers`, `extract`), release, `companion`
+  (Lambda). Then the execution ends and **the document stays `processing`**: step 10 and
+  the final statuses are stage 4's.
+
+### Still open in stage 3
+
+1. **A short repeat on Infinity Loans** (owner). Make the files for that tenant
+   (`uv run scripts/make_test_files.py --fresh --tenant-id <Infinity Loans' tenant ID, from the Tenants screen>`)
+   and upload a few: 01, a scan (08 or 19), a general form (20 or 21), 22. Check the Models
+   panel shows Claude Haiku 4.5 for ingest first. Two checks are still owed there from
+   2026-11-29: the Limits panel in the admin portal, and whether every step of attempt 4 of
+   its `04-with-companion.pdf` passed.
+2. **The signature check, with the envelope-stamp capture, on or after 2026-12-03** (owner,
+   2026-11-29 and 2026-11-30). One piece of work, sharing one migration.
+   - `pyHanko` at 0.38.2 or later, **if no advisory is open against it then** (0.38.1 has
+     GHSA-639c-rx63-qgmx). In a sandbox child only; try leaving `aiohttp` out of the image.
+     A lock change rebuilds all eight images and needs
+     `uv run scripts/image_packages.py --write`.
+   - The step is built and tested around it: hand the job in as `Deps.signature` in
+     `__main__` ("The signature check is left out, cleanly", in the record). Until then no
+     check is made and the panel says "Digital signatures are not checked yet."
+   - The lines: "not modified since signing", "modified after signing", never "valid",
+     "trusted" or "verified". Files 12 and 13 are the signed pair.
+   - **The envelope ID read from the stamp** an e-signing service puts on every page: read in
+     code, recorded once for the document, compared with the certificate's; a stamp that
+     differs is a reason for review ("How the envelope ID is still captured", in the record).
+
+### Stage 4: what it is
+
+BUILD_SPEC.md section 8, step 10 and the stages table (row 4); section 2 (the embedding
+model); section 6 (the tenant's vector bucket and index); section 7 (`pages.search_tsv`).
+
+- **Step 10, embed and index.** Chunk by section with page numbers and word positions,
+  embed, write to the tenant's vector index with document ID and page as metadata, write
+  `search_tsv`, and set the final status.
+- **The final statuses**: `ready`, or `needs_review`.
+- **The embedding model**: Amazon Titan Text Embeddings V2, called by model ID in
+  `us-east-1`. It has no `us.` inference profile: a named exception to section 2. **Its
+  catalog row** (`ai_models`, job `embed`) arrives in stage 4's migration (the next is
+  `0016`), with its price left for the owner: `seed.py` refuses a catalog with a blank
+  price.
+- **Facts already fixed that it meets.**
+  - A tenant's vector index cannot be changed: 1024 dimensions, cosine, `float32`, and
+    `text` as its one non-filterable metadata key. **Chunk text is stored under `text`.**
+  - The worker has no vector access today. S3 Vectors has no per-key permission, so the
+    worker's access will be tenant-wide: **a new permission, to list for the owner.**
+  - Each stage adds `app_worker`'s grants and policies for the tables its step uses, bound to
+    tenant, document and attempt. A SQL check passes on NULL: require each value outright.
+  - Only a page's source text (`text`) is embedded, never `text_layer`, read at the
+    attempt's own text version.
+  - Every embedding call writes its `ai_usage` row, is reserved against the cost cap per
+    attempt before it is sent, and is retried with backoff on throttling.
+  - **Titan is a model added to the catalog and the next to get tenant content**: read AWS's
+    data-retention terms for it, run `uv run scripts/check_deployment.py --ai-services` and
+    read it with the owner before the deploy, and add a row to "Data-flow notes for SOC 2".
+  - Add the step to `progress.WORKER_STEPS`, the portal's `STEP_TEXT` and `RESULT_TEXT`.
+    **Remove the "later steps are not available yet" note** (`laterStepsPending`, keyed on
+    `extract` today). Master views show counts only.
+
+### Already decided, and stage 4 applies it
+
+1. **The final status is set inside the task, at its last write**, and the companion step
+   runs before the task or beside it (owner, 2026-11-27). The document then reads finished
+   when the work is finished, and Fargate's teardown (about 30 seconds) and the slot's
+   release happen out of sight. **Rejected:** a task-token callback (it would give the worker
+   task's role a Step Functions permission). Only if batch throughput ever matters: a state
+   machine that releases the tenant's slot before the teardown ends. Measured on 2026-11-30:
+   twelve documents at once waited 95 to 177 seconds for one of five slots, about half of it
+   teardown and the 30-second wait. ("For stage 4: the 30 seconds after a task's last step".)
+2. **The five-minute rule for "Process again" is replaced** (`batches.RUNNING_GRACE`,
+   `_under_way`). Today a `processing` document counts as under way for five minutes after
+   any event of its attempt, because a finished document still reads `processing`. Once the
+   status is final, `processing` means running. The mark on a companion replacement's event
+   (`batches.OUTSIDE_ATTEMPT`) is then no longer needed for this.
+3. **Reasons for review make a document `needs_review`; notes never do** (owner,
+   2026-11-30). Stage 3 records them on the attempt's step events; stage 4 applies them.
+   - **Reasons for review** (each step event's `review` list): `validation_failed`,
+     `ungrounded_value`, `value_dropped`, `no_signer_read`, `no_signing_event_read`,
+     `extraction_incomplete`, `page_text_truncated`, `low_split_confidence`; **pages unread**
+     (the `text` event's `pages_unread` above zero; stage 2's decision 7); and
+     `signature_modified` and `signature_unchecked` once the check exists.
+   - **Notes** (the `extract` event's `notes` list; `NOTE_CODES`): `value_as_written`,
+     `date_order_unclear`, `empty_form`, `low_confidence`.
+   - An attempt that ran before 2026-11-30's deploy has its note codes in `review`: stage 4
+     judges the attempt it runs in, so this matters only if old events are ever read for a
+     status. `no_signing_event_read` is to be revisited if it fires often on real documents.
+4. **"Mark as reviewed" exists and waits for a document to need it**: tenant admins,
+   `POST /documents/{id}/reviewed`, `needs_review` to `ready`, an audit row naming the user,
+   and a row in the panel's Activity table. No document could be `needs_review` before
+   stage 4.
+5. **Only `ready` documents are retrieved; `needs_review` documents are still indexed**
+   (decision 7 of the second-half plan).
+6. **The content pointer is moved by the last content step.** Today that is `extract`, which
+   sets `content_attempt`, `text_version_id` and `fields_version_id` together, and a guard
+   requires all three. If step 10 writes content a reader sees, the plan says which step
+   moves the pointer.
+7. **Attempts.** Every derived row carries its attempt, nothing is deleted, and a superseded
+   attempt writes nothing. "Process again" is allowed for `failed`, `ready` and
+   `needs_review`, and the portal asks before it runs the AI steps again on a `ready` one.
+   What a second attempt does with the first attempt's vectors is for the plan.
+8. **Duration** is from the document's latest `queued` event to `completed_at`, the same in
+   every view and both exports.
+9. **The owner's process, every round**: an existing assertion is shown before it is changed
+   (one standing approval: the file-set assertion in `test_make_test_files.py`); every new
+   grant, permission and read path is listed for decision; every billed call made with the
+   owner's credentials is told; never `pulumi up`; commands in PowerShell, one line each.
+
+### The owner's standing rules from this stage
+
+Each is in "Working rules" or in the record, with its date.
+
+- **Every field is optional.** A missing field is never flagged, never a reason for review,
+  never a failure. No list of expected or required fields is built.
+- **No cost without a limit**, with configurable safeguards per tenant: the designed
+  safeguards are **built before pilot**. What stops, what only alerts and what is designed:
+  "Operating levels, cost and the order of work". Built today: the tenant page limit, the
+  cost cap per attempt (3 dollars), two alarms.
+- **Extracted values are stored as text, in a fixed form** (`worker/normal.py`): a date as
+  `YYYY-MM-DD`, an amount as digits with a point and the decimals the page shows, a whole
+  number as digits; a date in numbers alone is read in the stack's `defaultDateOrder`. **A
+  value kind's stored form does not change without a decision.**
+- **The tenant-level phase is recorded and not built**: a tenant's form names and hints, its
+  own date order, and limits on that text ("For the tenant-level phase"). A tenant's
+  definitions are data and can never change the instructions, the output rules or which
+  tenant's content is read.
+- **Extracted text is content chosen by whoever made the PDF**: data, never instructions,
+  when it is shown to a model; and any export of extracted values neutralises spreadsheet
+  formulas.
+- **Adding a model to the catalog** needs AWS's data-retention terms read and the AI
+  services check run first.
+
+### Open items and known limits
+
+Open, for the owner or for a later change:
+
+- The repeat on Infinity Loans, and the signature check with the envelope stamp (above).
+- **The Bedrock quotas** (decision 13: 50, 50 and 25 requests a minute for the account): the
+  owner's to request. Not needed at today's volume.
+- **The 1,000-page run under the cost cap**: it needs the cap raised for that run.
+- **Advisories in CI**: proposed on 2026-11-29, not decided.
+- **OCR word confidence: designed, not built.** A realistic scan and an image version of a
+  test file both read correctly. Revisit only if a real scanned document misreads.
+- **Filed under pilot**, each for the owner's decision then: the usage and cost view, with
+  **how long each call took** and the record written before each AI call; an audit row for
+  opening a document's details; the cost safeguards that are designed and not built.
+- Dependencies: ESLint and `typescript-eslint` after 2026-12-07; the deliberate caps.
+
+Known limits (also BUILD_SPEC.md section 14):
+
+- **Grounding checks that a value is on the page, not that the page is whole.** A page cut at
+  its edge gives cut values that are grounded.
+- **Answers to the same text can differ from call to call.** Measured on 2026-11-29 and
+  2026-11-30 (`scripts/check_extraction_tools.py --repeat N`, `--general-forms`): nothing on
+  the synthetic pages was left out in the last measurement.
+- **The split's rules still get three things wrong** (accepted, each held by a test): two
+  forms of the same kind back to back under the same title line and unnumbered are one part;
+  a sentence that begins with a title's words places its page; a footer on a page of under
+  five lines counts. A title with a word before it goes to the model: tenant hints answer it.
+- **Instructions in a document can still give a wrong value for that document.**
+- **A billed call whose task is killed before it returns has no usage row and no log line.**
+  CloudTrail and CloudWatch are the cross-check. `ai_usage` has no read path.
+- **The steps after `text` work from the task's memory**: a task repeated for the same
+  attempt fails by name (`TextNotInHand`).
+- **A slow answer from Bedrock is waited for** (one call took 60.5 seconds on 2026-11-30): the
+  read timeout is 120 seconds, and nothing records a call's duration but CloudWatch.
+- **Events written before 2026-11-30's deploy keep notes and reasons in one list** until the
+  document is processed again.
+- **The panel does not refresh by itself while it is open.**
+- Not proven, as before: the image build's retry path, the IAM propagation wait, how long an
+  endpoint policy takes to be in effect, the Bedrock spend alarm ("Open items and known
+  gaps").
+
+### Where the record is
+
+| For | Read |
+| --- | --- |
+| What 3b built: the steps, what is sent to a model, the cap, text reuse | "Stage 3b: what was built" |
+| The two runs in dev and what they showed | "The second run in dev", "Stage 3b's first run in dev" |
+| The change after the first run, item by item | "The change after the first run" |
+| The stored form's rules | "The stored form of a value" |
+| Notes and reasons for review, code by code | "Every code steps 6 to 8 can record" |
+| Every test file and what its panel shows | "Stage 3b: the test files and what each panel should show" |
+| The verification commands, as tried | "Stage 3b: the order from here" |
+| Cost, the operating levels and what is filed under pilot | "Operating levels, cost and the order of work" |
+| Stage 2 (text, Textract) and the worker, the sandbox, attempts | "Stage 2: what was built", "Step 6, second half" |
+
+## Stage 3b after its first run in dev: the record (2026-11-29 and 2026-11-30)
+
+This was under "Start here" until stage 3 was verified. It is the record of the two runs in
+dev, of the change between them and of the owner's decisions of those two days. Where it
+says something waits for the owner or is not deployed, the section above is the present
+state.
 
 ### The second run in dev (owner, 2026-11-30, as Isolation Test A, after the wake at 7672247)
 
@@ -156,9 +341,9 @@ misreads.** The design is under "The change", above.
    - **Nothing should change.** The call was billed once and recorded once, and the worker's
      read timeout (120 seconds) let it finish. A shorter timeout would turn a slow answer
      into two billed calls, the first with no usage row.
-   - **Proposed, not built:** record how long each call took. Today only CloudWatch has it.
-     It belongs with the usage and cost view (pilot); a number on the step's event would
-     change existing assertions.
+   - **Filed under pilot, with the usage and cost view** (owner, 2026-11-30): record how
+     long each call took. Today only CloudWatch has it. The owner accepted the finding:
+     nothing changes for the slow call.
 4. **Inspection at 95 to 175 seconds: the wait for a worker slot, and nothing else.** Twelve
    documents were fingerprinted between 18:09:23 and 18:09:30 UTC; a tenant has five slots.
 
@@ -222,7 +407,7 @@ Claude Haiku 4.5; each billed call was reported).
   (82,970 in, 19,354 out); and the 6 calls of the check after the instructions changed
   (8,363 in, 1,878 out). About 22 cents in all.
 
-### The change after the first run (built 2026-11-29 and 2026-11-30; committed and pushed, not deployed)
+### The change after the first run (built 2026-11-29 and 2026-11-30; deployed and verified in dev 2026-11-30)
 
 The owner's decisions of 2026-11-29, as built. **No migration, no grant, no permission, no
 new read path**: the three new reasons travel in the step events' `review` list, which the
@@ -1430,6 +1615,7 @@ items and known gaps" and in the build notes.
 | Pilot | Security findings emailed, from the foundation stack (GuardDuty's malicious-file finding was not emailed on 2026-11-24) |
 | Pilot | An AWS Budget alert on the account, in the foundation stack |
 | Pilot | The usage and cost view (and its check of the 1,000 Textract rows) |
+| Pilot | **How long each AI call took**, recorded with its usage row and shown in the usage and cost view (owner, 2026-11-30, after one Bedrock call took 60.5 seconds: only CloudWatch has a call's duration today) |
 | Pilot | **Whether opening a document's details writes an audit row, as opening its PDF does** (owner, 2026-11-29; not for now). Since stage 3b the panel shows extracted personal values (names, dates of birth, the last four characters of ID and account numbers) |
 | Pilot | **A record written before each AI call** (filed by the owner on 2026-11-29, for their decision at pilot; not built): so that a call whose task dies before it returns still has a row, at its worst-case cost. With the usage and cost view, which is also where `ai_usage` is first compared with CloudTrail and CloudWatch |
 | Pilot | **Build the cost safeguards that are designed and not built** (below): the monthly AI budget with its hard stop, the tenant's lower limit, the attempt limit, the two views of spend |
