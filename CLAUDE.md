@@ -95,9 +95,9 @@ the record: read the part a task touches.
   fourth, eef8c29, has notes in a list of their own: **CI passed on each, first time.**
 - **Every decision of 2026-11-30 is built, committed, pushed and deployed.** The last, notes
   in a list of their own, is the fourth commit of the change. No stash is left.
-- **Owed to the owner: four read-only checks in AWS for the second run** ("The second run in
-  dev", below). The AWS sign-in on the development machine had expired when they were asked
-  for (2026-11-30, evening): `aws sso login --profile pilar-dev`, then they can be made.
+- **The four read-only checks of the second run were made in AWS** (2026-11-30, evening): no
+  page text in any log, every billed call accounted for, and two timings explained ("The
+  second run in dev", below).
 - **The working tree is clean apart from the `sleep` line**, so a wake deploys exactly what
   is committed.
 - **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
@@ -120,24 +120,60 @@ the record: read the part a task touches.
 image version of 16 both read correctly. **Revisit only if a real scanned document
 misreads.** The design is under "The change", above.
 
-**Seen by the owner, and to be explained from AWS** (read-only; owed, see "Where the build
-stands"):
+**Checked in AWS, read-only** (2026-11-30, evening; no billed call).
 
-1. A search of every log group of the stack for the day's test pages' text and canaries:
-   nothing from a document may be in a log.
-2. The day's Textract page count and Bedrock token totals against what the documents'
-   events say was sent.
-3. **On the image version of 16 the Signers step took 61 seconds** (14:16:35 to 14:17:36
-   Eastern), where it usually takes 2. What the code allows (read 2026-11-30): the step's one
-   call is tried again, silently, after throttling, a server error or no answer, waiting
-   half to all of 1, 2, 4, 8, 16 and 30 seconds in turn (between 30 and 61 seconds for six
-   tries); or one call was answered slowly (the read timeout is 120 seconds). **The worker
-   logs no retry**, so only CloudTrail (each `Converse` attempt, with its error) and
-   CloudWatch (`AWS/Bedrock` `InvocationThrottles`, `InvocationLatency`) can say which.
-4. **Inspection took 95 to 175 seconds on some of the twelve documents uploaded together at
-   13:08 Eastern.** Expected to be the wait for a worker slot (5 at once a tenant, asked
-   again every 30 seconds, and about 20 seconds for a task to start); to be confirmed from
-   the steps function's log and the tasks' start times.
+1. **No page text in any log.** Every log group of the stack (26 with `assay-dev` in their
+   name), from midnight Eastern, searched for 31 words and numbers that are only on the test
+   pages ("Testperson", "SYNTHETIC TEST DOCUMENT", "Test run", the run ID's date prefix,
+   "example.test", "198.51.100.7", "Envelope ID", the reference numbers, the amounts, the
+   titles, the injected sentences, each also in capitals as the scans write them): **no hit
+   in any group.** The same search finds "fields extracted", "signers read" and "text read"
+   13 times each in the worker's log, so it finds what is there.
+2. **Every billed call since the wake is accounted for.**
+
+   | | CloudWatch | The worker's count lines | The isolation run |
+   | --- | --- | --- | --- |
+   | Textract pages | 15 successful | 14 pages read by OCR (08: 3, 09: 2, 12: 1, 19: 3, the image version of 16: 5) | 1 (the probe's page) |
+   | Bedrock calls | 37 | 36 (split 5, signers 9, extract 22), no retry | 1 (the probe's call) |
+
+   - Bedrock tokens since the wake: 51,973 in and 11,519 out, about 11 cents at the
+     catalog's prices. **Tokens cannot be compared a document**: each call's tokens are in
+     `ai_usage`, which has no read path; the calls match one for one.
+   - No throttling and no server error at Textract or Bedrock. Textract's five user errors
+     are the isolation run's deliberate refusals, in its two minutes. No "a billed call was
+     not recorded", no call billed over its reservation, no ERROR line in the worker's log.
+   - Before the wake that day, 62 Bedrock calls were Claude's measurements with the owner's
+     credentials, each reported when made.
+3. **The 61 seconds of Signers on the image version of 16: one call that Bedrock took 60.5
+   seconds to answer.** Not a retry, not a wait in the worker, not throttling.
+   - `AWS/Bedrock` `InvocationLatency`: the slowest call of that minute took 60,516 ms; no
+     other call of the day took over 8 seconds.
+   - CloudTrail: three `Converse` calls by that task (the one of Signers, the two of Field
+     extraction), none with an error, each served in `us-east-2` through the VPC's endpoint.
+   - The step's own line: one call, no retry. Bedrock counted no throttle and no error.
+   - Why Bedrock was slow is not visible from here. A round minute suggests a time limit and
+     a second try inside Bedrock; that is a guess.
+   - **Nothing should change.** The call was billed once and recorded once, and the worker's
+     read timeout (120 seconds) let it finish. A shorter timeout would turn a slow answer
+     into two billed calls, the first with no usage row.
+   - **Proposed, not built:** record how long each call took. Today only CloudWatch has it.
+     It belongs with the usage and cost view (pilot); a number on the step's event would
+     change existing assertions.
+4. **Inspection at 95 to 175 seconds: the wait for a worker slot, and nothing else.** Twelve
+   documents were fingerprinted between 18:09:23 and 18:09:30 UTC; a tenant has five slots.
+
+   | Wave | Documents | Told to wait | Slot claimed (UTC) | Inspected | After its fingerprint |
+   | --- | --- | --- | --- | --- | --- |
+   | 1 | 5 | never | 18:09:24 to 18:09:25 | 18:09:50 to 18:10:01 | 25 to 36 seconds |
+   | 2 | 5 | 2 or 3 times | 18:10:30 (one), 18:10:56 (four) | 18:11:05 to 18:11:31 | 95 to 126 seconds |
+   | 3 | 2 | 5 times | 18:11:56 | 18:12:21 to 18:12:22 | 176 to 177 seconds |
+
+   - Every wait ended in a claim; from a claim to the inspection's result took 24 to 36
+     seconds each time (the task starting). No error and no retry in either log.
+   - **Why a slot took a minute to come free:** a document's slot is released when Fargate
+     has stopped its task, about 30 seconds after its last step, and a waiting document asks
+     again every 30 seconds. This is the teardown already noted for stage 4 ("For stage 4:
+     the 30 seconds after a task's last step").
 
 ### Stage 3b's first run in dev, and what it showed (owner, 2026-11-29, as Isolation Test A)
 
