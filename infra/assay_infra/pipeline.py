@@ -1114,6 +1114,9 @@ class Pipeline(pulumi.ComponentResource):
         field_confidence_threshold: str,
         split_confidence_threshold: str,
         attempt_cost_cap: str,
+        # How a date written in numbers alone is read (`defaultDateOrder`); None: the stack
+        # sets no default, and the worker's environment has no such variable.
+        default_date_order: str | None = None,
         # How long one worker task may run and how long its grant lasts, in seconds (stack
         # config `workerTimeoutMinutes` and `workerGrantMinutes`).
         worker_timeout_seconds: int = WORKER_TIMEOUT_SECONDS,
@@ -1416,6 +1419,9 @@ class Pipeline(pulumi.ComponentResource):
                 "FIELD_CONFIDENCE_THRESHOLD": field_confidence_threshold,
                 "SPLIT_CONFIDENCE_THRESHOLD": split_confidence_threshold,
                 "ATTEMPT_COST_CAP": attempt_cost_cap,
+                **(
+                    {} if default_date_order is None else {"DEFAULT_DATE_ORDER": default_date_order}
+                ),
             }
         )
         self.worker_task_definition = aws.ecs.TaskDefinition(

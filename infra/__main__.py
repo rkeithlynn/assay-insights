@@ -262,6 +262,7 @@ pipeline = Pipeline(
     field_confidence_threshold=config.extract.field_confidence_threshold,
     split_confidence_threshold=config.extract.split_confidence_threshold,
     attempt_cost_cap=config.extract.attempt_cost_cap,
+    default_date_order=config.extract.default_date_order,
     worker_timeout_seconds=config.extract.worker_timeout_minutes * 60,
     worker_grant_seconds=config.extract.worker_grant_minutes * 60,
     worker_max_per_tenant=config.pipeline.worker_max_per_tenant,

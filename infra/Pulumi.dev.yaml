@@ -144,6 +144,11 @@ config:
   # The most one attempt of one document may cost, Textract and Bedrock together, in US
   # dollars (owner, 2026-11-28). Each call's worst case is reserved before it is sent.
   assay-platform:attemptCostCap: "3"
+  # How a date written in numbers alone ("03/04/2026") is read when an extracted value is
+  # stored: month_first or day_first (owner, 2026-11-30). Left out, such a date is stored as
+  # the page writes it and flagged. A tenant's own date order replaces this default in the
+  # tenant-level phase.
+  assay-platform:defaultDateOrder: month_first
   # How long one worker task may run, and how long its attempt grant lasts, in minutes
   # (owner's decision 3: 60 and 70).
   assay-platform:workerTimeoutMinutes: "60"

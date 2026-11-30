@@ -139,6 +139,19 @@ const SCREENS: Screen[] = [
       await checkStepLines(dialog);
     },
   },
+  {
+    // The same panel, scrolled to what people did with the document (owner, 2026-11-29): an
+    // opened PDF is under "Activity", below the steps, and never one of them.
+    id: "tenant-admin-ingestion-activity",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-2.pdf",
+    setup: async (page) => {
+      const dialog = await openExtracted(page);
+      await dialog.getByTestId("activity").scrollIntoViewIfNeeded();
+      await checkActivity(dialog);
+    },
+  },
   { id: "tenant-user-home", persona: "tenant-user", path: "/", ready: "Welcome, Ada Lovelace" },
   {
     // A tenant user sees the same forms and fields as a tenant admin.
@@ -354,6 +367,33 @@ async function checkStepLines(dialog: Locator): Promise<void> {
   expect(await dialog.getByText(STORED_NAMES).count(), "no stored name or code shows").toBe(0);
   // Extract passed: the document passed every step there is, so the note shows.
   await expect(dialog.getByText("passed every step there is so far", { exact: false })).toBeVisible();
+}
+
+/** What people did is under "Activity", below the pipeline's steps and never among them; and
+ * a step's new reasons for review show in words (owner, 2026-11-29). */
+async function checkActivity(dialog: Locator): Promise<void> {
+  const steps = dialog.getByTestId("pipeline-steps");
+  const activity = dialog.getByTestId("activity");
+  await expect(activity.getByText("Activity", { exact: true })).toBeVisible();
+  await expect(
+    activity.getByText("PDF opened by alexandra.richardson-whitfield@infinityloans.example", { exact: true }),
+  ).toBeVisible();
+  // The opened PDF is one row of its own table, with no attempt and no error beside it.
+  expect(await activity.locator("tbody tr").count(), "one thing was done").toBe(1);
+  expect(await activity.getByText(/^(Attempt|Error)$/).count(), "Activity has no Attempt or Error column").toBe(0);
+  // "Pipeline steps" has the pipeline's steps and nothing a person did.
+  await expect(steps.getByText("Pipeline steps", { exact: true })).toBeVisible();
+  await expect(steps.getByText("Field extraction", { exact: true })).toBeVisible();
+  expect(await steps.getByText(/PDF opened|Opened/).count(), "no opened PDF among the pipeline's steps").toBe(0);
+  // The signers step left a value out: it says so in words, under its line.
+  await expect(steps.getByText("To check: A value was not in a form that could be stored, and was left out.")).toBeVisible();
+  expect(await dialog.getByText(/value_dropped|no_signer_read|no_signing_event_read/).count(), "no stored code shows").toBe(0);
+  // Activity comes after the steps, and the long address wraps inside its cell.
+  const stepsBox = await steps.boundingBox();
+  const activityBox = await activity.boundingBox();
+  expect(stepsBox !== null && activityBox !== null, "both tables are drawn").toBe(true);
+  expect(activityBox?.y ?? 0, "Activity is below the steps").toBeGreaterThanOrEqual((stepsBox?.y ?? 0) + (stepsBox?.height ?? 0));
+  expect(await overflowing(activity), "what was done wraps inside its cell").toEqual([]);
 }
 
 async function checkMasterCounts(dialog: Locator): Promise<void> {

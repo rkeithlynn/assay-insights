@@ -16,6 +16,10 @@ import unicodedata
 MASK_KEPT = 4
 _NOT_ALNUM = re.compile(r"[^0-9A-Za-z]")
 
+# A reason for review: a value a model returned was left out in code, because it was not
+# what its column holds or nothing was left of it once cleaned (owner, 2026-11-29).
+VALUE_DROPPED = "value_dropped"
+
 
 def clean(value: str, limit: int) -> str | None:
     """Plain text for a text column: no control characters, spacing collapsed, cut at the

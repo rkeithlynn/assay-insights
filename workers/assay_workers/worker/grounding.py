@@ -23,6 +23,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 import unicodedata
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from assay_schemas.extraction import AMOUNT, CODE, DATE, INTEGER, TEXT
@@ -128,22 +129,74 @@ def _year(text: str) -> int:
     return year
 
 
+@dataclass(frozen=True)
+class DateReading:
+    """One date as a text writes it, and every date it can be read as."""
+
+    # As the text writes it (case-folded, spacing collapsed).
+    written: str
+    # Two dates for `03/04/2026`: day first, or month first. Nothing here says which.
+    dates: frozenset[dt.date]
+    # False for a year of two digits: its century is a guess.
+    full_year: bool = True
+    # For a date written in numbers alone (03/04/2026): what it is read month first, and
+    # day first. None where that reading is no date (13/04/2026 has no month first).
+    month_first: dt.date | None = None
+    day_first: dt.date | None = None
+
+
+def date_readings(text: str) -> list[DateReading]:
+    """Every date written in a text, in the forms this check knows, each with its readings."""
+    lowered = normalise(text)
+    found: list[DateReading] = []
+
+    def add(
+        written: str,
+        dates: list[dt.date | None],
+        full_year: bool = True,
+        month_first: dt.date | None = None,
+        day_first: dt.date | None = None,
+    ) -> None:
+        real = frozenset(date for date in dates if date is not None)
+        if real:
+            found.append(
+                DateReading(
+                    written=written,
+                    dates=real,
+                    full_year=full_year,
+                    month_first=month_first,
+                    day_first=day_first,
+                )
+            )
+
+    for match in _ISO_DATE.finditer(lowered):
+        add(match[0], [_date(int(match[1]), int(match[2]), int(match[3]))])
+    for match in _SLASH_DATE.finditer(lowered):
+        first, second, year = int(match[1]), int(match[2]), _year(match[3])
+        month_first, day_first = _date(year, first, second), _date(year, second, first)
+        add(
+            match[0],
+            [month_first, day_first],
+            full_year=len(match[3]) == 4,
+            month_first=month_first,
+            day_first=day_first,
+        )
+    for match in _MONTH_FIRST.finditer(lowered):
+        add(match[0], [_date(int(match[3]), _MONTHS[match[1]], int(match[2]))])
+    for match in _DAY_FIRST.finditer(lowered):
+        add(match[0], [_date(int(match[3]), _MONTHS[match[2]], int(match[1]))])
+    return found
+
+
 def dates_in(text: str) -> set[dt.date]:
     """Every date a text can be read as. `03/04/2026` is read both ways round: the check asks
     whether the value is one of the readings, not which reading is meant."""
-    lowered = normalise(text)
-    found: set[dt.date | None] = set()
-    for match in _ISO_DATE.finditer(lowered):
-        found.add(_date(int(match[1]), int(match[2]), int(match[3])))
-    for match in _SLASH_DATE.finditer(lowered):
-        first, second, year = int(match[1]), int(match[2]), _year(match[3])
-        found.add(_date(year, first, second))
-        found.add(_date(year, second, first))
-    for match in _MONTH_FIRST.finditer(lowered):
-        found.add(_date(int(match[3]), _MONTHS[match[1]], int(match[2])))
-    for match in _DAY_FIRST.finditer(lowered):
-        found.add(_date(int(match[3]), _MONTHS[match[2]], int(match[1])))
-    return {date for date in found if date is not None}
+    return {date for reading in date_readings(text) for date in reading.dates}
+
+
+def number_tokens(text: str) -> list[str]:
+    """Every number a text writes, as it writes it (for the stored form's decimals)."""
+    return [match.group() for match in _NUMBER.finditer(normalise(text))]
 
 
 def _code(text: str) -> str:

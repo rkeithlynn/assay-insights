@@ -243,6 +243,16 @@ const STAGE_3B_EVENTS = [
   },
   { step: "companion", status: "none", at: "2026-11-24T15:03:45Z", error_code: null, viewer: null, attempt: 1 },
 ];
+// The same events as the tenant's panel of that document gets them (owner, 2026-11-29): the
+// signers step left a value out and says so, and someone opened the PDF afterwards, which
+// the panel lists under "Activity" and not among the steps. (The master view's fixture is
+// built from the list above, as it was.)
+const STAGE_3B_PANEL_EVENTS = [
+  ...STAGE_3B_EVENTS.map((e) =>
+    e.step === "signers" && "summary" in e ? { ...e, summary: { ...e.summary, review_reasons: 1, review: ["value_dropped"] } } : e,
+  ),
+  { step: "viewed", status: "pdf_url", at: "2026-11-24T15:12:00Z", error_code: null, viewer: "alexandra.richardson-whitfield@infinityloans.example", attempt: 1 },
+];
 // What was read from the PDF: a masked value, flagged ones, long ones (one with no spaces),
 // and a general form whose fields carry the form's own labels.
 const field = (part: number, name: string, value: string, page: number, confidence: number | null, extra = {}) => ({
@@ -358,7 +368,7 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
       attempt: 1,
       companion: null,
       companion_files: [],
-      events: STAGE_3B_EVENTS,
+      events: STAGE_3B_PANEL_EVENTS,
       ...STAGE_3B_CONTENT,
     };
   }

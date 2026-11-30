@@ -78,6 +78,11 @@ class ModelClient(Protocol):
     ) -> Reply: ...
 
 
+# How a date written in numbers alone is read (stack config `defaultDateOrder`).
+MONTH_FIRST, DAY_FIRST = "month_first", "day_first"
+DATE_ORDERS = (MONTH_FIRST, DAY_FIRST)
+
+
 @dataclass(frozen=True)
 class ExtractSettings:
     """Steps 6 to 8's settings, all from stack config (never from code)."""
@@ -89,6 +94,9 @@ class ExtractSettings:
     # The most one attempt may cost, Textract and Bedrock together, in US dollars
     # (`attemptCostCap`).
     cost_cap: Decimal
+    # How a date written in numbers alone is read: `month_first` or `day_first`
+    # (`defaultDateOrder`). None: no default, and such a date is stored as written, flagged.
+    date_order: str | None = None
 
     def __post_init__(self) -> None:
         for threshold in (self.field_threshold, self.split_threshold):

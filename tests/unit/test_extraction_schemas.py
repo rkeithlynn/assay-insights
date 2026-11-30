@@ -7,7 +7,7 @@ import json
 from typing import Any, get_args
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from assay_schemas import extraction
 from assay_schemas.extraction import (
@@ -243,3 +243,69 @@ def test_the_sensitive_fields_are_the_ones_the_owner_named() -> None:
 def test_every_field_has_a_kind_the_grounding_check_knows() -> None:
     for spec in FORMS.values():
         assert set(spec.kinds.values()) <= set(get_args(extraction.Kind))
+
+
+# --- Every field is optional (owner, 2026-11-30) ------------------------------------------------
+
+
+def a_field(name: str, form_type: str) -> dict[str, Any]:
+    entry = field(name=name, value="x", quote="x")
+    return entry | {"label": "what the form calls it"} if form_type == "general_form" else entry
+
+
+@pytest.mark.parametrize("form_type", list(FORMS))
+def test_a_form_validates_with_any_of_its_fields_and_with_none(form_type: str) -> None:
+    """Documents vary greatly: not every document has a loan number. No field of any form
+    is required, so an answer with one field, with any few, or with none at all is valid."""
+    spec = FORMS[form_type]
+    names = list(spec.kinds)
+    assert len(spec.model.model_validate({"fields": []}).fields) == 0  # type: ignore[attr-defined]
+    for name in names:
+        spec.model.model_validate({"fields": [a_field(name, form_type)]})
+    # Every run of the names, from each start: any few of them, in any place of the list.
+    for start in range(len(names)):
+        for end in range(start + 1, len(names) + 1):
+            chosen = [a_field(name, form_type) for name in names[start:end]]
+            spec.model.model_validate({"fields": chosen})
+    # And every other name alone with the last, so no name needs its neighbour.
+    for name in names[:-1]:
+        spec.model.model_validate(
+            {"fields": [a_field(name, form_type), a_field(names[-1], form_type)]}
+        )
+
+
+def test_no_schema_has_a_list_that_must_have_an_entry() -> None:
+    """Nothing in any tool's schema says "at least one": not a form's fields, not a trail's
+    signers or events."""
+    tools: list[type[BaseModel]] = [
+        PageAssignments,
+        AuditTrail,
+        *(spec.model for spec in FORMS.values()),
+    ]
+    for tool in tools:
+        raw = tool.model_json_schema()
+        for node in nodes(raw):
+            assert "minItems" not in node, tool
+            assert "minContains" not in node, tool
+
+
+def test_the_audit_trail_validates_with_nothing_in_it() -> None:
+    assert AuditTrail.model_validate({"envelope_id": "", "signers": [], "events": []})
+    AuditTrail.model_validate(
+        {
+            "envelope_id": "",
+            "signers": [{"name": "", "email": "", "signed_at": ""}],
+            "events": [
+                {"signer": 0, "event": "", "occurred_at": "", "ip_address": "", "auth_method": ""}
+            ],
+        }
+    )
+
+
+def test_no_form_names_a_field_it_expects() -> None:
+    """There is no list of expected or required fields anywhere in a form's description: a
+    missing field is never flagged, never a reason for review, never a failure."""
+    for spec in FORMS.values():
+        assert not any("required" in name or "expected" in name for name in vars(spec)), (
+            spec.form_type
+        )

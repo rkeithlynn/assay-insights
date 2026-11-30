@@ -291,3 +291,75 @@ describe("the steps panel's lines for steps 6 to 8", () => {
     expect(container.textContent).not.toMatch(/To check:/);
   });
 });
+
+describe("what people did is not a pipeline step (owner, 2026-11-29)", () => {
+  const at = "2026-11-29T16:22:00Z";
+  const step = (name: string, status: string, attempt = 1) => ({ step: name, status, at, error_code: null, attempt });
+  const opened = { step: "viewed", status: "pdf_url", at, error_code: null, attempt: 1, viewer: "admin@example.test" };
+  const reviewed = { step: "review", status: "reviewed", at, error_code: null, attempt: 1 };
+
+  it("lists an opened PDF and a review under Activity, and not among the steps", () => {
+    render(<Steps documentStatus="ready" events={[step("fingerprint", "continue"), opened, reviewed]} />);
+    const steps = screen.getByTestId("pipeline-steps");
+    const activity = screen.getByTestId("activity");
+    expect(within(activity).getByText("Activity")).toBeInTheDocument();
+    expect(within(activity).getByText("PDF opened by admin@example.test")).toBeInTheDocument();
+    expect(within(activity).getByText("Marked as reviewed")).toBeInTheDocument();
+    // Two things were done: two rows under the header's row.
+    expect(within(activity).getAllByRole("row")).toHaveLength(3);
+    expect(within(activity).queryByText("Attempt")).not.toBeInTheDocument();
+    expect(within(activity).queryByText("Error")).not.toBeInTheDocument();
+    // The steps table has the pipeline's own step and nothing a person did.
+    expect(within(steps).getByText("Fingerprint")).toBeInTheDocument();
+    expect(within(steps).getAllByRole("row")).toHaveLength(2);
+    expect(steps.textContent).not.toMatch(/PDF opened|Opened|Review|reviewed/);
+  });
+
+  it("says who opened the PDF only when the event carries it", () => {
+    render(<Steps documentStatus="ready" events={[step("fingerprint", "continue"), { ...opened, viewer: null }]} />);
+    const activity = screen.getByTestId("activity");
+    expect(within(activity).getByText("PDF opened")).toBeInTheDocument();
+    expect(activity.textContent).not.toMatch(/ by /);
+  });
+
+  it("has no Activity table when nobody did anything", () => {
+    render(<Steps documentStatus="processing" events={[step("fingerprint", "continue")]} />);
+    expect(screen.queryByTestId("activity")).not.toBeInTheDocument();
+    expect(screen.queryByText("Activity")).not.toBeInTheDocument();
+  });
+
+  it("shows no steps, and still the activity, for a document with only an opened PDF", () => {
+    render(<Steps documentStatus="processing" events={[opened]} />);
+    expect(within(screen.getByTestId("pipeline-steps")).getByText("No steps yet.")).toBeInTheDocument();
+    expect(within(screen.getByTestId("activity")).getByText("PDF opened by admin@example.test")).toBeInTheDocument();
+  });
+
+  it("does not count an opened PDF's attempt: no Attempt column for a first attempt", () => {
+    // The PDF was opened after "Process again" was asked for, so its event carries attempt 2;
+    // every step the pipeline has run so far is the first attempt's.
+    render(<Steps documentStatus="processing" events={[step("fingerprint", "continue"), { ...opened, attempt: 2 }]} />);
+    expect(within(screen.getByTestId("pipeline-steps")).queryByText("Attempt")).not.toBeInTheDocument();
+  });
+
+  it("works out the later-steps note from the pipeline's steps alone", () => {
+    const passed = [step("fingerprint", "continue"), step("inspect", "continue"), step("text", "continue"), step("extract", "continue")];
+    // An opened PDF stamped with a later attempt does not hide the note of the steps' attempt.
+    const { unmount } = render(<Steps documentStatus="processing" events={[...passed, { ...opened, attempt: 2 }]} />);
+    expect(screen.getByText(/passed every step there is so far/)).toBeInTheDocument();
+    unmount();
+    // And while a second attempt's steps run, what was done during the first does not bring
+    // the first attempt's note back.
+    render(
+      <Steps
+        documentStatus="processing"
+        events={[...passed, step("split", "running", 2), { ...reviewed, attempt: 1 }, { ...opened, attempt: 1 }]}
+      />,
+    );
+    expect(screen.queryByText(/passed every step there is so far/)).not.toBeInTheDocument();
+  });
+
+  it("puts a master view's review under Activity too, with no name", () => {
+    render(<Steps showCodes documentStatus="ready" events={[{ step: "review", status: "reviewed", at, error_code: null, error_type: null }]} />);
+    expect(within(screen.getByTestId("activity")).getByText("Marked as reviewed")).toBeInTheDocument();
+  });
+});

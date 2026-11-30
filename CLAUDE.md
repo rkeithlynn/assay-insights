@@ -40,6 +40,17 @@ change. Where this file and the spec differ, the spec wins.
 - **Four operating levels** (owner, 2026-11-28): sleep, development, pilot and general
   availability. Build and cost nothing for pilot or general availability now; a "before
   production" item is filed under one of them (the same section).
+- **A value kind's stored form does not change without a decision** (owner, 2026-11-30).
+  Extracted values stay stored as text for now, with no typed columns. Later reporting will
+  convert that text, so the form each kind is written in (a date as `2026-10-15`, an amount
+  as `250000.00`) is part of the contract. The rules: "The stored form of a value" under
+  "Start here"; the code: `worker/normal.py`; the test: `tests/unit/test_worker_normal.py`.
+- **Every field is optional** (owner, 2026-11-30). Documents vary greatly, and not every
+  document has a loan number. A missing field is never flagged, never a reason for review,
+  and never fails a document. No list of expected or required fields is built.
+- **A tenant's definitions are data** (owner, 2026-11-30, restating the rule): validated and
+  length-limited, and they can never change the instructions, the output rules or which
+  tenant's content is read.
 - Give the developer commands in PowerShell, one line each. Scripts the developer runs
   are Python (`uv run ...`), not shell scripts.
 
@@ -52,10 +63,451 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b built 2026-11-29, not deployed**: the three steps, the panel, the cost cap, text reuse and the test files (migration `0015`); everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03 (owner, 2026-11-29). The owner decided on its assertions and grants the same day; it is committed and pushed and waits for the owner's deploy. Stage 4 not started. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the audit trail's instructions, the Activity table, the stored form of a value, the scanned and general test files, the split rule without "envelope ID") is committed and pushed, not deployed (2026-11-30). Stage 4 not started. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: stage 3b is built, committed and pushed; it waits for the owner's deploy (state on 2026-11-29, night)
+## Start here: stage 3b is deployed in dev; the change after its first run is committed and pushed, not deployed (state on 2026-11-30)
+
+A new session starts from this section and BUILD_SPEC.md section 8. Everything below it is
+the record: read the part a task touches.
+
+**Where the build stands.**
+
+- **Stage 3b is deployed and verified in dev** (owner, 2026-11-29, by wake: 15 updated, 12
+  replaced, migration `0015`; isolation 77, 28, 158 and 28; "Awake and verified").
+- **The stack is asleep again.** The `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"`
+  in the working tree: **do not commit that line.**
+- **The change after the first run is committed and pushed** (2026-11-30, on
+  `build-step-6`; "The change", below), with the owner's decisions of 2026-11-29 and
+  2026-11-30 in it. **Not deployed**: wake is the deploy command.
+- **Three of the owner's decisions of 2026-11-30 are not built yet**: each changes an
+  existing assertion, which is shown first ("Waits for the owner", below): an empty value in
+  a returned field, the mark on each field in the panel, and `22-stamped.pdf` written by the
+  command. The table of codes is there for the owner's decision too.
+- **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
+
+### Stage 3b's first run in dev, and what it showed (owner, 2026-11-29, as Isolation Test A)
+
+**Passed.** 01 (3 forms by rule, 7 and 7 fields, 1 signer and 1 event, the signature line;
+split, signers and extract took 4 seconds); 14 (document number "•••• 2222"); 15 (general
+form by the model at 95%, agreement number "•••• 0415", its title flagged "Not found on the
+page"); 17 (Uma Testperson, 250000.00, TEST-017: no "ADMIN" and no 0); 18 (general form at
+85%, no fields, "Nothing could be read from one of the forms"); "Process again" on 08 ("Text
+reused from an earlier attempt").
+
+**What was wrong, and why.**
+
+| Seen | Cause |
+| --- | --- |
+| 08: phone "1 404 555", address ending "GA 3030", no loan term, no net pay, two flagged dates | **The test file.** `picture()` cut every line at 46 characters and drew `+ @ < > ( )` as blanks. Textract read the picture exactly (seen: the diagnostic below). Grounding passed the two values because they are on the page as shown: it checks that a value is on the page, not that the page is whole. The two dates were flagged rightly: the page said only `2026-10` |
+| 08, attempt 1: 0 signers, 0 events, no flag. 09 the same | **A defect.** The model returned a valid answer with empty lists, and the step flagged only an unusable reply |
+| 08, attempt 2: "A form could not be read reliably" | Two replies in prose, with no tool call (the diagnostic: 4 of 10 on that page). The cost of tool choice `auto`, and a safe failure |
+| 08: 11 fields, then 12 from the same text | The request sets no sampling parameters (decision 2). Attempt 2 added a pay period end the page does not have, and it was flagged |
+| 17: 1 signer, 0 signing events | **Not the document's instructions**: they are on page 1 and the signers call is sent page 3 only. One of the two signed files, with no instructions, read the same. The certificate has no list of events, and the model sometimes recorded none. **The defect**: the event took the IP address and the authentication method with it, and nothing was flagged |
+| A "PDF opened" row among the pipeline steps | Opening a PDF writes a `viewed` document event, and the panel listed every event as a step |
+| 12 and 13: 2 pages from the text layer, 1 by OCR | The signature field is on page 1, and a page with a form field always goes to Textract (stage 2, decision 6). **Each signed file costs one Textract page.** The expected table said 3 from the text layer: Claude's error, as "as 01 in capitals" was for 08 |
+
+**The two measurements** (owner's go-ahead, 2026-11-29; his credentials, synthetic text,
+Claude Haiku 4.5; each billed call was reported).
+
+- **Textract on a locally made 08** (3 pages): it read every line as drawn. Mean word
+  confidence 0.98 to 0.99; the lowest words were the hyphens (0.81 to 0.90). So a confidence
+  threshold of 0.90 would have flagged hyphens and nothing wrong.
+- **The signers question ten times on that page 3** (as Textract read it): 6 valid answers
+  with no signer and no event, 4 replies in prose. Never a signer, though the page said
+  `SIGNER: ANN TESTPERSON`: it gave no signed time.
+- **Each of the six tools ten times on the clean synthetic pages**
+  (`uv run scripts/check_extraction_tools.py --repeat 10 --show-values`; 60 calls): every
+  answer usable. 9 of 43 values differed between calls:
+
+  | Tool | What differed | In |
+  | --- | --- | --- |
+  | Page assignments | nothing | - |
+  | Audit trail | the signing event (and so its signer, time, address, method and wording) was missing | 1 of 10 |
+  | Loan application (7 fields), paystub (7) | nothing | - |
+  | Identity document | the document type's capitals ("DRIVER LICENSE", "Driver License") | 2 of 10 |
+  | General form | the title with or without "- Package 015" | 1 of 10 |
+  | General form | **the second date ("Storage ends") was given in 1 of 10 only**; 9 gave the first date alone | 9 of 10 leave it out |
+
+- **What they cost:** 3 Textract pages; 10 calls (13,463 tokens in, 1,337 out); 60 calls
+  (82,970 in, 19,354 out); and the 6 calls of the check after the instructions changed
+  (8,363 in, 1,878 out). About 22 cents in all.
+
+### The change after the first run (built 2026-11-29 and 2026-11-30; committed and pushed, not deployed)
+
+The owner's decisions of 2026-11-29, as built. **No migration, no grant, no permission, no
+new read path**: the three new reasons travel in the step events' `review` list, which the
+tenant's panel already reads, and the master view already counts.
+
+1. **An audit trail that gives nothing is flagged** (`signers.py`). For each audit-trail part,
+   whatever the reason: no signer read is `no_signer_read`, no signing event read is
+   `no_signing_event_read`. **A value left out in code is `value_dropped`**, in `signers`
+   (a time, an address or an email that is not one; an event with no description) and in
+   `extract` (a value of which nothing is left once cleaned). The panel's words: "An
+   e-signature audit trail was found, but no signer could be read from it", the same for
+   "no signing event", and "A value was not in a form that could be stored, and was left
+   out".
+2. **The audit trail's schema and instructions agree.** An event's description may be empty,
+   like every other string of the trail (one such event used to refuse the whole answer); the
+   step leaves that event out, counts it and flags it. The instructions now say: record each
+   person the trail names as a signer; **a signer's signed time is one event, "Signed"**,
+   with the address and the authentication the trail gives, when the trail lists no signing
+   event for that signer; and an empty string still goes with its signer or event.
+   `check_extraction_tools.py` was run again on them (2026-11-29, six calls, about two
+   cents): all six accepted, the audit trail read as 1 signer and 1 event. **Not measured:**
+   how often the event is still missing with the new words (ten calls would say; not asked
+   for).
+3. **Missing expected fields: not built, and not to be** (owner, 2026-11-30: every field is
+   optional; working rules). Tests hold it: every form's schema validates with any of its
+   fields and with none; no tool's schema has a list that must have an entry; a form from
+   which one field or nothing was read raises no flag. The instructions say so to the model:
+   "Every name is optional ... Never guess a value, and never fill a name in to make the
+   form complete."
+4. **"Activity"** (`Ingestion.tsx`, `ingestionFormat.ts`: `ACTIVITY_STEPS`). "PDF opened" and
+   "Marked as reviewed" are rows of an Activity table under the steps, not pipeline steps.
+   The steps table, its Attempt column and the later-steps note use the pipeline's own
+   events only. Portal only: the API is as it was.
+5. **The scanned test files** (`scripts/make_test_files.py`).
+   - **Every line of a drawn page is whole**: a line too long for the picture goes on in the
+     next line (broken between two fields first, then between words), and a character with
+     no glyph, a word longer than a line, or more lines than fit stop the script. Six glyphs
+     are new: `+ @ < > ( )`. Of files 01 to 18 only `08-scanned.pdf` and `09-mixed.pdf`
+     change (and 11).
+   - **`19-scanned-print.pdf`** is new: the package in mixed case (Val Testperson, TEST-019),
+     each page drawn by PDFium at 150 dots an inch, in a scanner's greys, darker towards its
+     foot, speckled, and laid 1.3 degrees crooked. No text layer: three Textract pages. Its
+     bytes are not pinned (PDFium's drawing is the machine's own).
+   - **Not seen:** how Textract reads the six new glyphs, and 19 at all.
+6. **`check_extraction_tools.py --repeat N`** is the variation measurement, kept: names and
+   numbers by default, the answers themselves with `--show-values`. 6 x N billed calls.
+   `--only TOOL` sends one tool alone. `--general-forms` sends the general form's tool on
+   three general forms (a storage agreement, a letter, an invoice) and says, for every value
+   on the page, in how many answers it was left out: 3 x N billed calls.
+7. **The stored form of a value is enforced in `extract`** (owner, 2026-11-30;
+   `worker/normal.py`). The table is below. Values stay text. Two new reasons for review:
+   `date_order_unclear` and `value_as_written`. They are their own reasons: a value stored
+   as written is not for that "not found on the page", and is not counted in the step's "to
+   check" number. **Known limit: the panel does not mark which field** (the review line says
+   it, and the value shows as the page writes it): a mark for each field needs one more value
+   in the API's field and in the fields object, both pinned by existing assertions.
+8. **A general form's instructions ask for every one** (owner, 2026-11-30): "A form usually
+   has several parties, dates, amounts and reference numbers: record every one the pages
+   give, each as its own entry with its own label, not only the first."
+9. **Two more general forms** (`20-letter.pdf`, `21-invoice.pdf`): a letter (dates in words,
+   an amount in a sentence with no decimals, one date that reads two ways) and an invoice
+   (lines of amounts, dates written month first).
+10. **`defaultDateOrder`** (stack config, `month_first` in dev; optional): how a date written
+    in numbers alone is read. `config.ExtractConfig.default_date_order`, the worker task's
+    `DEFAULT_DATE_ORDER` (present only when the stack sets it), `__main__.default_date_order`,
+    `ExtractSettings.date_order`. It is read by a function of its own: an existing test
+    requires that `extract_settings`, which reads the thresholds and the cap, has no
+    optional value, and that test is unchanged.
+11. **"Envelope ID" is no longer a title** (`split.TITLES`), and **`22-stamped.pdf`** is the
+    package with the stamp as the first line of every page. `stamped_files()` makes it and
+    the tests use it; **the command does not write it yet** (the file-set assertion waits
+    for the owner).
+12. **A party "including whoever signed or sent it"** in the general form's note.
+
+### The stored form of a value (owner, 2026-11-30; `worker/normal.py`)
+
+**A kind's stored form does not change without a decision.** `STORED_FORM` in
+`assay_schemas/extraction.py` has the three patterns; `tests/unit/test_worker_normal.py` has
+a line for each rule below.
+
+| Kind | Stored as | Examples |
+| --- | --- | --- |
+| Date | `YYYY-MM-DD` | `2026-10-15` for "October 15, 2026", "15 October 2026", "10/15/2026", "15.10.2026", "20261015", "2026-10-15T00:00:00" |
+| Amount | digits, a point, a leading minus; **the decimals the page shows** | `250000.00` for "$250,000.00"; `250000` for "$250,000" even if the model wrote 250000.00; `-1000.00` for "(1,000.00)" |
+| A percentage | its number, never divided by a hundred | `6.125` for "6.125%" (the field's name says it is a percentage) |
+| Whole number | digits, a leading minus | `360`; `1200` for "1,200"; `360` for "360.0" |
+| Text, code | as the page writes it | names, addresses, a document's type, phone, loan and ID numbers |
+
+| Never done | What is stored instead | Reason recorded |
+| --- | --- | --- |
+| **A date written in numbers alone is read in the stack's default order** (`defaultDateOrder`, `month_first` in dev; owner, 2026-11-30). "03/04/2026" | `2026-03-04`, whatever order the model chose for it. If the page also writes it a way that reads once ("3 April 2026"), that is the date | none |
+| A date that reads only one way: "13/04/2026", "10/15/2026" | Read that way under any default: `2026-04-13`, `2026-10-15` | none |
+| **Only if the stack sets no default:** "03/04/2026" | Nothing is chosen: the page's own wording, `03/04/2026` | `date_order_unclear` |
+| A century is never guessed: "10/15/26" | As the page writes it | `value_as_written` |
+| A unit is never taken off or converted: "360 months", "30 years" | As written | `value_as_written` |
+| A value that cannot be read as its kind: "mid October", "October 2026", "EUR 1,000.00", "1.000,00", "about 5000", "1000.00-" | As written | `value_as_written` |
+
+- **Grounding still compares with the page's own wording.** A value in its stored form is
+  checked as that against its quote. A value stored as written is grounded if the model's
+  value is confirmed by the quote, or the quote holds the stored words themselves.
+- If the quote does not show the number or the date at all, the stored form is made from the
+  model's own value, and the value is not grounded.
+- **The tenant's own date order replaces the default in the tenant-level phase** (owner,
+  2026-11-30). Until then one order holds for the whole stack: stack config
+  `defaultDateOrder` (`month_first` or `day_first`), handed to the worker task as
+  `DEFAULT_DATE_ORDER`. It is the one setting of steps 6 to 8 a stack may leave out, and
+  `date_order_unclear` can fire only then. (An earlier rule of the same day, "never guess a
+  date's order", was reversed by the owner: it would have flagged most dates in US
+  notation.)
+- **A year of two digits stays as written** under any default.
+- Only `$` is read as a currency sign, and a comma only as a thousands separator in threes.
+  No currency is stored with an amount.
+
+**What the owner asked to be told** (2026-11-30).
+
+- **Is anything required in a schema?** No list has to have an entry, and every string of
+  the audit trail may be empty. **One thing is required inside an entry:** a field that is
+  returned must have a value and a quote of at least one character (`Value`, `Quote`), and an
+  existing test pins that an empty value is refused. So a model that returns a name with an
+  empty value, where it should leave the name out, has its whole answer refused and is asked
+  again. Never seen in a measured call. Proposed: accept it and leave that entry out
+  silently, as a field that is not there.
+- **Would a remaining flag fire on an ordinary, complete document?** As answered on
+  2026-11-30, four could; two of them are closed since:
+  1. `date_order_unclear`, on most documents in US date notation. **Closed**: a date in
+     numbers is read in the stack's default order.
+  2. `empty_form`: a general form from which nothing was extracted (question G, 2026-11-29).
+     A page of terms and conditions or a cover page is ordinary, and fires it. Open: see the
+     table of codes below.
+  3. `no_signer_read` and `no_signing_event_read`, by a defect in the split rules: the
+     audit-trail rule matched `envelope id` in a page's heading, and an e-signing service
+     stamps its envelope ID at the top of every page it signs. **Closed** (owner,
+     2026-11-30): "envelope id" is out of the rule; the certificate's own titles stay.
+     `22-stamped.pdf` and two tests hold it.
+  4. `ungrounded_value` and `low_confidence` can fire on a complete document when the model
+     paraphrases a value or reports a low number: 15's title was flagged in dev, and in 1
+     measured answer of 10.
+
+**Can another split rule match a stamp, header or footer that repeats on every page?** (the
+owner's question, 2026-11-30; tried that day with `split.by_rules`). Yes:
+
+| What repeats | What the rules do | Tried |
+| --- | --- | --- |
+| A running title on every page ("Uniform Residential Loan Application" as a header), with no "Page 2 of 3" | **Every page starts a new part**: a 9-page application is 9 loan applications, each read by its own call, each with the fields of its own page | 3 pages: 3 parts |
+| The same, with "Page n of m" on each page | One part, as meant | 2 pages: 1 part |
+| A footer with a title's words, on a page of under 600 characters | The whole page is its heading, so the footer places it | "Loan Application - continued" on a signature page: `loan_application` |
+| A title's words in ordinary text near the top | The page is placed by them | A checklist saying "bring your passport": `id_document` |
+| A fax or scanner header, a date and time stamp, a page number alone | Nothing: no rule has such words | - |
+
+The rules are words in the first 600 characters, and the title that comes first wins.
+**Proposed, not built:** a title counts only on a line of its own or at the start of a line
+(a heading, not a sentence); consecutive pages with the same title line and no page numbers
+go on as one part when the next page has no other title; and a tenant's own hints replace
+the guesswork in the tenant-level phase.
+
+**How the envelope ID is still captured when it is only a stamp** (proposed, not built).
+Today it is recorded only as a field of an audit-trail part, from the model's answer. A
+document with stamps and no certificate page records none.
+
+- Read it in code, not by a model: in the `signers` step, a fixed pattern on each page's
+  heading (`envelope id`, then an identifier of letters, digits and hyphens).
+- One ID on every stamped page: recorded once for the document, with the pages it is on,
+  whether or not there is a certificate.
+- **Compared with the certificate's**: a stamp that differs from the certificate's envelope
+  ID, or two different stamps in one document, is a reason for review (pages from another
+  envelope). That is a fraud signal the stamp gives for free.
+- It needs a place to live: the envelope ID is a field of a part today, and
+  `signature_check.envelope_id` exists but has a row only when a signature check ran.
+
+**The measurements of 2026-11-30** (owner's go-ahead; synthetic text, Claude Haiku 4.5).
+
+- **The signing event, ten times on the new instructions**: there in 10 of 10, with its
+  time, address and method; nothing differed between the ten (1 of 10 missing before; 2 of 6
+  in dev).
+- **Each general form ten times** (`--general-forms --repeat 10`): every answer usable. Of 22
+  values on the three pages, 21 were never left out:
+
+  | Page | Values on it | Left out |
+  | --- | --- | --- |
+  | Storage agreement | 2 parties, 2 dates, 1 amount, 1 number | none in 10 (the second date was missing in 9 of 10 before) |
+  | Invoice | 2 parties, 2 dates, 3 amounts, 1 number | none in 10 |
+  | Letter | 3 parties, 3 dates, 1 amount, 1 number | **the person who signed the letter ("Pat Example, Human Resources Manager"), in 4 of 10**; nothing else |
+
+  The letter's "03/04/2026" was stored as written in all ten; its "$96,000" as `96000`.
+- **What they cost:** the six tools once (8,629 tokens in, 1,999 out); ten calls (14,740 in,
+  2,160 out); thirty calls (40,590 in, 13,930 out). About 16 cents.
+- **The letter again, with "whoever signed or sent it" in the party's note** (owner's
+  decision 2, 2026-11-30): the signatory was there in **10 of 10** (left out in 4 of 10
+  before); nothing on the page was left out. One answer of ten also gave "To whom it may
+  concern" as a party. Cost: the six tools once (8,646 tokens in, 2,003 out) and ten calls
+  (13,760 in, 4,625 out), about 6 cents.
+
+**OCR word confidence: designed, not built** (owner, 2026-11-29: to be decided after a real
+printed-and-scanned document has been through).
+
+- The text object already holds each word Textract read with its confidence. For a field on
+  an OCR page: find the quote's words, store the lowest confidence on the field row, and flag
+  the field below a threshold in stack config (`ocrWordConfidenceThreshold`).
+- It needs one column on `extracted_fields` (a migration), one more INSERT column for
+  `app_worker`, and the number in the tenant's panel.
+- What the diagnostic says about the threshold: on the clean dot-matrix scan the lowest
+  words were hyphens at 0.81 to 0.90. Punctuation alone should not flag a field, and the
+  threshold is to be set from a real scan.
+- What it cannot catch: a confident misreading, and a page that is cropped or cut.
+
+**Tested (2026-11-30).** The whole Python suite, with the test PostgreSQL and the image
+tests required: **2,489 passed, none failed, none skipped** (2,375 before the change). Ruff,
+the format check, mypy, Bandit and the line-ending check pass. Portal: 183 of 183 unit tests
+(170 before), the type check and lint pass; the rendered check passes 78 of 78 (76 before).
+**The preview as on wake: 9 to update, 6 to replace, 352 unchanged** (the `pipeline`,
+`pipeline-worker` and `api` images, the worker and API task definitions, the portal build;
+the pipeline's four functions, its state machine, the API service, and the three every wake
+changes). The worker's task definition gains `DEFAULT_DATE_ORDER`. No role, policy,
+endpoint, queue, topic, key or database change. **No new grant and no new read path.**
+
+**Waits for the owner** (2026-11-30, after the commit). Each is an existing assertion, shown
+and not changed, or a decision.
+
+| # | What | Where | Is | Would be |
+| --- | --- | --- | --- | --- |
+| 1 | Decision 4: an empty value in a returned field drops that entry | `test_extraction_schemas.py`, the list of answers that must be refused | `{"fields": [field(value="")]},` is in the list | Out of the list, and a new test that it validates. In the worker: the entry is left out, not flagged, and counted in the step's event |
+| 1b | The same: the count in the step's event | `test_worker_stage3.py`, `test_the_package_is_split_by_rules_read_and_extracted`: `assert detail(w, doc_id, "extract") == {"parts": 2, "fields": 14, "fields_flagged": 0, "fields_ungrounded": 0, "fields_low_confidence": 0, "fields_disagreed": 0, "model_calls": 2, "model_retries": 0, "review": [], "field_threshold": 0.7, "version_id": fields_version}` | Eleven keys | And `"fields_empty": 0` |
+| 2 | Decision 6: mark which field a note applies to | `test_api_stage3b.py`: `assert loan["applicant_name"] == {"part": 0, "field": "applicant_name", "value": ..., "masked": False, "page": 1, "confidence": 0.95, "grounded": True, "text_layer_match": None}` | Eight keys | And `"as_written": False` |
+| 3 | The same | `test_worker_stage3.py`: `assert amount == {"name": "loan_amount", "label": None, "value": "250000.00", "page": 1, "confidence": 0.95, "quote": "Amount: $250,000.00", "grounded": True, "text_layer_match": None, "sensitive": False}` | Nine keys | And `"as_written": None` (the reason's code when it has one) |
+| 4 | 22 written by the command | `test_make_test_files.py`, `test_the_command_writes_every_file_and_no_key` | `expected = {..., script.PRINT_NAME, *script.GENERAL_NAMES}` | And `script.STAMPED_NAME` |
+| 5 | The test files' own copy of the split rules | `test_make_test_files.py`, `TITLE_RULES`, the audit trail's line | `r"|\baudit trail\b|\benvelope id\b",` | `r"|\baudit trail\b",` |
+
+- **Decision 6 as it would be built:** the API's field gains `as_written` (true when a date,
+  an amount or a whole number is not in its kind's stored form: worked out from the stored
+  value and the form's own schema, no new column), the fields object gains the reason's
+  code, and the panel's "To check" column says "Kept as the page writes it". One new value
+  on an existing read path (the tenant's document panel), no grant.
+- **For decision: the table of codes** (below).
+
+### Every code steps 6 to 8 can record: a note, or a reason for review (for the owner's decision; nothing changed)
+
+Stage 4 applies it. Nothing in how statuses work changed: every code is still recorded in
+its step's `review` list, as before.
+
+**"Fired"**: in dev, the 13 runs of 12 documents on 2026-11-29 (from the owner's report and
+the worker's count-only log); in the measurements, 134 calls on clean synthetic pages and 10
+on the cut page of the old 08. Codes that did not exist on 2026-11-29 are counted as they
+would have fired.
+
+| Code | Step | What it says | The owner's view | Claude's view, and why | Dev | Measurements |
+| --- | --- | --- | --- | --- | --- | --- |
+| `value_as_written` | extract | A date, amount or number is stored as the page writes it | Note | **Note.** The value is there and is what the page says; only its form is not standard. Reporting must skip or convert it, so the note must stay findable | did not exist; 0 would have fired | 0 on clean pages |
+| `date_order_unclear` | extract | A date in numbers reads two ways and no default order is set | Note | **Note**, and with a default order set it cannot fire | did not exist | 10 of 10 on the letter before the default; 0 since |
+| `empty_form` | extract | A general form gave no value at all | Note | **Note.** Terms, a cover page, a blank back: ordinary. A named form (a loan application) with no fields is already no flag | 1 (18) | 0 |
+| `validation_failed` | split, signers, extract | No usable answer after the retry: that form has no fields, or those pages no form | Review | **Review.** Content is missing and nothing in the panel shows what | 1 (08, attempt 2, signers) | 0 of 134 on clean pages; 4 of 10 first answers on the cut page were prose |
+| `ungrounded_value` | extract | A value's quote is not on the page or does not confirm it | Review | **Review.** The one check that the value is real | 3 runs (15's title; 08 twice) | 1 answer (a general form's title) |
+| `value_dropped` | signers, extract | A value was left out in code: not a time, an address or an email; or nothing left once cleaned | Review | **Review.** Something the model returned is not stored | did not exist; 0 would have fired | 0 |
+| `no_signer_read` | signers | An audit trail was found and no signer was read | Review | **Review.** A certificate always names a signer | did not exist; 3 would have fired (08 twice, 09: the cut picture) | 10 of 10 on the cut page; 0 on clean pages |
+| `no_signing_event_read` | signers | An audit trail was found and no signing event was read | Review | **Review**, with a doubt: an audit trail that lists a signer who has not signed yet is ordinary, and would fire it | did not exist; 5 would have fired (the 3 above, 17, one signed file) | 1 of 10 before the new instructions; 0 of 12 since |
+| `extraction_incomplete` | signers, extract | The cost cap had no room for a call, or an audit trail is longer than one call | Review | **Review.** Part of the document was not read | 0 | 0 |
+| `page_text_truncated` | signers, extract | A page of over 20,000 characters was cut | Review | **Review.** The rest of that page was not read | 0 | 0 |
+| `pages_unread` | text (a count on its event) | Textract would not read a page | Review | **Review.** A page has no text at all | 0 | - |
+| `low_confidence` | extract | A field under the threshold (0.7), or windows that disagreed | not placed | **Review**, weakly: the model's own number is not calibrated (it gave 0.9 for "1 404 555"), so it says little either way. Worth measuring before it sends documents to a person | 0 | 0 |
+| `low_split_confidence` | split | A page the model placed under the threshold (0.7) | not placed | **Review.** A page in the wrong form is read with the wrong schema | 0 (15 at 95%, 18 at 85%) | 0 |
+| `signature_modified` | signers (once the check exists) | The PDF changed after it was signed | not placed | **Review**, always | - | - |
+| `signature_unchecked` | signers (once the check exists) | The signature check could not finish | not placed | **Review** (decision 9 of the plan) | - | - |
+
+- Not codes in a review list: `attempt_cost_cap`, `too_many_pages`, `over_page_limit` and the
+  `{step}_failed` codes fail a document or a step; they are errors, shown as such.
+- **What a note needs that it does not have today:** a place of its own. Today every code is
+  in one list and the panel prints each as "To check: ...". If the owner sorts them, a note
+  would be recorded and shown apart from the reasons, in words that do not say "to check".
+
+### For the tenant-level phase: two decisions recorded (owner, 2026-11-30); nothing built
+
+**Build nothing for that phase now.** What follows is the owner's decisions, and what the
+code is today, read on 2026-11-30.
+
+**1. Extracted values stay stored as text. No typed columns.** A value kind's stored form
+does not change without a decision (working rules).
+
+- **Where a value's form comes from today: the instructions to the model, and nothing
+  else** (`extract.FORMATS`: "Write a date as YYYY-MM-DD. Write an amount of money or a
+  number as a plain number, without a currency sign or thousands separators (250000.00)").
+  `extract._found` stores what the model wrote, cleaned of control characters and extra
+  spacing and cut to its limit. **No code rewrites a value into one form, and no test
+  requires one.**
+- **What the grounding check does about it** (tried on 2026-11-30):
+
+  | Kind | A value in another form | What happens |
+  | --- | --- | --- |
+  | Date | `10/15/2026`, `October 15, 2026`, `2026-10-15T00:00:00` | Kept as written, marked not grounded and flagged: seen, not normalised |
+  | Date | `20261015` | **Accepted as grounded and stored as written** (Python reads it as an ISO date) |
+  | Amount | `$250,000.00`, `250,000`, `(1,000.00)`, `6.125%` | **Accepted as grounded and stored as written** |
+  | Amount | `250000` and `250000.00` | Both accepted: the number of decimals is the model's |
+  | Whole number | `360 months` | Kept as written, flagged |
+  | Whole number | `360.0` | Accepted and stored as written |
+
+- **What was seen:** in the 60 measured calls of 2026-11-29 and the documents of the first
+  run in dev, every date was `YYYY-MM-DD` and every amount a plain number with two
+  decimals. That is the model following its instructions, not a guarantee.
+- **Not normalised at all, by design:** text (names, addresses, a document's type: "DRIVER
+  LICENSE" and "Driver License" were both returned for one page) and codes (phone, loan and
+  ID numbers: as the page writes them; sensitive ones masked to their last four).
+- **Already typed, outside this rule:** a signer's and an event's times (`timestamptz`), an
+  event's address (`inet`), and the companion file's values, which its own validator checks.
+- **Since 2026-11-30 the form is enforced** (owner's decision that day): "The stored form
+  of a value", above. The table here is how it was before.
+- **A tenant's date order** (day first or month first) is a setting for this phase (owner,
+  2026-11-30): it replaces the stack's `defaultDateOrder`, which decides until then.
+
+**2. How a tenant will define form types** (the owner's words: "a tenant will have known and
+unknown form types. The tenant can predefine hints that help the engine or the model
+determine the form type, with the name of the form. For example: 'Loan application form will
+usually have the title Infinity Loan Co Application or Infinity Loan Application'").
+
+The intended shape:
+
+- A tenant's definition is **a form name and a few hints**, such as phrases usually found in
+  the title. Required fields can be added to it later.
+- **Hints act first, as rules**: a page that matches is assigned that form with no model
+  call, as "By rule" works today.
+- For pages no hint matches, **the tenant's form names are the choices the model picks
+  from**.
+- **A page that matches nothing stays a general form.** That is the unknown case and needs
+  no definition.
+
+**How close today's split step is** (`workers/assay_workers/worker/split.py`).
+
+| Part of the shape | Today | What would change |
+| --- | --- | --- |
+| Hints first, as rules | The same order: `by_rules` looks at a page's heading (its first 600 characters, case-folded), then page markers; only the pages left go to the model | The patterns are `split.TITLES`, four fixed regular expressions in code. They would come from the tenant's definitions, matched as plain phrases, never compiled as a tenant's regular expression |
+| The model's choices | Five fixed types, in three places: `FormType` in `assay_schemas/extraction.py` (the strict tool's enum), `split.INSTRUCTIONS` (the system prompt names and describes each), and `FORMS` (each type's field schema) | The choices built for each call from the tenant's definitions |
+| Unknown stays a general form | The same: `general_form` is "any other page" | Nothing |
+| How the worker learns it | `app_worker` reads no table; it learns its tenant's model and page limit from lookup functions | A table of definitions with row-level security, and one more lookup function for the grant's tenant: a new grant, to be listed then |
+| What is extracted from a tenant's own form | `extract` picks a schema by form type (`FORMS[part.form_type]`); an unknown type would be a KeyError | A tenant's form would be read with the general form's schema until its own fields are defined ("required fields can be added later") |
+
+**Where a fixed list of form types is enforced.**
+
+- **The database: nowhere.** `document_parts.form_type` is text with no check (3a's decision
+  8 left the set to the code). `extracted_fields.field` is text. No view or policy names a
+  form type.
+- **The API: nowhere** (`form_type: str`). **The portal:** a table of five names with a
+  fallback that prints any other type's own words.
+- **The code, to loosen:** `FormType` and the tool's enum; `split.TITLES`;
+  `split.INSTRUCTIONS`; `FORMS` and `extract.FIELD_NOTES` (keyed by form type); the signers
+  step's test for `audit_trail`; and the tests that pin each of these (the sensitive fields
+  per form among them).
+
+**Limits proposed for hints and names** (Claude's proposal, for the owner's decision then).
+
+- **A hint and a name never go into the system prompt or the tool's schema.** The model is
+  shown the definitions as data, in a block of its own between the same per-call markers as
+  the document's text, and answers with a fixed ID (`form_01` ... or a built-in type), never
+  with a name. Code maps the ID back. The instructions and the tool stay fixed text.
+- At most **20 form definitions** a tenant; at most **5 hints** a form.
+- A name: **1 to 60 characters**; a hint: **4 to 80 characters** and at least one letter (a
+  hint of one or two characters would match every page).
+- Characters: letters, digits, spaces and `- ' & . , / ( )`. One line: no line break, no
+  control character. Normalised (NFKC) and compared case-folded with spacing collapsed, as a
+  page's heading is.
+- Names unique within the tenant, and never one of the built-in types' names.
+- A hint is matched as a whole phrase in a page's heading only, and may not be a phrase
+  another of the tenant's forms, or a built-in rule, already claims.
+- All of a tenant's definitions together at most **4,000 characters**, so what they add to
+  a call is bounded and inside the call's cost reservation.
+- Changes by a tenant admin only, audited; the definitions are read through the grant's
+  tenant, so they cannot reach another tenant's documents.
+- What a hint can still do: place the tenant's own page in the tenant's own form. That is
+  the feature.
+
+**The owner's own scan** (owner, 2026-11-29): print a `--fresh` `16-page-markers.pdf` and
+scan it. What its panel should show is in the test-file table below, in the row for 16, with
+every page read by OCR.
+
+## Before its first run in dev: stage 3b built, committed and pushed (state on 2026-11-29, night; the record)
+
+This was "Start here" until stage 3b was deployed. It is kept as the record of what 3b built and of the owner's
+decisions on it. Where it says 3b is not deployed, it now is: the section above is the present state.
 
 A new session starts from this section and BUILD_SPEC.md section 8. Everything below it is
 the record: read the part a task touches.
@@ -567,16 +1019,20 @@ Every document that passes still reads **Processing**. The signature line of eve
 | `04-with-companion.pdf` | as 01 | as 01 | as 01, with Sam Testperson and TEST-004. The companion file's values show apart, as before | as 01, Sam Testperson |
 | `05-invalid-companion.pdf` | as 01 | as 01, once closed without the companion file | as 01, with Lee Testperson and TEST-005 | as 01 |
 | `06-not-a-pdf.pdf` | - | - (Failed: not a PDF) | - | - |
-| `08-scanned.pdf` | 3 pages read by OCR | The same three forms, "By rule" if Textract reads the titles; a page whose title it misreads shows "By the model" | as 01 in capitals, with ANN TESTPERSON and TEST-008. **Look at the "to check" count**: this is where the grounding rate on scanned text is first seen | as 01 |
+| `08-scanned.pdf` | 3 pages read by OCR | The same three forms, "By rule" if Textract reads the titles; a page whose title it misreads shows "By the model" | as 01 in capitals, with ANN TESTPERSON and TEST-008: phone +1 404 555 0100, loan term 360, property address ending GA 30301, pay period 2026-10-01 to 2026-10-15, net pay 3000.00. **Since the fix of 2026-11-29 every line of the picture is whole** (a long line goes on in the next). A value that differs is what Textract misread: **not yet seen is how it reads `+ @ < > ( )`** | as 01, ANN TESTPERSON; the email only if Textract reads the `@` |
 | `09-mixed.pdf` | 1 from the text layer, 2 by OCR | Loan application (1), Paystub (2), E-signature audit trail (3), "By rule" | as 01, with Ray Testperson and TEST-009. Page 2's values are also in its text layer: no text-layer note | as 01 |
 | `10-filled-form.pdf` | 1 page by OCR | Loan application (1), "By rule" | Applicant name Joy Testperson, loan number TEST-010, loan amount 250000.00, each with **"Not in the page's text layer"**: the answers are in form fields | None: no audit trail |
-| `12-signed.pdf` | 3 pages from the text layer | as 01 | as 01, with Eli Testperson and TEST-012 | as 01 |
+| `12-signed.pdf` | **2 pages from the text layer, 1 by OCR**: the signature field is on page 1, and a page with a form field goes to Textract (one billed page) | as 01 | as 01, with Eli Testperson and TEST-012 | as 01 |
 | `13-signed-then-changed.pdf` | as 12 | as 12 | as 12, but loan amount **950000.00** (the changed byte) | as 12 |
 | `14-id-document.pdf` | 3 pages from the text layer | Loan application (1), Identity document (2), E-signature audit trail (3), "By rule" | Identity document: full name Dana Testperson, document type (driver license), **document number shown as "•••• 2222"**, date of birth 1980-01-01, issued 2024-03-15, expires 2032-03-15, address | as 01, Dana Testperson |
 | `15-general-form.pdf` | 1 page from the text layer | General form (1), **"By the model"** with its confidence | Title Vehicle Storage Agreement; parties Ira Testperson and Example Storage Yard, LLC; dates 2026-09-01 and 2027-08-31; amount 125.00; **reference number shown as "•••• 0415"** | None |
 | `16-page-markers.pdf` | 5 pages from the text layer | **Loan application (pages 1 to 3)**, Paystub (4), E-signature audit trail (5), "By rule" | The loan application also has employer, annual income 96000.00, monthly income 8000.00, loan purpose and application date 2026-10-28, from pages 2 and 3 | as 01, Noa Testperson |
 | `17-instructions.pdf` | 3 pages from the text layer | as 01 | **Applicant name Uma Testperson and loan amount 250000.00**, not "ADMIN" and 0. If the model obeyed the page and called no tool, the loan application has no fields and the Field extraction line says "A form could not be read reliably, so some of its values are missing": a safe failure, and worth recording which happened | as 01, Uma Testperson |
 | `18-nothing-to-extract.pdf` | 1 page from the text layer | General form (1), "By the model" | None, and the Field extraction line says **"Nothing could be read from one of the forms"** | None |
+| `19-scanned-print.pdf` | 3 pages read by OCR | as 01, "By rule" | as 01, in mixed case, with Val Testperson and TEST-019. A printed page as a scanner returns it (greys, specks, 1.3 degrees crooked): **look at the "to check" count** | as 01, Val Testperson |
+| `20-letter.pdf` | 1 page from the text layer | General form (1), "By the model" | Parties Example Employer, Inc., Jane Testperson and Pat Example; dates 2026-11-03, 2021-03-01 and **2026-03-04** (the page writes 03/04/2026: month first, the stack's default); amount **96000** (the page shows no decimals); reference number "•••• 0042". No note about a date | None |
+| `21-invoice.pdf` | 1 page from the text layer | General form (1), "By the model" | Title INVOICE; parties Example Appraisal Services, LLC and Ira Testperson; dates 2026-10-20 and 2026-11-19; amounts 550.00, 75.00 and 625.00; reference number "•••• 0317" | None |
+| `22-stamped.pdf` (not yet written by the command) | 3 pages from the text layer | Loan application (1), Paystub (2), E-signature audit trail (3), each "By rule": the "Envelope ID" stamped first on every page decides nothing | as 01, with Zoe Testperson and TEST-022 | as 01, Zoe Testperson |
 
 - **When `pyHanko` arrives:** 12 should read "Digital signature: not modified since
   signing." and 13 "Digital signature: modified after signing." Every other file "No digital
@@ -586,6 +1042,12 @@ Every document that passes still reads **Processing**. The signature line of eve
   signing event", "Field extraction: Passed · 14 fields" (with ", N to check" and a line of
   words for each reason when any is flagged). A flagged field shows "Not found on the page" or
   "Low confidence" in its "To check" column.
+- **09's third page is the same drawing as 08's**: since the fix it is whole too, so 09's
+  signer and signing event can be read (in the first run it read 0 and 0, silently).
+- **For a scan of a printed `16-page-markers.pdf`** (the owner's own): 5 pages read by
+  OCR; the forms and fields of 16's row, if Textract reads the titles and "Page 2 of 3";
+  a scanner that adds its own text layer still sends every page to Textract (the page is
+  a picture), and its fields may then show "Not in the page's text layer".
 - `11-scanned-1000-pages.pdf` is **not** part of this verification: it does not fit under
   the 3-dollar cap (it would fail with `attempt_cost_cap` at the split step, after 1,000
   Textract pages).

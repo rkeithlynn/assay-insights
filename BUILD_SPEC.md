@@ -531,8 +531,11 @@ Trigger: a PDF starts only when its batch is closed **and** its malware scan is 
      prompt.
    - **Reasons for review** are recorded on the three steps' events (`validation_failed`,
      `low_confidence`, `ungrounded_value`, `low_split_confidence`, `empty_form`,
-     `page_text_truncated`, `extraction_incomplete`, and the two signature reasons once the
-     check exists) and applied in stage 4.
+     `page_text_truncated`, `extraction_incomplete`, `no_signer_read`,
+     `no_signing_event_read`, `value_dropped`, `date_order_unclear`, `value_as_written`, and
+     the two signature reasons once the check exists) and applied in stage 4. An audit-trail form from which no signer, or no signing
+     event, was read is flagged whatever the reason, and so is any value left out in code
+     (owner, 2026-11-29).
 9. **Companion file.** Validate with plain code, never the model. Store reserved keys as
    set out below and every custom pair in `document_labels`. It runs as a Lambda step after
    the worker task, not inside it (it is plain JSON and needs no sandbox), and copies the
@@ -1248,6 +1251,45 @@ to be seen in AWS.
   owner's decision then, with the usage and cost view: a record written before each call.
 - **For pilot, not now** (owner, 2026-11-29): whether opening a document's details, which
   now shows extracted personal values, should write an audit row as opening the PDF does.
+- **After the first run in dev** (owner, 2026-11-29): an audit trail that gives no signer or
+  no signing event, and a value left out in code, are reasons for review; an event's
+  description may be empty and that event is left out; a signer's signed time is one
+  "Signed" event; what people did to a document (opened its PDF, marked it reviewed) is
+  shown as Activity, not among the pipeline's steps.
+- **Known limit: grounding checks that a value is on the page, not that the page is whole.**
+  A page cut at its edge gives cut values that are grounded.
+- **Every field is optional** (owner, 2026-11-30). Documents vary greatly, and not every
+  document has a loan number. A missing field is never flagged, never a reason for review,
+  and never fails a document. No list of expected or required fields is built, and the
+  instructions tell the model to leave out what is not on the page and never to guess.
+- **Known limit: answers to the same text can differ from call to call** (the request sets
+  no sampling parameters). `scripts/check_extraction_tools.py --repeat N` measures it.
+- **Extracted values stay stored as text, with no typed columns, for now** (owner,
+  2026-11-30). A value kind's stored form (a date as `2026-10-15`, an amount as `250000.00`)
+  does not change without a decision: later reporting will depend on it. **Enforced in
+  `extract` since 2026-11-30**: a date as `YYYY-MM-DD`, an amount as digits with a point and
+  a leading minus and the decimals the page shows, a whole number as digits; a percentage is
+  its number; text and codes as the page writes them. A date written in numbers alone
+  ("03/04/2026") is read in the stack's default order (`defaultDateOrder`, month first in
+  dev); only a stack with no default stores it as written and flags it. A year of two
+  digits, and a value that cannot be read as its kind (a unit, another notation), are never
+  converted: stored as written and flagged. The tenant's own date order replaces the default
+  in the tenant-level phase.
+- **"Envelope ID" in a page's heading is not an audit trail's title** (owner, 2026-11-30): an
+  e-signing service stamps it on every page it signs. The audit trail's own titles place its
+  page. **Known limit:** the split's rules are words in a page's first 600 characters, so a
+  running title on every page with no page numbers makes every page a new part, and a
+  title's words in a footer or a sentence can place a page.
+- **How a tenant will define form types** (owner, 2026-11-30; the intended shape, nothing
+  built). A definition is a form name and a few hints, such as phrases usually found in the
+  title; required fields can be added later. Hints act first, as rules: a page that matches
+  is assigned that form with no model call. For pages no hint matches, the tenant's form
+  names are the choices the model picks from. A page that matches nothing stays a general
+  form. **A tenant's definitions are data**: validated and length-limited, and they can
+  never change the instructions, the output rules or which tenant's content is read.
+- **Designed, not built: a flag from Textract's word confidence** for a field whose quote
+  includes a word read with low confidence, the threshold in stack config. To be decided
+  after a real printed-and-scanned document has been through (owner, 2026-11-29).
 
 **Audit and what master roles see (sections 5 and 7a)**
 

@@ -163,3 +163,33 @@ def test_a_task_without_one_of_the_settings_is_not_defined() -> None:
             pipeline.worker_container_definitions(
                 region="us-east-1", image="i", log_group="g", environment=environment
             )
+
+
+# --- The default date order (owner, 2026-11-30) ---------------------------------------------------
+
+
+def test_the_default_date_order_is_one_of_two_or_left_out() -> None:
+    import dataclasses
+
+    from assay_infra import config
+
+    base = config.ExtractConfig(
+        field_confidence_threshold="0.7",
+        split_confidence_threshold="0.7",
+        attempt_cost_cap="3",
+        worker_timeout_minutes=60,
+        worker_grant_minutes=70,
+    )
+    assert config.validate_extract(base).default_date_order is None
+    for order in ("month_first", "day_first"):
+        given = dataclasses.replace(base, default_date_order=order)
+        assert config.validate_extract(given).default_date_order == order
+    with pytest.raises(ValueError, match="defaultDateOrder"):
+        config.validate_extract(dataclasses.replace(base, default_date_order="mdy"))
+
+
+def test_the_dev_stack_reads_a_date_month_first() -> None:
+    stack = (Path(__file__).resolve().parents[2] / "infra" / "Pulumi.dev.yaml").read_text(
+        encoding="utf-8"
+    )
+    assert "assay-platform:defaultDateOrder: month_first" in stack

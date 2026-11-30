@@ -1084,7 +1084,8 @@ def test_a_value_of_the_wrong_type_never_reaches_the_database(
     result = detail(w, doc_id, "signers")
     # The email, two times without a zone or not a time, the address, the unknown signer and
     # the event with no words: each left out, each counted.
-    assert result["values_dropped"] == 7 and result["review"] == []
+    # Approved by the owner on 2026-11-30: a value left out in code is a reason for review.
+    assert result["values_dropped"] == 7 and result["review"] == ["value_dropped"]
     assert (result["signers"], result["signing_events"]) == (2, 2)
     # The values that were refused are nowhere: not in a column, not in a log line.
     refused = (f"not an email {MARKER}", f"{MARKER} o'clock", f"198.51.100.999 {MARKER}")
@@ -1825,3 +1826,311 @@ def test_no_page_text_and_no_extracted_value_reaches_a_log_an_event_or_a_master_
     for record in caplog.records:
         assert MARKER not in record.getMessage() and MARKER not in repr(record.__dict__)
     assert MARKER not in caplog.text
+
+
+# --- An audit trail that gives nothing, and a value left out, are never silent (2026-11-29) -----
+
+
+def _no_events(call: Call) -> dict[str, Any]:
+    return audit_trail(call) | {"events": []}
+
+
+def _no_signers(call: Call) -> dict[str, Any]:
+    events = [entry | {"signer": 0} for entry in audit_trail(call)["events"]]
+    return audit_trail(call) | {"signers": [], "events": events}
+
+
+SILENT_TRAILS: dict[str, tuple[Any, list[str], tuple[int, int]]] = {
+    # The first run in dev: a valid answer with nothing in it, and no flag.
+    "a valid answer with empty lists": (
+        lambda call: {"envelope_id": "", "signers": [], "events": []},
+        ["no_signer_read", "no_signing_event_read"],
+        (0, 0),
+    ),
+    # 17 and one signed file in dev: the signer, and no event (so no address and no method).
+    "a signer and no event": (_no_events, ["no_signing_event_read"], (1, 0)),
+    "an event and no signer": (_no_signers, ["no_signer_read"], (0, 1)),
+    "no usable answer, twice": (
+        lambda call: prose(),
+        ["no_signer_read", "no_signing_event_read", "validation_failed"],
+        (0, 0),
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", list(SILENT_TRAILS))
+def test_an_audit_trail_that_gives_no_signer_or_no_signing_event_is_flagged(
+    w: World, tmp_path: Path, engines: list[Any], kind: str
+) -> None:
+    answer, review, counts = SILENT_TRAILS[kind]
+    doc_id, b, job = start(w, pdf(package()))
+    models = reads_the_package(record_signing=answer)
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
+    assert worker_run.run(job, deps) == "continue"
+    result = detail(w, doc_id, "signers")
+    assert result["audit_trail"] is True
+    assert result["review"] == review
+    assert (result["signers"], result["signing_events"]) == counts
+    # The document goes on: a flag, never a failure.
+    assert doc(w, doc_id)[0] == "processing"
+
+
+def test_an_audit_trail_that_was_read_whole_raises_none_of_the_new_flags(
+    w: World, tmp_path: Path, engines: list[Any]
+) -> None:
+    doc_id, b, job = start(w, pdf(package()))
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=reads_the_package())
+    assert worker_run.run(job, deps) == "continue"
+    result = detail(w, doc_id, "signers")
+    assert (result["signers"], result["signing_events"], result["review"]) == (1, 1, [])
+    assert detail(w, doc_id, "extract")["review"] == []
+
+
+def test_an_event_with_no_description_is_left_out_and_does_not_refuse_the_answer(
+    w: World, tmp_path: Path, engines: list[Any]
+) -> None:
+    """The instructions say "an empty string for anything the trail does not say", and the
+    schema now agrees for an event's description: one such event no longer costs the whole
+    answer and a second call. It is left out, counted and flagged."""
+    doc_id, b, job = start(w, pdf(package()))
+
+    def trail(call: Call) -> dict[str, Any]:
+        good = audit_trail(call)
+        nameless = {
+            "signer": 1,
+            "event": "",
+            "occurred_at": "",
+            "ip_address": "198.51.100.7",
+            "auth_method": "email",
+        }
+        return good | {"events": [*good["events"], nameless]}
+
+    models = reads_the_package(record_signing=trail)
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
+    assert worker_run.run(job, deps) == "continue"
+    assert len(models.of("record_signing")) == 1  # accepted at once: no second call
+    result = detail(w, doc_id, "signers")
+    assert (result["signers"], result["signing_events"]) == (1, 1)
+    assert (result["values_dropped"], result["model_retries"]) == (1, 0)
+    assert result["review"] == ["value_dropped"]
+
+
+def test_a_fields_value_of_which_nothing_is_left_is_left_out_and_flagged(
+    w: World, tmp_path: Path, engines: list[Any]
+) -> None:
+    doc_id, b, job = start(w, pdf(package()))
+
+    def application(call: Call) -> dict[str, Any]:
+        good = loan_application(call)
+        gone = _field(name="applicant_email", value="\x00\x01", quote="Borrower")
+        return {"fields": [*good["fields"], gone]}
+
+    models = reads_the_package(record_loan_application=application)
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
+    assert worker_run.run(job, deps) == "continue"
+    result = detail(w, doc_id, "extract")
+    assert result["review"] == ["value_dropped"] and result["fields"] == 14
+    assert "applicant_email" not in {r[1] for r in field_rows(w, doc_id)}
+
+
+def test_the_signers_instructions_and_the_schema_agree() -> None:
+    """What the instructions allow, the class accepts: an empty string anywhere. And they
+    say that a signer's signed time is one event."""
+    said = signers.INSTRUCTIONS
+    assert "Use an empty string for anything the trail does not say" in said
+    assert "A signer's signed time is one event" in said and '"Signed"' in said
+    empty = {
+        "envelope_id": "",
+        "signers": [{"name": "", "email": "", "signed_at": ""}],
+        "events": [
+            {"signer": 0, "event": "", "occurred_at": "", "ip_address": "", "auth_method": ""}
+        ],
+    }
+    trail = signers._check(empty)
+    assert len(trail.signers) == 1 and len(trail.events) == 1
+
+
+# --- Every field is optional; the stored form of a value (owner, 2026-11-30) --------------------
+
+
+@pytest.mark.parametrize("kept", [0, 1])
+def test_a_form_with_few_fields_or_none_is_never_flagged(
+    w: World, tmp_path: Path, engines: list[Any], kept: int
+) -> None:
+    """Documents vary greatly, and every field is optional. A loan application from which one
+    field, or nothing at all, was read is an ordinary outcome: no flag, no reason for review,
+    and the document goes on."""
+    doc_id, b, job = start(w, pdf(package()))
+
+    def few(call: Call) -> dict[str, Any]:
+        return {"fields": loan_application(call)["fields"][:kept]}
+
+    models = reads_the_package(record_loan_application=few, record_paystub=few)
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
+    assert worker_run.run(job, deps) == "continue"
+    result = detail(w, doc_id, "extract")
+    assert result["review"] == [] and result["fields_flagged"] == 0
+    assert result["model_retries"] == 0
+    assert len([r for r in field_rows(w, doc_id) if r[0] == "loan_application"]) == kept
+    assert doc(w, doc_id)[0] == "processing"
+
+
+def test_the_instructions_say_every_field_is_optional_and_never_to_guess() -> None:
+    for spec in FORMS.values():
+        said = extract.instructions(spec)
+        assert "Every name is optional" in said
+        assert "Leave out any name whose value is not on the pages" in said
+        assert "Never guess a value, and never fill a name in to make the form complete" in said
+        assert "with the decimals the page shows" in said
+    general = extract.instructions(FORMS["general_form"])
+    assert "record every one the pages give" in general
+    assert "each date the form gives" in general and "each amount of money" in general
+    assert "never guess a value" in signers.INSTRUCTIONS
+
+
+@pytest.mark.parametrize("order", ["month_first", None])
+def test_a_value_is_stored_in_its_kinds_form_whatever_the_model_wrote(
+    w: World, tmp_path: Path, engines: list[Any], order: str | None
+) -> None:
+    """The stored form is a fact of the code, not of the model's obedience: a date as
+    YYYY-MM-DD, an amount as digits with a point, with the decimals the page shows. A date
+    in numbers alone is read in the stack's default order; with no default, and for a value
+    that is not its kind, the value is stored as the page writes it and flagged. None of
+    that makes a value "not found on the page"."""
+    pages = package()
+    pages[0] += [
+        "Application date: 03/04/2026",
+        "Rate: 6.125%   Annual income: $96,000",
+        "Monthly income: EUR 8.000,00",
+    ]
+    doc_id, b, job = start(w, pdf(pages))
+
+    def application(call: Call) -> dict[str, Any]:
+        return {
+            "fields": [
+                _field(name="loan_amount", value="$250,000.00", quote="Amount: $250,000.00"),
+                _field(
+                    name="applicant_date_of_birth",
+                    value="January 1, 1980",
+                    quote="Date of birth: 1980-01-01",
+                ),
+                # The model chose day first. The stack's default decides, or nothing does.
+                _field(
+                    name="application_date",
+                    value="2026-04-03",
+                    quote="Application date: 03/04/2026",
+                ),
+                _field(name="interest_rate", value="6.125%", quote="Rate: 6.125%"),
+                # The model added decimals the page does not show.
+                _field(name="annual_income", value="96000.00", quote="Annual income: $96,000"),
+                _field(
+                    name="monthly_income",
+                    value="EUR 8.000,00",
+                    quote="Monthly income: EUR 8.000,00",
+                ),
+                _field(name="loan_term_months", value="360 months", quote="Term: 360 months"),
+                _field(name="applicant_name", value="Jane Testperson", quote="Borrower: Jane"),
+            ]
+        }
+
+    models = reads_the_package(record_loan_application=application)
+    deps = deps_for(
+        w,
+        job,
+        b.tenant_id,
+        tmp_path,
+        engines,
+        models=models,
+        extract=dataclasses.replace(EXTRACT, date_order=order),
+    )
+    assert worker_run.run(job, deps) == "continue"
+    stored = {r[1]: (r[2], r[4]) for r in field_rows(w, doc_id) if r[0] == "loan_application"}
+    # Month first by default: the fourth of March. With no default: as the page writes it.
+    application_date = "2026-03-04" if order else "03/04/2026"
+    assert stored == {
+        "loan_amount": ("250000.00", True),
+        "applicant_date_of_birth": ("1980-01-01", True),
+        "application_date": (application_date, True),
+        "interest_rate": ("6.125", True),
+        "annual_income": ("96000", True),  # no precision invented
+        "monthly_income": ("EUR 8.000,00", True),  # not read as an amount: as written
+        "loan_term_months": ("360 months", True),  # a unit is never taken off
+        "applicant_name": ("Jane Testperson", False),  # the quote does not hold the name
+    }
+    result = detail(w, doc_id, "extract")
+    assert result["review"] == [
+        *([] if order else ["date_order_unclear"]),
+        "ungrounded_value",
+        "value_as_written",
+    ]
+    # Stored as written is its own reason: it does not make a field "not found on the page".
+    assert (result["fields_ungrounded"], result["fields_flagged"]) == (1, 1)
+    # The tenant's fields object holds the same stored forms.
+    in_object = {f["name"]: f["value"] for f in fields_object(w, b, doc_id)["parts"][0]["fields"]}
+    assert in_object["application_date"] == application_date
+    assert in_object["loan_amount"] == "250000.00"
+
+
+# --- The default date order, and a stamp on every page (owner, 2026-11-30) ----------------------
+
+
+def test_the_default_date_order_comes_from_the_task_definition_and_may_be_left_out() -> None:
+    from assay_workers.worker.__main__ import default_date_order
+
+    assert default_date_order({"DEFAULT_DATE_ORDER": "month_first"}) == "month_first"
+    assert default_date_order({"DEFAULT_DATE_ORDER": "day_first"}) == "day_first"
+    # The one setting a stack may leave out: then nothing is chosen for a date.
+    assert default_date_order({}) is None and default_date_order({"DEFAULT_DATE_ORDER": ""}) is None
+    with pytest.raises(ValueError, match="date order"):
+        default_date_order({"DEFAULT_DATE_ORDER": "mdy"})
+    # No order is written in the worker's code: the two names, and nothing that picks one.
+    for module in ("normal.py", "extract.py", "__main__.py"):
+        source = (Path(worker_run.__file__).parent / module).read_text(encoding="utf-8")
+        assert 'date_order = "' not in source and "date_order=MONTH_FIRST" not in source, module
+
+
+STAMP = "Envelope ID: 0f0e0d0c-0000-4000-8000-00000000abcd"
+
+
+def test_an_envelope_stamp_on_every_page_does_not_decide_what_a_page_is(
+    w: World, tmp_path: Path, engines: list[Any]
+) -> None:
+    """An e-signing service stamps its envelope ID at the top of every page it signs. With
+    "envelope id" in the audit trail's rule, the loan application and the paystub were placed
+    as audit trails and nothing of either was extracted (found 2026-11-30). Each page is
+    what its own title says, and its fields are read."""
+    pages = [[STAMP, *page] for page in package()]
+    doc_id, b, job = start(w, pdf(pages))
+    models = reads_the_package()
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
+    assert worker_run.run(job, deps) == "continue"
+    assert parts(w, doc_id) == [
+        (1, 1, 1, "loan_application", "rule", None),
+        (1, 2, 2, "paystub", "rule", None),
+        (1, 3, 3, "audit_trail", "rule", None),
+    ]
+    assert models.of("assign_pages") == []  # every page placed by its title: no model call
+    rows = field_rows(w, doc_id)
+    assert len([r for r in rows if r[0] == "loan_application"]) == 7
+    assert len([r for r in rows if r[0] == "paystub"]) == 7
+    result = detail(w, doc_id, "signers")
+    assert (result["signers"], result["signing_events"], result["review"]) == (1, 1, [])
+    assert detail(w, doc_id, "extract")["review"] == []
+
+
+def test_a_stamp_alone_is_no_title(tmp_path: Path) -> None:
+    texts = pages_store(
+        tmp_path,
+        [
+            f"{STAMP}\nA page with no title of its own",
+            f"{STAMP}\nCERTIFICATE OF COMPLETION\nSigner: Jane Testperson",
+            f"{STAMP}\nPAYSTUB - Example Employer, Inc.",
+        ],
+    )
+    try:
+        placed = split.by_rules(texts)
+    finally:
+        texts.close()
+    # The first page goes to the model; the other two are what their titles say.
+    assert {n: p.form_type for n, p in placed.items()} == {2: "audit_trail", 3: "paystub"}
+    assert not any("envelope" in pattern.pattern for _form, pattern in split.TITLES)

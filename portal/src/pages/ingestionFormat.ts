@@ -360,6 +360,29 @@ export function stepText(step: string): string {
   return STEP_TEXT[step] ?? step;
 }
 
+/**
+ * Document events that are things people did, not steps of the pipeline (owner, 2026-11-29):
+ * someone opened the PDF, or marked the document as reviewed. The panel lists them in their
+ * own "Activity" table under the steps, and nothing about the pipeline (the attempt column,
+ * the latest attempt, the "later steps" note) is worked out from them.
+ */
+export const ACTIVITY_STEPS: readonly string[] = ["viewed", "review"];
+
+export function isActivity(step: string): boolean {
+  return ACTIVITY_STEPS.includes(step);
+}
+
+const ACTIVITY_TEXT: Record<string, string> = {
+  viewed: "PDF opened",
+  review: "Marked as reviewed",
+};
+
+/** What someone did, in plain words. Who opened a PDF is sent to tenant admins only. */
+export function activityText(event: { step: string; viewer?: string | null }): string {
+  const words = ACTIVITY_TEXT[event.step] ?? stepText(event.step);
+  return event.step === "viewed" && event.viewer ? `${words} by ${event.viewer}` : words;
+}
+
 // --- Steps 6 to 8 (stage 3b): forms, signers, fields -----------------------------------------
 
 function plural(count: number, one: string, many = `${one}s`): string {
@@ -437,6 +460,16 @@ const REVIEW_TEXT: Record<string, string> = {
   page_text_truncated: "A page had more text than can be read at once, so its end was left out",
   extraction_incomplete: "Not every form was read",
   pages_unread: "Some pages could not be read",
+  // An audit trail that gave no signer or no signing event, and a value left out because it
+  // was not what its place holds (owner, 2026-11-29): none of them goes by without a word.
+  no_signer_read: "An e-signature audit trail was found, but no signer could be read from it",
+  no_signing_event_read: "An e-signature audit trail was found, but no signing event could be read from it",
+  value_dropped: "A value was not in a form that could be stored, and was left out",
+  // The stored form of a value (owner, 2026-11-30): a date whose day and month read either
+  // way is never guessed, and a value that is not its kind is never forced into its form.
+  date_order_unclear: "A date could be day first or month first, so it is kept as the page writes it",
+  value_as_written:
+    "A date, an amount or a number could not be put in its standard form, so it is kept as the page writes it",
 };
 
 /** A reason for review in plain words. One with no wording has its underscores replaced, as

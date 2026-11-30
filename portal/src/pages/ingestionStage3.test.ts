@@ -4,6 +4,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ACTIVITY_STEPS,
+  activityText,
   confidenceText,
   errorText,
   fieldFlags,
@@ -11,6 +13,7 @@ import {
   formPagesText,
   formText,
   foundByText,
+  isActivity,
   laterStepsPending,
   LOW_CONFIDENCE,
   MASKED_NOTE,
@@ -276,5 +279,68 @@ describe("the history's row catches up with its panel (owner, 2026-11-29)", () =
     expect(rowIsStale({ status: "ready" }, { status: "ready", page_count: null, error_code: null, forms_found: 0 })).toBe(
       false,
     );
+  });
+});
+
+describe("the audit trail's and dropped values' reasons for review (owner, 2026-11-29)", () => {
+  it("each has its own plain words", () => {
+    expect(reviewText("no_signer_read")).toBe("An e-signature audit trail was found, but no signer could be read from it");
+    expect(reviewText("no_signing_event_read")).toBe(
+      "An e-signature audit trail was found, but no signing event could be read from it",
+    );
+    expect(reviewText("value_dropped")).toBe("A value was not in a form that could be stored, and was left out");
+  });
+
+  it("none is shown as it is stored, and the three read differently", () => {
+    const lines = reviewLines(["no_signer_read", "no_signing_event_read", "value_dropped"]);
+    expect(new Set(lines).size).toBe(3);
+    for (const line of lines) {
+      expect(line).not.toContain("_");
+      expect(line.length).toBeGreaterThan(15);
+      // The panel writes "To check: <words>.": the words bring no full stop of their own.
+      expect(line.endsWith(".")).toBe(false);
+    }
+  });
+});
+
+describe("the stored form's reasons for review (owner, 2026-11-30)", () => {
+  it("each has its own plain words", () => {
+    expect(reviewText("date_order_unclear")).toBe(
+      "A date could be day first or month first, so it is kept as the page writes it",
+    );
+    expect(reviewText("value_as_written")).toBe(
+      "A date, an amount or a number could not be put in its standard form, so it is kept as the page writes it",
+    );
+  });
+
+  it("neither is shown as it is stored, and the two read differently", () => {
+    const lines = reviewLines(["date_order_unclear", "value_as_written"]);
+    expect(new Set(lines).size).toBe(2);
+    for (const line of lines) {
+      expect(line).not.toContain("_");
+      expect(line.length).toBeGreaterThan(15);
+      // The panel writes "To check: <words>.": the words bring no full stop of their own.
+      expect(line.endsWith(".")).toBe(false);
+    }
+  });
+});
+
+describe("what people did with a document (owner, 2026-11-29)", () => {
+  it("is an opened PDF or a review, and no step of the pipeline", () => {
+    expect(ACTIVITY_STEPS).toEqual(["viewed", "review"]);
+    expect(isActivity("viewed")).toBe(true);
+    expect(isActivity("review")).toBe(true);
+    for (const step of ["scan", "queued", "start", "fingerprint", "claim", "worker", "inspect", "text", "split", "signers", "extract", "companion", "failed"]) {
+      expect(isActivity(step)).toBe(false);
+    }
+  });
+
+  it("reads in plain words, with who opened the PDF only when that was sent", () => {
+    expect(activityText({ step: "viewed", viewer: "admin@example.test" })).toBe("PDF opened by admin@example.test");
+    expect(activityText({ step: "viewed", viewer: null })).toBe("PDF opened");
+    expect(activityText({ step: "viewed" })).toBe("PDF opened");
+    expect(activityText({ step: "review" })).toBe("Marked as reviewed");
+    // A review never names anyone, whatever the event carries.
+    expect(activityText({ step: "review", viewer: "admin@example.test" })).toBe("Marked as reviewed");
   });
 });

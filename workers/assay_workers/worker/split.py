@@ -83,14 +83,19 @@ HEADING_CHARS = 600
 MODEL_PAGE_CHARS = 1_500
 MAX_OUTPUT_TOKENS = 8_192
 
-# A form's title, or an audit trail's markers, in a page's heading. Fixed patterns, matched
-# against text that was case-folded and had its spacing collapsed.
+# A form's title, or an audit trail's own titles, in a page's heading. Fixed patterns,
+# matched against text that was case-folded and had its spacing collapsed.
+#
+# **"Envelope ID" is not one of them** (owner, 2026-11-30). An e-signing service stamps its
+# envelope ID at the top of every page it signs, so that phrase in a heading says nothing
+# about the page: with it in the rule, a stamped loan application and its paystub were both
+# placed as audit trails and no field of either was extracted.
 TITLES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         AUDIT_TRAIL,
         re.compile(
             r"certificate of completion|e-?signature audit trail|signing certificate"
-            r"|\baudit trail\b|\benvelope id\b"
+            r"|\baudit trail\b"
         ),
     ),
     (

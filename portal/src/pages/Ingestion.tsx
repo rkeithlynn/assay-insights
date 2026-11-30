@@ -3,7 +3,9 @@
  * server-side sort and filter, CSV export, refreshed every 10 seconds while any row is in
  * progress. Filters: date range (today, 7 days, 30 days, custom), status, batch; the master
  * view adds tenant. A row opens a panel with each pipeline step, its time and any error;
- * tenants also see the forms found and can open the PDF.
+ * tenants also see the forms found and can open the PDF. What people did with the document
+ * (opened its PDF, marked it as reviewed) is in an "Activity" table under the steps, never
+ * among them (owner, 2026-11-29).
  *
  * The tenant's panel also shows what was read from the PDF (stage 3b), to tenant admins and
  * tenant users alike: each form's fields with page, confidence and what to check; the audit
@@ -55,6 +57,7 @@ import { useLoad } from "../useLoad";
 import { rangeOf } from "./Audit";
 import { type ColumnChoice, useColumnDisplay } from "./columns";
 import {
+  activityText,
   anyInProgress,
   canReprocess,
   COMPANION_REPLACEABLE,
@@ -71,6 +74,7 @@ import {
   formPagesText,
   formText,
   foundByText,
+  isActivity,
   laterStepsPending,
   MASKED_NOTE,
   maskedText,
@@ -305,54 +309,74 @@ export function Steps({
   /** The document's page count: a rejection for its page count says it beside the limit. */
   pageCount?: number | null;
 }) {
+  // What people did (opened the PDF, marked it as reviewed) is not a step of the pipeline: it
+  // has its own table below, and nothing about the pipeline is worked out from it.
+  const steps = events.filter((e) => !isActivity(e.step));
+  const activity = events.filter((e) => isActivity(e.step));
   // Once a document has been processed again, each step says which attempt it belongs to,
   // and only the latest attempt's steps decide the note below.
-  const latest = Math.max(1, ...events.map((e) => e.attempt ?? 1));
-  const current = events.filter((e) => (e.attempt ?? 1) === latest);
+  const latest = Math.max(1, ...steps.map((e) => e.attempt ?? 1));
+  const current = steps.filter((e) => (e.attempt ?? 1) === latest);
   return (
     <SpaceBetween size="s">
-      <Table
-        variant="embedded"
-        items={events}
-        wrapLines
-        header={<Header variant="h3">Pipeline steps</Header>}
-        empty={<Box textAlign="center">No steps yet.</Box>}
-        columnDefinitions={[
-          ...(latest > 1 ? [{ id: "attempt", header: "Attempt", cell: (e: StepEvent) => e.attempt ?? 1 }] : []),
-          { id: "step", header: "Step", cell: (e) => stepText(e.step) },
-          { id: "status", header: "Result", cell: (e) => <Result event={e} forMaster={showCodes} /> },
-        { id: "at", header: "Time", cell: (e) => <span style={ONE_LINE}>{new Date(e.at).toLocaleString()}</span> },
-        {
-          id: "error",
-          header: "Error",
-          cell: (e) => {
-            // A rejection for the page count says both numbers: with what to do about it for
-            // the tenant, and as plain facts for a master role.
-            const overLimit = e.error_code === OVER_PAGE_LIMIT && e.page_limit;
-            const words = overLimit
-              ? (showCodes ? pageLimitFacts : pageLimitText)(pageCount, e.page_limit)
-              : errorText(e.error_code) || "-";
-            const codes = showCodes ? errorCodeText(e.error_code, e.error_type) : "";
-            return codes ? (
-              <>
-                {words}
-                <Box variant="code" display="block" fontSize="body-s">
-                  {codes}
-                </Box>
-              </>
-            ) : (
-              words
-            );
+      <div data-testid="pipeline-steps">
+        <Table
+          variant="embedded"
+          items={steps}
+          wrapLines
+          header={<Header variant="h3">Pipeline steps</Header>}
+          empty={<Box textAlign="center">No steps yet.</Box>}
+          columnDefinitions={[
+            ...(latest > 1 ? [{ id: "attempt", header: "Attempt", cell: (e: StepEvent) => e.attempt ?? 1 }] : []),
+            { id: "step", header: "Step", cell: (e) => stepText(e.step) },
+            { id: "status", header: "Result", cell: (e) => <Result event={e} forMaster={showCodes} /> },
+          { id: "at", header: "Time", cell: (e) => <span style={ONE_LINE}>{new Date(e.at).toLocaleString()}</span> },
+          {
+            id: "error",
+            header: "Error",
+            cell: (e) => {
+              // A rejection for the page count says both numbers: with what to do about it for
+              // the tenant, and as plain facts for a master role.
+              const overLimit = e.error_code === OVER_PAGE_LIMIT && e.page_limit;
+              const words = overLimit
+                ? (showCodes ? pageLimitFacts : pageLimitText)(pageCount, e.page_limit)
+                : errorText(e.error_code) || "-";
+              const codes = showCodes ? errorCodeText(e.error_code, e.error_type) : "";
+              return codes ? (
+                <>
+                  {words}
+                  <Box variant="code" display="block" fontSize="body-s">
+                    {codes}
+                  </Box>
+                </>
+              ) : (
+                words
+              );
+            },
           },
-        },
-      ]}
-      />
+        ]}
+        />
+      </div>
       {laterStepsPending(documentStatus, current) && (
         // TODO(build step 6, second half, stage 4): remove with laterStepsPending.
         <Alert type="info">
           This document passed every step there is so far. The steps after them are not available yet, so it
           shows as Processing for now.
         </Alert>
+      )}
+      {activity.length > 0 && (
+        <div data-testid="activity">
+          <Table
+            variant="embedded"
+            items={activity}
+            wrapLines
+            header={<Header variant="h3">Activity</Header>}
+            columnDefinitions={[
+              { id: "what", header: "What happened", cell: (e) => <span style={WRAP_NAME}>{activityText(e)}</span> },
+              { id: "at", header: "Time", cell: (e) => <span style={ONE_LINE}>{new Date(e.at).toLocaleString()}</span> },
+            ]}
+          />
+        </div>
       )}
     </SpaceBetween>
   );

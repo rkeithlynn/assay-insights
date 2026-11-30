@@ -26,6 +26,7 @@ No model ID, prompt or instruction is here: only shapes.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, get_args
@@ -48,6 +49,26 @@ FORM_TYPES: tuple[str, ...] = get_args(FormType)
 # What kind of value a field holds: how the grounding check confirms it against its quote.
 TEXT, DATE, AMOUNT, INTEGER, CODE = "text", "date", "amount", "integer", "code"
 Kind = Literal["text", "date", "amount", "integer", "code"]
+
+# The form a value of each kind is stored in (owner, 2026-11-30). Values stay text: this is
+# what later reporting converts, so **a kind's stored form does not change without a
+# decision**. Text and codes are stored as the page writes them and have no form here. A
+# value that could not be put in its kind's form is stored as written, and flagged.
+STORED_FORM: Mapping[str, re.Pattern[str]] = {
+    # 2026-10-15
+    DATE: re.compile(r"\d{4}-\d{2}-\d{2}"),
+    # 250000.00, 6.125, -1000.00, 250000: digits, a point, the decimals the page shows.
+    AMOUNT: re.compile(r"-?\d+(?:\.\d+)?"),
+    # 360
+    INTEGER: re.compile(r"-?\d+"),
+}
+
+
+def in_stored_form(kind: str, value: str) -> bool:
+    """Whether `value` is in its kind's stored form. Always true for a kind that has none."""
+    pattern = STORED_FORM.get(kind)
+    return pattern is None or pattern.fullmatch(value) is not None
+
 
 MAX_VALUE_CHARS = 500
 MAX_QUOTE_CHARS = 300
@@ -322,7 +343,10 @@ class TrailSigner(Strict):
 class TrailEvent(Strict):
     # Which signer, by position in `signers` (1 for the first); 0 when the event names none.
     signer: Annotated[int, Field(ge=0, le=MAX_SIGNERS)]
-    event: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+    # What happened, in a few words. Empty like any other string here if the trail does not
+    # say: the instructions tell the model so, and one such event must not refuse the whole
+    # answer. The step leaves an event with no description out and says that it did.
+    event: Short
     occurred_at: Short
     ip_address: Short
     auth_method: Short

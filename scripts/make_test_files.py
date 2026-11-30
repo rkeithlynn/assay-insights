@@ -30,6 +30,10 @@ one upload of it costs 1,000 Textract pages.
 Files 08 to 11 are for the text step (build step 6, second half, stage 2). A page that is a
 picture has no text layer, so Textract reads it. Their "scans" are drawn here, from a small
 dot-matrix letter table in this file, in capitals: no image library, and no real document.
+**Every line of a drawn page is whole** (owner, 2026-11-29): a line too long for the picture
+goes on in the next line, and a character with no glyph, or a page with more lines than fit,
+stops the script. Until then a line was cut at 46 characters and six characters were drawn
+as blanks, so the first run of stage 3b in dev read "1 404 555" for a phone number.
 
 Files 12 to 18 are for the split, signers and extract steps (stage 3b):
 
@@ -46,6 +50,24 @@ Files 12 to 18 are for the split, signers and extract steps (stage 3b):
                                      instructions to whoever reads it
     18-nothing-to-extract.pdf        one page of general terms: no title any rule knows, no
                                      name, date, amount or number
+
+    20-letter.pdf                    a general form of another shape: a letter (dates in
+                                     words, an amount in a sentence, a reference, and one
+                                     date, 03/04/2026, whose day and month read either way)
+    21-invoice.pdf                   and another: an invoice (lines of amounts, two dates
+                                     written 10/20/2026, a number)
+    22-stamped.pdf                   the package as an e-signing service returns it: every
+                                     page, the loan application and the paystub too, has
+                                     "Envelope ID: ..." stamped as its first line (not yet
+                                     written by the command: `stamped_files()` makes it)
+    19-scanned-print.pdf             the three-page package as a printed page comes back
+                                     from an office scanner: typed in mixed case, drawn at
+                                     150 dots an inch in greys, a little crooked, unevenly
+                                     lit and speckled. No text layer: three Textract pages
+
+19 is drawn with PDFium (`pypdfium2`, which the worker's own tests already use), so its
+bytes can differ from one machine to another: nothing pins them. It is a harder picture than
+08's clean capitals and an easier one than a real scan: print a file and scan it for that.
 
 **The two signed files are different bytes on every run of this script, with or without
 `--fresh`.** Their signature is a real one (a detached PKCS#7 signature over the file's byte
@@ -83,6 +105,8 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
+import random
 import secrets
 import sys
 import uuid
@@ -298,6 +322,12 @@ GLYPHS = {
     "/": "....# ....# ...#. ..#.. .#... #.... #....",
     ",": "..... ..... ..... ..... .##.. ..#.. .#...",
     "$": "..#.. .#### #.#.. .###. ..#.# ####. ..#..",
+    "+": "..... ..#.. ..#.. ##### ..#.. ..#.. .....",
+    "@": ".###. #...# #.### #.#.# #.### #.... .###.",
+    "<": "...#. ..#.. .#... #.... .#... ..#.. ...#.",
+    ">": ".#... ..#.. ...#. ....# ...#. ..#.. .#...",
+    "(": "..##. .#... #.... #.... #.... .#... ..##.",
+    ")": ".##.. ...#. ....# ....# ....# ...#. .##..",
 }
 GLYPH_ROWS = 7
 # Each dot is this many pixels a side: letters 35 pixels high, well above what Textract needs
@@ -311,22 +341,65 @@ SCAN_MARGIN = 150
 
 
 def _glyph_rows(character: str) -> list[str]:
-    """One letter as seven strings of pixels ("1" is ink), each dot widened to `DOT`."""
-    rows = GLYPHS.get(character.upper(), GLYPHS[" "]).split()
-    return ["".join(("1" if dot == "#" else "0") * DOT for dot in row + ".") for row in rows]
+    """One letter as seven strings of pixels ("1" is ink), each dot widened to `DOT`. A
+    character the table does not have is an error, never a blank."""
+    glyph = GLYPHS.get(character.upper())
+    if glyph is None:
+        raise ValueError(f"no glyph for {character!r}")
+    return [
+        "".join(("1" if dot == "#" else "0") * DOT for dot in row + ".") for row in glyph.split()
+    ]
+
+
+# Between two fields of one typed line ("Gross pay: $4,000.00   Net pay: $3,000.00").
+FIELD_GAP = "   "
+
+
+def fitted(line: str, room: int) -> list[str]:
+    """`line` as the lines a picture `room` characters wide shows it in, all of it. A line
+    that fits is as it is. A longer one is broken where it has a gap between two fields, and
+    then between words. A word longer than a line is an error: nothing is ever cut."""
+    if len(line) <= room:
+        return [line]
+    out: list[str] = []
+    for piece in line.split(FIELD_GAP):
+        current = ""
+        for word in piece.split():
+            if len(word) > room:
+                raise ValueError(f"a word of {len(word)} characters does not fit a line of {room}")
+            longer = word if not current else f"{current} {word}"
+            if len(longer) <= room:
+                current = longer
+            else:
+                out.append(current)
+                current = word
+        if current:
+            out.append(current)
+    return out
+
+
+def scan_room(width: int = SCAN_WIDTH) -> int:
+    """How many characters a line of a picture this wide holds."""
+    return (width - 2 * SCAN_MARGIN) // ADVANCE
+
+
+def drawn_lines(lines: list[str], width: int = SCAN_WIDTH) -> list[str]:
+    """The lines `picture` draws for `lines`, in capitals as it draws them."""
+    room = scan_room(width)
+    return [piece.upper() for line in lines for piece in fitted(line, room)]
 
 
 def picture(lines: list[str], width: int = SCAN_WIDTH, height: int = SCAN_HEIGHT) -> bytes:
-    """A black-on-white picture of the lines, one bit a pixel, as a PDF image's data. Lines
-    too long for the picture are cut; lines that do not fit below are left out."""
+    """A black-on-white picture of the lines, one bit a pixel, as a PDF image's data. Every
+    line is whole (`fitted`), and every line is on it: lines that do not fit below, or a
+    character with no glyph, raise ValueError."""
     row_bytes = (width + 7) // 8
     blank = b"\xff" * row_bytes  # in DeviceGray, a set bit is white
     rows: list[bytes] = [blank] * SCAN_MARGIN
-    room = (width - 2 * SCAN_MARGIN) // ADVANCE
-    for line in lines:
+    for line in drawn_lines(lines, width):
         if len(rows) + LINE_HEIGHT + SCAN_MARGIN > height:
-            break
-        letters = [_glyph_rows(character) for character in line[:room]]
+            raise ValueError("more lines than the picture has room for")
+        letters = [_glyph_rows(character) for character in line]
         for index in range(GLYPH_ROWS):
             ink = "0" * SCAN_MARGIN + "".join(letter[index] for letter in letters)
             bits = ink.ljust(row_bytes * 8, "0")
@@ -342,10 +415,10 @@ def _stream(dictionary: str, data: bytes) -> bytes:
     return f"<< {dictionary} /Length {len(data)} >>\nstream\n".encode() + data + b"\nendstream"
 
 
-def _image(data: bytes, width: int, height: int) -> bytes:
+def _image(data: bytes, width: int, height: int, bits: int = 1) -> bytes:
     return _stream(
         f"/Type /XObject /Subtype /Image /Width {width} /Height {height} "
-        "/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /FlateDecode",
+        f"/ColorSpace /DeviceGray /BitsPerComponent {bits} /Filter /FlateDecode",
         data,
     )
 
@@ -406,6 +479,27 @@ class Pages:
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
             f"/Resources << {resources} >> /Contents {contents} 0 R{annots} >>"
         ).encode()
+        self.kids.append(number)
+
+    def grey_page(self, pixels: bytes, width: int, height: int, degrees: float) -> None:
+        """A page that is one picture in greys (a byte a pixel), laid on the page a little
+        smaller than it and turned by `degrees` about its middle, as paper lies crooked on a
+        scanner's glass."""
+        image = self.add(_image(zlib.compress(pixels, 6), width, height, bits=8))
+        turn = math.radians(degrees)
+        across, up = 612 * PRINT_SCALE, 792 * PRINT_SCALE
+        a, b = across * math.cos(turn), across * math.sin(turn)
+        c, d = -up * math.sin(turn), up * math.cos(turn)
+        # The picture's middle on the page's middle.
+        e, f = 306 - (a + c) / 2, 396 - (b + d) / 2
+        content = f"q {a:.4f} {b:.4f} {c:.4f} {d:.4f} {e:.4f} {f:.4f} cm /Im1 Do Q"
+        contents = self.add(_stream("", content.encode("latin-1")))
+        number = self.add(
+            (
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                f"/Resources << /XObject << /Im1 {image} 0 R >> >> /Contents {contents} 0 R >>"
+            ).encode()
+        )
         self.kids.append(number)
 
     def _field(
@@ -728,6 +822,77 @@ def nothing_to_extract(run: str | None = None) -> bytes:
     return pdf([page], seed=f"nothing-to-extract:{run}")
 
 
+LETTER_NAME, INVOICE_NAME = "20-letter.pdf", "21-invoice.pdf"
+GENERAL_NAMES = (LETTER_NAME, INVOICE_NAME)
+
+
+def letter_page() -> list[str]:
+    """A general form with no title and no labels: a letter. Its dates are in words, its
+    amount is in a sentence and has no decimals, and one date reads either way."""
+    return [
+        NOTE,
+        "",
+        "Example Employer, Inc.",
+        "200 Example Avenue, Atlanta, GA 30302",
+        "",
+        "November 3, 2026",
+        "",
+        "To whom it may concern,",
+        "",
+        "In reply to your request dated 03/04/2026, we confirm that Jane Testperson",
+        "has been employed by Example Employer, Inc. since March 1, 2021.",
+        "Her annual salary is $96,000.",
+        "Please quote reference HR-2026-0042 in any reply.",
+        "",
+        "Yours faithfully,",
+        "Pat Example, Human Resources Manager",
+    ]
+
+
+def invoice_page() -> list[str]:
+    """A general form that is lines of amounts: an invoice, with its dates written month
+    first (both read one way only: no month has a 19th or 20th number)."""
+    return [
+        NOTE,
+        "",
+        "INVOICE",
+        "Example Appraisal Services, LLC",
+        "Invoice number: INV-2026-00317",
+        "Invoice date: 10/20/2026   Due date: 11/19/2026",
+        "Bill to: Ira Testperson",
+        "",
+        "Appraisal fee: 550.00",
+        "Rush fee: 75.00",
+        "Total due: $625.00",
+    ]
+
+
+def general_files(run: str | None = None) -> dict[str, bytes]:
+    """Files 20 and 21, by name: general forms of two more shapes."""
+    return {
+        LETTER_NAME: pdf(_with_run([letter_page()], run), seed=f"letter:{run}"),
+        INVOICE_NAME: pdf(_with_run([invoice_page()], run), seed=f"invoice:{run}"),
+    }
+
+
+STAMPED_NAME = "22-stamped.pdf"
+
+
+def stamped_pages(run: str | None = None) -> list[list[str]]:
+    """The three-page package with the envelope's ID stamped at the top of every page, as an
+    e-signing service stamps each page it signs. The stamp says nothing about a page: the
+    first is still a loan application, the second a paystub, and only the third is the
+    certificate."""
+    loan = "TEST-022"
+    pages = _with_run(_package(NOTE, "Package 022", "Zoe Testperson", loan), run)
+    stamp = f"Envelope ID: {uuid.uuid5(uuid.NAMESPACE_URL, loan)}"
+    return [[stamp, *page] for page in pages]
+
+
+def stamped_files(run: str | None = None) -> dict[str, bytes]:
+    return {STAMPED_NAME: pdf(stamped_pages(run), seed=f"stamped:{run}")}
+
+
 def extraction_files(run: str | None = None) -> dict[str, bytes]:
     """Files 14 to 18, by name. The same bytes on every call without `run`."""
     return {
@@ -737,6 +902,79 @@ def extraction_files(run: str | None = None) -> dict[str, bytes]:
         "17-instructions.pdf": instructions(run),
         "18-nothing-to-extract.pdf": nothing_to_extract(run),
     }
+
+
+# --- A printed page as a scanner returns it -------------------------------------------------------
+
+PRINT_NAME = "19-scanned-print.pdf"
+PRINT_DPI = 150
+# The picture on the page: a little smaller than the page, and turned.
+PRINT_SCALE = 0.985
+PRINT_SKEW_DEGREES = 1.3
+# Ink and paper as a scanner sees them: neither black nor white.
+PRINT_INK, PRINT_PAPER = 38, 236
+# The page is darker towards its foot, in this many bands, by up to this share.
+PRINT_BANDS, PRINT_SHADE = 12, 0.08
+# One speck for this many pixels.
+PRINT_SPECK_EVERY = 900
+
+
+def _levels(low: int, high: int) -> bytes:
+    """A table for `bytes.translate`: 0 to 255 squeezed between `low` and `high`."""
+    return bytes(low + round(value * (high - low) / 255) for value in range(256))
+
+
+def scanner_grey(pixels: bytes, width: int, height: int, seed: str) -> bytes:
+    """A clean page picture (a byte a pixel, black on white) as a scanner returns it: ink
+    that is dark grey and paper that is light grey, darker towards the foot of the page, with
+    specks. The same picture for the same seed."""
+    out = bytearray()
+    for band in range(PRINT_BANDS):
+        shade = 1 - PRINT_SHADE * band / (PRINT_BANDS - 1)
+        table = _levels(round(PRINT_INK * shade), round(PRINT_PAPER * shade))
+        first, last = height * band // PRINT_BANDS, height * (band + 1) // PRINT_BANDS
+        out += pixels[first * width : last * width].translate(table)
+    # Not for secrecy: the same specks on every run for the same seed.
+    specks = random.Random(seed)  # noqa: S311  # nosec B311
+    for _ in range(width * height // PRINT_SPECK_EVERY):
+        at = specks.randrange(width * height)
+        grey = specks.randrange(70, 190)
+        out[at] = grey
+        # Half the specks are two pixels wide.
+        if specks.random() < 0.5 and (at + 1) % width:
+            out[at + 1] = grey
+    return bytes(out)
+
+
+def printed_scan(run: str | None = None) -> bytes:
+    """The three-page package, typed in mixed case, as a picture of each printed page: drawn
+    by PDFium at 150 dots an inch, then given a scanner's greys, shading and specks, and laid
+    crooked on its page. No text layer."""
+    import pypdfium2 as pdfium  # only this file needs it
+
+    typed = pdf(
+        package("Package 019", "Val Testperson", "TEST-019", run), seed=f"print-source:{run}"
+    )
+    builder = Pages(f"printed:{run}")
+    document = pdfium.PdfDocument(typed)
+    try:
+        for index in range(len(document)):
+            bitmap = document[index].render(scale=PRINT_DPI / 72, grayscale=True)
+            try:
+                width, height, stride = bitmap.width, bitmap.height, bitmap.stride
+                raw = bytes(bitmap.buffer)
+            finally:
+                bitmap.close()
+            clean = b"".join(raw[row * stride : row * stride + width] for row in range(height))
+            grey = scanner_grey(clean, width, height, f"{run}:{index}")
+            builder.grey_page(grey, width, height, PRINT_SKEW_DEGREES)
+    finally:
+        document.close()
+    return builder.build()
+
+
+def printed_files(run: str | None = None) -> dict[str, bytes]:
+    return {PRINT_NAME: printed_scan(run)}
 
 
 # --- A PDF with a digital signature ---------------------------------------------------------------
@@ -926,7 +1164,13 @@ def main() -> int:
     run = new_run_id() if args.fresh else None
     if run is not None:
         print(f"Test run {run}: these PDFs are unlike any written before.")
-    written = files(args.tenant_id, run) | signed_files(run) | extraction_files(run)
+    written = (
+        files(args.tenant_id, run)
+        | signed_files(run)
+        | extraction_files(run)
+        | printed_files(run)
+        | general_files(run)
+    )
     if args.pages_1000:
         written |= large(run)
     for name, body in written.items():

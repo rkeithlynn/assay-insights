@@ -217,9 +217,11 @@ HEADING_CHARS = 600
 # zlib, and zlib's output is not the same bytes on every build of it: the development
 # machine's digests failed on CI's Linux runner (2026-11-29). With the pictures stored as
 # they are, the digests depend on the script alone.
-PLAIN_DIGEST = "dedd26aee71aab828a3b47e73d66e41e106e518ae39ed50d2a4300e9cad194df"
-RUN_A_DIGEST = "1228b91226ff92f79e151eec5e7447f7a73ff874243d52b874d0a8d4521c7d97"
-SIX_SCANNED_PAGES = "2900c7f948ca29fb56d1312527707395d7070c9174d43482eb5760ecab09a240"
+# Changed on 2026-11-30 (approved by the owner): the drawn pages of 08, 09 and 11 now show
+# every line whole, so those three files' bytes changed and no other file's.
+PLAIN_DIGEST = "4af09caa46cd5e4d1200fae0134e57f6898d76d885a5fd69abf2afd7044861bd"
+RUN_A_DIGEST = "c0cb252cc2f299e47092a0b08ce1cff14969985fc9527624501d241e4799fbac"
+SIX_SCANNED_PAGES = "4aecb765a336bd18f40da4baace5029c9ce6f3bea1785f26670c7a2cf4e82836"
 
 
 class Stored:
@@ -410,9 +412,140 @@ def test_the_command_writes_every_file_and_no_key(
     monkeypatch.setattr(sys, "argv", ["make_test_files.py", "--out", str(tmp_path)])
     assert script.main() == 0
     written = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
-    expected = {*script.files(None), *STAGE_3B, script.SIGNED_NAME, script.CHANGED_NAME}
+    # With 19, the printed scan, and 20 and 21, two more general forms (each approved by
+    # the owner on 2026-11-30).
+    expected = {
+        *script.files(None),
+        *STAGE_3B,
+        script.SIGNED_NAME,
+        script.CHANGED_NAME,
+        script.PRINT_NAME,
+        *script.GENERAL_NAMES,
+    }
     assert set(written) == expected
     assert all(name.endswith((".pdf", ".json")) for name in written)
     # The signer's key and certificate were made in memory: nothing of a key is on disk.
     for name, body in written.items():
         assert b"PRIVATE KEY" not in body and b"BEGIN CERTIFICATE" not in body, name
+
+
+# --- Every line of a drawn page is whole (owner, 2026-11-29) -------------------------------------
+
+
+def words(lines: list[str]) -> list[str]:
+    return " ".join(lines).upper().split()
+
+
+def test_a_drawn_page_shows_every_word_of_every_line(script: ModuleType) -> None:
+    """The first run of stage 3b in dev read "1 404 555" for a phone number: the picture cut
+    each line at 46 characters. Now every word given is drawn, in order, on a line that fits."""
+    room = script.scan_room()
+    for run in (None, "20261129-000000-abcdef"):
+        for number, page in enumerate(script.package("Package 008", "Ann Testperson", "T", run)):
+            lines = [*page, "", f"PAGE {number + 1} OF 3"]
+            drawn = script.drawn_lines(lines)
+            assert words(drawn) == words(lines)
+            assert max(len(line) for line in drawn) <= room
+            script.picture(lines)  # and it is drawn: no missing glyph, no line left out
+    joined = " ".join(script.drawn_lines(script.package("P", "Ann Testperson", "TEST-008")[0]))
+    assert "PHONE: +1 404 555 0100" in joined and "TERM: 360 MONTHS" in joined
+    assert "GA 30301" in joined
+
+
+def test_a_long_line_breaks_between_fields_first_and_then_between_words(
+    script: ModuleType,
+) -> None:
+    assert script.fitted("short", 10) == ["short"]
+    assert script.fitted("Gross pay: $4,000.00   Net pay: $3,000.00", 30) == [
+        "Gross pay: $4,000.00",
+        "Net pay: $3,000.00",
+    ]
+    assert script.fitted("one two three four", 9) == ["one two", "three", "four"]
+
+
+def test_nothing_is_ever_cut_or_drawn_as_a_blank(script: ModuleType) -> None:
+    with pytest.raises(ValueError, match="does not fit"):
+        script.fitted("x" * 60, 46)
+    with pytest.raises(ValueError, match="no glyph"):
+        script.picture(["tilde ~"])
+    with pytest.raises(ValueError, match="room"):
+        script.picture(["line"] * 60)
+    # Every character the scanned files use has a glyph of its own.
+    for character in "+@<>()$,.:/-":
+        assert character in script.GLYPHS, character
+
+
+# --- 19: a printed page as a scanner returns it ---------------------------------------------------
+
+
+def test_the_printed_scan_is_three_pictures_in_greys_with_no_text_layer(
+    script: ModuleType,
+) -> None:
+    body = script.printed_scan("run-a")
+    document = pypdfium2.PdfDocument(body)
+    try:
+        assert len(document) == 3
+        for index in range(3):
+            page = document[index]
+            assert page.get_textpage().get_text_range().strip() == ""
+            bitmap = page.render(scale=1, grayscale=True)
+            try:
+                shades = set(bytes(bitmap.buffer))
+            finally:
+                bitmap.close()
+            # Greys, not black on white: ink, paper, and what lies between.
+            assert len(shades) > 20
+    finally:
+        document.close()
+    assert body.count(b"/BitsPerComponent 8") == 3 and b"/BitsPerComponent 1 " not in body
+    # A run's file is a new document, and the same run gives the same file on this machine.
+    assert script.printed_scan("run-b") != body
+    assert script.printed_scan("run-a") == body
+
+
+def test_the_scanners_greys_are_the_same_for_the_same_seed(script: ModuleType) -> None:
+    clean = bytes([255] * 90 + [0] * 10) * 40
+    first = script.scanner_grey(clean, 100, 40, "seed")
+    assert first == script.scanner_grey(clean, 100, 40, "seed")
+    assert first != script.scanner_grey(clean, 100, 40, "other")
+    assert len(first) == len(clean)
+    # Neither black nor white is left.
+    assert min(first) > 0 and max(first) < 255
+
+
+# --- 20 and 21: general forms of two more shapes (owner, 2026-11-30) ------------------------------
+
+
+def test_the_letter_and_the_invoice_are_general_forms_no_rule_places(script: ModuleType) -> None:
+    made = script.general_files()
+    assert tuple(made) == script.GENERAL_NAMES == ("20-letter.pdf", "21-invoice.pdf")
+    assert made == script.general_files() and made != script.general_files("run-a")
+    [letter] = page_texts(made["20-letter.pdf"])
+    [invoice] = page_texts(made["21-invoice.pdf"])
+    for text in (letter, invoice):
+        assert title_of(text) is None and marker_of(text) is None
+        assert text.startswith("SYNTHETIC TEST DOCUMENT")
+    # The letter: dates in words, an amount with no decimals, one date that reads two ways.
+    for value in ("November 3, 2026", "March 1, 2021", "03/04/2026", "$96,000.", "HR-2026-0042"):
+        assert value in letter, value
+    # The invoice: lines of amounts, and dates that read one way only.
+    for value in ("INV-2026-00317", "10/20/2026", "11/19/2026", "550.00", "75.00", "$625.00"):
+        assert value in invoice, value
+
+
+# --- 22: a stamp on every page (owner, 2026-11-30) ------------------------------------------------
+
+
+def test_the_stamped_file_has_the_envelope_id_first_on_every_page(script: ModuleType) -> None:
+    from assay_workers.worker import split
+
+    made = script.stamped_files()
+    assert tuple(made) == (script.STAMPED_NAME,) == ("22-stamped.pdf",)
+    assert made == script.stamped_files() and made != script.stamped_files("run-a")
+    texts = page_texts(made["22-stamped.pdf"])
+    assert len(texts) == 3
+    stamps = {text.splitlines()[0].strip() for text in texts}
+    assert len(stamps) == 1 and next(iter(stamps)).startswith("Envelope ID: ")
+    # The worker's own rule, on each page's heading: the stamp decides nothing.
+    titles = [split.title_of(split._folded(text)[: split.HEADING_CHARS]) for text in texts]
+    assert titles == ["loan_application", "paystub", "audit_trail"]

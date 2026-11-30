@@ -11,8 +11,14 @@ For each part the split step found, except the audit trail (step 7 reads that):
    set, lengths and list sizes, no name twice unless the form allows it, every page inside
    the pages the call was shown. Anything else is asked once more; then the part has no
    fields and the document goes on, flagged.
-3. **Grounding** (`grounding`): each value's quote must be on its page and must confirm the
-   value. A value that fails is kept, marked not grounded and flagged.
+3. **The stored form** (`normal`; owner, 2026-11-30): a date is stored as `YYYY-MM-DD`, an
+   amount as digits with a point and a leading minus, a whole number as digits; text and
+   codes as the page writes them. A date written in numbers alone is read in the stack's
+   default order (`defaultDateOrder`); with no default set, and for a value that cannot be
+   read as its kind, the value is stored as written and flagged. Values stay text.
+   **Grounding** (`grounding`) still compares with the page's own wording: each value's
+   quote must be on its page and must confirm the value. A value that fails is kept, marked
+   not grounded and flagged.
 4. **The text-layer flag**: for a value on a page read by OCR that kept its text layer,
    whether the quote is in that text layer too. Stored; never a reason for review.
 5. **Sensitive fields** (question A): government ID, account and routing numbers and a
@@ -28,8 +34,14 @@ For each part the split step found, except the audit trail (step 7 reads that):
 
 Reasons for review recorded here (applied in stage 4): `validation_failed`, `low_confidence`
 (a field below `fieldConfidenceThreshold`, or windows that disagreed), `ungrounded_value`,
-`empty_form` (a general form from which nothing at all was extracted), `page_text_truncated`
-and `extraction_incomplete` (the cost cap had no room for a call: that form is skipped).
+`empty_form` (a general form from which nothing at all was extracted), `page_text_truncated`,
+`extraction_incomplete` (the cost cap had no room for a call: that form is skipped) and
+`value_dropped` (nothing was left of a returned value once it was cleaned, so it was left
+out), `date_order_unclear` and `value_as_written` (the stored form, point 3).
+
+**Every field is optional** (owner, 2026-11-30): documents vary greatly, and not every
+document has a loan number. A missing field is never flagged, never a reason for review, and
+never fails a document. Nothing here knows which fields a form "should" have.
 
 Every value here is content chosen by whoever made the PDF, by way of a model. None is
 logged; none becomes a key, a path or SQL; each is checked and cleaned before it is sent to
@@ -59,7 +71,7 @@ from assay_schemas.extraction import (
     repeated,
     strict_schema,
 )
-from assay_workers.worker import ask, grounding
+from assay_workers.worker import ask, grounding, normal
 from assay_workers.worker.context import (
     CONTINUE,
     NOT_ELIGIBLE,
@@ -72,7 +84,7 @@ from assay_workers.worker.context import (
 from assay_workers.worker.model import Tool
 from assay_workers.worker.pagetext import OCR, NotInHand, PageTexts
 from assay_workers.worker.signers import FIELD_ROW
-from assay_workers.worker.values import clean, json_text, masked
+from assay_workers.worker.values import VALUE_DROPPED, clean, json_text, masked
 
 log = logging.getLogger("assay.worker")
 
@@ -92,10 +104,12 @@ FORMATS = (
     "For each value you find, record: name (one of the names below), value, page (the "
     "number of the page it is on), confidence (between 0 and 1) and quote: a few words "
     "copied exactly from that page that show the value as the page writes it.\n"
+    "Every name is optional: documents differ, and most have only some of these values. "
+    "Record only what the pages show. Leave out any name whose value is not on the pages. "
+    "Never guess a value, and never fill a name in to make the form complete.\n"
     "Write a date as YYYY-MM-DD. Write an amount of money or a number as a plain number, "
-    "without a currency sign or thousands separators (250000.00). Write names, addresses "
-    "and identifiers as the page writes them. Leave out any name whose value is not on "
-    "the pages."
+    "without a currency sign or thousands separators (250000.00), with the decimals the "
+    "page shows. Write names, addresses and identifiers as the page writes them."
 )
 FIELD_NOTES: Mapping[str, Mapping[str, str]] = {
     "loan_application": {
@@ -119,10 +133,12 @@ FIELD_NOTES: Mapping[str, Mapping[str, str]] = {
     },
     "general_form": {
         "title": "the form's title (once)",
-        "party": "a person or organisation the form names",
-        "date": "a date the form gives",
-        "amount": "an amount of money the form gives",
-        "reference_number": "an account, policy, case or other reference number",
+        "party": (
+            "each person or organisation the form names, including whoever signed or sent it"
+        ),
+        "date": "each date the form gives",
+        "amount": "each amount of money the form gives",
+        "reference_number": "each account, policy, case, invoice or other reference number",
     },
 }
 
@@ -134,7 +150,9 @@ def instructions(spec: FormSpec) -> str:
         for name in spec.kinds
     )
     extra = (
-        "\nFor each value also record label: what the form itself calls it."
+        "\nFor each value also record label: what the form itself calls it. A form usually "
+        "has several parties, dates, amounts and reference numbers: record every one the "
+        "pages give, each as its own entry with its own label, not only the first."
         if spec.form_type == GENERAL_FORM
         else ""
     )
@@ -164,6 +182,8 @@ class Found:
     grounded: bool
     text_layer_match: str | None
     sensitive: bool
+    # Why the value is not in its kind's stored form, if it is not (`normal`).
+    as_written: str | None = None
 
     @property
     def field(self) -> str:
@@ -183,24 +203,40 @@ def _check(spec: FormSpec, pages: Sequence[int], given: Mapping[str, Any]) -> li
     return fields
 
 
-def _found(spec: FormSpec, texts: PageTexts, raw: Any) -> Found | None:
+def _found(
+    spec: FormSpec, texts: PageTexts, raw: Any, date_order: str | None = None
+) -> Found | None:
     """One returned field, cleaned and checked against its page. None if nothing is left of
-    its value once it is cleaned."""
+    its value once it is cleaned. `date_order`: the stack's default order for a date written
+    in numbers alone, if it has one."""
     value = clean(raw.value, MAX_VALUE_CHARS)
     quote = clean(raw.quote, MAX_QUOTE_CHARS)
     if value is None:
         return None
     page = texts.page(raw.page)
     label = clean(getattr(raw, "label", "") or "", MAX_LABEL_CHARS)
+    kind = spec.kinds[raw.name]
+    kept = normal.stored(kind, value, quote or "", date_order)
+    # Grounding compares with the page's own wording. A value in its stored form is checked
+    # as that; one stored as written is grounded if the model's value is confirmed (it wrote
+    # a date for "03/04/2026", and that date is one of its readings) or the quote holds the
+    # stored words themselves.
+    confirmed = quote is not None and (
+        grounding.confirms(kind, kept.value if kept.reason is None else value, quote)
+        or (
+            kept.reason is not None
+            and grounding.normalise(kept.value) in grounding.normalise(quote)
+        )
+    )
     return Found(
         name=raw.name,
         label=label if spec.form_type == GENERAL_FORM else None,
-        value=value,
+        value=kept.value,
         page=raw.page,
         confidence=float(raw.confidence),
         quote=quote or "",
-        grounded=quote is not None
-        and grounding.grounded(spec.kinds[raw.name], value, quote, page.text),
+        grounded=confirmed and quote is not None and grounding.quote_on_page(quote, page.text),
+        as_written=kept.reason,
         text_layer_match=(
             grounding.text_layer_match(quote or "", page.text_layer) if page.source == OCR else None
         ),
@@ -324,13 +360,17 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
 
     per_part: list[list[list[Found]]] = [[] for _ in forms]
     answered = [True] * len(forms)
+    dropped = 0
     for (index, spec), answer in zip(asked, answers, strict=True):
         if answer.value is None:
             answered[index] = False
             review.add(EXTRACTION_INCOMPLETE if answer.skipped else VALIDATION_FAILED)
             continue
-        found = [_found(spec, texts, raw) for raw in answer.value]
+        found = [_found(spec, texts, raw, deps.extract.date_order) for raw in answer.value]
         per_part[index].append([f for f in found if f is not None])
+        dropped += sum(1 for f in found if f is None)
+    if dropped:
+        review.add(VALUE_DROPPED)
 
     threshold = deps.extract.field_threshold
     results: list[tuple[Part, list[Found]]] = []
@@ -346,6 +386,8 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
     low = sum(1 for f in every if f.confidence < threshold)
     if ungrounded:
         review.add(UNGROUNDED_VALUE)
+    # A value stored as the page writes it, because nothing may choose its form for it.
+    review.update(f.as_written for f in every if f.as_written is not None)
     if low or disagreed:
         review.add(LOW_CONFIDENCE)
 

@@ -20,9 +20,15 @@ made. When the job exists it is handed in as `Deps.signature`, and the rest of t
 as it is: one row an attempt, a changed PDF flagged (`signature_modified`), a check that
 could not finish flagged (`signature_unchecked`; decision 9) and never a failure.
 
+**An audit trail that gives nothing is flagged** (owner, 2026-11-29, after the first run in
+dev: a valid answer with no signer in it raised nothing). For each audit-trail part, whatever
+the reason: no signer read from it is `no_signer_read`, no signing event read from it is
+`no_signing_event_read`. A value left out in code (point 2) is `value_dropped`.
+
 Reasons for review recorded here (applied in stage 4): `validation_failed`,
 `page_text_truncated`, `extraction_incomplete` (the cost cap had no room for the call, or the
-audit trail is longer than one call), and the two signature reasons above.
+audit trail is longer than one call), `no_signer_read`, `no_signing_event_read`,
+`value_dropped`, and the two signature reasons above.
 
 Nothing here logs a value, and nothing a model returned becomes a key, a path or SQL.
 """
@@ -61,7 +67,7 @@ from assay_workers.worker.context import (
 )
 from assay_workers.worker.model import Tool
 from assay_workers.worker.pagetext import NotInHand
-from assay_workers.worker.values import clean, json_text
+from assay_workers.worker.values import VALUE_DROPPED, clean, json_text
 
 log = logging.getLogger("assay.worker")
 
@@ -73,6 +79,8 @@ ENVELOPE_FIELD = "envelope_id"
 VALIDATION_FAILED = "validation_failed"
 PAGE_TEXT_TRUNCATED = "page_text_truncated"
 EXTRACTION_INCOMPLETE = "extraction_incomplete"
+NO_SIGNER_READ = "no_signer_read"
+NO_SIGNING_EVENT_READ = "no_signing_event_read"
 SIGNATURE_MODIFIED = "signature_modified"
 SIGNATURE_UNCHECKED = "signature_unchecked"
 
@@ -102,14 +110,21 @@ TOOL = Tool(
 INSTRUCTIONS = (
     "The pages are an e-signature service's audit trail. Record:\n"
     "- envelope_id: the envelope or transaction identifier, as written.\n"
-    "- signers: each person who signed, with name, email and signed_at.\n"
+    "- signers: each person the trail names as a signer, with name, email and signed_at "
+    "(when that signer signed).\n"
     "- events: each event the trail lists (sent, viewed, signed, and so on), with the "
     "signer it is about (1 for the first entry of signers, 2 for the second; 0 if it names "
     "none), what happened in a few words, occurred_at, ip_address and auth_method (how the "
     "signer was authenticated).\n"
+    "A signer's signed time is one event, even when the trail has no list of events: if the "
+    "trail gives a signer's signed time and lists no signing event for that signer, record "
+    'one event for it, "Signed", with that signer, the signed time as occurred_at, and the '
+    "IP address and authentication the trail gives for the signing.\n"
     "Write every time in ISO 8601 with its offset from UTC, for example "
     "2026-11-02T14:05:00+00:00. If the trail does not give the time zone, leave the time "
-    "empty. Use an empty string for anything the trail does not say."
+    "empty. Use an empty string for anything the trail does not say, and still record the "
+    "signer or the event it belongs to. Record only what the trail says: never guess a "
+    "value."
 )
 
 SIGNER_ROW = sql(
@@ -268,12 +283,21 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
 
     read: list[Typed] = []
     for part, answer in zip(trails, answers, strict=True):
-        if answer.value is not None:
-            read.append(typed(part, answer.value))
+        got = None if answer.value is None else typed(part, answer.value)
+        if got is not None:
+            read.append(got)
         elif answer.skipped:
             review.add(EXTRACTION_INCOMPLETE)
         else:
             review.add(VALIDATION_FAILED)
+        # An audit trail was found: whatever the reason, one that gave no signer, or no
+        # signing event, is never silent.
+        if got is None or not got.signers:
+            review.add(NO_SIGNER_READ)
+        if got is None or not got.events:
+            review.add(NO_SIGNING_EVENT_READ)
+    if any(trail.dropped for trail in read):
+        review.add(VALUE_DROPPED)
 
     checked = check_signature(doc, deps, source)
     if checked is not None and checked.result == MODIFIED:

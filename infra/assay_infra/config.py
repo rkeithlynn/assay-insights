@@ -123,6 +123,14 @@ class ExtractConfig:
     # grant lasts (`workerGrantMinutes`): owner's decision 3, 60 and 70.
     worker_timeout_minutes: int
     worker_grant_minutes: int
+    # How a date written in numbers alone ("03/04/2026") is read when a value is stored:
+    # `month_first` or `day_first` (`defaultDateOrder`; owner, 2026-11-30). The one setting
+    # of these a stack may leave out: such a date is then stored as the page writes it and
+    # flagged. The tenant's own date order replaces it in the tenant-level phase.
+    default_date_order: str | None = None
+
+
+DATE_ORDERS = ("month_first", "day_first")
 
 
 @dataclass(frozen=True)
@@ -372,6 +380,8 @@ def _threshold(name: str, value: str) -> None:
 
 
 def validate_extract(cfg: ExtractConfig) -> ExtractConfig:
+    if cfg.default_date_order is not None and cfg.default_date_order not in DATE_ORDERS:
+        raise ValueError(f"defaultDateOrder must be one of {', '.join(DATE_ORDERS)}")
     _threshold("fieldConfidenceThreshold", cfg.field_confidence_threshold)
     _threshold("splitConfidenceThreshold", cfg.split_confidence_threshold)
     try:
@@ -593,6 +603,7 @@ def load_config() -> PlatformConfig:
                 field_confidence_threshold=conf.require("fieldConfidenceThreshold").strip(),
                 split_confidence_threshold=conf.require("splitConfidenceThreshold").strip(),
                 attempt_cost_cap=conf.require("attemptCostCap").strip(),
+                default_date_order=(conf.get("defaultDateOrder") or "").strip() or None,
                 worker_timeout_minutes=conf.require_int("workerTimeoutMinutes"),
                 worker_grant_minutes=conf.require_int("workerGrantMinutes"),
             )

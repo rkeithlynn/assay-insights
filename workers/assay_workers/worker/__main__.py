@@ -12,6 +12,7 @@ state machine turns into the document's `{step}_failed`.
 from __future__ import annotations
 
 import ctypes
+import dataclasses
 import logging
 import os
 import sys
@@ -21,7 +22,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from assay_workers.worker import logs
-from assay_workers.worker.context import ExtractSettings, TextSettings
+from assay_workers.worker.context import DATE_ORDERS, ExtractSettings, TextSettings
 from assay_workers.worker.db import GrantRefused, Job
 
 log = logging.getLogger("assay.worker")
@@ -61,6 +62,17 @@ def extract_settings(env: Mapping[str, str]) -> ExtractSettings:
     )
 
 
+def default_date_order(env: Mapping[str, str]) -> str | None:
+    """How a date written in numbers alone is read when a value is stored (stack config
+    `defaultDateOrder`; owner, 2026-11-30): `month_first` or `day_first`. This is the one
+    setting a stack may leave out, by the owner's decision: with none, such a date is stored
+    as the page writes it and flagged. No order is written in the worker's code."""
+    order = env.get("DEFAULT_DATE_ORDER") or None
+    if order is not None and order not in DATE_ORDERS:
+        raise ValueError("DEFAULT_DATE_ORDER is not a date order")
+    return order
+
+
 def harden() -> None:
     """Not dumpable: no core dump, and no other user's process may read this one's memory
     or environment, whatever else changes. (The sandbox child is another user already.)"""
@@ -85,7 +97,7 @@ def run_job(env: Mapping[str, str]) -> int:
     fields = {"document_id": str(job.document_id), "attempt": job.attempt}
     try:
         settings = text_settings(env)
-        extraction = extract_settings(env)
+        extraction = dataclasses.replace(extract_settings(env), date_order=default_date_order(env))
     except KeyError, ValueError, ArithmeticError:
         log.error("the task was started without usable settings for its steps", extra=fields)
         return EXIT_FAILED
