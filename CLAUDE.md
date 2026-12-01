@@ -411,7 +411,8 @@ one go, so the update, the migration and the seed come first, with the stack sti
   - No queue, topic, key, bucket or tenant stack change. The migration is the only database
     change. Deployed asleep (step 3 of the order below), the three wake changes and the API
     service's count are left for the wake.
-- **CI:** see the commit that follows this one ("Docs: the CI result of stage 4a").
+- **CI passed on commit 3a3cef2, first time** (2026-11-30: `python`, `portal`,
+  `portal-render`).
 - **No billed call was made** in building or checking 4a (2026-11-30). The price came from
   the AWS Price List API, the previews' Bedrock lookups are free, and so is the one listing
   of vector buckets by name.
