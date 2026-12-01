@@ -225,6 +225,10 @@ class StorageContext(BaseModel):
     def chat_key(self, conversation_id: uuid.UUID, message_id: uuid.UUID) -> str:
         return keys.chat_key(conversation_id, message_id)
 
+    def vector_key(self, doc_id: uuid.UUID, attempt: int, chunk: int) -> str:
+        """The key of one chunk's vector in the tenant's index (stage 4)."""
+        return keys.vector_key(doc_id, attempt, chunk)
+
     # --- Wire format (the private API's response body) --------------------------------------
 
     def to_wire(self) -> dict[str, Any]:

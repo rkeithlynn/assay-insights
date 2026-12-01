@@ -10,6 +10,14 @@ Three groups:
    another session, and cannot change the tags the policies match.
 3. A principal whose own IAM policy allows it (the runner's role) is still refused by the
    tenant role's trust policy and by each tenant's bucket and key policies.
+
+Stage 4a adds, for the vector index: each tenant's index is the size and kind the embedding
+model needs (an index cannot be changed once it exists); a tenant's pipeline session writes
+one fixture vector and its read session reads it back, by key and by query (the positive
+control for every vector refusal here and in the worker's probe); no session deletes a
+vector; and the S3 Vectors endpoint's policy refuses a resource that is no tenant's. The
+fixture vector is the only vector these tests write: one key, under the reserved document ID,
+overwritten on each run.
 """
 
 from __future__ import annotations
@@ -17,14 +25,16 @@ from __future__ import annotations
 import datetime as dt
 import functools
 import json
+import time
 import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 
-from assay_tss import naming
+from assay_tss import keys, naming
 from assay_tss.models import StorageAccess, StorageContext
 from assay_tss.policies import BUCKET_TAG, TENANT_TAG, VECTOR_BUCKET_TAG
 from tests.isolation.conftest import (
@@ -141,6 +151,105 @@ def test_own_vector_index_is_reachable(tenant: StorageContext) -> None:
         vectorBucketName=tenant.vector_bucket, indexName=tenant.vector_index, maxResults=1
     )
     assert listed["ResponseMetadata"]["HTTPStatusCode"] == 200
+
+
+# What the tests store beside their one vector: fixed words, no chunk of any document.
+FIXTURE_VECTOR_TEXT = "isolation-test-fixture: not a chunk of any document"
+FIXTURE_VECTOR_KIND = "isolation_fixture"
+# How long a vector just written may take to be read back. AWS's pages do not say whether a
+# write is visible at once, so the read is asked again for this long before it fails.
+VECTOR_READ_SECONDS = 30.0
+
+
+def fixture_vector(dimensions: int) -> VectorDataTypeDef:
+    """A vector of the index's size that is no text's embedding."""
+    return {"float32": [1.0] + [0.0] * (dimensions - 1)}
+
+
+def test_each_tenants_index_fits_the_embedding_model(env: Env, tenant: StorageContext) -> None:
+    """An index cannot be changed after it is created, so what was provisioned must be what
+    step 10 needs: the embedding's size (stack config `vectorDimensions`), compared by cosine,
+    stored as 32-bit numbers, with `text` as the one key that is stored and never filtered
+    on (a chunk's text goes there)."""
+    api = vectors(tenant.session(), tenant.region)
+    index = api.get_index(vectorBucketName=tenant.vector_bucket, indexName=tenant.vector_index)[
+        "index"
+    ]
+    assert index["dimension"] == env.vector_dimensions
+    assert index["distanceMetric"] == "cosine"
+    assert index["dataType"] == "float32"
+    configuration = index.get("metadataConfiguration") or {}
+    assert list(configuration.get("nonFilterableMetadataKeys") or []) == ["text"]
+
+
+def test_a_tenant_writes_a_vector_and_reads_it_back(
+    env: Env, resolve: Resolve, tenant: StorageContext
+) -> None:
+    """The positive control for vectors: a pipeline session writes the fixture vector, and
+    the same tenant's read session reads it back by its key and finds it by a query. The
+    vector is written again on every run under the same key, with this run's own value in its
+    metadata: reading that value back shows the write replaced what was there."""
+    writer = vectors(tenant.session(), tenant.region)
+    bucket, index = tenant.vector_bucket, tenant.vector_index
+    key = keys.isolation_fixture_vector_key()
+    run = uuid.uuid4().hex
+    data = fixture_vector(env.vector_dimensions)
+    written = writer.put_vectors(
+        vectorBucketName=bucket,
+        indexName=index,
+        vectors=[
+            {
+                "key": key,
+                "data": data,
+                "metadata": {"kind": FIXTURE_VECTOR_KIND, "run": run, "text": FIXTURE_VECTOR_TEXT},
+            }
+        ],
+    )
+    assert written["ResponseMetadata"]["HTTPStatusCode"] == 200
+
+    read = resolve(tenant.tenant_id, StorageAccess.READ)
+    reader = vectors(read.session(), read.region)
+    deadline = time.monotonic() + VECTOR_READ_SECONDS
+    while True:
+        got = reader.get_vectors(
+            vectorBucketName=bucket, indexName=index, keys=[key], returnMetadata=True
+        )["vectors"]
+        if got and (got[0].get("metadata") or {}).get("run") == run:
+            break
+        assert time.monotonic() < deadline, "the vector that was written was not read back"
+        time.sleep(2)
+    assert got[0]["key"] == key
+    assert got[0]["metadata"]["text"] == FIXTURE_VECTOR_TEXT
+    while True:
+        found = reader.query_vectors(
+            vectorBucketName=bucket,
+            indexName=index,
+            topK=3,
+            queryVector=data,
+            returnMetadata=True,
+        )["vectors"]
+        if any(vector["key"] == key for vector in found):
+            break
+        assert time.monotonic() < deadline, "a query did not find the vector that was written"
+        time.sleep(2)
+
+
+@pytest.mark.parametrize("access", [StorageAccess.PIPELINE, StorageAccess.READ])
+def test_no_session_deletes_a_vector(
+    env: Env, resolve: Resolve, context_a: StorageContext, access: StorageAccess
+) -> None:
+    """Nothing deletes a vector (owner, 2026-11-30): superseded vectors are kept, and no
+    session policy carries `DeleteVectors`, the pipeline's included. Tried on the fixture
+    vector's key, which the test above writes."""
+    session = resolve(env.tenant_a, access)
+    api = vectors(session.session(), session.region)
+    assert_denied(
+        lambda: api.delete_vectors(
+            vectorBucketName=context_a.vector_bucket,
+            indexName=context_a.vector_index,
+            keys=[keys.isolation_fixture_vector_key()],
+        )
+    )
 
 
 def test_own_face_collection_is_reachable(tenant: StorageContext) -> None:
@@ -476,6 +585,23 @@ def test_the_runner_cannot_read_tenant_vectors(
             returnData=True,
         )
     )
+
+
+def test_the_s3vectors_endpoint_refuses_what_its_policy_does_not_name(
+    env: Env, runner: boto3.Session
+) -> None:
+    """The VPC's S3 Vectors endpoint admits tenant vector buckets only (stage 4a, N1). This
+    role's own IAM policy allows it to read the settings of one index in a vector bucket that
+    is no tenant's and does not exist, so the endpoint's policy is the only thing left to
+    refuse that call, and AWS says which policy refused."""
+    api = vectors(runner, env.region)
+    with pytest.raises(ClientError) as refused:
+        api.get_index(vectorBucketName=env.vectors_check_bucket, indexName=env.vectors_check_index)
+    error = refused.value.response.get("Error", {})
+    assert error.get("Code") == "AccessDeniedException", error.get("Code")
+    assert "VPC endpoint policy" in str(error.get("Message")), error.get("Message")
+    # No tenant's: the name fits no tenant bucket's pattern.
+    assert not env.vectors_check_bucket.startswith(f"{env.name_prefix}-t-")
 
 
 @pytest.mark.parametrize("function", ["invite_function", "api_cognito_function"])

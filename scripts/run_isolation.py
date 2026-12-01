@@ -12,11 +12,22 @@ here runs on this machine.
 **First, the endpoint policies.** A VPC endpoint's policy takes some minutes to take effect
 after it is set (the Bedrock endpoint's took between 3 minutes 38 seconds and 6 minutes 36
 seconds on 2026-11-29, and a test that ran in between failed for it). So before anything
-else the script asks the isolation Lambda whether the Textract and Bedrock endpoints refuse
-its role yet, and asks again every 20 seconds until both do, for at most 15 minutes. It says
-how long each took. If a refusal has not appeared by then, the run fails and nothing else is
-started. Usually both refuse at once and this costs nothing. The tests are unchanged: each
-still makes its call once and requires the refusal.
+else the script asks the isolation Lambda whether the Textract, Bedrock and S3 Vectors
+endpoints refuse its role yet, and asks again every 20 seconds until all three do, for at
+most 15 minutes. It says how long each took. If a refusal has not appeared by then, the run
+fails and nothing else is started. Usually all refuse at once and this costs nothing. The
+tests are unchanged: each still makes its call once and requires the refusal.
+
+The S3 Vectors endpoint (stage 4a) is asked for the settings of an index that does not exist,
+in a vector bucket that is no tenant's: its policy covers tenant resources only, so it must
+refuse. Until the policy is in effect S3 Vectors answers that there is no such bucket, which
+reads nothing and is not billed.
+
+**An endpoint policy that gains an allow** cannot be seen from the isolation Lambda: only
+the role the allow is for can show it. Stage 4a's deploy adds the embedding model to the
+Bedrock endpoint's policy for the worker task's role, so the worker's probe (3 below) waits
+there itself: while the endpoint still refuses its embedding call by the policy's own words,
+it asks again every 20 seconds, for at most 15 minutes.
 
 Then three things are started, and the script waits for each:
 
@@ -35,6 +46,10 @@ Then three things are started, and the script waits for each:
    VPC's Bedrock endpoint (no tenant content). The question carries a marker made here for
    this run, which the model sends back. Afterwards every log group of the stack is searched
    for the marker: it may be in none, because no prompt or reply content is logged anywhere.
+
+   Since stage 4a it also embeds one fixed sentence with the platform's embedding model and
+   writes one vector to the first test tenant's index, under its own fixture document. Both
+   carry the same marker, for the same search.
 
 A fourth part runs here, with your credentials, because Cognito cannot be reached from the
 VPC: `tests/isolation/cognito_clients.py` checks that neither portal app client may write
@@ -76,8 +91,12 @@ PROBE_STARTED_BY = "isolation-tests"
 # assay_infra.pipeline.WORKER_CONTAINER, and assay_workers.worker.probe.READY_FOR_END.
 WORKER_CONTAINER = "worker"
 WORKER_READY_FOR_END = "ready_for_end"
+# assay_workers.worker.probe.ENDPOINT_WAITED.
+WORKER_ENDPOINT_WAITED = "endpoint_policy_waited"
 WORKER_POLL_SECONDS = 5
-WORKER_PROBE_TIMEOUT_SECONDS = 900
+# The probe's own checks take a few minutes; its wait for a changed endpoint policy (stage
+# 4a) may add fifteen.
+WORKER_PROBE_TIMEOUT_SECONDS = 1800
 # CloudWatch Logs takes some seconds to make a new line searchable.
 MARKER_SETTLE_SECONDS = 30
 # How long a VPC endpoint's policy may take to be in effect after it was set, and how often
@@ -87,9 +106,11 @@ ENDPOINT_POLICY_POLL_SECONDS = 20
 # tests/isolation/endpoint_policies.py: its action, its endpoints, and the one answer that
 # means a policy is in effect.
 ENDPOINT_POLICIES_ACTION = "endpoint_policies"
-ENDPOINT_POLICIES = ("bedrock", "textract")
+ENDPOINT_POLICIES = ("bedrock", "s3vectors", "textract")
 POLICY_IN_EFFECT = "refused_by_endpoint_policy"
 POLICY_NOT_IN_EFFECT = "allowed"
+# The stack's name for a vector bucket that must not exist (assay_infra.vectors).
+ENDPOINT_CHECK_OUTPUT = "vectors_endpoint_check_bucket"
 
 
 def pulumi(*args: str, stack: str, check: bool = True) -> str:
@@ -318,10 +339,55 @@ def wait_for_endpoint_policies(
         sleep(interval)
 
 
+def vector_bucket_exists(s3vectors: Any, name: str) -> bool:
+    """Whether the account has a vector bucket of exactly this name. It lists vector buckets
+    whose name begins with it and reads their names: no index and no vector."""
+    token: str | None = None
+    while True:
+        request: dict[str, str] = {"prefix": name}
+        if token:
+            request["nextToken"] = token
+        page = s3vectors.list_vector_buckets(**request)
+        if any(bucket.get("vectorBucketName") == name for bucket in page.get("vectorBuckets", [])):
+            return True
+        token = page.get("nextToken")
+        if not token:
+            return False
+
+
+def report_endpoint_check_bucket(
+    s3vectors: Any, name: str, say: Callable[[str], None] = print
+) -> bool:
+    """The S3 Vectors endpoint is asked about an index in a vector bucket that is no tenant's
+    and is never created, and the isolation role may read that one index's settings (owner,
+    2026-11-30). So no vector bucket of that name may exist: asked with the caller's own
+    credentials, before anything else runs."""
+    if not name:
+        say(
+            f"FAIL  the stack has no output {ENDPOINT_CHECK_OUTPUT}. Deploy the stack first "
+            "(`pulumi up`, or `uv run scripts/dev_sleep.py wake`): the name is the program's."
+        )
+        return False
+    if vector_bucket_exists(s3vectors, name):
+        say(
+            f"FAIL  a vector bucket named {name} exists. The isolation role may read the "
+            "settings of an index in it. Nothing of this project creates it: find out who "
+            "did, and delete it."
+        )
+        return False
+    say(f"PASS  no vector bucket named {name} exists (the S3 Vectors endpoint check's resource)")
+    return True
+
+
+def run_endpoint_check_bucket(session: boto3.Session, stack: str) -> bool:
+    name = pulumi("stack", "output", ENDPOINT_CHECK_OUTPUT, stack=stack, check=False)
+    return report_endpoint_check_bucket(session.client("s3vectors"), name)
+
+
 def run_endpoint_policies(session: boto3.Session, stack: str) -> bool:
     function = pulumi("stack", "output", "isolation_function_name", stack=stack)
     print(
-        "Checking that the Textract and Bedrock endpoint policies are in effect "
+        "Checking that the Textract, Bedrock and S3 Vectors endpoint policies are in effect "
         f"(asked of {function}) ...",
         flush=True,
     )
@@ -435,6 +501,14 @@ def report_worker_probe(entries: list[dict[str, Any]], exit_code: int | None) ->
             f"(expected {check.get('expected')}, was {check.get('outcome')})"
         )
     failed = [c for c in checks if not c.get("ok")]
+    for waited in (e for e in entries if e.get("signal") == WORKER_ENDPOINT_WAITED):
+        # The probe's own wait for an endpoint policy that had just gained an allow (stage
+        # 4a): how long that policy took to be in effect, as the worker task saw it.
+        print(
+            "NOTE  worker task: the Bedrock endpoint's policy refused the embedding call "
+            f"at first; it was answered after {waited.get('seconds')} seconds "
+            f"({waited.get('calls')} calls)"
+        )
     print(
         f"\n{len(checks) - len(failed)} passed, {len(failed)} failed (task exit code {exit_code})"
     )
@@ -590,6 +664,10 @@ def main() -> int:
     region = pulumi("config", "get", "aws:region", stack=args.stack)
     session = boto3.Session(profile_name=profile, region_name=region)
 
+    # First of all: the vector bucket the S3 Vectors endpoint is asked about must not exist.
+    if not run_endpoint_check_bucket(session, args.stack):
+        print("Nothing else was run.", file=sys.stderr)
+        return 1
     # Before anything that depends on them: an endpoint policy that was just set is not in
     # effect at once. Nothing else runs until each is seen to refuse.
     if not run_endpoint_policies(session, args.stack):

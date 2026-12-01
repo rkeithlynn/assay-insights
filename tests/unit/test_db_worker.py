@@ -649,6 +649,20 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             "signed_at",
             "source",
         },
+        # Migration 0016 (stage 4a, P5): a chunk's row, for its bound attempt. Not `id`.
+        ("chunks", "INSERT"): {
+            "tenant_id",
+            "document_id",
+            "attempt",
+            "chunk_no",
+            "page_no",
+            "char_start",
+            "char_end",
+            "word_start",
+            "word_end",
+            "text_sha256",
+            "chunking",
+        },
     }
     found: dict[tuple[str, str], set[str]] = {}
     with psycopg.connect(db.url) as conn:

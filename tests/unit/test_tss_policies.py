@@ -376,6 +376,7 @@ def worker_policy_from(
         profile(tenant),
         document_id=document,
         inbox_keys=policies.worker_pdf_upload_keys(document, row),
+        account_id=ACCOUNT,
     )
 
 
@@ -421,18 +422,20 @@ def test_worker_policy_names_exactly_its_documents_keys() -> None:
     other = {r for s in policy["Statement"] for r in as_list(s["Resource"])} - object_resources(
         policy
     )
-    assert other == {a.kms_key_arn}
+    # Stage 4a (owner, 2026-11-30, P4): and its tenant's vector index, to write to.
+    assert other == {a.kms_key_arn, a.vector_index_arn(ACCOUNT)}
     # Not one wildcard, not the bucket itself, nothing under quarantine/ or chat/.
     text = json.dumps(policy)
     assert "*" not in text
     assert bucket not in {r for s in policy["Statement"] for r in as_list(s["Resource"])}
     assert "quarantine/" not in text and "chat/" not in text
-    assert "s3vectors" not in text and "rekognition" not in text
+    assert "rekognition" not in text
 
 
 def test_worker_policy_reads_the_inbox_and_writes_only_its_own_objects() -> None:
     policy = worker_policy()
-    inbox, own, key = policy["Statement"]
+    inbox, own, key, vectors = policy["Statement"]
+    assert actions(vectors) == {"s3vectors:PutVectors"}
     assert actions(inbox) == {"s3:GetObject", "s3:GetObjectVersion"}
     assert all("/inbox/" in r for r in as_list(inbox["Resource"]))
     assert actions(own) == {"s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"}
@@ -464,9 +467,11 @@ def test_two_documents_worker_policies_share_no_object() -> None:
 
 
 def test_worker_policy_with_no_inbox_file_has_no_inbox_statement() -> None:
-    policy = policies.worker_session_policy(profile(TENANT_A), document_id=DOC_1, inbox_keys=[])
+    policy = policies.worker_session_policy(
+        profile(TENANT_A), document_id=DOC_1, inbox_keys=[], account_id=ACCOUNT
+    )
     assert not any("/inbox/" in r for r in object_resources(policy))
-    assert len(policy["Statement"]) == 2
+    assert len(policy["Statement"]) == 3
 
 
 @pytest.mark.parametrize(
@@ -490,7 +495,9 @@ def test_worker_policy_with_no_inbox_file_has_no_inbox_statement() -> None:
 )
 def test_worker_policy_refuses_anything_that_is_not_its_pdfs_upload(inbox_keys: list[str]) -> None:
     with pytest.raises(ValueError):
-        policies.worker_session_policy(profile(TENANT_A), document_id=DOC_1, inbox_keys=inbox_keys)
+        policies.worker_session_policy(
+            profile(TENANT_A), document_id=DOC_1, inbox_keys=inbox_keys, account_id=ACCOUNT
+        )
 
 
 def test_a_worker_reads_one_inbox_object_at_most() -> None:
@@ -539,14 +546,17 @@ def test_a_grants_row_with_a_key_that_is_not_an_upload_key_is_refused(listed: li
 def test_worker_policy_refuses_the_reserved_document() -> None:
     with pytest.raises(keys.ReservedId):
         policies.worker_session_policy(
-            profile(TENANT_A), document_id=keys.RESERVED_DOCUMENT_ID, inbox_keys=[]
+            profile(TENANT_A),
+            document_id=keys.RESERVED_DOCUMENT_ID,
+            inbox_keys=[],
+            account_id=ACCOUNT,
         )
 
 
 def test_worker_policy_fits_the_sts_limit() -> None:
     a = profile(TENANT_A)
     text = policies.worker_session_policy_json(
-        a, document_id=DOC_1, inbox_keys=[keys.inbox_key(BATCH, DOC_1)]
+        a, document_id=DOC_1, inbox_keys=[keys.inbox_key(BATCH, DOC_1)], account_id=ACCOUNT
     )
     assert len(text) <= policies.SESSION_POLICY_MAX_CHARS
     assert json.loads(text) == worker_policy()

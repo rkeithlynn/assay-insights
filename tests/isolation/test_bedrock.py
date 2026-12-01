@@ -13,10 +13,16 @@ the function's environment (stack config): no model is named here.
 The worker's own side (its one call works; the streaming call, the `global.` form of its
 profile, the model's bare ID and the document's storage credentials are refused) is tried by
 its probe, as the worker task (`assay_workers.worker.probe`).
+
+Since stage 4a the endpoint also admits the worker task's role for the embedding model, and
+this Lambda's role holds the worker's statement for it too (owner, 2026-11-30, P2): the
+endpoint's policy must refuse that call in the same way. What would be sent is one fixed
+sentence; the model is named by the function's environment (stack config `embeddingModel`).
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import boto3
@@ -50,6 +56,46 @@ def test_the_bedrock_endpoint_refuses_every_role_but_the_worker_task(env: Env) -
     # This role's own policy allows the call, so the refusal has to be the endpoint's, and
     # AWS says which policy refused.
     assert "VPC endpoint policy" in str(error.get("Message")), error.get("Message")
+
+
+def fixed_embedding_request(model_id: str, dimensions: int) -> dict[str, Any]:
+    """The whole of what this test would send the embedding model."""
+    return {
+        "modelId": model_id,
+        "contentType": "application/json",
+        "accept": "application/json",
+        "body": json.dumps({"inputText": PROMPT, "dimensions": dimensions, "normalize": True}),
+    }
+
+
+def test_the_bedrock_endpoint_refuses_the_embedding_model_to_every_role_but_the_worker_task(
+    env: Env,
+) -> None:
+    bedrock: Any = boto3.client("bedrock-runtime", region_name=env.region, config=CONFIG)
+    with pytest.raises(ClientError) as refused:
+        bedrock.invoke_model(
+            **fixed_embedding_request(env.bedrock_embed_model, env.vector_dimensions)
+        )
+    error = refused.value.response.get("Error", {})
+    assert error.get("Code") == "AccessDeniedException", error.get("Code")
+    # This role's own policy allows the call, so the refusal has to be the endpoint's.
+    assert "VPC endpoint policy" in str(error.get("Message")), error.get("Message")
+
+
+def test_the_embedding_request_this_test_sends_is_a_fixed_sentence(env: Env) -> None:
+    request = fixed_embedding_request(env.bedrock_embed_model, env.vector_dimensions)
+    assert set(request) == {"modelId", "contentType", "accept", "body"}
+    assert json.loads(request["body"]) == {
+        "inputText": PROMPT,
+        "dimensions": env.vector_dimensions,
+        "normalize": True,
+    }
+    # The model's own ID: it has no inference profile (BUILD_SPEC.md section 2).
+    assert request["modelId"] == env.bedrock_embed_model
+    assert not request["modelId"].startswith(("us.", "global."))
+    sent = str(request)
+    for value in (str(env.tenant_a), str(env.tenant_b), env.name_prefix, env.account_id):
+        assert value not in sent
 
 
 def test_the_request_this_test_sends_is_a_fixed_sentence(env: Env) -> None:

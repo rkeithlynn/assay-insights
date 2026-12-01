@@ -56,6 +56,13 @@ change. Where this file and the spec differ, the spec wins.
 - **A tenant's definitions are data** (owner, 2026-11-30, restating the rule): validated and
   length-limited, and they can never change the instructions, the output rules or which
   tenant's content is read.
+- **Whole page text stays in tenant-encrypted storage** (owner, 2026-11-30): the text
+  object and the tenant's vector index. It is in no database column: `pages.search_tsv` stays
+  empty, and nothing is granted on it. Step 7's plan decides what search needs.
+- **A search hit counts only against its `chunks` row** (owner, 2026-11-30): the row exists,
+  its document is `ready`, its attempt is the document's content attempt, and the hit's text
+  matches the row's digest. A mismatch is dropped and raises a security notice. **Step 7 may
+  not be built without this.**
 - Give the developer commands in PowerShell, one line each. Scripts the developer runs
   are Python (`uv run ...`), not shell scripts.
 
@@ -68,14 +75,436 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. Stage 4 not started. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is built, committed and pushed (2026-11-30), and not deployed; 4b (the step) is not started.** See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: stage 3 is verified on Isolation Test A; stage 4 is next and not started (state on 2026-11-30, night)
+## Start here: stage 4a is built, committed and pushed, and not deployed (state on 2026-11-30, late night)
 
-A new session starts from this section and BUILD_SPEC.md section 8. Everything below it is
-the record: read the part a task touches. **Do not start stage 4 unasked: its plan goes to
-the owner first.**
+A new session starts from this section and BUILD_SPEC.md sections 8 and 14 ("Stage 4").
+Everything below it is the record: read the part a task touches. **Do not start stage 4b
+unasked**, and not before AWS's own statement of the embedding model's data retention has
+been read and quoted to the owner.
+
+### Where the build stands
+
+- **Stage 4's plan is approved** (owner, 2026-11-30), in two deploys: 4a, then 4b. The
+  decisions are below and in BUILD_SPEC.md section 14.
+- **4a is built, committed and pushed, on `build-step-6`** (2026-11-30). It is plumbing: the
+  embedding model's permission, both endpoint policies, migration `0016`, the catalog entry,
+  the spend alarm and the isolation checks. **No tenant content goes to the embedding model in
+  4a**: the isolation probe embeds one fixed sentence, and `seed.py` one fixed word.
+- **The owner decided on it the same day**: all 18 changes to existing assertions approved as
+  shown, and applied; the build decisions stand, with four additions ("Decisions made while
+  building 4a"); the embedding price entered by the owner (`priceIn: "0.02"` under
+  `assay-platform:embeddingModel`), and committed with the change, as every other price in
+  that file is.
+- **Nothing of it is deployed.** The stack is asleep, at the commit of 2026-11-30 (7672247,
+  migration `0015`). The `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"` in the working
+  tree: **do not commit that line.** It is the working tree's only difference from the
+  branch.
+- **Next: the owner deploys**, in the order under "Stage 4a: the order from here".
+- **One thing waits for the owner's decision and is not built:** the worker's refusal when it
+  lists its tenant's vectors, shown in the isolation run. It needs an exemption in
+  `tests/unit/test_no_listing.py`, which the owner sees before it is changed.
+- **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
+
+### The owner's decisions on stage 4 (2026-11-30)
+
+| # | Decision |
+| --- | --- |
+| 1 | Two deploys: 4a (no tenant content to the embedding model), then 4b |
+| 2 | Chunking inside a page: 1,200 characters, at most 1,600, 200 of overlap. **The three sizes are stack config, and each `chunks` row records a chunking version** (`chunks.chunking`), so a later change can be identified |
+| 3 | A chunk's text is stored whole beside its vector, in the tenant's index, under the tenant's key |
+| 4 | **Option C: `pages.search_tsv` stays empty in stage 4. No grant.** Whole page text remains only in tenant-encrypted storage (the text object and the vector index). **Step 7's plan decides what search needs**, including whether lexical search can stay under the tenant's key |
+| 5 | The worker writes vectors, write-only (P4). **A requirement for step 7, which may not be built without it:** a search hit counts only if a `chunks` row exists for it, its document is `ready`, its attempt is the document's content attempt, and its text matches the row's digest. **A mismatch is dropped and raises a security notice** |
+| 6 | The `chunks` table, with digests |
+| 7 | `embed` moves the content pointer and sets the final status in one transaction. **Each existing assertion is shown before it is changed** |
+| 8 | Superseded vectors are kept. Cleanup is filed under pilot |
+| 9 | A document whose indexing fails is `failed` (`embed_failed`); never final with part of its text unindexed |
+| 10 | The companion step runs before the claim |
+| 11 | "Process again": final statuses at once; a `processing` document keeps the live-grant-or-five-minutes rule |
+| 12 | The task does not end its own grant at its last write: not now |
+| 13 | Documents resting at `processing` reach a final status by "Process again", by hand |
+| 14 | P1 to P9, P11 and P12 approved. P10 (a grant on `search_tsv`) is not needed |
+| 15 | N1, N2 and N3: yes. **The endpoint-policy wait covers the S3 Vectors endpoint too** |
+| 16 | A test file that must end Needs review: yes. A 100-page file, run once in 4b, to measure time and cost: yes, **and the owner is told the cost before it runs** |
+
+Additions, the same day:
+
+- **Before 4b:** read AWS's own statement of the embedding model's data retention and quote
+  it to the owner. If it still cannot be read, say so plainly, and 4b waits for the owner's
+  decision. (On 2026-11-30 the Titan privacy page would not load; AWS's abuse-detection and
+  data-retention pages name no Titan model; the account's Bedrock data-retention mode reads
+  `inherit`.)
+- **In 4b:** "Process again" on a `ready` document must say, before it is confirmed, that the
+  document will be out of search until processing finishes.
+- **In 4b:** report how many of the test documents end Needs review, and for which reason, so
+  the rule can be tuned.
+- **The embedding price** is 0.02 US dollars per million input tokens (AWS Price List API,
+  `us-east-1`, on demand, effective 2026-11-01: $0.00002 per 1,000 tokens). The owner enters
+  it; no price is in code.
+
+### Checked before the plan (2026-11-30, read-only; no billed call)
+
+| Check | Result |
+| --- | --- |
+| `check_deployment.py --ai-services` | ok: `optOut` by default (last updated 2026-11-24 04:37:58 UTC), no invocation logging configuration |
+| The embedding model in this account | Bedrock lists it `ACTIVE`, on demand; the availability record reads agreement `AVAILABLE`, `AUTHORIZED`, entitlement `AVAILABLE`, region `AVAILABLE`. **Not proven by a call** |
+| Where a call is served | In the Region it is made in: Bedrock lists no inference profile for it, and AWS's regional table shows Geo and Global as not supported |
+| The SCP | IAM's policy simulator: `us-east-1` allowed by the organization, `us-east-2` allowed, `us-west-2` `explicitDeny` |
+| Quotas | 600 requests and 300,000 tokens a minute for the account; neither adjustable in Service Quotas |
+| Each tenant's vector index | CloudTrail has each `CreateIndex` as sent: all four tenants' `documents` index is 1024 dimensions, cosine, `float32`, with `text` as the one non-filterable key. The model's sizes are 1,024 (default), 512 and 256, normalised by default. **They fit.** The owner's administrator role is refused `GetVectorBucket` and `ListIndexes` by each vector bucket's policy, as designed |
+| S3 Vectors (AWS's pages) | Resources are a vector bucket and an index only, and no condition key names a vector's key: **no permission narrower than an index.** 500 vectors a `PutVectors` call; 2 KB of filterable metadata a vector on a `CLASSIC` index, 40 KB on an `ENHANCED` one (which kind ours are is not known); a query with a filter or returned metadata also needs `GetVectors`; a caller needs `kms:Decrypt` on the key for every vector operation |
+
+### Stage 4a: what was built (2026-11-30; not deployed)
+
+| Where | What |
+| --- | --- |
+| `db/assay_db/migrations/versions/0016_...py` | The job `embed`; `pipeline.worker_embed_model()`; the worker's usage policy for an embedding row; the `chunks` table; the final-status guard; the master step view's `chunks` count. Its docstring is the authority |
+| `db/assay_db/models.py`, `catalog.py` | `Chunk`; `CATALOG_JOBS`; an embedding model in the catalog (its model ID where the others have a profile, the job `embed` alone, one at most); seeding another retires the one before it |
+| `tss/assay_tss/policies.py`, `keys.py`, `service.py` | A worker session's `s3vectors:PutVectors` on its tenant's index (P4); a pipeline session without `DeleteVectors` (N2); `keys.vector_key(document, attempt, chunk)` and the isolation fixture's vector key |
+| `workers/assay_workers/worker/embedding.py` | The embedding model's request, reply, cost and retries. Only the probe and `seed.py` call it in 4a; 4b's step builds on it |
+| `workers/assay_workers/worker/probe.py` | 28 new checks (below) |
+| `infra/assay_infra/config.py`, `pipeline.py`, `isolation.py`, `vectors.py`, `infra/__main__.py` | `embeddingModel`; the embedding statement for the worker task's role and the isolation role (P1, P2); the Bedrock endpoint's policy (P3); the S3 Vectors endpoint's policy (N1); the spend alarm's seventh metric; `VECTOR_DIMENSIONS` in the worker task's environment |
+| `scripts/seed.py`, `scripts/run_isolation.py` | The embedding model's test call and catalog row; the wait for three endpoint policies |
+| `tests/isolation` | 10 more tests in the Lambda (below) |
+
+**The embedding model** (`embeddingModel` in stack config: a name, a model ID, a price).
+
+- It has no `us.` inference profile, so it is named by its model ID and called in this
+  Region: the named exception of BUILD_SPEC.md section 2. Its ARN is read from Bedrock at
+  every preview and `pulumi up` (`aws.bedrockfoundation.get_model`) and checked before it
+  reaches a policy. **A preview now also needs Bedrock's `GetFoundationModel` with the owner's
+  credentials** (free).
+- It is no entry of `aiModels`: no tenant is given it and none selects it. Its catalog row has
+  the job `embed` alone (`ck_ai_models_embed_alone`), and `tenant_models` has no such job. The
+  master's Models panel lists a catalog model under the jobs it has, so it shows in neither
+  checklist, and the API refuses it for `ingest` and `query`.
+- `pipeline.worker_embed_model()` answers a bound worker session with the catalog's one
+  active embedding model (catalog ID, model ID, price in), and with nothing unless exactly
+  one is active. There is no fallback.
+- **The spend alarm** reads its tokens in, under its model ID. A CloudWatch alarm takes ten
+  metrics, so the catalog may now hold four models beside it (it holds three).
+
+**Vectors.**
+
+- **A vector's key is `{document}/{attempt}/{chunk}`** (`keys.vector_key`), built only
+  through the storage context. A second attempt overwrites nothing.
+- **A worker session may `PutVectors` on its tenant's index, and nothing else of S3 Vectors**
+  (P4). Tenant-wide, because S3 Vectors has no narrower permission. The tenant role, each
+  vector bucket's policy and each tenant key already admitted it: **no tenant stack changes,
+  and `update_tenants.py` has nothing to apply.**
+- **No session policy carries `DeleteVectors`** (N2). The tenant role's own template still
+  names it; no session passes it on.
+- **The S3 Vectors endpoint's policy** (N1; `assay_infra/vectors.py`): tenant sessions (read
+  an index's settings; get, query, list and put vectors) on tenant indexes; the provisioning
+  role's settings actions on tenant vector buckets, and listing vector buckets; the isolation
+  runner's three vector data actions, so that the vector bucket's own policy stays what
+  refuses it. Nobody deletes a vector through the endpoint. It is a `VpcEndpointPolicy`
+  resource: never delete or recreate it.
+- **How the isolation run sees that policy in effect:** the runner's IAM policy allows it to
+  read the settings of one index that does not exist, in a vector bucket that is no tenant's
+  (`<prefix>-endpoint-policy-check`). The endpoint's policy covers tenant resources only, so
+  it must refuse that call by its own words. Until it does, S3 Vectors answers that there is
+  no such bucket: nothing is read and nothing is billed.
+
+**`chunks`** (migration `0016`).
+
+- One row for each chunk an attempt embedded: `chunk_no`, `page_no`, `char_start`,
+  `char_end`, `word_start`, `word_end`, `text_sha256`, `chunking`. **Numbers and a digest: no
+  text.**
+- `app_worker`: INSERT, by column, for its bound tenant, document and attempt; it cannot read
+  the table. **`app_tenant`: SELECT only.** Nothing but a bound worker session writes a chunk
+  row, because the row is what step 7 checks a search hit against. No master role and no view
+  in schema `platform` has it.
+
+**The final status** (N3). A second guard on `documents` (`worker_final_status_guard`) refuses
+`ready` or `needs_review` from `app_worker` unless the content pointer then stands at the
+attempt of its live grant, with its text version and its fields version. The pointer's own
+guard is unchanged, and the two refusals read apart ("the bound attempt", "a final status").
+As built, the pointer may be set in the same statement or in an earlier one of the same
+attempt: either way the document's content is this attempt's when it is called finished.
+
+**An endpoint policy that gains an allow.** The isolation run's wait asks the isolation role,
+which can only see a refusal. 4a's deploy *adds* the embedding model to the Bedrock
+endpoint's policy for the worker task's role, and only that role can see it. So the worker
+probe's embedding control waits itself: while the endpoint refuses by its policy's own words
+it asks again every 20 seconds, for at most 15 minutes, and the run prints how long it took.
+Any other refusal fails it at once. The script gives the probe task 30 minutes (15 before).
+
+### Stage 4a: new grants, permissions and read paths (approved with the plan, 2026-11-30)
+
+| # | What | Who |
+| --- | --- | --- |
+| P1 | `bedrock:InvokeModel` on the embedding model in this Region, only through the VPC's endpoint (`CallEmbeddingModel`) | Worker task's role |
+| P2 | The same statement, word for word | Isolation Lambda's role |
+| P3 | The Bedrock endpoint's policy admits that one more resource (`WorkerTaskCallsEmbeddingModel`) | Worker task's role, through the endpoint |
+| P4 | `s3vectors:PutVectors` on the tenant's index, in the worker's session policy | Worker session |
+| P5 | INSERT by column on `chunks`, bound to tenant, document and attempt | `app_worker` |
+| P6 | EXECUTE on `pipeline.worker_embed_model()` | `app_worker` |
+| P7 | `ai_usage` rows with job `embed`, held to the embedding model and the step `embed` | `app_worker` |
+| P8 | One more integer column of the master step view (`chunks`), and an `embed` event's `model_calls` and `model_retries` | `platform_reader` |
+| P11 | Every preview reads Bedrock's `GetFoundationModel` | The owner's credentials |
+| P12 | Billed: `seed.py`'s one test call to the embedding model; each isolation run's one embedding call and one vector written | The owner's credentials; the worker task |
+| N1 | The S3 Vectors endpoint's policy, from allow-everything | Endpoint |
+| N2 | No `DeleteVectors` in a pipeline session | Session policies |
+| N3 | The worker's final status is guarded | `documents` |
+| New, with N1 | `s3vectors:GetIndex` on the one endpoint-check resource (no tenant's, never created) | Isolation Lambda's role |
+| New, with P5 | SELECT on `chunks` | `app_tenant` |
+
+P9 (the `embed` step's counts in the tenant's document detail) is 4b's. No change to the
+tenant role, any bucket, key or vector bucket policy, any queue or topic, or any tenant
+stack. No new KMS key.
+
+### Decisions made while building 4a (all stand: owner, 2026-11-30, with four additions)
+
+**The owner's additions, the same day:**
+
+- **The endpoint-check permission (1 below) is approved, and no vector bucket of that name may
+  exist.** Checked three ways: `scripts/check_deployment.py` (its part 4) and
+  `scripts/run_isolation.py` (the first thing a run does) each list the account's vector
+  buckets by that name, with the caller's own credentials, and fail if one is there; and a
+  unit test holds that nothing in the project can create one
+  (`test_nothing_in_the_project_can_create_a_vector_bucket_of_the_endpoint_checks_name`). The
+  name is the stack output `vectors_endpoint_check_bucket`. Read on 2026-11-30 (read-only):
+  no vector bucket in the account begins with `assay-dev-endpoint`.
+- **Owed, and waiting for the owner: a worker session shown to be refused when it lists its
+  own tenant's vectors, in the isolation run** (9 below). Only the worker task holds a worker
+  session, so the call must be in the probe, and `tests/unit/test_no_listing.py` forbids
+  `list_vectors` anywhere in `workers/assay_workers`. **That test is shown to the owner before
+  it is changed**; the proposed exemption is one named function of `probe.py`, once. With it
+  the probe makes 187 checks (`CHECKS` again).
+- **Open: the spend alarm must not be what limits the catalog** (8 below). The owner intends
+  to add newer models. **Propose a fix when a fifth chat model is wanted; nothing to build
+  now.**
+- **Changing the embedding model means embedding every document again, and the index's
+  dimension is fixed at 1,024** (7 below): an index cannot be changed after it is created.
+
+1. **One permission that was not on the approved list** (approved, 2026-11-30). The isolation Lambda's role may call
+   `s3vectors:GetIndex` on one resource: an index named `check` in a vector bucket named
+   `<prefix>-endpoint-policy-check`, which is no tenant's and is never created. It is what
+   lets the run see the S3 Vectors endpoint's policy in effect (decision 15 asked for that
+   wait), and it can read nothing: there is no such bucket.
+2. **`app_tenant` reads `chunks` and writes none.** Every other tenant table gives it SELECT,
+   INSERT and UPDATE. A chunk row is what a search hit is checked against, so only the bound
+   worker writes one (assertion 3 of the list below).
+3. **The final-status guard looks at where the pointer stands when the statement ends**, not
+   at whether the same statement set it. The plan said "in the same statement". The effect is
+   the same: a worker cannot call a document finished unless its content is that worker's
+   attempt's. 4b's last write sets both in one statement anyway.
+4. **The three chunk sizes are not in stack config yet.** Nothing chunks in 4a. They arrive
+   with the step in 4b, with a chunking version beside them. The column that records it
+   (`chunks.chunking`) is in `0016` now.
+5. **A vector's key is `{document}/{attempt}/{chunk}`**, the chunk as six digits.
+6. **An embedding call's usage row must name the step `embed`** (P7 as approved), so the
+   probe's own embedding row is recorded under that step, on its fixture document. Its model
+   call's row keeps `isolation_probe`.
+7. **Loading another embedding model retires the one before it** (`ai_models.status`
+   `retired`), so exactly one is active. Changing the model means indexing everything again;
+   nothing here does that.
+8. **The catalog may hold four models beside the embedding model** (five before): the spend
+   alarm reads at most ten metrics.
+9. **The worker probe does not try to list vectors** (the source test that forbids any
+   listing call in the pipeline's code covers the probe).
+10. **The run script gives the probe task 30 minutes** (15 before), for its own wait.
+11. **The deploy order** below: the update with the stack asleep, the migration, the seed,
+    then wake.
+
+### The isolation run after 4a
+
+**Expect 87, 28, 186 and 28** (77, 28, 158 and 28 before).
+
+- **Before anything else, one line more:** "PASS  no vector bucket named
+  assay-dev-endpoint-policy-check exists (the S3 Vectors endpoint check's resource)". Then the
+  endpoint wait's three PASS lines. If the bucket exists, or the stack has no output for its
+  name yet, nothing else runs.
+- **The Lambda, 10 more:** each tenant's index is the size and kind the embedding model
+  needs (2); a pipeline session writes the fixture vector and a read session reads it back by
+  key and by query (2); no session deletes a vector (2); the S3 Vectors endpoint refuses the
+  check resource by its policy's own words (1); the Bedrock endpoint refuses the runner the
+  embedding model, and what would be sent is a fixed sentence (2); `chunks` shows no other
+  tenant's rows and is not written as a tenant (1).
+- **The worker probe, 28 more:** the embedding model lookup, bound and unbound (2); a
+  `chunks` row for its own attempt and for nothing else, never read (5); an embedding call's
+  usage row refused for another model, the tenant's ingest model, another attempt and another
+  step, and an ingest row refused for the embedding model (5); the final status with and
+  without the pointer (4); the embedding call, its usage row, the vector's size, the
+  streaming call and the storage credentials (5); one vector written, and reading, querying,
+  deleting, the index's settings, the other tenant's index and the task's own role refused
+  (7).
+- **The probe makes no listing call yet.** `tests/unit/test_no_listing.py` reads the pipeline's
+  source, the probe included, and refuses any. So listing vectors is not tried as the worker;
+  the session's policy has no such action, which a unit test reads. **The owner wants the
+  refusal shown in the run** (2026-11-30): it waits for the owner's decision on that test
+  (above), and makes the probe's count 187.
+- **Each run now costs** one Textract page, one small model call, **one embedding call**
+  (about 20 tokens: its usage row rounds up to $0.000001) and **three vectors written** (the
+  probe's, and the Lambda's fixture in each test tenant's index; S3 Vectors bills storage,
+  writes and queries, fractions of a cent in all). About a quarter of a cent a run.
+- **Fixtures it leaves:** one vector under the probe's own document in Isolation Test A's
+  index (`{document}/1/000000`), and one under the reserved document ID in each test tenant's
+  index (`keys.isolation_fixture_vector_key()`). Each is overwritten on every run. Neither has
+  a `chunks` row and a `ready` document, so no search may count it.
+
+### Stage 4a: the order from here (owner; PowerShell, one line each)
+
+The embedding model's catalog row must be loaded before the isolation run can pass, and it
+can be loaded only after migration `0016`. `wake` runs the migration and the isolation run in
+one go, so the update, the migration and the seed come first, with the stack still asleep
+(the Lambdas run asleep), and `wake` last:
+
+1. The price: entered by the owner on 2026-11-30 (`priceIn: "0.02"`), and committed.
+2. `uv run scripts/check_deployment.py --ai-services`
+3. `pulumi up --cwd infra --stack pilartech/assay-platform/dev` (the stack stays asleep).
+   Expect 1 to create, 16 to update, 11 to replace, 340 unchanged ("Stage 4a: tested").
+4. `uv run scripts/migrate.py` (to `0016`).
+5. `uv run scripts/seed.py` (**billed:** four test calls, below).
+6. `uv run scripts/dev_sleep.py wake`. Its own update is then the three every wake changes
+   and the API service's count. Expect the line that no vector bucket has the endpoint
+   check's name, the three PASS lines of the endpoint wait, then **87, 28, 186 and 28**, the
+   marker search passed, `check_deployment.py` clean with its new part 4, and "Awake and
+   verified".
+7. The Infinity Loans repeat and the two checks owed there ("Still open in stage 3", below).
+8. `uv run scripts/dev_sleep.py sleep`
+
+### Stage 4b: what it builds (not started)
+
+- The `embed` step: chunk, embed, write vectors and `chunks` rows, move the pointer and set
+  the final status in one transaction. `extract` stops moving the pointer.
+- The final statuses (`ready`, or `needs_review` by the reasons for review; notes never).
+- The state machine: the companion step before the claim.
+- The "under way" rule for "Process again" (decision 11).
+- Stack config: the three chunk sizes and the chunking version; the worker gets them.
+- The portal: the Search index line, the Needs review alert with its reasons and "Mark as
+  reviewed", the confirmation's new sentence, the master view's counts. P9.
+- Test files: one that must end Needs review; a 100-page file.
+- Remove the "later steps are not available yet" note.
+- A row in "Data-flow notes for SOC 2" is there already; 4b makes it tenant text.
+
+### Stage 4a: tested (2026-11-30)
+
+- **As committed** (the 18 approved replacements applied, the price entered, and what the
+  owner asked for on 2026-11-30 added). The whole Python suite, with the test PostgreSQL and
+  the image tests required: **2,726 passed, none failed, none skipped** (2,500 before 4a; 226
+  new tests).
+- Before the owner's decisions the working tree stood at 2,686 passed and 29 failed (28 from
+  the 18 assertions, one from the blank price), and a scratch copy with the replacements and
+  the price at 2,715 passed: the list was complete.
+- Ruff, the format check, mypy, Bandit and the line-ending check pass.
+- The portal is unchanged since eef8c29, and was not run.
+- **The preview as the owner's `pulumi up` will see it** (2026-11-30, the stack asleep, the
+  real config; nothing was applied): **1 to create, 16 to update, 11 to replace, 340
+  unchanged**, and one new output (`vectors_endpoint_check_bucket`). It is the list below
+  without the three every wake changes; the API service is updated for its task definition
+  and stays at 0 tasks.
+- **The preview as on wake** (the same day, from a scratch copy of the config with `sleep`
+  off; nothing was applied): **1 to create, 19 to update, 11 to replace, 337 unchanged.**
+  - Create: `assay-dev-s3vectors-endpoint-policy`.
+  - Replace: eight image builds (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline`,
+    `pipeline-worker`, `isolation-tests`) and the API, worker and provisioning task
+    definitions.
+  - Update: `assay-dev-bedrock-endpoint-policy` (the embedding model);
+    `assay-dev-pipeline-worker-task-policy` and `assay-dev-isolation-tests-policy` (the
+    statements); `assay-dev-pipeline-bedrock-spend-day-alarm` (the seventh metric); nine
+    functions for their images; the two state machines; the API service; and the three every
+    wake changes (the two schedules and the `api-5xx` alarm's actions).
+  - No queue, topic, key, bucket or tenant stack change. The migration is the only database
+    change. Deployed asleep (step 3 of the order below), the three wake changes and the API
+    service's count are left for the wake.
+- **CI:** see the commit that follows this one ("Docs: the CI result of stage 4a").
+- **No billed call was made** in building or checking 4a (2026-11-30). The price came from
+  the AWS Price List API, the previews' Bedrock lookups are free, and so is the one listing
+  of vector buckets by name.
+
+**What the owner's commands will bill** (estimates; each is small):
+
+| Command | Calls | About |
+| --- | --- | --- |
+| `uv run scripts/seed.py` | One test call to each of the three catalog models (a few hundred tokens each) and one to the embedding model (one word) | Under one cent in all |
+| `uv run scripts/dev_sleep.py wake` (its isolation run) | One Textract page; one model call (about 450 tokens, Claude Haiku 4.5); one embedding call (about 20 tokens); three vectors written and a few read | About a quarter of a cent |
+| The Infinity Loans repeat (four small files) | Textract for the scanned file's 3 pages; about a dozen model calls | About 3 cents |
+
+### Stage 4a: the existing assertions that changed (all 18 approved by the owner, 2026-11-30, and applied)
+
+The owner's rule: each is shown before it is changed. Each failed by exactly what 4a adds;
+all 18 were shown, approved as shown, and then applied.
+
+**The owner's condition on 18**: a test that the probe's usage rows are exactly its Textract
+row, its ingest model rows and its embedding row, with no others. It is
+`test_a_runs_usage_rows_are_exactly_its_textract_page_its_model_call_and_its_embedding`
+(`test_worker_probe_stage4a.py`): it counts every row a run adds to `ai_usage`, in the whole
+table, and requires those three, on the probe's own document and attempt. A second test
+requires one ingest row more, and nothing else, when the model is asked twice.
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| 1 | `tests/unit/pgtest.py` | `HEAD_REVISION = "0015"` | `"0016"` (three tests of `test_db_security.py` read it) |
+| 2 | `test_db_security.py`, `test_every_table_except_ai_models_has_tenant_id_and_forced_rls` | `assert len(TENANT_TABLES) == 25` | `== 26` (`chunks`) |
+| 3 | `test_db_security.py`, `APP_TENANT_READ_WRITE` and `EXPECTED_PRIVILEGES[APP_TENANT]` | every tenant table but four is `{SELECT, INSERT, UPDATE}` for `app_tenant` | `"chunks"` joins the four left out, and `"chunks": {SEL}` is added: `app_tenant` reads `chunks` and writes none |
+| 4 | `test_db_stage3b.py`, the master view's test | `assert names[-8:] == list(STEP_COUNT_COLUMNS)` | `assert names[-9:-1] == list(STEP_COUNT_COLUMNS)` and `assert names[-1] == "chunks"` |
+| 5 | `test_db_step6.py`, `FUNCTIONS` | ten lookup functions | and `"worker_embed_model": "app_worker"` |
+| 6 | `test_db_step6.py`, the master step view's columns | the list ends `"review_reasons"` | and `"chunks"` |
+| 7 | `test_db_worker.py`, `test_app_worker_column_grants_are_exactly_these` | the expected column grants | and `("chunks", "INSERT")`: `tenant_id`, `document_id`, `attempt`, `chunk_no`, `page_no`, `char_start`, `char_end`, `word_start`, `word_end`, `text_sha256`, `chunking` |
+| 8 | `test_infra_pipeline.py`, `test_the_worker_role_signs_in_as_app_worker_and_has_exactly_one_textract_action` | `assert bedrock == pipeline.bedrock_statements("CallIngestModels", INGEST_PROFILES, BEDROCK_ENDPOINT)` | the same list followed by `pipeline.embedding_statement("CallEmbeddingModel", foundation_model_arn(EMBEDDING_MODEL_ID), BEDROCK_ENDPOINT)`. The three actions it requires are unchanged |
+| 9 | `test_infra_pipeline.py`, `test_the_spend_guard_prices_the_catalogs_tokens_in_a_day_across_the_account` | six metrics, two a catalog model; the expression ends `... * 27.50) / 1000000` | and a seventh, `("tokens_in_embedding", "InputTokenCount", {"ModelId": EMBEDDING_MODEL_ID})`; the expression ends `... * 27.50 + FILL(tokens_in_embedding, 0) * 0.02) / 1000000` |
+| 10 | `test_tenancy_images.py`, the endpoint policy question | `assert set(result["answers"]) == {"bedrock", "textract"}` | `{"bedrock", "s3vectors", "textract"}` |
+| 11 | `test_tenant_scripts.py`, `test_policies_already_in_effect_cost_one_question_and_no_wait` | `Endpoints(bedrock=0, textract=0)`; asked `["bedrock", "textract"]`; two PASS lines | `s3vectors=0` too; asked `["bedrock", "s3vectors", "textract"]`; a third PASS line, for `s3vectors`, between the two |
+| 12 | `test_tenant_scripts.py`, `test_a_policy_that_was_just_set_is_waited_for_and_the_wait_is_reported` | `Endpoints(bedrock=250, textract=0)`; `asked[0] == (0.0, ["bedrock", "textract"])`; three lines said | `s3vectors=0` too; `["bedrock", "s3vectors", "textract"]`; the lines said gain "PASS  the s3vectors endpoint's policy is in effect: refused at once" first |
+| 13 | `test_tenant_scripts.py`, `test_a_refusal_that_has_not_appeared_by_the_limit_fails` | `Endpoints(bedrock=None, textract=0)`; `short = Endpoints(bedrock=None, textract=None)`; two FAIL lines | `s3vectors=0` too; `short = Endpoints(bedrock=None, s3vectors=None, textract=None)`; three FAIL lines |
+| 14 | `test_tss_policies.py`, `test_worker_policy_names_exactly_its_documents_keys` | `assert other == {a.kms_key_arn}`; `assert "s3vectors" not in text and "rekognition" not in text` | `assert other == {a.kms_key_arn, a.vector_index_arn(ACCOUNT)}`; `assert "rekognition" not in text` |
+| 15 | `test_tss_policies.py`, `test_worker_policy_reads_the_inbox_and_writes_only_its_own_objects` | `inbox, own, key = policy["Statement"]` | `inbox, own, key, vectors = policy["Statement"]` and `assert actions(vectors) == {"s3vectors:PutVectors"}` |
+| 16 | `test_tss_policies.py`, `test_worker_policy_with_no_inbox_file_has_no_inbox_statement` | `assert len(policy["Statement"]) == 2` | `== 3` |
+| 17 | `test_worker_probe.py` | `CHECKS = 158` | `186` |
+| 18 | `test_worker_probe.py`, the helper `usage_ids` | a document's usage rows of one service | of one service **and the job `ingest`** (`AND job = 'ingest'`). The probe's embedding call now writes a `bedrock` row of its own (job `embed`), which ten assertions count: `[call] = ...` in the main test, `== before` in three, `== 2` in six. With the helper narrowed, all ten keep their numbers. (In stage 3a the same helper was narrowed to one service for the same reason) |
+
+Each of the new rows, statements and checks is held by a new test (`test_db_stage4a.py`,
+`test_tss_stage4a.py`, `test_infra_stage4a.py`, `test_worker_probe_stage4a.py`,
+`test_catalog_stage4a.py`, `test_worker_embedding.py`).
+
+**Test setup that was extended, with no assertion changed:**
+
+- `tests/unit/conftest.py`: the mocks answer Bedrock's foundation-model lookup, and name a
+  stand-in embedding model.
+- `test_infra_pipeline.py` (`_stack`) and `test_infra_tenancy.py` (the isolation runner): the
+  components' new required arguments.
+- `test_tss_policies.py`: five calls of the worker's policy give `account_id=ACCOUNT`.
+- `test_worker_probe.py`: the world has an embedding model in its catalog and stand-ins for
+  `InvokeModel` and S3 Vectors; the entry point's test gives `VECTOR_DIMENSIONS` and its
+  stand-in takes `dimensions`; and `test_a_usage_row_for_any_model_fails_its_checks` puts the
+  usage policy back as it found it, where it used to write the text of migration `0014` (that
+  text, restored, would have undone `0016` for every test after it).
+- `test_tenant_scripts.py`: one stand-in also answers for the S3 Vectors endpoint.
+- `test_tenancy_images.py`: the endpoint question's environment has the two new variables.
+
+**One existing assertion kept as it is, by how the new check was written** (reported to the
+owner, 2026-11-30). Two tests pin the text of `check_deployment.py`'s last line
+(`return 0 if passed and reservations_ok and logging_ok and ai_ok else 1`). The new
+vector-bucket check fails the script by a return of its own just before that line, so the
+line and both assertions are unchanged; a new test holds the new return.
+
+### Stage 4a: not verified, and what settles each
+
+| What | Settled by |
+| --- | --- |
+| A real call to the embedding model from this account, and the SCP on it | `seed.py`'s test call (step 5 of the order) |
+| `aws:SourceVpce` on a call to a model by its own ID | "bedrock: embeds a fixed sentence (the task's role)". **If it is refused with `AccessDeniedException` by anything but the endpoint's policy, stop and tell the owner** |
+| How long the Bedrock endpoint's policy takes to admit the new resource | The probe's wait; the run prints it |
+| `PutVectors` alone is enough in a session policy, and KMS through S3 Vectors works from a worker session | "vectors: writes a vector for its own document" |
+| S3 Vectors' words and error code for a refusal by a session policy, and by the endpoint's policy | The probe's five `denied` checks and the Lambda's endpoint test: each names what came back |
+| That the S3 Vectors endpoint's policy admits every call provisioning makes | The provisioning role's probe (28 checks) in the same run. Adding a tenant, or `update_tenants.py`, would show more: **if either is refused by the endpoint's policy, the action is missing from `VECTOR_SETTINGS_ACTIONS`' use there** |
+| A write replaces the vector under its key, and is read back | The Lambda's write-and-read-back test. It asks again for up to 30 seconds, so it does not say whether a write is visible at once |
+| The indexes' kind (`CLASSIC` or `ENHANCED`) | Not read by any check yet; the Lambda's index test reads size, metric, type and the non-filterable key |
+| The worker task's network path to the S3 Vectors endpoint | The probe's vector checks |
+| The embedding model's CloudWatch dimension for the alarm (`ModelId` equal to its model ID) | Read `AWS/Bedrock` after the first call; the alarm has never fired |
+| AWS's own statement of the embedding model's data retention | **Owed before 4b** |
+
+## Before stage 4a was built: stage 3 verified on Isolation Test A, stage 4 not started (state on 2026-11-30, night; the record)
+
+This was "Start here" until stage 4's plan was approved and 4a was built. It is kept as the
+record of where stage 3 ended, of what is still open in it, and of what was already decided
+for stage 4 before its plan. Where it says stage 4 is not started or that its plan goes to
+the owner first, the section above is the present state. **"Still open in stage 3", "Open
+items and known limits" and the owner's standing rules below still hold.**
 
 ### Where the build stands
 
@@ -240,8 +669,22 @@ Open, for the owner or for a later change:
   **how long each call took** and the record written before each AI call; an audit row for
   opening a document's details; the cost safeguards that are designed and not built.
 - Dependencies: ESLint and `typescript-eslint` after 2026-12-07; the deliberate caps.
+- **The spend alarm's ten-metric limit caps the catalog at four chat models** (owner,
+  2026-11-30). A CloudWatch alarm on an expression takes ten metrics; a chat model needs two
+  and the embedding model one, and the program refuses a fifth chat model
+  (`config.SPEND_ALARM_MAX_METRICS`). The owner intends to add newer models, so the alarm
+  must not be what limits the catalog. **Propose a fix when a fifth model is wanted. Nothing
+  to build now.**
+- **A worker session's refusal when it lists its tenant's vectors is not yet shown in the
+  isolation run** (owner, 2026-11-30): it needs an exemption in `test_no_listing.py`, which
+  the owner sees first ("Decisions made while building 4a").
 
 Known limits (also BUILD_SPEC.md section 14):
+
+- **Changing the embedding model means embedding every document again, and a tenant's index
+  has 1,024 dimensions for good** (owner, 2026-11-30). An index cannot be changed after it is
+  created, so a model of another size needs new indexes too. Seeding another embedding model
+  retires the one before it and embeds nothing again by itself.
 
 - **Grounding checks that a value is on the page, not that the page is whole.** A page cut at
   its edge gives cut values that are grounded.
@@ -3344,6 +3787,14 @@ Each is recorded in full further down; this is the index.
 | A lazily made object and two threads | The attempt's budget was made on first use; after a text reuse the first use was in two call threads at once. It is taken in the main thread before any call is submitted | `worker/ask.py` |
 | An escape typed in a file written by a tool | `\u2019` written through a tool arrives as the character itself. Build such characters from their code points (`chr(0x2019)`), or mark the line for the linter on purpose | `worker/grounding.py` |
 | PDFium's text has single spaces | Three spaces between two fields on a typed line come back as one. A pattern or a quote that expects the PDF's own spacing does not match | `tests/unit/stage3.py` |
+| S3 Vectors has no permission narrower than an index | Its resources are a vector bucket and an index; no condition key names a vector's key. A worker session's `PutVectors` is therefore tenant-wide, and the `chunks` row (bound to one document and attempt, holding the chunk's digest) is what a search hit is checked against | "Stage 4a: what was built" |
+| An endpoint policy that gains an allow cannot be waited for by a role it refuses | The isolation run's wait sees refusals only. An added allow is seen only by the role it is for: the worker probe's embedding control asks again while the endpoint refuses by its policy's own words | The same section |
+| The catalog row before the isolation run | A model the probe calls must be in `ai_models` first, and `seed.py` loads it only after its migration. `wake` runs the migration and the isolation run in one go: deploy asleep, migrate, seed, then wake | "Stage 4a: the order from here" |
+| The whole program is tested with the real stack config | `test_infra_program.py` runs `infra/__main__.py` with `Pulumi.dev.yaml`: a required setting left blank for the owner fails that one test until it is entered | "Where the build stands" |
+| A test that restores a policy from a literal | An existing probe test put the worker's usage policy back as the text of migration `0014`; once `0016` widened that policy, every test after it ran against the old one. Restore what was found (`pg_get_expr`), never a copy | `test_worker_probe.py` |
+| The pipeline's code makes no listing call, the probe included | `test_no_listing.py` reads `workers/assay_workers` and refuses `list_vectors` anywhere in it. A refusal to list is shown by the isolation Lambda's tests or read from the session policy, not tried in the probe | `tests/unit/test_no_listing.py` |
+| The embedding row is a `bedrock` usage row | A helper that counts a document's `bedrock` rows also counts its embedding call's since 4a | "Stage 4a: the existing assertions that wait for the owner", 18 |
+| `proconfig` as text | `{"search_path=pg_catalog, pg_temp"}`: quoted, because the value has a comma | `test_db_stage4a.py` |
 
 ### Open items and known gaps
 
@@ -4030,6 +4481,9 @@ whenever a stage sends content somewhere new.
 | --- | --- | --- | --- |
 | Page pictures of pages that fail the quality score | Amazon Textract, `us-east-1`, as bytes through the VPC's endpoint | No: Textract is never pointed at a bucket, and the AI services opt-out policy is in effect | Stage 2, 2026-11-27 |
 | The source text of a document's pages (stage 3, once it is built) | Amazon Bedrock, through `us.` inference profiles called in `us-east-1`. **Processed in `us-east-2` in practice** (all 51 calls to the three profiles seen in CloudTrail were served there) **and possibly in `us-west-2`**: each profile lists `us-east-1`, `us-east-2` and `us-west-2` | **Not stored there** (owner, 2026-11-28): model invocation logging is off, the opt-out policy is in effect, and AWS's abuse-detection page lists no retention for the three configured models. Processed, not stored | Tenant text: from stage 3b's deploy (built 2026-11-29, not yet deployed). Since stage 3a (deployed 2026-11-29) each isolation run sends one fixed prompt, with nothing of any tenant's |
+
+| The source text of a document's pages, in chunks, for embedding (stage 4b, once it is built) | Amazon Bedrock, the embedding model, called by its model ID in `us-east-1` through the VPC's endpoint. **Processed in `us-east-1` only**: it has no inference profile, so nothing routes a call elsewhere | Not stored there, on what has been read: model invocation logging is off, the opt-out policy is in effect, the account's Bedrock data-retention mode is `inherit`, and AWS's abuse-detection and data-retention pages name no Titan model. **AWS's own statement for this model is owed before 4b** (its Titan privacy page would not load on 2026-11-30) | Tenant text: from stage 4b's deploy. Since stage 4a (built 2026-11-30, not yet deployed) each isolation run embeds one fixed sentence, and `seed.py` one fixed word, with nothing of any tenant's |
+| The same chunks, each as a vector with its text beside it | Amazon S3 Vectors, the tenant's own vector bucket and index, `us-east-1`, under the tenant's key | Stored there: that is the index. Readable only with TSS-issued tenant credentials | From stage 4b's deploy. Since 4a the isolation run keeps three fixture vectors in the two test tenants' indexes (fixed words, no tenant's content) |
 
 - The Region that served a call is in CloudTrail (`additionalEventData.inferenceRegion`).
 - A model added to the catalog can change the "stored" column: Claude Fable 5.x is listed

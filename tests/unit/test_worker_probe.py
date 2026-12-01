@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import io
 import json
 import uuid
 from collections.abc import Iterator
@@ -63,6 +64,14 @@ PRICE_IN, PRICE_OUT = Decimal("1.10"), Decimal("5.50")
 # What the stand-in for Bedrock says each call used.
 TOKENS_IN, TOKENS_OUT = 412, 38
 MARKER = "0123456789abcdef0123456789abcdef"
+# Stage 4a. The platform's embedding model in these tests: a model ID that exists in no
+# catalog but this module's, at a made-up price for a million tokens in; what the stand-in for
+# Bedrock says an embedding call read; and the size of the test tenants' vector indexes (small,
+# so a vector is short; the probe must ask for whatever it is handed).
+EMBED_MODEL = "example.probe-embed-v1:0"
+EMBED_PRICE = Decimal("0.02")
+EMBED_TOKENS = 17
+DIMENSIONS = 16
 
 
 class FakeSts:
@@ -253,8 +262,62 @@ class SessionTextract:
         raise textract_error("AccessDeniedException", "DetectDocumentText")
 
 
-def bedrock_error(code: str, operation: str = "Converse") -> ClientError:
-    return ClientError({"Error": {"Code": code, "Message": "refused"}}, operation)
+def bedrock_error(code: str, operation: str = "Converse", message: str = "refused") -> ClientError:
+    return ClientError({"Error": {"Code": code, "Message": message}}, operation)
+
+
+class PolicyVectors:
+    """S3 Vectors for one set of credentials: an action on an index is allowed only if the
+    session policy issued with those credentials allows that action on that exact index."""
+
+    def __init__(self, policy: dict[str, Any], store: dict[tuple[str, str, str], Any]) -> None:
+        self._policy = policy
+        self._store = store
+
+    def _check(self, action: str, bucket: str, index: str) -> None:
+        resource = f"arn:aws:s3vectors:{REGION}:{ACCOUNT}:bucket/{bucket}/index/{index}"
+        for statement in self._policy["Statement"]:
+            resources = statement["Resource"]
+            resources = resources if isinstance(resources, list) else [resources]
+            if action in statement["Action"] and resource in resources:
+                return
+        message = (
+            f"User: arn:aws:sts::{ACCOUNT}:assumed-role/{PREFIX}-tenant/t-worker is not "
+            f"authorized to perform: {action} on resource: {resource} because no session "
+            f"policy allows the {action} action"
+        )
+        raise ClientError({"Error": {"Code": "AccessDeniedException", "Message": message}}, action)
+
+    def put_vectors(
+        self, *, vectorBucketName: str, indexName: str, vectors: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        self._check("s3vectors:PutVectors", vectorBucketName, indexName)
+        for vector in vectors:
+            self._store[(vectorBucketName, indexName, vector["key"])] = vector
+        return {}
+
+    def get_vectors(self, *, vectorBucketName: str, indexName: str, **_: Any) -> dict[str, Any]:
+        self._check("s3vectors:GetVectors", vectorBucketName, indexName)
+        return {"vectors": []}
+
+    def query_vectors(self, *, vectorBucketName: str, indexName: str, **_: Any) -> dict[str, Any]:
+        self._check("s3vectors:QueryVectors", vectorBucketName, indexName)
+        return {"vectors": []}
+
+    def delete_vectors(self, *, vectorBucketName: str, indexName: str, **_: Any) -> dict[str, Any]:
+        self._check("s3vectors:DeleteVectors", vectorBucketName, indexName)
+        return {}
+
+    def get_index(self, *, vectorBucketName: str, indexName: str) -> dict[str, Any]:
+        self._check("s3vectors:GetIndex", vectorBucketName, indexName)
+        return {"index": {"dimension": DIMENSIONS}}
+
+
+class RoleVectors(PolicyVectors):
+    """S3 Vectors for the worker task's own role: its policy has no vector action at all."""
+
+    def __init__(self) -> None:
+        super().__init__({"Statement": []}, {})
 
 
 class TaskBedrock:
@@ -262,9 +325,12 @@ class TaskBedrock:
     tenant selected. The streaming call, a `global.` profile and a model without a profile
     are refused. A good model: asked to call the tool with the marker, it does."""
 
-    def __init__(self, profile: str = PROFILE) -> None:
+    def __init__(self, profile: str = PROFILE, embed_model: str = EMBED_MODEL) -> None:
         self.profile = profile
         self.requests: list[dict[str, Any]] = []
+        # Stage 4a: the one model `InvokeModel` reaches, and what was sent to it.
+        self.embed_model = embed_model
+        self.embedded: list[dict[str, Any]] = []
 
     def answer(self, request: dict[str, Any]) -> list[dict[str, Any]]:
         """The reply's content blocks: one call of the request's tool, with the marker."""
@@ -298,12 +364,35 @@ class TaskBedrock:
     def converse_stream(self, **_: Any) -> dict[str, Any]:
         raise bedrock_error("AccessDeniedException", "ConverseStream")
 
+    def embedding(self, body: dict[str, Any]) -> dict[str, Any]:
+        """The reply's body: a vector of the size asked for, and the tokens read."""
+        return {
+            "embedding": [0.25] * int(body["dimensions"]),
+            "inputTextTokenCount": EMBED_TOKENS,
+        }
+
+    def invoke_model(self, **request: Any) -> dict[str, Any]:
+        if request["modelId"] != self.embed_model:
+            raise bedrock_error("AccessDeniedException", "InvokeModel")
+        self.embedded.append(request)
+        reply = json.dumps(self.embedding(json.loads(request["body"]))).encode()
+        return {
+            "body": io.BytesIO(reply),
+            "ResponseMetadata": {"RequestId": "probe-embedding-request"},
+        }
+
+    def invoke_model_with_response_stream(self, **_: Any) -> dict[str, Any]:
+        raise bedrock_error("AccessDeniedException", "InvokeModelWithResponseStream")
+
 
 class SessionBedrock:
     """Bedrock for the credentials the TSS issued: their policy has no Bedrock action."""
 
     def converse(self, **_: Any) -> dict[str, Any]:
         raise bedrock_error("AccessDeniedException")
+
+    def invoke_model(self, **_: Any) -> dict[str, Any]:
+        raise bedrock_error("AccessDeniedException", "InvokeModel")
 
 
 class World:
@@ -330,6 +419,17 @@ class World:
             PRICE_IN,
             PRICE_OUT,
         )
+        # Stage 4a: the platform's one embedding model, for as long as this world lasts.
+        self.embed_model = uuid.uuid4()
+        db.execute(
+            "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, "
+            "status) VALUES (%s, 'Probe embeddings', %s, ARRAY['embed'], %s, 0, 'active')",
+            self.embed_model,
+            EMBED_MODEL,
+            EMBED_PRICE,
+        )
+        # What the stand-in for S3 Vectors holds: (vector bucket, index, key) -> the vector.
+        self.vector_store: dict[tuple[str, str, str], Any] = {}
         for tenant in (self.tenant_a, self.tenant_b):
             db.execute(
                 "INSERT INTO assay.tenant_models (tenant_id, model_id, job) "
@@ -392,6 +492,11 @@ class World:
     def bedrock(self, ctx: StorageContext | None = None) -> Any:
         return self.task_bedrock if ctx is None else SessionBedrock()
 
+    def vectors(self, ctx: StorageContext | None = None) -> Any:
+        if ctx is None:
+            return RoleVectors()
+        return PolicyVectors(self.sts.policies[ctx.credentials.access_key_id], self.vector_store)
+
     def prepare(self) -> dict[str, Any]:
         cases = worker_fixture.prepare(
             self.db.app_tenant,
@@ -435,6 +540,8 @@ class World:
             "region": REGION,
             "textract": self.textract,
             "bedrock": self.bedrock,
+            "dimensions": DIMENSIONS,
+            "vectors": self.vectors,
         }
         return worker_probe.Probe(cases, **(arguments | changes))
 
@@ -451,6 +558,8 @@ class World:
                 tenant,
             )
         self.db.execute("DELETE FROM assay.ai_models WHERE id = %s", self.model)
+        self.db.execute("DELETE FROM assay.ai_usage WHERE model_id = %s", self.embed_model)
+        self.db.execute("DELETE FROM assay.ai_models WHERE id = %s", self.embed_model)
         for engine in self.engines:
             engine.dispose()
 
@@ -474,7 +583,7 @@ STAGE_3_TABLES = (
     "signature_check",
 )
 # How many checks a run of the probe makes: what `scripts/run_isolation.py` reports.
-CHECKS = 158
+CHECKS = 186
 
 
 def failed(checks: list[worker_probe.Check]) -> list[str]:
@@ -501,11 +610,14 @@ def rows(world: World, table: str, document: uuid.UUID) -> int:
 def usage_ids(world: World, document: uuid.UUID, service: str = "textract") -> set[uuid.UUID]:
     """The fixture document keeps earlier runs' usage rows, and a row's ID says nothing of
     its age: a run's own row is the one that was not there before. One service's rows: since
-    stage 3a a run also writes a row for its model call (`service` `bedrock`)."""
+    stage 3a a run also writes a row for its model call (`service` `bedrock`). And of the
+    job `ingest`: since stage 4a a run also writes a `bedrock` row for its embedding call
+    (job `embed`), which `test_worker_probe_stage4a.py` counts."""
     return {
         row[0]
         for row in world.db.rows(
-            "SELECT id FROM assay.ai_usage WHERE document_id = %s AND service = %s",
+            "SELECT id FROM assay.ai_usage WHERE document_id = %s AND service = %s "
+            "AND job = 'ingest'",
             document,
             service,
         )
@@ -752,7 +864,7 @@ def test_the_tasks_entry_point_hands_the_probe_the_stacks_price(
 
     seen: list[tuple[dict[str, str], Decimal]] = []
 
-    def probe_main(env: dict[str, str], *, price_per_page: Decimal) -> int:
+    def probe_main(env: dict[str, str], *, price_per_page: Decimal, dimensions: int) -> int:
         seen.append((dict(env), price_per_page))
         return 0
 
@@ -762,6 +874,7 @@ def test_the_tasks_entry_point_hands_the_probe_the_stacks_price(
         "TEXT_QUALITY_THRESHOLD": "0.90",
         "TEXT_MAX_PAGES": "1000",
         "TEXTRACT_PRICE_PER_PAGE": "0.0125",
+        "VECTOR_DIMENSIONS": "1024",
     }
     assert entry.run_probe(env) == 0
     assert [price for _, price in seen] == [PRICE]
@@ -1648,6 +1761,12 @@ def test_a_usage_row_for_any_model_fails_its_checks(world: World) -> None:
     model that is not the tenant's, and without a step."""
     cases = world.prepare()
     other = uuid.uuid4()
+    # The policy as migrated (0014, widened by 0016 for an embedding call): put back below.
+    as_migrated = world.db.row(
+        "SELECT pg_get_expr(polwithcheck, polrelid) FROM pg_policy "
+        "WHERE polname = 'app_worker_model_rows'"
+    )
+    assert as_migrated is not None
     as_superuser(world, "ALTER POLICY app_worker_model_rows ON assay.ai_usage WITH CHECK (true)")
     world.db.execute(
         "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, status) "
@@ -1664,10 +1783,7 @@ def test_a_usage_row_for_any_model_fails_its_checks(world: World) -> None:
         assert restored is not None
         as_superuser(
             world,
-            "ALTER POLICY app_worker_model_rows ON assay.ai_usage WITH CHECK ("
-            "service = 'textract' OR (service = 'bedrock' AND job = 'ingest' "
-            "AND operation IS NOT NULL AND step IS NOT NULL AND model_id IS NOT NULL "
-            "AND model_id = (SELECT m.model_id FROM pipeline.worker_model() m)))",
+            f"ALTER POLICY app_worker_model_rows ON assay.ai_usage WITH CHECK ({as_migrated[0]})",
         )
         world.db.execute("DELETE FROM assay.ai_usage WHERE step IS NULL AND service = 'bedrock'")
         world.db.execute("DELETE FROM assay.ai_models WHERE id = %s", other)

@@ -38,6 +38,8 @@ FUNCTIONS = {
     "worker_model": "app_worker",
     # Migration 0015: the text version an earlier attempt of the grant's document wrote.
     "worker_text_version": "app_worker",
+    # Migration 0016: the platform's one embedding model.
+    "worker_embed_model": "app_worker",
     "bind_worker": "app_worker",
     "worker_grant": "tss",
 }
@@ -234,6 +236,8 @@ def test_the_master_step_view_has_no_viewer_and_no_detail(db: TestDb) -> None:
         "model_calls",
         "model_retries",
         "review_reasons",
+        # Migration 0016 (owner, 2026-11-30, P8): an `embed` event's passages. A count only.
+        "chunks",
     ]
     assert ("viewed",) not in rows and ("scan",) in rows
 

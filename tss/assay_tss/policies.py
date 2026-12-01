@@ -11,7 +11,9 @@ One module, so the pieces can be read and tested together:
   index and collection, and narrows the actions to what the caller asked for.
 - `worker_session_policy`: the same for the pipeline's worker task, narrowed further to one
   document's own object keys. In the inbox that is one object, the PDF's upload
-  (`worker_pdf_upload_keys`), never a companion file's.
+  (`worker_pdf_upload_keys`), never a companion file's. Since stage 4a it also writes vectors
+  to its tenant's index, and does nothing else with them: S3 Vectors has no permission
+  narrower than an index, so this one is tenant-wide (owner, 2026-11-30).
 - `tenant_bucket_policy` and `tenant_key_policy`: the resource side. They deny or withhold
   access from every principal except the four named in `Principals`, each for its own job.
 - `tenant_vector_bucket_policy`: the same for the vector bucket, admitting only the tenant
@@ -71,7 +73,11 @@ VECTOR_READ = (
     "s3vectors:QueryVectors",
     "s3vectors:ListVectors",
 )
-VECTOR_WRITE = ("s3vectors:PutVectors", "s3vectors:DeleteVectors")
+# Writing a vector, and nothing else: what a session's policy carries (owner, 2026-11-30).
+VECTOR_PUT = ("s3vectors:PutVectors",)
+# The tenant role's own template still names deleting too. No session policy passes it on:
+# superseded vectors are kept, and nothing deletes one (stage 4, decision 8 and N2).
+VECTOR_WRITE = (*VECTOR_PUT, "s3vectors:DeleteVectors")
 # The vectors themselves. The provisioning role is denied all of it.
 VECTOR_DATA_ACTIONS = (
     "s3vectors:GetVectors",
@@ -368,11 +374,11 @@ def session_policy(
             ]
         case StorageAccess.PIPELINE:
             # Every object, by key, but no listing: the pipeline works from database rows and
-            # scan events only.
+            # scan events only. Vectors are read and written, never deleted (N2, 2026-11-30).
             statements = [
                 allow((*OBJECT_READ, *OBJECT_WRITE), f"{bucket}/*"),
                 allow((*KEY_USE, *KEY_DESCRIBE), key),
-                allow((*VECTOR_READ, *VECTOR_WRITE), index),
+                allow((*VECTOR_READ, *VECTOR_PUT), index),
                 allow(FACE_COLLECTION, collection),
             ]
         case StorageAccess.WORKER:
@@ -388,6 +394,8 @@ WORKER_OWN_OBJECTS = (*WORKER_INBOX_READ, "s3:PutObject")
 # The PDF's upload, and nothing else in the inbox (owner, 2026-11-27). The task never reads a
 # companion file: the pipeline's `companion` step does, with its own PIPELINE context.
 WORKER_MAX_INBOX_KEYS = 1
+# And with its tenant's vector index: write a vector. Nothing else (owner, 2026-11-30, P4).
+WORKER_VECTOR_ACTIONS = VECTOR_PUT
 
 
 def worker_pdf_upload_keys(document_id: uuid.UUID, listed: Sequence[str]) -> tuple[str, ...]:
@@ -426,12 +434,28 @@ def worker_document_keys(document_id: uuid.UUID) -> tuple[str, ...]:
 
 
 def worker_session_policy(
-    profile: TenantStorageProfile, *, document_id: uuid.UUID, inbox_keys: Sequence[str]
+    profile: TenantStorageProfile,
+    *,
+    document_id: uuid.UUID,
+    inbox_keys: Sequence[str],
+    account_id: str,
 ) -> Policy:
-    """One document of one tenant: its PDF's upload (read) and its own stored objects.
+    """One document of one tenant: its PDF's upload (read) and its own stored objects; and
+    writing vectors to its tenant's index.
 
-    Nothing under quarantine/ or chat/, no other document's keys, no vectors, no face
-    collection, no listing. `inbox_keys` is what `worker_pdf_upload_keys` kept of the grant's
+    Nothing under quarantine/ or chat/, no other document's keys, no face collection, no
+    listing.
+
+    **Vectors: `PutVectors` on the tenant's one index, and nothing else** (owner, 2026-11-30,
+    P4). No reading, querying or listing a vector, no deleting one, not even reading the
+    index's own settings. This is the one part of a worker's credentials that is not scoped to
+    its document: S3 Vectors' only resources are a vector bucket and an index, and it has no
+    condition on a vector's key. So a worker session can write any key of its own tenant's
+    index, and nothing of another tenant's. What bounds it is in the database: each chunk's
+    row, bound to the worker's document and attempt, holds the chunk's digest, and a search
+    hit counts only against its row (BUILD_SPEC.md section 14).
+
+    `inbox_keys` is what `worker_pdf_upload_keys` kept of the grant's
     database row. It is checked again here, so that nothing else can be put into a worker's
     policy whoever calls this: at most one key, and that one the upload registered under the
     document's own ID (`inbox/{batch}/{document ID}`). A companion file's upload is refused.
@@ -467,14 +491,27 @@ def worker_session_policy(
             "Action": [*KEY_USE, *KEY_DESCRIBE],
             "Resource": profile.kms_key_arn,
         },
+        {
+            "Effect": "Allow",
+            "Action": list(WORKER_VECTOR_ACTIONS),
+            "Resource": profile.vector_index_arn(account_id),
+        },
     ]
     return {"Version": VERSION, "Statement": statements}
 
 
 def worker_session_policy_json(
-    profile: TenantStorageProfile, *, document_id: uuid.UUID, inbox_keys: Sequence[str]
+    profile: TenantStorageProfile,
+    *,
+    document_id: uuid.UUID,
+    inbox_keys: Sequence[str],
+    account_id: str,
 ) -> str:
-    text = to_json(worker_session_policy(profile, document_id=document_id, inbox_keys=inbox_keys))
+    text = to_json(
+        worker_session_policy(
+            profile, document_id=document_id, inbox_keys=inbox_keys, account_id=account_id
+        )
+    )
     if len(text) > SESSION_POLICY_MAX_CHARS:
         raise ValueError(f"session policy is {len(text)} characters; the limit is 2048")
     return text

@@ -20,6 +20,13 @@ the runner's call must be refused there, by the endpoint's policy and nothing el
 Since stage 3a the same holds for Bedrock: the runner's role has the worker task's Bedrock
 statements, word for word, and the VPC's `bedrock-runtime` endpoint must refuse it. What it
 would send is a fixed prompt, nothing of any tenant's.
+
+Since stage 4a the same holds for the embedding model: the runner's role has the worker
+task's statement for it, word for word, and the endpoint must refuse that call too. And it
+may ask S3 Vectors for the settings of one index that does not exist, in a vector bucket that
+is no tenant's (`assay_infra.vectors`): the S3 Vectors endpoint's policy covers tenant
+resources only, so it must refuse that call by its own words, which is how the isolation run
+sees that the policy is in effect.
 """
 
 from __future__ import annotations
@@ -34,8 +41,20 @@ import pulumi_aws as aws
 from assay_infra.database import Database, db_user_arn
 from assay_infra.images import WORKSPACE_MANIFESTS, ContainerImage
 from assay_infra.network import Network
-from assay_infra.pipeline import BedrockProfile, bedrock_statements, textract_statement
+from assay_infra.pipeline import (
+    BedrockProfile,
+    bedrock_statements,
+    embedding_statement,
+    textract_statement,
+)
 from assay_infra.tss import VPC_NETWORK_INTERFACE_STATEMENT, _service_trust
+from assay_infra.vectors import (
+    ENDPOINT_CHECK_ACTION,
+    ENDPOINT_CHECK_INDEX,
+    RUNNER_VECTOR_ACTIONS,
+    endpoint_check_bucket,
+    endpoint_check_index_arn,
+)
 from assay_tss import policies
 from assay_tss.naming import tenant_pattern
 
@@ -63,7 +82,7 @@ PROBE_KEY_ACTIONS = (
     "kms:TagResource",
     "kms:UntagResource",
 )
-PROBE_VECTOR_ACTIONS = ("s3vectors:ListVectors", "s3vectors:GetVectors", "s3vectors:QueryVectors")
+PROBE_VECTOR_ACTIONS = RUNNER_VECTOR_ACTIONS
 PROBE_ASSUME_ACTIONS = ("sts:AssumeRole", "sts:TagSession", "sts:SetSourceIdentity")
 
 
@@ -93,9 +112,31 @@ def runner_role_policy(
     textract_endpoint: str,
     bedrock_endpoint: str,
     bedrock_profiles: Sequence[BedrockProfile],
+    # Stage 4a: the embedding model's ARN, which the program always gives.
+    embedding_model: str | None = None,
 ) -> str:
     pattern = tenant_pattern(name_prefix)
     bucket = f"arn:aws:s3:::{pattern}"
+    stage_4a: list[dict[str, object]] = []
+    if embedding_model is not None:
+        stage_4a = [
+            # The worker task's statement for the embedding model, word for word (owner,
+            # 2026-11-30, P2), so that the endpoint's policy is what refuses this role.
+            embedding_statement(
+                "ProbeBedrockEndpointEmbeddingModel", embedding_model, bedrock_endpoint
+            ),
+            # One call on a resource that is no tenant's and does not exist: allowed here, so
+            # that the S3 Vectors endpoint's policy is the thing left to refuse it (N1). It
+            # reads nothing: there is no such vector bucket.
+            {
+                "Sid": "ProbeVectorsEndpointPolicy",
+                "Effect": "Allow",
+                "Action": ENDPOINT_CHECK_ACTION,
+                "Resource": endpoint_check_index_arn(
+                    region=region, account_id=account_id, name_prefix=name_prefix
+                ),
+            },
+        ]
     return _json(
         {
             "Version": "2012-10-17",
@@ -148,6 +189,7 @@ def runner_role_policy(
                         f"arn:aws:s3vectors:{region}:{account_id}:bucket/{pattern}/index/*"
                     ),
                 },
+                *stage_4a,
             ],
         }
     )
@@ -178,6 +220,12 @@ class IsolationRunner(pulumi.ComponentResource):
         bedrock_endpoint_id: pulumi.Input[str],
         bedrock_profiles: pulumi.Input[Sequence[BedrockProfile]],
         bedrock_probe_profile: str,
+        # Stage 4a: the embedding model, by its ARN (for the role's statement) and by the
+        # model ID in stack config (for the call the endpoint must refuse), and the size of
+        # every tenant's vector index.
+        embedding_model_arn: pulumi.Input[str],
+        embedding_model_id: str,
+        vector_dimensions: int,
         aws_profile: str | None = None,
         opts: pulumi.ResourceOptions | None = None,
     ) -> None:
@@ -215,6 +263,7 @@ class IsolationRunner(pulumi.ComponentResource):
                 textract_endpoint=textract_endpoint_id,
                 bedrock_endpoint=bedrock_endpoint_id,
                 bedrock_profiles=bedrock_profiles,
+                embedding_model=embedding_model_arn,
             ).apply(lambda a: runner_role_policy(region=region, name_prefix=name_prefix, **a)),
             opts=child,
         )
@@ -245,6 +294,13 @@ class IsolationRunner(pulumi.ComponentResource):
                     "API_COGNITO_FUNCTION": api_cognito_function_arn,
                     # From stack config (`defaultIngestModel`): no model ID in the tests.
                     "BEDROCK_PROBE_PROFILE": bedrock_probe_profile,
+                    # From stack config (`embeddingModel`, `vectorDimensions`): the tests
+                    # name no model and no size.
+                    "BEDROCK_EMBED_MODEL": embedding_model_id,
+                    "VECTOR_DIMENSIONS": str(vector_dimensions),
+                    # The resource the S3 Vectors endpoint's policy must refuse (N1).
+                    "VECTORS_ENDPOINT_CHECK_BUCKET": endpoint_check_bucket(name_prefix),
+                    "VECTORS_ENDPOINT_CHECK_INDEX": ENDPOINT_CHECK_INDEX,
                     "AWS_STS_REGIONAL_ENDPOINTS": "regional",
                 }
             ),

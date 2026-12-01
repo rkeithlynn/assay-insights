@@ -145,18 +145,30 @@ def run_job(env: Mapping[str, str]) -> int:
     return 0
 
 
+def vector_dimensions(env: Mapping[str, str]) -> int:
+    """The size of every tenant's vector index (stack config `vectorDimensions`), which an
+    embedding is asked for in (stage 4a). There is no default: no size is written in the
+    worker's code."""
+    dimensions = int(env["VECTOR_DIMENSIONS"])
+    if dimensions < 1:
+        raise ValueError("VECTOR_DIMENSIONS is not a size")
+    return dimensions
+
+
 def run_probe(env: Mapping[str, str]) -> int:
     """The isolation probe (`WORKER_COMMAND=probe`). Its one Textract call is billed like any
     other, so it is recorded at the price the text step uses: the task definition's, from
-    stack config. A probe without that price does not run."""
+    stack config. A probe without that price does not run; nor does one that is not told the
+    size of the vector indexes its embedding is for."""
     from assay_workers.worker import probe
 
     try:
         settings = text_settings(env)
+        dimensions = vector_dimensions(env)
     except KeyError, ValueError, ArithmeticError:
-        log.error("the probe was started without usable settings for the text step")
+        log.error("the probe was started without usable settings for its checks")
         return EXIT_FAILED
-    return probe.main(env, price_per_page=settings.price_per_page)
+    return probe.main(env, price_per_page=settings.price_per_page, dimensions=dimensions)
 
 
 def main(env: Mapping[str, str] | None = None) -> int:

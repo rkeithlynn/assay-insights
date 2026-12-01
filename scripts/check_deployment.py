@@ -56,6 +56,13 @@ event and no object, only whether one exists.
      must each be off, either set so or left at the engine's default, which is off.
    - Every instance must have the cluster's parameters in effect (`in-sync`).
 
+4. The S3 Vectors endpoint-check bucket (a failure; owner, 2026-11-30). The isolation run sees
+   the S3 Vectors endpoint's policy in effect by asking for an index in a vector bucket that
+   is no tenant's and is never created (stack output `vectors_endpoint_check_bucket`). The
+   isolation role may read that one index's settings, so no vector bucket of that name may
+   exist. The script lists the account's vector buckets by that name (names only) and fails
+   if one is there, or if the stack has no such output yet.
+
 Run it after the stack has been used (the isolation run starts every task and calls the
 TSS): a log whose source has no activity metric, an ECS task's for one, is `EMPTY` until the
 task has run once.
@@ -478,6 +485,49 @@ def database_logging_report(rds: Any, cluster_identifier: str) -> tuple[bool, li
     return passed, lines
 
 
+# --- The S3 Vectors endpoint-check bucket ---------------------------------------------------
+
+# The stack's name for a vector bucket that must not exist (assay_infra.vectors).
+ENDPOINT_CHECK_OUTPUT = "vectors_endpoint_check_bucket"
+
+
+def vector_bucket_exists(s3vectors: Any, name: str) -> bool:
+    """Whether the account has a vector bucket of exactly this name. It lists vector buckets
+    whose name begins with it and reads their names: no index and no vector."""
+    token: str | None = None
+    while True:
+        request: dict[str, str] = {"prefix": name}
+        if token:
+            request["nextToken"] = token
+        page = s3vectors.list_vector_buckets(**request)
+        if any(bucket.get("vectorBucketName") == name for bucket in page.get("vectorBuckets", [])):
+            return True
+        token = page.get("nextToken")
+        if not token:
+            return False
+
+
+def endpoint_check_report(s3vectors: Any, name: str | None) -> tuple[bool, list[str]]:
+    """The isolation role may read the settings of one index in a vector bucket that is no
+    tenant's (owner, 2026-11-30): that is how the isolation run sees the S3 Vectors endpoint's
+    policy in effect. The permission reads nothing only while no such bucket exists."""
+    lines = ["The S3 Vectors endpoint-check bucket:"]
+    if not name:
+        return False, [
+            *lines,
+            f"  FAILED: the stack has no output {ENDPOINT_CHECK_OUTPUT}. Deploy the stack "
+            "first: the name is the program's.",
+        ]
+    if vector_bucket_exists(s3vectors, name):
+        return False, [
+            *lines,
+            f"  FAILED: a vector bucket named {name} exists. The isolation role may read the "
+            "settings of an index in it. Nothing of this project creates it: find out who "
+            "did, and delete it.",
+        ]
+    return True, [*lines, f"  ok: no vector bucket named {name} exists."]
+
+
 # --- Which resources belong to the stack ----------------------------------------------------
 
 
@@ -882,6 +932,11 @@ def main() -> int:
     logging_ok, lines = database_logging_report(client("rds"), outputs["db_cluster_identifier"])
     print("\n" + "\n".join(lines), flush=True)
 
+    check_bucket_ok, lines = endpoint_check_report(
+        client("s3vectors"), outputs.get(ENDPOINT_CHECK_OUTPUT)
+    )
+    print("\n" + "\n".join(lines), flush=True)
+
     tags = json.loads(pulumi("config", "get", "aws:defaultTags", stack=args.stack))["tags"]
     account_id = client("sts").get_caller_identity()["Account"]
     arns = tagged_resources(client("resourcegroupstaggingapi"), tags)
@@ -898,6 +953,10 @@ def main() -> int:
         print("\nFAILED: what the database's own log may hold (above).")
     if not ai_ok:
         print("\nFAILED: the AI services check (at the top).")
+    if not check_bucket_ok:
+        # A return of its own: the line below is as it was (a test pins its text).
+        print("\nFAILED: the S3 Vectors endpoint-check bucket (above).")
+        return 1
     return 0 if passed and reservations_ok and logging_ok and ai_ok else 1
 
 

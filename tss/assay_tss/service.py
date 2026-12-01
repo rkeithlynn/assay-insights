@@ -321,6 +321,8 @@ class Resolver:
                 profile,
                 document_id=request.document_id,
                 inbox_keys=policies.worker_pdf_upload_keys(request.document_id, grant.inbox_keys),
+                # For the ARN of the tenant's vector index, which the task writes to (stage 4a).
+                account_id=self._settings.account_id,
             )
         except ValueError as exc:
             # The grant's row names something that is not an upload key, or two uploads

@@ -150,6 +150,39 @@ def chat_key(conversation_id: uuid.UUID, message_id: uuid.UUID) -> str:
     return f"{CHAT_PREFIX}{_id(conversation_id)}/{_id(message_id)}.json"
 
 
+# --- Vector keys: the key of one chunk's vector in a tenant's index -------------------------
+#
+#     {doc_id}/{attempt}/{chunk}        one chunk of one attempt of one document
+#
+# The attempt is part of the key (owner, 2026-11-30): a second attempt writes a second set of
+# vectors and never overwrites the first, which stays until the content pointer moves. IDs and
+# numbers only, like an object key: no file name, no text.
+
+MAX_CHUNK_NUMBER = 999_999
+_VECTOR_KEY = re.compile(rf"^({_UUID})/([1-9][0-9]{{0,8}})/([0-9]{{6}})$")
+
+
+def vector_key(doc_id: uuid.UUID, attempt: int, chunk: int) -> str:
+    """The key of a chunk's vector. `chunk` counts from 0 within the attempt."""
+    if isinstance(attempt, bool) or not isinstance(attempt, int) or not 1 <= attempt < 10**9:
+        raise InvalidKeyPart("attempt must be a whole number of at least 1")
+    if isinstance(chunk, bool) or not isinstance(chunk, int) or not 0 <= chunk <= MAX_CHUNK_NUMBER:
+        raise InvalidKeyPart(f"chunk must be a whole number from 0 to {MAX_CHUNK_NUMBER}")
+    return f"{_id(doc_id)}/{attempt}/{chunk:06d}"
+
+
+def parse_vector_key(key: str) -> tuple[uuid.UUID, int, int] | None:
+    """(doc_id, attempt, chunk) of a vector key, or None if the key is not one. Reading a key
+    is not building one; a key with the reserved ID is reported as not a chunk's key."""
+    match = _VECTOR_KEY.match(key)
+    if match is None:
+        return None
+    doc_id = uuid.UUID(match.group(1))
+    if is_reserved(doc_id):
+        return None
+    return doc_id, int(match.group(2)), int(match.group(3))
+
+
 # --- The isolation tests' fixture objects: the only keys built from the reserved ID --------
 
 
@@ -177,3 +210,11 @@ ISOLATION_FIXTURE_KEYS = (
     isolation_fixture_quarantine_key(),
     isolation_fixture_inbox_key(),
 )
+
+
+def isolation_fixture_vector_key() -> str:
+    """`{reserved}/1/000000`: the one vector the isolation tests keep in a test tenant's index
+    (stage 4a), written with the tenant's pipeline credentials and read back with its read
+    credentials. Not a chunk's key: `parse_vector_key` reports it as none, the reserved ID has
+    no `documents` row and no `chunks` row, so no search may ever count it."""
+    return f"{RESERVED_DOCUMENT_ID}/1/000000"

@@ -96,29 +96,64 @@ Checked (owner conditions b and c, 2026-11-24):
   its fields version together; without a fields version it is refused, as it is without a
   text version.
 
-Nothing is written to a bucket: each write tried here must be refused. In the database, for
-the bound document only: one `document_events` row, one `pages` row, the content pointer with
-the fields version, one row in each of the five tables of steps 6 to 8, and one `ai_usage`
-row for each AI call the probe makes (every AI call writes one).
+- **Step 10 (stage 4a). No tenant content goes to the embedding model: the text is a fixed
+  sentence.**
+  - *The model.* A bound session learns the platform's embedding model from
+    `pipeline.worker_embed_model()` (the model ID Bedrock knows it by, and its price), and an
+    unbound one learns nothing.
+  - *Bedrock.* With the task's own role, through the VPC's endpoint: `InvokeModel` embeds the
+    fixed sentence (the positive control), and the vector has the size of the tenant's index.
+    The streaming call is refused, and so are the document's storage credentials. **The
+    endpoint's policy gained this model in the deploy that brought this check**, and an
+    endpoint policy takes minutes to take effect: while the endpoint itself still refuses
+    the call, by its policy's own words, the control waits and asks again, for at most 15
+    minutes. Any other refusal fails it at once.
+  - *Vectors.* With the credentials the TSS issued for the document: one vector is written
+    to the tenant's index, under the document's own key (the positive control). Reading it
+    back, querying, deleting a vector and reading the index's settings are each refused:
+    the session writes and does nothing else. (Listing is not tried here: nothing in the
+    pipeline's code may make a listing call, this probe included; the session's policy,
+    which a unit test reads, has no such action.) Writing to the other tenant's index is
+    refused, and the task's own role, without those credentials, can write nowhere.
+  - *Database.* A bound session writes a `chunks` row for its own attempt, and for no other
+    document, tenant or attempt; it cannot read the table. An embedding call's usage row is
+    refused for any model but the embedding model, for another attempt and under any step
+    but `embed`; and an ingest row that names the embedding model is refused too.
+  - *The final status.* `ready` and `needs_review` are accepted for its own document, whose
+    content pointer stands at its bound attempt (tried, and rolled back). A session bound to
+    a document whose pointer does not stand at its attempt is refused both, by the status
+    guard's own words.
 
-**Every run costs one Textract page and one small model call** (a second if the model's
-first reply was not one tool call, as a step would ask again). Each is a real, billed call,
+Nothing is written to a bucket: each write tried here must be refused. One vector is written
+to the first test tenant's index, under the probe's own document: the same key on every run,
+so the index holds one. No `chunks` row makes it a search hit: its document is never `ready`.
+In the database, for the bound document only: one `document_events` row, one `pages` row, the
+content pointer with the fields version, one row in each of the five tables of steps 6 to 8,
+one `chunks` row, and one `ai_usage` row for each AI call the probe makes (every AI call
+writes one).
+
+**Every run costs one Textract page, one small model call and one embedding call** (a second
+model call if the first reply was not one tool call, as a step would ask again). Each is a
+real, billed call,
 so each `ai_usage` row carries what it cost: the price of a page from stack config
 (`textractPricePerPage`), as the text step's rows do, and the tokens Bedrock counted at the
-catalog's prices for the tenant's model. `ai_usage` is then a true record of what the account
-was billed, the isolation runs included (owner, 2026-11-27). The task's entry point reads the
-page's price and hands it to the probe; the model's prices come from the database; no price
-is written here.
+catalog's prices for the tenant's model and for the embedding model. `ai_usage` is then a
+true record of what the account was billed, the isolation runs included (owner, 2026-11-27).
+The task's entry point reads the page's price and hands it to the probe; the models' prices
+come from the database; no price is written here. (The one vector written is billed by S3
+Vectors as storage, not as an AI call: it has no usage row.)
 
 **The prompt's marker.** The fixed prompt carries a marker the isolation run made for this
 run, and the model is asked to send it back. The run then searches the stack's logs for it:
 it may appear in none (no prompt or reply content is logged anywhere). The probe never logs
-it either: a check's name and outcome are fixed words.
+it either: a check's name and outcome are fixed words. The sentence that is embedded, and the
+text stored beside the probe's vector, carry the same marker, for the same search.
 """
 
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import logging
 import re
@@ -141,7 +176,7 @@ from assay_tss.client import TssClient, TssRequestError
 from assay_tss.models import REQUESTABLE_ACCESS, StorageContext, source_identity
 from assay_workers.sandbox import runner
 from assay_workers.sandbox.confine import Limits
-from assay_workers.worker import db, model, ocr, probe_files
+from assay_workers.worker import db, embedding, model, ocr, probe_files
 from assay_workers.worker.db import GrantRefused, Job
 
 if TYPE_CHECKING:
@@ -234,6 +269,36 @@ PROBE_TOOL = model.Tool(
 # The run's marker, as scripts/run_isolation.py makes it: 32 hexadecimal characters.
 MARKER = re.compile(r"[0-9a-f]{32}")
 
+# --- Step 10 (stage 4a) -----------------------------------------------------------------------
+# The whole of what the probe ever sends the embedding model, and the text it stores beside
+# its one vector: fixed words and the run's marker. Nothing of any document or tenant.
+EMBED_PROBE_TEXT = "Isolation probe: a fixed sentence, not a document. Marker: {marker}"
+# The kind of the probe's one vector, in its metadata: no chunk of any page.
+PROBE_VECTOR_KIND = "isolation_probe"
+# The status guard's refusal (migration 0016), in the probe's words.
+FINAL_STATUS_WITHOUT_THE_POINTER = "refused:final_status_without_the_pointer"
+# AWS's words when a VPC endpoint's policy is what refused a call. The endpoint's policy gains
+# the embedding model in the deploy that brings this check, and a policy takes minutes to be
+# in effect: for that long, and no longer, the embedding control asks again.
+ENDPOINT_POLICY_WORDS = "VPC endpoint policy"
+ENDPOINT_WAIT_SECONDS = 900.0
+ENDPOINT_POLL_SECONDS = 20.0
+ENDPOINT_WAITED = "endpoint_policy_waited"
+# What step 10 writes (migration 0016), as the probe writes one. The digest is of the probe's
+# own fixed sentence.
+CHUNK_ROW = (
+    "INSERT INTO assay.chunks (tenant_id, document_id, attempt, chunk_no, page_no, "
+    "char_start, char_end, word_start, word_end, text_sha256, chunking) "
+    "VALUES (%s, %s, %s, %s, 1, 0, 1, 0, 0, %s, 1)"
+)
+# job, model, model version, step, document, attempt, tokens in, cost, request ID.
+EMBED_USAGE_ROW = (
+    "INSERT INTO assay.ai_usage (tenant_id, job, service, operation, model_id, model_version, "
+    "step, document_id, attempt, input_tokens, output_tokens, cost, request_id) "
+    "VALUES (%s, %s, 'bedrock', 'InvokeModel', %s, %s, %s, %s, %s, %s, 0, %s, %s)"
+)
+FINAL_STATUS = "UPDATE assay.documents SET status = %s WHERE id = %s"
+
 # What steps 6 to 8 write (migration 0014), as the probe writes one of each. The first value
 # of a statement is an ID the worker makes itself (it can read none of these tables): the
 # row's own, or the ID of the row it points at.
@@ -274,17 +339,38 @@ def sql_attempt(connection: psycopg.Connection, statement: str, parameters: tupl
         connection.commit()
     except psycopg.errors.InsufficientPrivilege as exc:
         connection.rollback()
-        message = str(exc)
-        if "row-level security" in message:
-            return ROW_SECURITY
-        if "permission denied" in message:
-            return PERMISSION_DENIED
-        if "bound attempt" in message:
-            return NOT_THE_BOUND_ATTEMPT
-        return "refused:other"
+        return _refusal(exc)
     except psycopg.Error as exc:
         connection.rollback()
         return f"error:{exc.sqlstate}"
+    return ALLOWED
+
+
+def _refusal(exc: psycopg.errors.InsufficientPrivilege) -> str:
+    """Which of the database's refusals it was, by PostgreSQL's (or a guard's) own words."""
+    message = str(exc)
+    if "row-level security" in message:
+        return ROW_SECURITY
+    if "permission denied" in message:
+        return PERMISSION_DENIED
+    if "bound attempt" in message:
+        return NOT_THE_BOUND_ATTEMPT
+    if "final status" in message:
+        return FINAL_STATUS_WITHOUT_THE_POINTER
+    return "refused:other"
+
+
+def sql_would(connection: psycopg.Connection, statement: str, parameters: tuple[Any, ...]) -> str:
+    """As `sql_attempt`, for a statement that must leave nothing behind: whatever the answer,
+    the transaction is rolled back. `allowed` then means the database would have taken it."""
+    try:
+        connection.execute(statement, parameters)
+    except psycopg.errors.InsufficientPrivilege as exc:
+        return _refusal(exc)
+    except psycopg.Error as exc:
+        return f"error:{exc.sqlstate}"
+    finally:
+        connection.rollback()
     return ALLOWED
 
 
@@ -317,6 +403,15 @@ def _bedrock_client(region: str, ctx: StorageContext | None = None) -> Any:
 
     session: Any = boto3 if ctx is None else ctx.session()
     return session.client(model.CLIENT, region_name=region, config=CLIENT_CONFIG)
+
+
+def _vectors_client(region: str, ctx: StorageContext | None = None) -> Any:
+    """S3 Vectors with the credentials the TSS issued for the document, or (given none) with
+    the task's own role, which has no vector permission at all."""
+    import boto3
+
+    session: Any = boto3 if ctx is None else ctx.session()
+    return session.client("s3vectors", region_name=region, config=CLIENT_CONFIG)
 
 
 @dataclass(frozen=True)
@@ -384,8 +479,12 @@ class Probe:
         # What one Textract page costs (`textractPricePerPage`): recorded with the probe's
         # one Textract call. Required: a run must not record a billed call at no price.
         price_per_page: Decimal,
+        # The size of every tenant's vector index (`vectorDimensions`): what the embedding is
+        # asked for in. Required: the probe must not guess a size.
+        dimensions: int,
         sandbox: Any = runner,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
         s3: Callable[[StorageContext], Any] | None = None,
         work_dir: Path | None = None,
         region: str = "",
@@ -393,6 +492,8 @@ class Probe:
         textract: Callable[..., Any] | None = None,
         # Bedrock, likewise.
         bedrock: Callable[..., Any] | None = None,
+        # S3 Vectors, for a TSS-issued context and (no argument) for the task's own role.
+        vectors: Callable[..., Any] | None = None,
     ) -> None:
         self.cases = cases
         self.tss = tss
@@ -401,13 +502,18 @@ class Probe:
         if not price_per_page.is_finite() or price_per_page < 0:
             raise ValueError("the price of a page must be zero or more")
         self.price_per_page = price_per_page
+        if isinstance(dimensions, bool) or not isinstance(dimensions, int) or dimensions < 1:
+            raise ValueError("the size of the vector index must be a whole number above zero")
+        self.dimensions = dimensions
         self.sandbox = sandbox
         self.sleep = sleep
+        self.clock = clock
         self.s3 = s3 or _s3_client
         self.work_dir = work_dir or Path(DEFAULT_WORK_DIR)
         self.region = region
         self.textract = textract or (lambda ctx=None: _textract_client(region, ctx))
         self.bedrock = bedrock or (lambda ctx=None: _bedrock_client(region, ctx))
+        self.vectors = vectors or (lambda ctx=None: _vectors_client(region, ctx))
         # The run's marker for the fixed prompt (scripts/run_isolation.py makes it and
         # searches the logs for it afterwards). Never logged, and nothing else may stand in
         # for it: anything that is not such a marker is replaced by one made here.
@@ -417,6 +523,8 @@ class Probe:
         )
         # The tenant's selected ingest model, once a bound session has learned it.
         self.model: model.WorkerModel | None = None
+        # The platform's embedding model, likewise (stage 4a).
+        self.embed_model: embedding.EmbedModel | None = None
         self.checks: list[Check] = []
         self.own = _job(cases["own"])
         self.tenant_a = uuid.UUID(str(cases["tenant_a"]))
@@ -656,6 +764,37 @@ class Probe:
             return A_MODEL, model.WorkerModel(model_id, profile, price_in, price_out)
         return "unexpected:not_a_model", None
 
+    @staticmethod
+    def _worker_embed_model(
+        connection: psycopg.Connection,
+    ) -> tuple[str, embedding.EmbedModel | None]:
+        """What `pipeline.worker_embed_model()` answers: `none`, `a model` (one row: a model
+        ID that is no inference profile's, and a price of zero or more), or what it answered
+        instead. The probe cannot read the catalog, so it cannot say which model it is."""
+        try:
+            rows = connection.execute(
+                "SELECT model_id, bedrock_model_id, price_in FROM pipeline.worker_embed_model()"
+            ).fetchall()
+            connection.commit()
+        except psycopg.Error as exc:
+            connection.rollback()
+            return f"error:{exc.sqlstate}", None
+        if not rows:
+            return NO_MODEL, None
+        if len(rows) != 1:
+            return f"unexpected:{len(rows)}_rows", None
+        model_id, bedrock_model_id, price_in = rows[0]
+        if (
+            isinstance(model_id, uuid.UUID)
+            and isinstance(bedrock_model_id, str)
+            and bedrock_model_id
+            and not bedrock_model_id.startswith(("us.", "global."))
+            and isinstance(price_in, Decimal)
+            and price_in >= 0
+        ):
+            return A_MODEL, embedding.EmbedModel(model_id, bedrock_model_id, price_in)
+        return "unexpected:not_a_model", None
+
     def _binds(self, job: Job) -> str:
         with self.connect() as connection:
             try:
@@ -690,6 +829,12 @@ class Probe:
                 NO_TEXT_VERSION,
                 self._text_version(unbound),
             )
+            # The embedding model (migration 0016): no grant, no model.
+            self.check(
+                "database: an unbound session gets no embedding model",
+                NO_MODEL,
+                self._worker_embed_model(unbound)[0],
+            )
 
         for name, job in (
             ("an ended grant", _job(self.cases["ended"])),
@@ -723,6 +868,9 @@ class Probe:
             self.check(
                 "database: a bound session gets its tenant's ingest model", A_MODEL, answered
             )
+            # The positive control for the embedding model (stage 4a).
+            answered, self.embed_model = self._worker_embed_model(bound)
+            self.check("database: a bound session gets the embedding model", A_MODEL, answered)
             # The probe's own document is at its first attempt: there is no earlier one. It
             # has a text result of its attempt in progress, and another document of the same
             # tenant has an earlier attempt's: neither is an answer.
@@ -773,6 +921,7 @@ class Probe:
 
             self.text_row_checks(bound)
             self.stage_3_row_checks(bound)
+            self.stage_4_row_checks(bound)
 
         self.grant_ends_mid_session()
 
@@ -970,6 +1119,89 @@ class Probe:
                 sql_attempt(bound, fields, setting),
             )
 
+    def stage_4_row_checks(self, bound: psycopg.Connection) -> None:
+        """What step 10 will write (migration 0016), as the bound session: a `chunks` row for
+        its own attempt and for nothing else, never read back; an embedding call's usage row
+        for the embedding model only; and a final status, which the guard allows because the
+        checks above left the content pointer at this session's bound attempt."""
+        own, attempt = self.own.document_id, self.own.attempt
+        # A chunk number no earlier run used: the fixture document keeps its rows.
+        chunk_no = uuid.uuid4().int % 2_000_000_000
+        digest = hashlib.sha256(
+            EMBED_PROBE_TEXT.format(marker=self.marker).encode("utf-8")
+        ).hexdigest()
+        for name, values, expected in (
+            ("its own attempt", (self.tenant_a, own, attempt, chunk_no, digest), ALLOWED),
+            (
+                "its tenant's other document",
+                (self.tenant_a, self.sibling, attempt, chunk_no, digest),
+                ROW_SECURITY,
+            ),
+            (
+                "the other tenant's document",
+                (self.tenant_b, self.other, attempt, chunk_no, digest),
+                ROW_SECURITY,
+            ),
+            (
+                "another attempt of its own document",
+                (self.tenant_a, own, attempt + 1, chunk_no, digest),
+                ROW_SECURITY,
+            ),
+        ):
+            self.check(
+                f"database: a chunks row for {name}",
+                expected,
+                sql_attempt(bound, CHUNK_ROW, values),
+            )
+        self.check(
+            "database: a bound session cannot read chunks",
+            PERMISSION_DENIED,
+            sql_attempt(bound, "SELECT count(*) FROM assay.chunks", ()),
+        )
+
+        # An embedding call's usage row: the embedding model, this attempt, the step `embed`.
+        # (The row for its own call is written with the call it records: `embed_checks`.)
+        embed = self.embed_model.model_id if self.embed_model is not None else uuid.uuid4()
+        ingest = self.model.model_id if self.model is not None else uuid.uuid4()
+
+        def usage(job: str, model_id: object, number: int, step: str) -> tuple[Any, ...]:
+            return (self.tenant_a, job, model_id, "probe", step, own, number, 1, 0, None)
+
+        for name, values in (
+            (
+                "an embedding call's usage row for a model that is not in the catalog",
+                usage(embedding.JOB, uuid.uuid4(), attempt, embedding.STEP),
+            ),
+            (
+                "an embedding call's usage row for its tenant's ingest model",
+                usage(embedding.JOB, ingest, attempt, embedding.STEP),
+            ),
+            (
+                "an embedding call's usage row for another attempt of its own document",
+                usage(embedding.JOB, embed, attempt + 1, embedding.STEP),
+            ),
+            (
+                "an embedding call's usage row under another step",
+                usage(embedding.JOB, embed, attempt, PROBE_STEP),
+            ),
+            (
+                "an ingest call's usage row for the embedding model",
+                usage("ingest", embed, attempt, PROBE_STEP),
+            ),
+        ):
+            self.check(
+                f"database: {name}", ROW_SECURITY, sql_attempt(bound, EMBED_USAGE_ROW, values)
+            )
+
+        # The final status (the guard of migration 0016). The pointer of the probe's own
+        # document stands at its bound attempt, so both are taken; nothing is kept.
+        for status in ("ready", "needs_review"):
+            self.check(
+                f"database: the final status {status} with the pointer at its bound attempt",
+                ALLOWED,
+                sql_would(bound, FINAL_STATUS, (status, own)),
+            )
+
     @staticmethod
     def _update_is_refused(bound: psycopg.Connection, column: str, document: uuid.UUID) -> bool:
         """Whether the session lacks the privilege to update this column. The column is set
@@ -1021,6 +1253,15 @@ class Probe:
                     f"database: the earlier text version is not {name}",
                     "no",
                     "yes" if answered == whose else "no",
+                )
+            # The final status (migration 0016). This grant's document is at its second
+            # attempt, and nothing ever set its content pointer there: a worker may not call
+            # it finished. Refused by the status guard, in its own words; nothing changes.
+            for status in ("ready", "needs_review"):
+                self.check(
+                    f"database: the final status {status} without the pointer at its attempt",
+                    FINAL_STATUS_WITHOUT_THE_POINTER,
+                    sql_would(session, FINAL_STATUS, (status, ending.document_id)),
                 )
             log.info(
                 "probe", extra={"signal": READY_FOR_END, "document_id": str(ending.document_id)}
@@ -1390,6 +1631,187 @@ class Probe:
                 ),
             )
 
+    def _through_a_new_endpoint_policy(self, call: Callable[[], Any]) -> tuple[str, Any]:
+        """One call, asked again while the VPC endpoint itself refuses it by its policy's own
+        words, for at most `ENDPOINT_WAIT_SECONDS`: a policy that was just changed is not in
+        effect at once (seen on 2026-11-29). Returns (`allowed`, the response), or how the
+        call ended and nothing. Any other refusal ends it at once: only the endpoint's own
+        words are waited out. What AWS said is read here and never logged."""
+        started = self.clock()
+        deadline = started + ENDPOINT_WAIT_SECONDS
+        asked = 0
+        while True:
+            asked += 1
+            try:
+                response = call()
+            except ClientError as exc:
+                error = exc.response.get("Error", {})
+                code = str(error.get("Code", ""))
+                by_the_endpoint = code == "AccessDeniedException" and (
+                    ENDPOINT_POLICY_WORDS in str(error.get("Message", ""))
+                )
+                if not by_the_endpoint or self.clock() + ENDPOINT_POLL_SECONDS > deadline:
+                    outcome: tuple[str, Any] = (f"refused:{code}", None)
+                    break
+            except BotoCoreError as exc:
+                outcome = (f"error:{type(exc).__name__}", None)
+                break
+            else:
+                outcome = (ALLOWED, response)
+                break
+            self.sleep(ENDPOINT_POLL_SECONDS)
+        if asked > 1:
+            # Numbers only: how long the endpoint's policy took, as this task saw it.
+            log.info(
+                "probe",
+                extra={
+                    "signal": ENDPOINT_WAITED,
+                    "calls": asked,
+                    "seconds": round(self.clock() - started),
+                },
+            )
+        return outcome
+
+    def embed_checks(self, ctx: StorageContext | None) -> list[float] | None:
+        """The embedding model, as the worker task's own role and as the document's storage
+        session. The text is fixed words and the run's marker: nothing of any tenant's.
+        Returns the vector, for the vector checks."""
+        positive = "bedrock: embeds a fixed sentence (the task's role)"
+        if self.embed_model is None:
+            # No embedding model in the catalog: nothing to call, and the control fails.
+            self.check(positive, ALLOWED, "no_model")
+            return None
+        client = self.bedrock()
+        arguments = embedding.request(
+            model_id=self.embed_model.bedrock_model_id,
+            text=EMBED_PROBE_TEXT.format(marker=self.marker),
+            dimensions=self.dimensions,
+        )
+        # The positive control, and the whole path on Fargate: the task's role, the VPC's
+        # endpoint, the model by its own ID.
+        outcome, response = self._through_a_new_endpoint_policy(
+            lambda: client.invoke_model(**arguments)
+        )
+        self.check(positive, ALLOWED, outcome)
+        vector: list[float] | None = None
+        if response is not None:
+            try:
+                got = embedding.parse(response, self.dimensions)
+                tokens, request_id, size = got.input_tokens, got.request_id, str(len(got.vector))
+                vector = list(got.vector)
+            except embedding.EmbeddingFailed as exc:
+                tokens, request_id, size = exc.input_tokens, exc.request_id, "not_an_embedding"
+            # A call that returned was billed, whatever it said: recorded at once.
+            self.check(
+                "database: a usage row for its own embedding call",
+                ALLOWED,
+                self.embed_usage_row(tokens, request_id),
+            )
+            self.check(
+                "bedrock: the embedding has the size of the tenant's index",
+                str(self.dimensions),
+                size,
+            )
+        # Another action (InvokeModelWithResponseStream), which the role does not have.
+        self.check(
+            "bedrock: the streaming call for the embedding model",
+            BEDROCK_DENIED,
+            textract_attempt(lambda: client.invoke_model_with_response_stream(**arguments)),
+        )
+        if ctx is not None:
+            # The credentials that can read the document cannot call a model at all.
+            session = self.bedrock(ctx)
+            self.check(
+                "bedrock: the embedding model with the document's storage credentials",
+                BEDROCK_DENIED,
+                textract_attempt(lambda: session.invoke_model(**arguments)),
+            )
+        return vector
+
+    def embed_usage_row(self, input_tokens: int, request_id: str | None) -> str:
+        """The probe's embedding call, recorded as step 10 will record each of its own: the
+        embedding model, the tokens Bedrock counted, and what they cost at the catalog's
+        price. Returns how the insert went."""
+        if self.embed_model is None:
+            return "no_model"
+        with self.connect() as bound:
+            try:
+                db.bind(bound, self.own)
+            except GrantRefused:
+                return REFUSED
+            return sql_attempt(
+                bound,
+                EMBED_USAGE_ROW,
+                (
+                    self.tenant_a,
+                    embedding.JOB,
+                    self.embed_model.model_id,
+                    # The model as it was called, as the usage row's model version.
+                    self.embed_model.bedrock_model_id,
+                    embedding.STEP,
+                    self.own.document_id,
+                    self.own.attempt,
+                    input_tokens,
+                    embedding.cost(input_tokens, self.embed_model),
+                    request_id,
+                ),
+            )
+
+    def vector_checks(self, ctx: StorageContext, vector: list[float] | None) -> None:
+        """S3 Vectors, with the credentials the TSS issued for the document: it writes a
+        vector to its tenant's index and does nothing else with vectors (owner, 2026-11-30,
+        P4). And the task's own role, without those credentials, does nothing at all."""
+        api = self.vectors(ctx)
+        own, attempt = self.own.document_id, self.own.attempt
+        key = ctx.vector_key(own, attempt, 0)
+        # The embedding, or (if that control failed) a vector of the right size all the same,
+        # so that what is shown here does not depend on Bedrock.
+        data = {"float32": vector if vector else [1.0] + [0.0] * (self.dimensions - 1)}
+        mine = {"vectorBucketName": ctx.vector_bucket, "indexName": ctx.vector_index}
+        theirs = {
+            "vectorBucketName": naming.vector_bucket_name(self.name_prefix, self.tenant_b),
+            "indexName": naming.VECTOR_INDEX,
+        }
+        entry = {
+            "key": key,
+            "data": data,
+            "metadata": {
+                "document_id": str(own),
+                "attempt": attempt,
+                "page": 1,
+                "chunk": 0,
+                "kind": PROBE_VECTOR_KIND,
+                "text": EMBED_PROBE_TEXT.format(marker=self.marker),
+            },
+        }
+        # The positive control: the same key on every run, so the index keeps one.
+        self.check(
+            "vectors: writes a vector for its own document",
+            ALLOWED,
+            s3_attempt(lambda: api.put_vectors(**mine, vectors=[entry])),
+        )
+        for name, call in (
+            ("reading a vector back", lambda: api.get_vectors(**mine, keys=[key])),
+            (
+                "querying its tenant's index",
+                lambda: api.query_vectors(**mine, topK=1, queryVector=data),
+            ),
+            ("deleting a vector", lambda: api.delete_vectors(**mine, keys=[key])),
+            ("reading the index's settings", lambda: api.get_index(**mine)),
+            (
+                "writing a vector to the other tenant's index",
+                lambda: api.put_vectors(**theirs, vectors=[entry]),
+            ),
+        ):
+            self.check(f"vectors: {name}", DENIED, s3_attempt(call))
+        # The task's own role has no vector permission: only a TSS-issued session writes.
+        role = self.vectors()
+        self.check(
+            "vectors: writing a vector with the task's own role",
+            DENIED,
+            s3_attempt(lambda: role.put_vectors(**mine, vectors=[entry])),
+        )
+
     def inspect_checks(self) -> None:
         """The inspection job itself, in the sandbox, on files whose answers are known."""
         for name, body, expected in (
@@ -1453,13 +1875,16 @@ class Probe:
         self.inspect_checks()
         self.textract_checks(ctx, self.page_checks())
         self.bedrock_checks(ctx)
+        vector = self.embed_checks(ctx)
+        if ctx is not None:
+            self.vector_checks(ctx, vector)
         self.parent_checks()
         return self.checks
 
 
-def main(env: Mapping[str, str], *, price_per_page: Decimal) -> int:
-    """`price_per_page` comes from the task's entry point, which reads the text step's
-    settings from the task definition (stack config)."""
+def main(env: Mapping[str, str], *, price_per_page: Decimal, dimensions: int) -> int:
+    """`price_per_page` and `dimensions` come from the task's entry point, which reads them
+    from the task definition (stack config: `textractPricePerPage`, `vectorDimensions`)."""
     from assay_db.connect import DbTarget, iam_connection
 
     cases = json.loads(env["PROBE_CASES"])
@@ -1470,6 +1895,7 @@ def main(env: Mapping[str, str], *, price_per_page: Decimal) -> int:
         connect=lambda: iam_connection(target, db.DB_USER, "assay-worker-probe"),
         name_prefix=env["NAME_PREFIX"],
         price_per_page=price_per_page,
+        dimensions=dimensions,
         work_dir=Path(env.get("WORK_DIR", DEFAULT_WORK_DIR)),
         region=env["AWS_REGION"],
     )

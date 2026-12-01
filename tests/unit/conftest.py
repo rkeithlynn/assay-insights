@@ -51,6 +51,16 @@ def profile_models(profile_id: str) -> list[str]:
     return [f"arn:aws:bedrock:{region}::foundation-model/{model}" for region in PROFILE_REGIONS]
 
 
+# Stage 4a. A stand-in for the embedding model, which has no inference profile: its own ID,
+# its price as text, and its ARN as Bedrock lists a foundation model in this Region.
+EMBEDDING_MODEL_ID = "example.embed-text-v9:0"
+EMBEDDING_PRICE = "0.02"
+
+
+def foundation_model_arn(model_id: str) -> str:
+    return f"arn:aws:bedrock:{REGION}::foundation-model/{model_id}"
+
+
 # Every resource the current test has constructed, in order (emptied before each test).
 CREATED: list[pulumi.Resource] = []
 # Where the current test's registrations begin in REGISTERED.
@@ -228,6 +238,14 @@ class Mocks(pulumi.runtime.Mocks):
                     "inferenceProfileId": profile_id,
                     "inferenceProfileArn": profile_arn(profile_id),
                     "models": [{"modelArn": arn} for arn in profile_models(profile_id)],
+                }, []
+            case "aws:bedrockfoundation/getModel:getModel":
+                CALLS.append((args.token, dict(args.args)))
+                model_id = args.args["modelId"]
+                return {
+                    "id": model_id,
+                    "modelId": model_id,
+                    "modelArn": foundation_model_arn(model_id),
                 }, []
         return {}, []
 

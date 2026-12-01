@@ -16,6 +16,15 @@ Everything comes from the stack's config (`aiModels`, `defaultIngestModel`,
    such a model could not be used for ingestion. Then the catalog is loaded as
    `migrator` through the migration Lambda (`seed_models`). Refused while any price in
    `aiModels` is blank.
+
+   **The embedding model** (stack config `embeddingModel`; stage 4a) is checked and loaded
+   with them: one test call that embeds a fixed word, in the size of the tenants' vector
+   indexes (`vectorDimensions`), and a catalog row with the job `embed`. Refused while its
+   `priceIn` is blank. It is called by its model ID, in this Region: it has no inference
+   profile.
+
+   **Every test call is billed to this account** (a few hundred tokens for each `aiModels`
+   entry, a few tokens for the embedding model), each time this script runs.
 2. **Platform tenant and its users.** The Cognito users are created in the platform pool
    with your credentials (no deployed function may create a platform user), then their rows
    and the platform tenant by the seed Lambda. Cognito emails each an invitation; the pool
@@ -47,6 +56,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
+from assay_workers.worker import embedding as worker_embedding
 from assay_workers.worker import model as worker_model
 
 if TYPE_CHECKING:
@@ -74,6 +84,9 @@ TEST_TOOL = worker_model.Tool(
     },
 )
 TEST_MAX_TOKENS = 200
+# The embedding model's test call: one fixed word.
+TEST_EMBED_TEXT = "ok"
+EMBED_JOB = worker_embedding.JOB
 # One retry, as a step allows (decision 2).
 TEST_TRIES = 2
 POLL_SECONDS = 15
@@ -102,6 +115,28 @@ def config_object(key: str, stack: str) -> Any:
 
 
 # --- Checking the config ------------------------------------------------------------------
+
+
+def embedding_from_config(raw: Any) -> dict[str, Any]:
+    """`embeddingModel` as a catalog entry: its model ID where the others have an inference
+    profile, the one job `embed`, and no price out (an embedding has no output tokens).
+    Refuses a blank price."""
+    if not isinstance(raw, dict):
+        raise SeedFailed("embeddingModel must be an object with name, modelId and priceIn")
+    name = str(raw.get("name") or "")
+    price = str(raw.get("priceIn") or "").strip()
+    if not price:
+        raise SeedFailed(
+            "Set the embedding model's price in infra/Pulumi.dev.yaml (embeddingModel priceIn, "
+            "US dollars per million input tokens) before seeding."
+        )
+    return {
+        "name": name,
+        "profile_id": str(raw.get("modelId") or ""),
+        "jobs": [EMBED_JOB],
+        "price_in": price,
+        "price_out": "0",
+    }
 
 
 def catalog_from_config(raw: Any) -> list[dict[str, Any]]:
@@ -153,9 +188,35 @@ def seed_from_config(raw: Any) -> dict[str, Any]:
 # --- Steps ---------------------------------------------------------------------------------
 
 
-def check_models(session: boto3.Session, models: list[dict[str, Any]]) -> None:
+def check_embedding_model(bedrock: Any, model: dict[str, Any], dimensions: int) -> None:
+    """One test call to the embedding model: a fixed word, in the size of the tenants' vector
+    indexes. The reply must be a vector of exactly that size, or the seed stops: a model that
+    answers otherwise could not fill those indexes."""
+    print(f"  test call: {model['name']} ({model['profile_id']}) ... ", end="", flush=True)
+    arguments = worker_embedding.request(
+        model_id=model["profile_id"], text=TEST_EMBED_TEXT, dimensions=dimensions
+    )
+    try:
+        worker_embedding.parse(bedrock.invoke_model(**arguments), dimensions)
+    except worker_embedding.EmbeddingFailed:
+        print("not an embedding of that size")
+        raise SeedFailed(
+            f"{model['name']} did not answer with a vector of {dimensions} numbers: it cannot "
+            "fill the tenants' vector indexes"
+        ) from None
+    print("ok")
+
+
+def check_models(
+    session: boto3.Session, models: list[dict[str, Any]], dimensions: int | None = None
+) -> None:
     bedrock = session.client("bedrock-runtime", config=Config(read_timeout=60))
     for model in models:
+        if model.get("jobs") == [EMBED_JOB]:
+            if dimensions is None:
+                raise SeedFailed("vectorDimensions is not set: the embedding model needs it")
+            check_embedding_model(bedrock, model, dimensions)
+            continue
         print(f"  test call: {model['name']} ({model['profile_id']}) ... ", end="", flush=True)
         arguments = worker_model.request(
             profile_id=model["profile_id"],
@@ -249,6 +310,7 @@ def main() -> int:
 
     try:
         models = catalog_from_config(config_object("aiModels", stack))
+        models.append(embedding_from_config(config_object("embeddingModel", stack)))
         seed = seed_from_config(config_object("seed", stack))
     except SeedFailed as exc:
         print(exc, file=sys.stderr)
@@ -256,6 +318,7 @@ def main() -> int:
 
     profile = pulumi("config", "get", "aws:profile", stack=stack)
     region = pulumi("config", "get", "aws:region", stack=stack)
+    dimensions = int(pulumi("config", "get", "vectorDimensions", stack=stack))
     migrate_fn = pulumi("stack", "output", "migrate_function_name", stack=stack)
     seed_fn = pulumi("stack", "output", "seed_function_name", stack=stack)
     platform_pool = pulumi("stack", "output", "platform_user_pool_id", stack=stack)
@@ -266,7 +329,7 @@ def main() -> int:
 
     try:
         print("1. Model catalog")
-        check_models(session, models)
+        check_models(session, models, dimensions)
         result = invoke(lam, migrate_fn, {"command": "seed_models", "models": models})
         print(f"  catalog: {json.dumps(result.get('models'))}")
 

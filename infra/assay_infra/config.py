@@ -171,6 +171,20 @@ class CatalogModel:
 
 
 @dataclass(frozen=True)
+class EmbeddingModel:
+    """The embedding model (`embeddingModel`; stage 4a). One for the platform, never a
+    tenant's choice: every tenant's vector index has its dimensions for good. It has no `us.`
+    inference profile, so it is named by its model ID and called in this Region: the one
+    named exception to the Bedrock rule (BUILD_SPEC.md section 2). The ID is stack config's,
+    never code's. The price is US dollars per million input tokens, as text; blank until the
+    owner sets it."""
+
+    name: str
+    model_id: str
+    price_in: str
+
+
+@dataclass(frozen=True)
 class ModelsConfig:
     # Bedrock inference profile IDs of the models every new tenant starts with (section 7b).
     default_ingest_model: str
@@ -183,6 +197,8 @@ class ModelsConfig:
     # account's Bedrock calls to the catalog's models cost more than this many US dollars in
     # 24 hours. An alert only: it stops nothing.
     bedrock_daily_spend_alarm: str = ""
+    # The embedding model (stage 4a). `load_config` requires it.
+    embedding: EmbeddingModel | None = None
 
     @property
     def ingest_profiles(self) -> tuple[str, ...]:
@@ -422,13 +438,43 @@ def validate_edge(cfg: EdgeConfig) -> EdgeConfig:
 
 INGEST_JOB = "ingest"
 MODEL_JOBS = (INGEST_JOB, "query")  # assay_db.models.JOBS
-# A CloudWatch alarm on a math expression takes at most ten metrics, and the spend alarm
-# reads two of each model (tokens in, tokens out).
-SPEND_ALARM_MAX_MODELS = 5
+# A CloudWatch alarm on a math expression takes at most ten metrics. The spend alarm reads two
+# of each catalog model (tokens in, tokens out) and one of the embedding model (tokens in: an
+# embedding has no output tokens).
+SPEND_ALARM_MAX_METRICS = 10
+# With no embedding model: five catalog models. With one, as every stack has since stage 4a:
+# four.
+SPEND_ALARM_MAX_MODELS = SPEND_ALARM_MAX_METRICS // 2
 BEDROCK_DAILY_SPEND_RANGE = (Decimal("0.01"), Decimal("100000"))
+# The embedding model's own ID, as Bedrock names a foundation model: never an inference
+# profile's (`us.`, `global.`). assay_db.catalog._MODEL_ID.
+_EMBEDDING_MODEL_ID = re.compile(r"^(?!us\.)(?!global\.)[a-z0-9][a-z0-9.:-]{2,200}$")
+MAX_MODEL_NAME = 100  # assay_db.catalog.MAX_NAME
 
 
-def _price(entry: dict[str, object], key: str, profile: str) -> str:
+def spend_alarm_metrics(models: int, *, embedding: bool) -> int:
+    """How many metrics the Bedrock spend alarm reads for this many catalog models."""
+    return 2 * models + (1 if embedding else 0)
+
+
+def build_embedding(raw: object) -> EmbeddingModel:
+    """`embeddingModel`: a name, a model ID and a price for a million input tokens."""
+    if not isinstance(raw, dict):
+        raise ValueError("embeddingModel must be an object with name, modelId and priceIn")
+    name = " ".join(str(raw.get("name") or "").split())
+    if not name or len(name) > MAX_MODEL_NAME:
+        raise ValueError(f"embeddingModel name must be 1 to {MAX_MODEL_NAME} characters")
+    model_id = str(raw.get("modelId") or "")
+    if not _EMBEDDING_MODEL_ID.match(model_id):
+        raise ValueError(
+            "embeddingModel modelId must be the model's own ID, not an inference profile's"
+        )
+    return EmbeddingModel(
+        name=name, model_id=model_id, price_in=_price(raw, "priceIn", model_id, "embeddingModel")
+    )
+
+
+def _price(entry: dict[str, object], key: str, profile: str, setting: str = "aiModels") -> str:
     """A price as text: blank (not set yet), or a number of zero or more."""
     raw = entry.get(key)
     text = "" if raw is None else str(raw).strip()
@@ -437,9 +483,9 @@ def _price(entry: dict[str, object], key: str, profile: str) -> str:
     try:
         price = Decimal(text)
     except InvalidOperation:
-        raise ValueError(f"aiModels {key} of {profile!r} must be a number") from None
+        raise ValueError(f"{setting} {key} of {profile!r} must be a number") from None
     if not price.is_finite() or price < 0:
-        raise ValueError(f"aiModels {key} of {profile!r} must be zero or more")
+        raise ValueError(f"{setting} {key} of {profile!r} must be zero or more")
     return text
 
 
@@ -448,11 +494,17 @@ def build_models(
     default_ingest: str,
     default_query: str,
     daily_spend_alarm: str | None = None,
+    raw_embedding: object | None = None,
 ) -> ModelsConfig:
     """Only `us.` inference profiles (section 2), and the defaults must be in the catalog.
 
     `daily_spend_alarm` (`bedrockDailySpendAlarm`) is required by `load_config`. Given, every
-    model's two prices must be set, because the alarm multiplies tokens by them."""
+    model's two prices must be set, because the alarm multiplies tokens by them.
+
+    `raw_embedding` (`embeddingModel`; stage 4a) is required by `load_config` too. It is no
+    catalog entry of `aiModels`: it has no inference profile, and no tenant selects it. With
+    the alarm, its price must be set as well."""
+    embedding = None if raw_embedding is None else build_embedding(raw_embedding)
     if not isinstance(raw_catalog, list) or not raw_catalog:
         raise ValueError("aiModels must be a non-empty list")
     profiles: list[str] = []
@@ -507,17 +559,28 @@ def build_models(
                 "bedrockDailySpendAlarm needs the priceIn and priceOut of every aiModels "
                 f"entry; not set for: {', '.join(unpriced)}"
             )
-        if len(catalog) > SPEND_ALARM_MAX_MODELS:
+        if embedding is not None and not embedding.price_in:
             raise ValueError(
-                f"the Bedrock spend alarm reads at most {SPEND_ALARM_MAX_MODELS} models "
+                "bedrockDailySpendAlarm needs the priceIn of embeddingModel "
+                f"({embedding.model_id}): US dollars per million input tokens"
+            )
+        most = (SPEND_ALARM_MAX_METRICS - (1 if embedding is not None else 0)) // 2
+        if spend_alarm_metrics(len(catalog), embedding=embedding is not None) > (
+            SPEND_ALARM_MAX_METRICS
+        ):
+            raise ValueError(
+                f"the Bedrock spend alarm reads at most {most} models "
                 f"(a CloudWatch alarm takes ten metrics); aiModels has {len(catalog)}"
             )
+    if embedding is not None and embedding.model_id in profiles:
+        raise ValueError("embeddingModel modelId is also an aiModels profileId")
     return ModelsConfig(
         default_ingest_model=default_ingest,
         default_query_model=default_query,
         catalog_profiles=tuple(profiles),
         catalog=tuple(catalog),
         bedrock_daily_spend_alarm=alarm,
+        embedding=embedding,
     )
 
 
@@ -619,6 +682,7 @@ def load_config() -> PlatformConfig:
             conf.require("defaultIngestModel"),
             conf.require("defaultQueryModel"),
             conf.require("bedrockDailySpendAlarm"),
+            conf.require_object("embeddingModel"),
         ),
         sleeping=sleep_setting(
             sleep=conf.get_bool("sleep"),

@@ -257,6 +257,10 @@ chat/{conversation_id}/{message_id}.json  question, retrieved passages, answer
 No object key contains a file name. An upload is stored under an opaque `file_id`, and its
 `file_name` is kept only in the database.
 
+A vector's key in a tenant's index is `{doc_id}/{attempt}/{chunk}` (owner, 2026-11-30): a
+document, an attempt and a chunk number, and nothing else. A second attempt writes a second
+set of vectors under its own keys and overwrites nothing.
+
 Every version of every object is kept: Object Lock's default applies to the whole bucket, no
 role may delete a version, and there is no lifecycle rule. "Process again" writes a new
 version of `derived/text/{doc_id}.json`; the document's row names the version to read
@@ -367,6 +371,17 @@ and grants; section 14 says why):
 - `ai_usage.at`, when the call was made, set by the database (the worker cannot set it), and
   `ai_usage.at_estimated`: true for the rows that existed before migration `0013`, which are
   dated from their document's events. No read path.
+- Stage 4a (migration `0016`; built 2026-11-30): **`chunks`**, one row for each chunk of a
+  page's text that an attempt embedded: `document_id`, `attempt`, `chunk_no`, `page_no`, where
+  it lies in its page's source text (`char_start`, `char_end`, `word_start`, `word_end`),
+  `text_sha256` (the SHA-256 of the chunk's text) and `chunking` (which chunking made it).
+  **Numbers and a digest: no text.** Only the worker task writes a row, bound to its one
+  document and attempt; `app_tenant` reads its own tenant's and writes none. The catalog gains
+  the job `embed` (`ai_models.jobs`, `ai_usage.job`): one embedding model for the platform,
+  in no tenant's list, learned by the worker from `pipeline.worker_embed_model()`. A second
+  guard on `documents` lets the worker set `ready` or `needs_review` only with the content
+  pointer at its bound attempt. The master step view gains `chunks`, a count.
+  **`pages.search_tsv` stays empty** (section 14).
 - Also: `documents.queued_at`, `users.sessions_revoked_at`, and views in schema `platform`
   for the admin routes (among them `platform_users_v`, `ai_models_v`, `tenant_models_v`
   and `ingestion_events_v`).
@@ -543,7 +558,11 @@ Trigger: a PDF starts only when its batch is closed **and** its malware scan is 
    is deleted.
 10. **Embed and index.** Chunk by section with page numbers and word positions, embed,
     write to the tenant's vector index with document ID and page as metadata, write
-    `search_tsv`, set `ready`.
+    `search_tsv`, set `ready`. As decided for stage 4 (owner, 2026-11-30; section 14): a
+    chunk lies inside one page; its text is stored whole beside its vector, under the
+    tenant's key; a `chunks` row holds its place and its digest; **`search_tsv` is not
+    written**, so page text stays out of the database; and the status set is `ready` or
+    `needs_review`, by the reasons for review the attempt recorded.
 
 Each step writes a `document_events` row and each model call an `ai_usage` row.
 Compute: Lambda (with Powertools) for steps 2 to 4, step 9 and status updates; a Fargate
@@ -587,7 +606,7 @@ Stages of steps 5 to 10 (each a deploy and the owner's checks):
 | 1 | The worker task, the attempt grant, the sandbox, `app_worker`; attempts and "Process again"; step 9; companion attach and replace; the quarantine notice; "Mark as reviewed" (migrations `0010`, `0011`) | None | Complete, verified 2026-11-27 |
 | 2 | Step 5: text layer, Textract for pages that fail the quality score (migration `0012`) | Textract | Complete, verified in dev 2026-11-27 |
 | 3 | Steps 6, 7, 8: split, signer details, `pyHanko`, field extraction (migrations `0014`, `0015`) | Bedrock (Claude) | 3a (the Bedrock plumbing) and 3b (the three steps, the panel, the cost cap, text reuse), with the change after 3b's first run, deployed and **verified in dev on Isolation Test A** (2026-11-29 and 2026-11-30). Still open: a short repeat on Infinity Loans, and the signature check's sandbox job with the envelope-stamp capture, on or after 2026-12-03 |
-| 4 | Step 10: chunk, embed, index; final statuses; the Titan catalog row | Bedrock (Titan) | Not started |
+| 4 | Step 10: chunk, embed, index; final statuses; the Titan catalog row (migration `0016`) | Bedrock (Titan) | The plan is approved (2026-11-30; section 14). Two deploys. **4a, the plumbing, is built (2026-11-30) and not deployed**: no tenant content goes to the embedding model in it. 4b, the step itself, is not started |
 
 Until stage 4, a document that passes its steps stays `processing`. In stage 4 the final
 status is set inside the worker task, at its last write, and the companion step runs before
@@ -720,6 +739,9 @@ Rules for faces:
 
 1. Embed the question and search the tenant's vector index; also run a Postgres
    full-text search under RLS. Merge to the top passages with document and page.
+   (Owner, 2026-11-30, section 14: `pages.search_tsv` is empty, and step 7's plan decides
+   what lexical search needs and where it may live. And a search hit counts only against
+   its `chunks` row: step 7 may not be built without that check.)
 2. Call the answer model with only those passages. It must cite each claim by document
    and page and reply that the documents don't answer the question when they don't.
 3. Stream the answer to the browser as server-sent events, followed by the citations.
@@ -1311,6 +1333,92 @@ to be seen in AWS.
   includes a word read with low confidence, the threshold in stack config. **Still not
   built** (owner, 2026-11-30): a realistic rendered scan and an image version of a test file
   both read correctly in dev. Revisit only if a real scanned document misreads.
+
+**Stage 4 of the second half of step 6 (section 8, step 10; all 2026-11-30)**
+
+The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has the plan, what
+4a built, and what is not yet verified.
+
+- **Two deploys.** 4a: the embedding model's permission and the endpoint policies, migration
+  `0016`, the catalog row, the spend alarm, the isolation checks; no tenant content goes to
+  the embedding model. 4b: the step, the final statuses, the reordered state machine, the
+  portal.
+- **What is embedded** is each page's source text, at the attempt's own text version, and
+  nothing else: not the text layer kept beside an OCR page, not companion values, not
+  extracted fields, no file or tenant name.
+- **Chunking** is inside a page, never across pages: a target of 1,200 characters, at most
+  1,600, with 200 of overlap. The three sizes are stack config, and each `chunks` row records
+  which chunking made it, so a later change can be told from an earlier one.
+- **A chunk's text is stored whole beside its vector**, in the tenant's vector index, under
+  the tenant's key. Step 7 decides what a passage shows.
+- **`pages.search_tsv` stays empty in stage 4, and nothing is granted on it.** Whole page text
+  remains only in tenant-encrypted storage: the text object and the vector index. It is in no
+  database column. **Step 7's plan decides what search needs**, including whether lexical
+  search can stay under the tenant's key. This replaces "write `search_tsv`" in section 8,
+  step 10, and the Postgres full-text search of section 9 until that plan is decided.
+- **The worker task writes vectors, and does nothing else with them.** Its TSS-issued session
+  may put a vector into its tenant's index: it cannot read, query, list or delete one, nor
+  read the index's settings. This is the one part of a worker's credentials that is not
+  scoped to its document: S3 Vectors has no permission narrower than an index.
+- **A requirement for step 7, which may not be built without it.** A search hit counts only
+  if (1) a `chunks` row exists for it, (2) its document is `ready`, (3) its attempt is the
+  document's content attempt, and (4) its text matches the row's digest. A hit whose text
+  does not match its row is dropped **and raises a security notice**. This is what bounds the
+  worker's tenant-wide write: a vector written for another document is never returned.
+- **The `chunks` table**, as section 7 has it.
+- **`embed` is the last content step**: it moves the content pointer and sets the final
+  status in one transaction, the task's last write. `extract` no longer moves the pointer
+  (4b).
+- **Superseded vectors are kept.** Nothing deletes a vector, and no session policy carries
+  `DeleteVectors`, the pipeline's included. Cleanup is filed under pilot, with the design for
+  deleting a tenant's data.
+- **A document whose indexing fails is `failed`** (`embed_failed`). It is never final with
+  part of its text unindexed.
+- **The companion step runs before the claim** (4b), so nothing waits for Fargate's teardown.
+- **"Process again"**: `failed`, `ready` and `needs_review` are accepted at once. A
+  `processing` document is refused while it has a live grant or an event in the last five
+  minutes; that remnant is the way out for a stuck document. The dialog for a `ready`
+  document must say, before it is confirmed, that the document will be out of search until
+  processing finishes (4b).
+- **The task does not end its own grant at its last write**: not now.
+- **Documents resting at `processing` from before stage 4** reach a final status by "Process
+  again", by hand.
+- **New permissions** (P1 to P9, P11, P12): `bedrock:InvokeModel` on the embedding model in
+  this Region for the worker task's role, only through the VPC's endpoint, and the same
+  statement for the isolation test role; the Bedrock endpoint's policy admits that one more
+  resource for the worker task's role; `s3vectors:PutVectors` on the tenant's index in the
+  worker's session policy; `app_worker` inserts `chunks` rows and embedding usage rows for its
+  bound attempt and may ask for the embedding model; `platform_reader` sees one more count; a
+  preview reads Bedrock's listing of the embedding model; `seed.py` and each isolation run
+  make one small billed call to it.
+- **Narrowings** (N1 to N3): the S3 Vectors endpoint's policy, which had allowed everything,
+  names the tenant role, the provisioning role and the isolation test role, on tenant
+  resources only; the endpoint-policy wait covers it. No session deletes a vector. The
+  worker's final status is guarded.
+- **The embedding model's price** is the owner's, in stack config (`embeddingModel`,
+  `priceIn`, US dollars per million input tokens). No price is in code.
+- **Changing the embedding model means embedding every document again**, and a tenant's index
+  has 1,024 dimensions for good: an index cannot be changed after it is created. A model of
+  another size needs new indexes as well. Loading another embedding model into the catalog
+  retires the one before it and embeds nothing again by itself.
+- **The endpoint-check resource.** The isolation test role may read the settings of one index
+  (`check`) in a vector bucket named `<prefix>-endpoint-policy-check`, which is no tenant's
+  and is never created: asking for it is how the isolation run sees the S3 Vectors endpoint's
+  policy in effect. **No vector bucket of that name may exist**: `check_deployment.py` and the
+  isolation run each look for one, by name, and fail if it is there.
+- **Open: the spend alarm must not be what limits the catalog.** A CloudWatch alarm on an
+  expression takes ten metrics, so with the embedding model's one the alarm prices at most
+  four chat models (two metrics each), and the program refuses a fifth. The owner intends to
+  add newer models. A fix is proposed when a fifth model is wanted; nothing is built now.
+- **Owed: a worker session is shown to be refused when it lists its own tenant's vectors**,
+  in the isolation run. The source test that forbids any listing call in the pipeline's code
+  covers the probe, so the one refusal check needs an exemption there, which the owner sees
+  before that test is changed.
+- **Before 4b**: AWS's own statement of the embedding model's data retention is read and
+  quoted to the owner. If it cannot be read, 4b waits for the owner's decision.
+- **In 4b**: a test file that must end `needs_review`; a 100-page file, run once, to measure
+  time and cost (the owner is told the cost before it runs); and a report of how many test
+  documents end `needs_review`, and for which reason, so the rule can be tuned.
 
 **Audit and what master roles see (sections 5 and 7a)**
 

@@ -29,12 +29,33 @@ The script exits 1 unless every test passed. A skipped test counts as a failure.
 minutes to take effect after it is set (the Bedrock endpoint's took between 3 minutes 38
 seconds and 6 minutes 36 seconds on 2026-11-29, and `test_bedrock.py` failed in between). So
 before anything else the script asks the isolation Lambda (`endpoint_policies.py`, the
-runner's `endpoint_policies` action) whether the Textract and Bedrock endpoints refuse its
-role yet, by the endpoint policy's own words. It asks again every 20 seconds, for at most 15
-minutes, says how long each took, and fails without starting anything else if a refusal has
-not appeared by then. Usually both refuse at once. While a policy is not in effect, each
-question is an answered, billed call (a Textract page, or a few Bedrock tokens) with no
-`ai_usage` row. The tests are unchanged: each makes its call once and requires the refusal.
+runner's `endpoint_policies` action) whether the Textract, Bedrock and S3 Vectors endpoints
+refuse its role yet, by the endpoint policy's own words. It asks again every 20 seconds, for
+at most 15 minutes, says how long each took, and fails without starting anything else if a
+refusal has not appeared by then. Usually all refuse at once. While a policy is not in
+effect, each question to Textract or Bedrock is an answered, billed call (a Textract page, or
+a few Bedrock tokens) with no `ai_usage` row. The tests are unchanged: each makes its call
+once and requires the refusal.
+
+The S3 Vectors endpoint (stage 4a) is asked for the settings of an index that does not exist,
+in a vector bucket that is no tenant's. The runner's own IAM policy allows that one call, and
+the endpoint's policy covers tenant resources only, so the endpoint must refuse it. Until its
+policy is in effect S3 Vectors answers that there is no such bucket: nothing is read, and
+nothing is billed.
+
+That holds only while no vector bucket of that name exists (stack output
+`vectors_endpoint_check_bucket`). So the first thing `run_isolation.py` does, before the
+wait, is look for one with the caller's own credentials (a listing of vector buckets by that
+name: names only), and it runs nothing if one is there. `scripts/check_deployment.py` looks
+too. Nothing in the project can create it: the platform program creates no vector bucket, a
+tenant's is named by its tenant ID, and the provisioning role may create tenant vector
+buckets only (`test_infra_stage4a.py`).
+
+An endpoint policy that *gains* an allow cannot be seen this way: only the role the allow is
+for can show it. Stage 4a adds the embedding model to the Bedrock endpoint's policy for the
+worker task's role, so the worker's probe waits there itself: while the endpoint refuses its
+embedding call by the policy's own words, it asks again every 20 seconds, for at most 15
+minutes, and the script prints how long that took.
 
 Then the script runs these and waits for each (and then two more parts on your own machine:
 the Cognito app client checks, and a search of the stack's logs for the model prompt's
@@ -87,7 +108,21 @@ marker, below):
      endpoint, on the tenant's inference profile, in the request shape the steps will use
      (one strict tool, tool choice `auto`), and the reply is one call of that tool; the
      streaming call, the `global.` form of the profile and the model's bare ID are refused;
-     the document's storage credentials are refused Bedrock.
+     the document's storage credentials are refused Bedrock;
+   - (stage 4a) a bound session learns the platform's embedding model and an unbound one
+     learns nothing; `InvokeModel` embeds one fixed sentence with the task's own role
+     through the VPC's endpoint, and the vector has the size of the tenant's index; the
+     streaming call and the document's storage credentials are refused;
+   - (stage 4a) with the document's storage credentials one vector is written to the
+     tenant's index, under the document's own key; reading it back, querying, deleting a
+     vector and reading the index's settings are refused, as is writing to the other
+     tenant's index; the task's own role writes nowhere. (Listing is not tried: the
+     pipeline's code makes no listing call, the probe included.)
+   - (stage 4a) a bound session writes a `chunks` row for its own attempt and for nothing
+     else, and cannot read the table; an embedding call's usage row is refused for any model
+     but the embedding model, for another attempt and under any step but `embed`; and `ready`
+     or `needs_review` is refused to a session whose document's content pointer does not
+     stand at its attempt.
 
    The isolation Lambda also checks (`test_textract.py`) that the Textract endpoint refuses
    its own role, which holds the worker's Textract permission word for word: the endpoint's
@@ -104,15 +139,23 @@ marker, below):
    scan function ignores the scan result at INFO and no alarm fires. The probe leaves a
    `pages` row, an `ai_usage` row for each AI call it made, one row in each of the five
    tables of steps 6 to 8 (the signature check is one an attempt: a later run adds none),
-   and the content pointer with the fields version, all on its own fixture document. It
+   one `chunks` row, and the content pointer with the fields version, all on its own fixture
+   document; and one vector in the first test tenant's index, under that document's key
+   (the same key on every run). It
    ends one grant when the probe says it is watching, and clears the grants afterwards. The
    fixture documents are `discarded` between runs, so they show in no history view by
    default, and each has a `start` event, so the pipeline never queues or processes them.
 
-   **Every isolation run costs one Textract page and one small model call** (a second if
-   the model's first reply was not one tool call: the probe asks once more, as a step
-   will). Each call's `ai_usage` row says what it cost: the stack's price of a page, and
-   the tokens Bedrock counted at the catalog's prices for the tenant's model.
+   **Every isolation run costs one Textract page, one small model call and one embedding
+   call** (a second model call if the first reply was not one tool call: the probe asks once
+   more, as a step will). Each call's `ai_usage` row says what it cost: the stack's price of
+   a page, and the tokens Bedrock counted at the catalog's prices for the tenant's model and
+   for the embedding model. It also writes three vectors (the probe's, and this Lambda's
+   fixture in each test tenant's index), which S3 Vectors bills as storage and writes.
+
+   **The catalog must have the embedding model.** `scripts/seed.py` loads it from stack
+   config (`embeddingModel`), after migration `0016`. Without it the probe's "gets the
+   embedding model" check fails and nothing is embedded.
 
    **The fixture tenant must have a usable ingest model.** "Isolation Test A" needs a
    selected ingest model that is available to it and active in the catalog (new tenants get
@@ -134,12 +177,12 @@ Every cross-tenant test runs in both directions (A against B, and B against A).
 
 | File | Shows |
 | --- | --- |
-| `test_storage.py` | A tenant's TSS-issued credentials work on its own bucket, key, vector index and face collection, and are refused on the other tenant's. `UPLOAD` cannot read and `READ` cannot write. Only `PIPELINE` reads `inbox/` and `quarantine/`, current or noncurrent, and no session lists a bucket (build step 6). Credentials last at most 15 minutes. A tenant session cannot start another session, cannot change key, bucket, vector bucket or collection tags, and cannot invoke the Cognito admin Lambda. |
-| `test_storage.py` (runner probes) | The runner's own role, whose IAM policy *allows* it, still cannot assume the tenant role (trust policy), read, write or tag a tenant bucket (bucket policy), use or tag a tenant key (key policy), read tenant vectors, or invoke the Cognito admin Lambda. |
+| `test_storage.py` | A tenant's TSS-issued credentials work on its own bucket, key, vector index and face collection, and are refused on the other tenant's. Each tenant's vector index is the size and kind the embedding model needs; a pipeline session writes one fixture vector and a read session reads it back, by key and by query; no session deletes a vector (stage 4a). `UPLOAD` cannot read and `READ` cannot write. Only `PIPELINE` reads `inbox/` and `quarantine/`, current or noncurrent, and no session lists a bucket (build step 6). Credentials last at most 15 minutes. A tenant session cannot start another session, cannot change key, bucket, vector bucket or collection tags, and cannot invoke the Cognito admin Lambda. |
+| `test_storage.py` (runner probes) | The runner's own role, whose IAM policy *allows* it, still cannot assume the tenant role (trust policy), read, write or tag a tenant bucket (bucket policy), use or tag a tenant key (key policy), read tenant vectors, or invoke the Cognito admin Lambda. And the S3 Vectors endpoint's own policy refuses it a resource that is no tenant's (stage 4a). |
 | `test_tss_api.py` | The TSS refuses an unsigned request, an unknown tenant, another service's name in the source identity, and any route but `resolve`. |
-| `test_rows.py` | As `app_tenant` with one tenant set, the other tenant's rows cannot be read or inserted, `tenant_storage` cannot be read at all, and with no tenant set nothing is visible. |
+| `test_rows.py` | As `app_tenant` with one tenant set, the other tenant's rows cannot be read or inserted, `tenant_storage` cannot be read at all, and with no tenant set nothing is visible. `chunks` shows no other tenant's rows and cannot be written as a tenant (stage 4a). |
 | `test_textract.py` | The VPC's Textract endpoint refuses the runner's role, whose own IAM policy allows the worker task's Textract call word for word (stage 2). |
-| `test_bedrock.py` | The VPC's Bedrock endpoint refuses the runner's role, whose own IAM policy holds the worker task's Bedrock statements (stage 3a). What it would send is one fixed sentence. |
+| `test_bedrock.py` | The VPC's Bedrock endpoint refuses the runner's role, whose own IAM policy holds the worker task's Bedrock statements (stage 3a), for the tenant's inference profile and, since stage 4a, for the embedding model. What it would send is one fixed sentence. |
 | The provisioning role's probe | The provisioning role cannot read an object that exists, write an object, list object versions, read, query or write vectors, or use the tenant's key directly. It can list keys, which hold IDs only. It may use the key only through S3 Vectors, to create the vector bucket and index (an accepted exception; BUILD_SPEC.md section 6). Three settings calls it is allowed must succeed. |
 
 The tests write only fixture objects, in a test tenant's own bucket, once, with that
@@ -154,7 +197,15 @@ tenant's pipeline credentials, all under the reserved document ID
 
 Object Lock keeps them, so later runs find them and write nothing. The current version of
 the inbox fixture names the older version's ID in its body, because no tenant session may
-list versions. The API and the pipeline refuse the reserved ID: no document is ever created
+list versions.
+
+Since stage 4a they also write **one fixture vector** to each test tenant's vector index, with
+that tenant's pipeline credentials, under the reserved document ID
+(`keys.isolation_fixture_vector_key()`): the positive control for every vector refusal. A
+vector index keeps no versions, so it is written again on every run under the same key, with
+fixed words beside it and that run's own value, which the read back must show. It is no
+chunk of any document: the reserved ID has no `documents` row and no `chunks` row, so no
+search may ever count it. The API and the pipeline refuse the reserved ID: no document is ever created
 or processed with it. Every other write the tests attempt must be refused, and every
 database transaction is rolled back. Tagging probes use a tag no policy looks at.
 

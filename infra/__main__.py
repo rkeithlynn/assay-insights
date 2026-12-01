@@ -35,12 +35,14 @@ from assay_infra.pipeline import (
     Pipeline,
     bedrock_endpoint_policy,
     bedrock_profile,
+    embedding_model_arn,
     pipeline_roles,
     textract_endpoint_policy,
 )
 from assay_infra.provisioning import Provisioning
 from assay_infra.seed import SeedFunction
 from assay_infra.tss import TenantStorage, TssCaller
+from assay_infra.vectors import endpoint_check_bucket, s3vectors_endpoint_policy
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -233,6 +235,20 @@ ingest_profiles: pulumi.Output[list[BedrockProfile]] = pulumi.Output.all(
     ]
 )
 bedrock_endpoint_id = network.interface_endpoints["bedrock-runtime"].id
+# The embedding model (stage 4a; stack config `embeddingModel`), as Bedrock lists it now. It
+# has no inference profile, so it is named by its model ID and called in this Region. Its ARN
+# goes into the worker task's permission, the isolation probe's and the endpoint's policy.
+embedding = config.models.embedding
+if embedding is None:
+    raise ValueError("embeddingModel is not set")
+embedding_model_id = embedding.model_id
+embedding_arn: pulumi.Output[str] = aws.bedrockfoundation.get_model_output(
+    model_id=embedding_model_id
+).apply(
+    lambda found: embedding_model_arn(
+        model_id=embedding_model_id, region=config.region, arn=found.model_arn
+    )
+)
 
 # The ingestion pipeline (section 8; build step 6, first half).
 pipeline = Pipeline(
@@ -259,6 +275,9 @@ pipeline = Pipeline(
     bedrock_profiles=ingest_profiles,
     catalog=config.models.catalog,
     bedrock_daily_spend_alarm=config.models.bedrock_daily_spend_alarm,
+    embedding=embedding,
+    embedding_model_arn=embedding_arn,
+    vector_dimensions=config.tenancy.vector_dimensions,
     field_confidence_threshold=config.extract.field_confidence_threshold,
     split_confidence_threshold=config.extract.split_confidence_threshold,
     attempt_cost_cap=config.extract.attempt_cost_cap,
@@ -278,14 +297,33 @@ aws.ec2.VpcEndpointPolicy(
     policy=pipeline_role.worker.arn.apply(lambda arn: textract_endpoint_policy(worker_role=arn)),
 )
 # Through the Bedrock endpoint: the worker task's role, InvokeModel, the catalog's ingest
-# profiles and their models, nothing else (stage 3a). It had the default policy until now.
+# profiles and their models, and since stage 4a the embedding model; nothing else. It had the
+# default policy until stage 3a.
 # Never deleted or recreated: without a policy resource an endpoint allows everything.
 aws.ec2.VpcEndpointPolicy(
     f"{prefix}-bedrock-endpoint-policy",
     vpc_endpoint_id=bedrock_endpoint_id,
-    policy=pulumi.Output.all(worker_role=pipeline_role.worker.arn, profiles=ingest_profiles).apply(
-        lambda a: bedrock_endpoint_policy(**a)
-    ),
+    policy=pulumi.Output.all(
+        worker_role=pipeline_role.worker.arn,
+        profiles=ingest_profiles,
+        embedding_model=embedding_arn,
+    ).apply(lambda a: bedrock_endpoint_policy(**a)),
+)
+# Through the S3 Vectors endpoint (stage 4a, N1): tenant sessions on tenant indexes, the
+# provisioning role's settings actions, the isolation runner's three probe actions; nothing
+# else, and nothing on any other resource. It had the default policy until now.
+# Never deleted or recreated: without a policy resource an endpoint allows everything.
+aws.ec2.VpcEndpointPolicy(
+    f"{prefix}-s3vectors-endpoint-policy",
+    vpc_endpoint_id=network.interface_endpoints["s3vectors"].id,
+    policy=pulumi.Output.all(
+        account_id=account_id,
+        tenant_role=storage.tenant_role.arn,
+        provisioning_role=provisioning.task_role.arn,
+        isolation_role=(
+            tss_callers[ISOLATION_SERVICE].role.arn if config.tenancy.isolation_tests else None
+        ),
+    ).apply(lambda a: s3vectors_endpoint_policy(region=config.region, name_prefix=prefix, **a)),
 )
 
 api = ApiService(
@@ -402,10 +440,17 @@ if config.tenancy.isolation_tests:
         bedrock_endpoint_id=bedrock_endpoint_id,
         bedrock_profiles=ingest_profiles,
         bedrock_probe_profile=config.models.default_ingest_model,
+        embedding_model_arn=embedding_arn,
+        embedding_model_id=embedding_model_id,
+        vector_dimensions=config.tenancy.vector_dimensions,
         aws_profile=aws_profile,
     )
     pulumi.export("isolation_function_name", isolation.function.name)
 
+# The vector bucket the isolation run asks the S3 Vectors endpoint about. It is no tenant's and
+# is never created: scripts/check_deployment.py and scripts/run_isolation.py read the name and
+# fail if a vector bucket of that name exists (owner, 2026-11-30).
+pulumi.export("vectors_endpoint_check_bucket", endpoint_check_bucket(prefix))
 # Whether the stack is asleep (stack config `sleep`, dev only): scripts/dev_sleep.py reads it.
 pulumi.export("sleeping", config.sleeping)
 # Read by scripts/dev_sleep.py, which reports the schedules' state and whether the database

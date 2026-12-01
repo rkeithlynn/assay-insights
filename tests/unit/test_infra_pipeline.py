@@ -22,14 +22,17 @@ import pytest
 from assay_infra import alerts, pipeline
 from assay_infra.api import api_task_role
 from assay_infra.auth_events import sqs_endpoint_policy
-from assay_infra.config import CatalogModel
+from assay_infra.config import CatalogModel, EmbeddingModel
 from assay_infra.database import Database
 from assay_infra.network import Network, states_endpoint_policy
 from tests.unit.conftest import (
     ACCOUNT_ID,
     BEDROCK_ENDPOINT,
+    EMBEDDING_MODEL_ID,
+    EMBEDDING_PRICE,
     REGION,
     after_settled,
+    foundation_model_arn,
     profile_arn,
     profile_models,
     registered,
@@ -63,6 +66,10 @@ CATALOG = (
     CatalogModel(profile_id=SMALL, jobs=("ingest", "query"), price_in="1.10", price_out="5.50"),
     CatalogModel(profile_id=LARGE, jobs=("ingest",), price_in="3.30", price_out="16.50"),
     CatalogModel(profile_id=ANSWERS, jobs=("query",), price_in="5.50", price_out="27.50"),
+)
+# Stage 4a: the stand-in embedding model the component is given.
+EMBEDDING = EmbeddingModel(
+    name="Example Embeddings", model_id=EMBEDDING_MODEL_ID, price_in=EMBEDDING_PRICE
 )
 INGEST_PROFILES = [
     pipeline.bedrock_profile(
@@ -115,6 +122,10 @@ def _stack(
         bedrock_profiles=INGEST_PROFILES,
         catalog=CATALOG,
         bedrock_daily_spend_alarm="20",
+        # Stage 4a: a stand-in embedding model, and the size of the tenants' vector indexes.
+        embedding=EMBEDDING,
+        embedding_model_arn=foundation_model_arn(EMBEDDING_MODEL_ID),
+        vector_dimensions=1024,
         sleeping=sleeping,
         **stage_3b,
     )
@@ -656,9 +667,13 @@ def test_the_worker_role_signs_in_as_app_worker_and_has_exactly_one_textract_act
             "bedrock:InvokeModel",
         }
         statement, textract, *bedrock = policy["Statement"]
-        assert bedrock == pipeline.bedrock_statements(
-            "CallIngestModels", INGEST_PROFILES, BEDROCK_ENDPOINT
-        )
+        # Stage 4a (owner, 2026-11-30, P1): and one statement more, for the embedding model.
+        assert bedrock == [
+            *pipeline.bedrock_statements("CallIngestModels", INGEST_PROFILES, BEDROCK_ENDPOINT),
+            pipeline.embedding_statement(
+                "CallEmbeddingModel", foundation_model_arn(EMBEDDING_MODEL_ID), BEDROCK_ENDPOINT
+            ),
+        ]
         assert statement["Resource"].endswith("/app_worker")
         assert not statement["Resource"].endswith("/app_tenant")
         # Exactly that statement: the one operation, and only through the endpoint.
@@ -1124,9 +1139,13 @@ def test_the_spend_guard_prices_the_catalogs_tokens_in_a_day_across_the_account(
         assert [
             (q["id"], q["metric"]["metricName"], q["metric"]["dimensions"]) for q in metrics
         ] == [
-            (f"tokens_{way}_{number}", f"{name}TokenCount", {"ModelId": model.profile_id})
-            for number, model in enumerate(CATALOG)
-            for way, name in (("in", "Input"), ("out", "Output"))
+            *[
+                (f"tokens_{way}_{number}", f"{name}TokenCount", {"ModelId": model.profile_id})
+                for number, model in enumerate(CATALOG)
+                for way, name in (("in", "Input"), ("out", "Output"))
+            ],
+            # Stage 4a: the embedding model's tokens in, under its model ID.
+            ("tokens_in_embedding", "InputTokenCount", {"ModelId": EMBEDDING_MODEL_ID}),
         ]
         for query in metrics:
             assert query["metric"]["namespace"] == "AWS/Bedrock"
@@ -1139,7 +1158,8 @@ def test_the_spend_guard_prices_the_catalogs_tokens_in_a_day_across_the_account(
         assert spend["expression"] == (
             "(FILL(tokens_in_0, 0) * 1.10 + FILL(tokens_out_0, 0) * 5.50"
             " + FILL(tokens_in_1, 0) * 3.30 + FILL(tokens_out_1, 0) * 16.50"
-            " + FILL(tokens_in_2, 0) * 5.50 + FILL(tokens_out_2, 0) * 27.50) / 1000000"
+            " + FILL(tokens_in_2, 0) * 5.50 + FILL(tokens_out_2, 0) * 27.50"
+            " + FILL(tokens_in_embedding, 0) * 0.02) / 1000000"
         )
         assert alarm["threshold"] == 20
         assert alarm["comparisonOperator"] == "GreaterThanThreshold"

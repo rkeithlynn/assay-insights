@@ -92,6 +92,18 @@ config:
       jobs: [ingest, query]
       priceIn: "5.50"
       priceOut: "27.50"
+  # The embedding model (build step 6, second half, stage 4; BUILD_SPEC.md section 2): one
+  # for the platform, never a tenant's choice, because every tenant's vector index has its
+  # dimensions (vectorDimensions) for good. It has no `us.` inference profile, so it is
+  # named by its model ID and called in this Region: the one named exception to the Bedrock
+  # rule. scripts/seed.py loads it into ai_models with the job `embed`. priceIn is US dollars
+  # per million input tokens (an embedding has no output tokens); blank until you set it.
+  # While it is blank, `pulumi preview` stops (the Bedrock spend alarm prices its tokens) and
+  # seed.py refuses to load the catalog.
+  assay-platform:embeddingModel:
+    name: Amazon Titan Text Embeddings V2
+    modelId: amazon.titan-embed-text-v2:0
+    priceIn: "0.02"
   # The models every new tenant starts with (section 7b). Must be aiModels profile IDs.
   assay-platform:defaultIngestModel: us.anthropic.claude-haiku-4-5-20251001-v1:0
   assay-platform:defaultQueryModel: us.anthropic.claude-sonnet-4-6

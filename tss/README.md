@@ -42,8 +42,8 @@ s3.get_object(Bucket=ctx.bucket, Key=ctx.text_key(document_id))
 | --- | --- |
 | `UPLOAD` | Put new objects under `inbox/` only (for presigned upload links) |
 | `READ` | Read objects under `originals/`, `derived/` and `chat/` (never `inbox/` or `quarantine/`), and query vectors |
-| `PIPELINE` | Read and write every object, by key, and vectors; use the face collection |
-| `WORKER` | One document's own keys: read its PDF's upload in the inbox (one object, `inbox/{batch}/{document ID}`; never a companion file's upload, owner 2026-11-27), read and write its original, text and fields objects. Not its stored companion file (the pipeline's companion step writes that; owner decision F, 2026-11-27). Nothing else in the bucket, no vectors, no face collection |
+| `PIPELINE` | Read and write every object, by key; read and write vectors, and delete none (owner, 2026-11-30: no session policy carries `DeleteVectors`); use the face collection |
+| `WORKER` | One document's own keys: read its PDF's upload in the inbox (one object, `inbox/{batch}/{document ID}`; never a companion file's upload, owner 2026-11-27), read and write its original, text and fields objects. Not its stored companion file (the pipeline's companion step writes that; owner decision F, 2026-11-27). Nothing else in the bucket, no face collection. **Vectors (stage 4a; owner, 2026-11-30): it writes them to its tenant's index and does nothing else** (no read, query, list or delete, not the index's settings). That one permission is tenant-wide, not its document's: S3 Vectors has no permission narrower than an index. What bounds it is the `chunks` row of each chunk, written by the same task's database session, which is bound to one document and one attempt: a search hit counts only against its row |
 
 | Caller (service) | Route | Accesses |
 | --- | --- | --- |
@@ -68,7 +68,9 @@ ctx = tss.resolve_worker(document_id, attempt, token)
   attempt, with the document still `processing`. Anything else is `worker_grant_refused`,
   with no more detail than that.
 - The credentials reach that one document's keys (`policies.worker_session_policy`): no
-  wildcard, nothing under `quarantine/` or `chat/`, no other document.
+  wildcard, nothing under `quarantine/` or `chat/`, no other document. And, since stage 4a,
+  `PutVectors` on the tenant's vector index: any key of it, which is why a vector's key
+  carries its document and attempt (`keys.vector_key`) and a `chunks` row its digest.
 - `/resolve` refuses the worker for every access, and `/resolve-worker` refuses every other
   caller: in the service, in each caller's own IAM policy, and in the API's resource policy,
   each of which names one route per caller.

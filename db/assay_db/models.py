@@ -54,7 +54,14 @@ TENANT_STATUSES = ("provisioning", "active", "suspended", "failed")
 # assay_tss.models.IsolationMode and StorageStatus.
 STORAGE_MODES = ("dedicated",)
 STORAGE_STATUSES = ("active", "offboarded")
+# The jobs a tenant has a model for: its admin selects one of each (tenant_models).
 JOBS = ("ingest", "query")
+# The embedding model's job (stage 4; migration 0016). The platform's, never a tenant's: one
+# model embeds for every tenant, because a tenant's vector index has that model's dimensions
+# for good. It is in no tenant's list and no tenant selects it.
+EMBED_JOB = "embed"
+# Every job a catalog model may have, and every job an AI call may be recorded under.
+CATALOG_JOBS = (*JOBS, EMBED_JOB)
 # Who made an AI call (ai_usage.service). Textract is billed by the page and has no tokens.
 AI_SERVICES = ("bedrock", "textract")
 USER_ROLES = ("master-admin", "master-user", "tenant-admin", "tenant-user")
@@ -180,14 +187,18 @@ class AiModel(Base):
     __tablename__ = "ai_models"
     __table_args__ = (
         CheckConstraint(
-            "cardinality(jobs) > 0 AND jobs <@ ARRAY['ingest', 'query']::text[]", name="jobs"
+            "cardinality(jobs) > 0 AND jobs <@ ARRAY['ingest', 'query', 'embed']::text[]",
+            name="jobs",
         ),
+        # An embedding model is that and nothing else: it answers no question and reads no form.
+        CheckConstraint("NOT ('embed' = ANY (jobs)) OR cardinality(jobs) = 1", name="embed_alone"),
         CheckConstraint("price_in >= 0 AND price_out >= 0", name="prices"),
     )
 
     id: Mapped[uuid_pk]
     name: Mapped[str]
-    # Bedrock inference profile ID. Comes from stack config through scripts/seed.py.
+    # Bedrock inference profile ID. Comes from stack config through scripts/seed.py. For the
+    # embedding model, which has no inference profile, its model ID (BUILD_SPEC.md section 2).
     profile_id: Mapped[str] = mapped_column(unique=True)
     jobs: Mapped[list[str]] = mapped_column(ARRAY(Text))
     # Price per million tokens, in US dollars.
@@ -585,6 +596,59 @@ class Page(Base):
     search_tsv: Mapped[Any | None] = mapped_column(TSVECTOR)
 
 
+class Chunk(Base):
+    """One chunk of a page's text, as one attempt embedded it (stage 4; migration 0016).
+
+    **Numbers and a digest: no text.** A chunk's text is in the tenant's vector index, beside
+    its vector, under the tenant's key, and nowhere in the database. This row says which
+    chunk it is, where on its page it lies, and the SHA-256 of its text.
+
+    It is written by the worker task, whose session is bound to one document and one attempt,
+    and by nothing else. The vector index cannot say who wrote a vector (a worker's vector
+    access is tenant-wide: S3 Vectors has no narrower permission), so this row is what can: a
+    search hit counts only if a row exists for its key, its document is `ready`, its attempt
+    is the document's content attempt, and its text hashes to `text_sha256` (owner,
+    2026-11-30; BUILD_SPEC.md section 14).
+    """
+
+    __tablename__ = "chunks"
+    __table_args__ = (
+        CheckConstraint("attempt >= 1", name="attempt"),
+        CheckConstraint("chunk_no >= 0", name="chunk_no"),
+        CheckConstraint("page_no >= 1", name="page_no"),
+        CheckConstraint("char_start >= 0 AND char_end > char_start", name="chars"),
+        CheckConstraint(
+            "(word_start IS NULL AND word_end IS NULL) OR "
+            "(word_start IS NOT NULL AND word_end IS NOT NULL "
+            "AND word_start >= 0 AND word_end >= word_start)",
+            name="words",
+        ),
+        CheckConstraint("text_sha256 ~ '^[0-9a-f]{64}$'", name="text_sha256"),
+        CheckConstraint("chunking >= 1", name="chunking"),
+        child_of("documents", "document_id"),
+        UniqueConstraint("tenant_id", "document_id", "attempt", "chunk_no"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    document_id: Mapped[uuid_col]
+    # Which attempt embedded it (documents.content_attempt points at the current one).
+    attempt: Mapped[int]
+    # Its number within the attempt, from 0: the last part of its vector's key.
+    chunk_no: Mapped[int]
+    page_no: Mapped[int]
+    # Where it lies in its page's source text: characters, and the page's words by position.
+    char_start: Mapped[int]
+    char_end: Mapped[int]
+    word_start: Mapped[int | None]
+    word_end: Mapped[int | None]
+    # SHA-256 of the chunk's text, as stored beside its vector.
+    text_sha256: Mapped[str]
+    # Which chunking made it (stack config `chunkingVersion`), so a later change of the sizes
+    # can be told from an earlier one.
+    chunking: Mapped[int]
+
+
 class SignatureCheck(Base):
     __tablename__ = "signature_check"
     __table_args__ = (
@@ -770,7 +834,7 @@ class AiUsage(Base):
 
     __tablename__ = "ai_usage"
     __table_args__ = (
-        one_of("job", JOBS),
+        one_of("job", CATALOG_JOBS),
         one_of("service", AI_SERVICES),
         CheckConstraint("input_tokens >= 0 AND output_tokens >= 0", name="tokens"),
         CheckConstraint(

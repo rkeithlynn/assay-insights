@@ -30,7 +30,15 @@ from assay_infra.tss import TenantStorage, TssCaller
 from assay_tss import keys as tss_keys
 from assay_tss import policies
 from assay_tss.provision import program
-from tests.unit.conftest import ACCOUNT_ID, BEDROCK_ENDPOINT, REGION, after_settled, registered
+from tests.unit.conftest import (
+    ACCOUNT_ID,
+    BEDROCK_ENDPOINT,
+    EMBEDDING_MODEL_ID,
+    REGION,
+    after_settled,
+    foundation_model_arn,
+    registered,
+)
 from tests.unit.test_infra_auth_api import AUTH, DNS, FAKE_JWKS
 from tests.unit.test_infra_data import DB, NET
 from tests.unit.test_infra_pipeline import INGEST_PROFILES, SMALL
@@ -234,6 +242,10 @@ class Stack:
                 bedrock_endpoint_id=BEDROCK_ENDPOINT,
                 bedrock_profiles=INGEST_PROFILES,
                 bedrock_probe_profile=SMALL,
+                # Stage 4a: a stand-in embedding model, and the tenants' index size.
+                embedding_model_arn=foundation_model_arn(EMBEDDING_MODEL_ID),
+                embedding_model_id=EMBEDDING_MODEL_ID,
+                vector_dimensions=1024,
             )
 
     def ready(self) -> pulumi.Output[list[Any]]:

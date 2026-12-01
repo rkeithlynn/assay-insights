@@ -51,7 +51,10 @@ bytes and reads nothing stored. Since stage 3a it has a second: Bedrock `InvokeM
 is what Converse is authorized as), on the catalog's ingest inference profiles and on those
 profiles' models in the Regions each profile lists, only through the VPC's `bedrock-runtime`
 endpoint, whose policy admits this one role, that one action and those resources. In stage
-3a only the isolation probe calls it, with a fixed prompt: no tenant content. Its container runs
+3a only the isolation probe calls it, with a fixed prompt: no tenant content. Since stage 4a
+the same action also reaches one more resource, the embedding model in this Region, named by
+its model ID (it has no inference profile: BUILD_SPEC.md section 2), again only through that
+endpoint; in stage 4a only the isolation probe calls it, with a fixed sentence. Its container runs
 as root with every capability dropped except SETUID, SETGID and KILL, which starting and
 stopping the sandbox child as another user needs, on a read-only root filesystem.
 
@@ -76,7 +79,7 @@ import pulumi
 import pulumi_aws as aws
 
 from assay_infra.api import _ecs_tasks_trust, execution_role_policy
-from assay_infra.config import CatalogModel, schedule_state
+from assay_infra.config import CatalogModel, EmbeddingModel, schedule_state
 from assay_infra.database import Database, db_user_arn
 from assay_infra.images import WORKSPACE_MANIFESTS, ContainerImage
 from assay_infra.network import Network
@@ -174,6 +177,9 @@ WORKER_VARIABLES = (
     "FIELD_CONFIDENCE_THRESHOLD",
     "SPLIT_CONFIDENCE_THRESHOLD",
     "ATTEMPT_COST_CAP",
+    # Stage 4a, from stack config (`vectorDimensions`): the size of every tenant's vector
+    # index, which an embedding is asked for in.
+    "VECTOR_DIMENSIONS",
 )
 # The spend guard reads Textract's own count of successful calls. Each call is one page.
 TEXTRACT_NAMESPACE = "AWS/Textract"
@@ -406,17 +412,54 @@ def bedrock_statements(
     return statements
 
 
+def embedding_model_arn(*, model_id: str, region: str, arn: str) -> str:
+    """Bedrock's listing of the configured embedding model, checked before it reaches a
+    policy: it is that foundation model, in this Region, named in full. Read at `pulumi up`
+    (`aws.bedrockfoundation.get_model`) for the model ID in stack config: no model ID is
+    written in code."""
+    expected = f"arn:aws:bedrock:{region}::foundation-model/{model_id}"
+    if arn != expected or _MODEL_ARN.fullmatch(arn) is None:
+        raise BedrockProfileError(
+            f"Bedrock's listing of {model_id!r} is not that foundation model in {region}"
+        )
+    return arn
+
+
+def embedding_statement(sid: str, embedding_model: str, bedrock_endpoint: str) -> dict[str, object]:
+    """`InvokeModel` on the embedding model in this Region, named by its model ID (owner,
+    2026-11-30, P1). It has no inference profile, so there is nothing to route: the call is
+    served where it is made. Only through the VPC's `bedrock-runtime` endpoint, like every
+    other Bedrock statement here. The streaming call is another action, and the same model in
+    any other Region another resource: neither is allowed."""
+    if _MODEL_ARN.fullmatch(embedding_model) is None:
+        raise BedrockProfileError("the embedding model is not a foundation model named in full")
+    return {
+        "Sid": sid,
+        "Effect": "Allow",
+        "Action": BEDROCK_ACTION,
+        "Resource": embedding_model,
+        "Condition": {"StringEquals": {"aws:SourceVpce": bedrock_endpoint}},
+    }
+
+
 def worker_role_policy(
     *,
     db_user: str,
     textract_endpoint: str,
     bedrock_endpoint: str,
     bedrock_profiles: Sequence[BedrockProfile],
+    embedding_model: str | None = None,
 ) -> str:
     """The worker task's own permissions: sign in to the database as `app_worker`, have
-    Textract read a page's picture (stage 2), and call the catalog's ingest models through
-    their inference profiles (stage 3a). Its one TSS route is granted by TenantStorage; it
-    has no S3, KMS or queue permission."""
+    Textract read a page's picture (stage 2), call the catalog's ingest models through
+    their inference profiles (stage 3a), and call the embedding model (stage 4a;
+    `embedding_model` is its ARN, which the program always gives). Its one TSS route is
+    granted by TenantStorage; it has no S3, S3 Vectors, KMS or queue permission."""
+    embedding = (
+        []
+        if embedding_model is None
+        else [embedding_statement("CallEmbeddingModel", embedding_model, bedrock_endpoint)]
+    )
     return _json(
         {
             "Version": "2012-10-17",
@@ -429,41 +472,65 @@ def worker_role_policy(
                 },
                 textract_statement("ReadPagesWithTextract", textract_endpoint),
                 *bedrock_statements("CallIngestModels", bedrock_profiles, bedrock_endpoint),
+                *embedding,
             ],
         }
     )
 
 
-def bedrock_endpoint_policy(*, worker_role: str, profiles: Sequence[BedrockProfile]) -> str:
+def bedrock_endpoint_policy(
+    *,
+    worker_role: str,
+    profiles: Sequence[BedrockProfile],
+    embedding_model: str | None = None,
+) -> str:
     """Through the VPC's `bedrock-runtime` endpoint: one role, one action, the catalog's
     ingest profiles and their models (owner, 2026-11-28, P5). The endpoint had the default
-    allow-everything policy since build step 2; nothing in the VPC called it."""
+    allow-everything policy since build step 2; nothing in the VPC called it.
+
+    Since stage 4a (owner, 2026-11-30, P3) it admits one more resource for the same role and
+    action: the embedding model in this Region (`embedding_model`, its ARN, which the program
+    always gives), in a statement of its own."""
     if not profiles:
         raise BedrockProfileError("no ingest profile: the catalog has no ingest model")
     resources = sorted(
         {profile.arn for profile in profiles}
         | {model for profile in profiles for model in profile.model_arns}
     )
-    return _json(
+    by_the_worker = {"ArnEquals": {"aws:PrincipalArn": worker_role}}
+    statements: list[dict[str, object]] = [
         {
-            "Version": "2012-10-17",
-            "Statement": [
-                {
-                    "Sid": "WorkerTaskCallsIngestModels",
-                    "Effect": "Allow",
-                    "Principal": "*",
-                    "Action": BEDROCK_ACTION,
-                    "Resource": resources,
-                    "Condition": {"ArnEquals": {"aws:PrincipalArn": worker_role}},
-                }
-            ],
+            "Sid": "WorkerTaskCallsIngestModels",
+            "Effect": "Allow",
+            "Principal": "*",
+            "Action": BEDROCK_ACTION,
+            "Resource": resources,
+            "Condition": by_the_worker,
         }
-    )
+    ]
+    if embedding_model is not None:
+        if _MODEL_ARN.fullmatch(embedding_model) is None:
+            raise BedrockProfileError("the embedding model is not a foundation model named in full")
+        statements.append(
+            {
+                "Sid": "WorkerTaskCallsEmbeddingModel",
+                "Effect": "Allow",
+                "Principal": "*",
+                "Action": BEDROCK_ACTION,
+                "Resource": embedding_model,
+                "Condition": by_the_worker,
+            }
+        )
+    return _json({"Version": "2012-10-17", "Statement": statements})
 
 
-def bedrock_spend_metrics(models: Sequence[CatalogModel]) -> tuple[list[tuple[str, str, str]], str]:
+def bedrock_spend_metrics(
+    models: Sequence[CatalogModel], embedding: EmbeddingModel | None = None
+) -> tuple[list[tuple[str, str, str]], str]:
     """The spend alarm's inputs: each catalog model's tokens in and out as (query ID, metric
-    name, profile ID), and the expression that prices them, in US dollars.
+    name, profile ID), and the expression that prices them, in US dollars. The embedding
+    model (stage 4a) adds its tokens in, under its model ID: an embedding has no output
+    tokens.
 
     `FILL(..., 0)`: a math expression has no value for a period in which any of its metrics
     has no data point, and a model nobody called has none.
@@ -477,6 +544,9 @@ def bedrock_spend_metrics(models: Sequence[CatalogModel]) -> tuple[list[tuple[st
         ):
             metrics.append((name, metric, model.profile_id))
             terms.append(f"FILL({name}, 0) * {price}")
+    if embedding is not None:
+        metrics.append(("tokens_in_embedding", BEDROCK_TOKENS_IN, embedding.model_id))
+        terms.append(f"FILL(tokens_in_embedding, 0) * {embedding.price_in}")
     return metrics, f"({' + '.join(terms)}) / {TOKENS_PER_PRICE}"
 
 
@@ -1108,6 +1178,11 @@ class Pipeline(pulumi.ComponentResource):
         # dollars: the spend guard.
         catalog: Sequence[CatalogModel],
         bedrock_daily_spend_alarm: str,
+        # Stage 4a. The embedding model (`embeddingModel`), its ARN as Bedrock lists it, and
+        # the size of every tenant's vector index (`vectorDimensions`).
+        embedding: EmbeddingModel,
+        embedding_model_arn: pulumi.Input[str],
+        vector_dimensions: int,
         # Steps 6 to 8 (stage 3b), from stack config: `fieldConfidenceThreshold`,
         # `splitConfidenceThreshold` and `attemptCostCap` (US dollars). The worker task gets
         # all three in its environment and does not start without them.
@@ -1380,6 +1455,7 @@ class Pipeline(pulumi.ComponentResource):
                 textract_endpoint=textract_endpoint_id,
                 bedrock_endpoint=bedrock_endpoint_id,
                 bedrock_profiles=bedrock_profiles,
+                embedding_model=embedding_model_arn,
             ).apply(lambda a: worker_role_policy(**a)),
             opts=child,
         )
@@ -1419,6 +1495,7 @@ class Pipeline(pulumi.ComponentResource):
                 "FIELD_CONFIDENCE_THRESHOLD": field_confidence_threshold,
                 "SPLIT_CONFIDENCE_THRESHOLD": split_confidence_threshold,
                 "ATTEMPT_COST_CAP": attempt_cost_cap,
+                "VECTOR_DIMENSIONS": str(vector_dimensions),
                 **(
                     {} if default_date_order is None else {"DEFAULT_DATE_ORDER": default_date_order}
                 ),
@@ -1630,7 +1707,7 @@ class Pipeline(pulumi.ComponentResource):
         # account's calls to the catalog's models cost in any 24 hours, whoever called, at
         # the catalog's prices. An alert only: it stops nothing. It slides like the alarm
         # above. Not counted: a model that is not in the catalog (no role here may call one).
-        spend_metrics, spend_expression = bedrock_spend_metrics(catalog)
+        spend_metrics, spend_expression = bedrock_spend_metrics(catalog, embedding)
         self.bedrock_spend_alarm = aws.cloudwatch.MetricAlarm(
             f"{name}-bedrock-spend-day-alarm",
             name=f"{name}-bedrock-spend-day",

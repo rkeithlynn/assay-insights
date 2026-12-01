@@ -419,10 +419,16 @@ def test_isolation_image_answers_the_endpoint_policy_question_without_running_a_
     result = lambda_python(
         isolation_image,
         code,
-        env={"AWS_REGION": "us-east-1", "BEDROCK_PROBE_PROFILE": "us.example.probe-v1"},
+        env={
+            "AWS_REGION": "us-east-1",
+            "BEDROCK_PROBE_PROFILE": "us.example.probe-v1",
+            # Stage 4a: the resource the S3 Vectors endpoint's policy must refuse.
+            "VECTORS_ENDPOINT_CHECK_BUCKET": "assay-dev-endpoint-policy-check",
+            "VECTORS_ENDPOINT_CHECK_INDEX": "check",
+        },
     )
     assert result["ok"] is True
-    assert set(result["answers"]) == {"bedrock", "textract"}
+    assert set(result["answers"]) == {"bedrock", "s3vectors", "textract"}
     for endpoint, answer in result["answers"].items():
         assert answer.startswith("error:"), (endpoint, answer)
 

@@ -857,3 +857,85 @@ def test_the_check_reads_the_parameter_the_stack_sets_and_fails_the_script(
     source = SCRIPT.read_text(encoding="utf-8")
     assert 'database_logging_report(client("rds"), outputs["db_cluster_identifier"])' in source
     assert "return 0 if passed and reservations_ok and logging_ok and ai_ok else 1" in source
+
+
+# --- The S3 Vectors endpoint-check bucket (owner, 2026-11-30) ---------------------------------
+#
+# The isolation role may read the settings of one index in a vector bucket that is no tenant's
+# and is never created. That reads nothing only while no vector bucket of that name exists.
+
+CHECK_BUCKET = "assay-dev-endpoint-policy-check"
+
+
+def vector_buckets(*pages: list[str]) -> Fake:
+    """S3 Vectors' listing by prefix, a page at a time: the token of a page is its number."""
+
+    def listing(**request: Any) -> dict[str, Any]:
+        number = int(request.get("nextToken", "0"))
+        names = [name for name in pages[number] if name.startswith(request["prefix"])]
+        page: dict[str, Any] = {"vectorBuckets": [{"vectorBucketName": name} for name in names]}
+        if number + 1 < len(pages):
+            page["nextToken"] = str(number + 1)
+        return page
+
+    return Fake(list_vector_buckets=listing)
+
+
+def test_no_vector_bucket_of_the_endpoint_checks_name_passes(script: ModuleType) -> None:
+    fake = vector_buckets(["assay-dev-t-0a1b2c3d-vectors"])
+    ok, lines = script.endpoint_check_report(fake, CHECK_BUCKET)
+    assert ok
+    assert lines[-1] == f"  ok: no vector bucket named {CHECK_BUCKET} exists."
+    # Asked by that name, and nothing else of S3 Vectors was called: names only.
+    assert fake.calls == [("list_vector_buckets", {"prefix": CHECK_BUCKET})]
+
+
+def test_a_vector_bucket_of_that_name_fails_the_check(script: ModuleType) -> None:
+    ok, lines = script.endpoint_check_report(vector_buckets([CHECK_BUCKET]), CHECK_BUCKET)
+    assert not ok
+    assert f"a vector bucket named {CHECK_BUCKET} exists" in lines[-1]
+
+
+def test_only_the_exact_name_counts_and_every_page_is_read(script: ModuleType) -> None:
+    # A name that only begins with it is another bucket.
+    longer = vector_buckets([f"{CHECK_BUCKET}-2", f"{CHECK_BUCKET}x"])
+    assert script.endpoint_check_report(longer, CHECK_BUCKET)[0] is True
+    # The bucket on a later page is still found.
+    later = vector_buckets([f"{CHECK_BUCKET}-2"], [f"{CHECK_BUCKET}-3"], [CHECK_BUCKET])
+    assert script.endpoint_check_report(later, CHECK_BUCKET)[0] is False
+    assert [call[1].get("nextToken") for call in later.calls] == [None, "1", "2"]
+
+
+def test_a_stack_without_the_output_fails_and_nothing_is_listed(script: ModuleType) -> None:
+    fake = vector_buckets([])
+    for name in (None, ""):
+        ok, lines = script.endpoint_check_report(fake, name)
+        assert not ok and "has no output vectors_endpoint_check_bucket" in lines[-1]
+    assert fake.calls == []
+
+
+def test_a_listing_that_is_refused_is_not_taken_for_no_bucket(script: ModuleType) -> None:
+    refused = Fake(list_vector_buckets=not_found("AccessDeniedException"))
+    with pytest.raises(ClientError):
+        script.endpoint_check_report(refused, CHECK_BUCKET)
+
+
+def test_the_name_is_the_programs_and_a_bucket_of_it_fails_the_script(script: ModuleType) -> None:
+    from assay_infra import vectors
+
+    assert vectors.endpoint_check_bucket("assay-dev") == CHECK_BUCKET
+    program = (SCRIPT.parent.parent / "infra" / "__main__.py").read_text(encoding="utf-8")
+    assert (
+        f'pulumi.export("{script.ENDPOINT_CHECK_OUTPUT}", endpoint_check_bucket(prefix))' in program
+    )
+    source = SCRIPT.read_text(encoding="utf-8")
+    main = source[source.index("def main() -> int:") :]
+    assert 'client("s3vectors"), outputs.get(ENDPOINT_CHECK_OUTPUT)' in main
+    # It fails the full run by a return of its own, after every report has been printed and
+    # before the last line, which is as it was.
+    failure = main.index("if not check_bucket_ok:")
+    last = main.index("return 0 if passed and reservations_ok and logging_ok and ai_ok else 1")
+    assert main.index("log_report(") < failure < last
+    assert "return 1" in main[failure:last]
+    # Not in the two modes that need no deployed stack.
+    assert main.index("return 0 if ai_ok else 1") < main.index("endpoint_check_report(")

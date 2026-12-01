@@ -15,6 +15,12 @@ Textract (`test_textract.blank_png`) and one fixed sentence to Bedrock
 (`test_bedrock.fixed_request`). **An answered call is a billed call** (a Textract page, a few
 Bedrock tokens) with no `ai_usage` row: it happens only while a policy that was just set is
 not yet in effect.
+
+**The S3 Vectors endpoint** (stage 4a; owner, 2026-11-30, N1). Its policy covers tenant
+vector buckets only. This role's own IAM policy allows it to read the settings of one index
+that does not exist, in a vector bucket that is no tenant's, so the endpoint's policy is what
+must refuse that call. While the policy is not in effect yet, S3 Vectors answers that there
+is no such bucket: nothing is read, and nothing is billed.
 """
 
 from __future__ import annotations
@@ -67,11 +73,25 @@ def bedrock(region: str, profile: str) -> str:
     return answer(lambda: client.converse(**test_bedrock.fixed_request(profile)))
 
 
-ENDPOINTS = ("bedrock", "textract")
+def s3vectors(region: str, bucket: str, index: str) -> str:
+    from tests.isolation import test_bedrock
+
+    client: Any = boto3.client("s3vectors", region_name=region, config=test_bedrock.CONFIG)
+    return answer(lambda: client.get_index(vectorBucketName=bucket, indexName=index))
 
 
-def check(endpoints: Iterable[str], *, region: str, profile: str) -> dict[str, str]:
-    """One call through each named endpoint. An endpoint that is not one of the two is
+ENDPOINTS = ("bedrock", "s3vectors", "textract")
+
+
+def check(
+    endpoints: Iterable[str],
+    *,
+    region: str,
+    profile: str,
+    vectors_bucket: str = "",
+    vectors_index: str = "",
+) -> dict[str, str]:
+    """One call through each named endpoint. An endpoint that is not one of the three is
     refused here, not tried."""
     answers = {}
     for endpoint in sorted(set(endpoints)):
@@ -79,6 +99,8 @@ def check(endpoints: Iterable[str], *, region: str, profile: str) -> dict[str, s
             answers[endpoint] = bedrock(region, profile)
         elif endpoint == "textract":
             answers[endpoint] = textract(region)
+        elif endpoint == "s3vectors":
+            answers[endpoint] = s3vectors(region, vectors_bucket, vectors_index)
         else:
             raise ValueError("no such endpoint policy to check")
     return answers
@@ -93,5 +115,7 @@ def handle(event: dict[str, Any]) -> dict[str, Any]:
             [str(name) for name in asked],
             region=os.environ["AWS_REGION"],
             profile=os.environ["BEDROCK_PROBE_PROFILE"],
+            vectors_bucket=os.environ["VECTORS_ENDPOINT_CHECK_BUCKET"],
+            vectors_index=os.environ["VECTORS_ENDPOINT_CHECK_INDEX"],
         ),
     }

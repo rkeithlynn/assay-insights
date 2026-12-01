@@ -121,6 +121,38 @@ def test_a_tenant_cannot_change_its_own_ceiling(env: Env, as_tenant: AsTenant) -
         assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
 
 
+def test_chunks_show_no_other_tenants_rows_and_are_not_written_as_a_tenant(
+    env: Env, as_tenant: AsTenant
+) -> None:
+    """`chunks` (migration 0016): a tenant's role reads its own tenant's rows and none of the
+    other's, and writes none at all. Only the worker task writes a chunk row, bound to one
+    document and one attempt: the row is what a search hit is checked against. (The worker's
+    side, and its own row as the positive control, are its probe's.)"""
+    for own, other in _pairs(env):
+        conn = as_tenant(own)
+        # The read itself is allowed, so a refusal of everything cannot pass for isolation.
+        own_rows = conn.execute(
+            text("SELECT count(*) FROM assay.chunks WHERE tenant_id = :id"), {"id": own}
+        ).scalar_one()
+        assert own_rows >= 0
+        count = conn.execute(
+            text("SELECT count(*) FROM assay.chunks WHERE tenant_id = :id"), {"id": other}
+        ).scalar_one()
+        assert count == 0
+        for tenant in (own, other):
+            with pytest.raises(ProgrammingError) as raised, conn.begin_nested():
+                conn.execute(
+                    text(
+                        "INSERT INTO assay.chunks (tenant_id, document_id, attempt, chunk_no, "
+                        "page_no, char_start, char_end, text_sha256, chunking) "
+                        "VALUES (:tid, :doc, 1, 0, 1, 0, 1, :sha, 1)"
+                    ),
+                    {"tid": tenant, "doc": uuid.uuid4(), "sha": "0" * 64},
+                )
+            assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
+            assert "permission denied" in str(raised.value.orig)
+
+
 def test_no_tenant_set_shows_nothing(as_tenant: AsTenant) -> None:
     conn = as_tenant(None)
     assert conn.execute(text("SELECT count(*) FROM assay.tenants")).scalar_one() == 0

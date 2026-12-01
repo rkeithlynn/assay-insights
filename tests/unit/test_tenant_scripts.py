@@ -359,12 +359,13 @@ class Endpoints:
 
 
 def test_policies_already_in_effect_cost_one_question_and_no_wait() -> None:
-    endpoints = Endpoints(bedrock=0, textract=0)
+    endpoints = Endpoints(bedrock=0, s3vectors=0, textract=0)
     assert endpoints.wait() is True
-    assert endpoints.asked == [(0.0, ["bedrock", "textract"])]
+    assert endpoints.asked == [(0.0, ["bedrock", "s3vectors", "textract"])]
     assert endpoints.now == 0.0
     assert endpoints.said == [
         "PASS  the bedrock endpoint's policy is in effect: refused at once",
+        "PASS  the s3vectors endpoint's policy is in effect: refused at once",
         "PASS  the textract endpoint's policy is in effect: refused at once",
     ]
 
@@ -373,13 +374,15 @@ def test_a_policy_that_was_just_set_is_waited_for_and_the_wait_is_reported() -> 
     """As on 2026-11-29: the Bedrock endpoint answered the isolation role for some minutes
     after its policy was set. The wait asks every 20 seconds, only of the endpoint that has
     not refused yet, and says how long it took and how many answered (billed) calls it made."""
-    endpoints = Endpoints(bedrock=250, textract=0)
+    endpoints = Endpoints(bedrock=250, s3vectors=0, textract=0)
     assert endpoints.wait() is True
-    # Textract refused at once and was not asked again; Bedrock was asked until it refused.
-    assert endpoints.asked[0] == (0.0, ["bedrock", "textract"])
+    # Textract and S3 Vectors refused at once and were not asked again; Bedrock was asked
+    # until it refused.
+    assert endpoints.asked[0] == (0.0, ["bedrock", "s3vectors", "textract"])
     assert all(asked == ["bedrock"] for _at, asked in endpoints.asked[1:])
     assert [at for at, _asked in endpoints.asked] == [float(n * 20) for n in range(14)]
     assert endpoints.said == [
+        "PASS  the s3vectors endpoint's policy is in effect: refused at once",
         "PASS  the textract endpoint's policy is in effect: refused at once",
         "An endpoint policy is not in effect yet: bedrock (allowed). Asking again every "
         "20 seconds, for at most 15 min 0 s ...",
@@ -391,7 +394,7 @@ def test_a_policy_that_was_just_set_is_waited_for_and_the_wait_is_reported() -> 
 def test_a_refusal_that_has_not_appeared_by_the_limit_fails() -> None:
     """A policy that never refuses is a loosened policy, or none: the run must fail, not wait
     for ever and not pass."""
-    endpoints = Endpoints(bedrock=None, textract=0)
+    endpoints = Endpoints(bedrock=None, s3vectors=0, textract=0)
     assert endpoints.wait() is False
     assert endpoints.now <= run_isolation.ENDPOINT_POLICY_LIMIT_SECONDS == 900
     assert endpoints.said[-1] == (
@@ -399,10 +402,10 @@ def test_a_refusal_that_has_not_appeared_by_the_limit_fails() -> None:
         "15 min 0 s (the last answer was allowed)"
     )
     # A shorter limit, as stated: one question at the start, and no more after it.
-    short = Endpoints(bedrock=None, textract=None)
+    short = Endpoints(bedrock=None, s3vectors=None, textract=None)
     assert short.wait(limit=30, interval=20) is False
     assert [at for at, _asked in short.asked] == [0.0, 20.0]
-    assert len([line for line in short.said if line.startswith("FAIL")]) == 2
+    assert len([line for line in short.said if line.startswith("FAIL")]) == 3
 
 
 @pytest.mark.parametrize(
@@ -416,7 +419,12 @@ def test_only_the_endpoint_policys_own_refusal_counts(answer: str) -> None:
     now = [0.0]
 
     def ask(endpoints: list[str]) -> dict[str, str]:
-        return {"textract": IN_EFFECT, **({"bedrock": answer} if answer else {})}
+        # (The S3 Vectors endpoint, asked since stage 4a, refuses as Textract's does here.)
+        return {
+            "textract": IN_EFFECT,
+            "s3vectors": IN_EFFECT,
+            **({"bedrock": answer} if answer else {}),
+        }
 
     def sleep(seconds: float) -> None:
         now[0] += seconds
@@ -484,3 +492,62 @@ def test_the_lambda_says_a_policy_is_in_effect_only_for_the_endpoints_own_refusa
     runner = (SCRIPTS.parent / "tests" / "isolation" / "runner.py").read_text(encoding="utf-8")
     assert 'ENDPOINT_POLICIES_ACTION = "endpoint_policies"' in runner
     assert run_isolation.ENDPOINT_POLICIES_ACTION == "endpoint_policies"
+
+
+# --- The vector bucket the S3 Vectors endpoint is asked about must not exist (2026-11-30) --------
+
+CHECK_BUCKET = "assay-dev-endpoint-policy-check"
+
+
+class VectorBuckets:
+    """S3 Vectors' listing of vector buckets by prefix, with the caller's own credentials."""
+
+    def __init__(self, *names: str) -> None:
+        self.names = names
+        self.asked: list[dict[str, str]] = []
+
+    def list_vector_buckets(self, **request: str) -> dict[str, Any]:
+        self.asked.append(request)
+        found = [name for name in self.names if name.startswith(request["prefix"])]
+        return {"vectorBuckets": [{"vectorBucketName": name} for name in found]}
+
+
+def test_the_run_begins_only_when_no_vector_bucket_has_the_endpoint_checks_name() -> None:
+    said: list[str] = []
+    absent = VectorBuckets("assay-dev-t-0a1b2c3d-vectors", f"{CHECK_BUCKET}-2")
+    assert run_isolation.report_endpoint_check_bucket(absent, CHECK_BUCKET, said.append) is True
+    assert absent.asked == [{"prefix": CHECK_BUCKET}]
+    assert said == [
+        f"PASS  no vector bucket named {CHECK_BUCKET} exists (the S3 Vectors endpoint check's "
+        "resource)"
+    ]
+
+    said.clear()
+    there = VectorBuckets(CHECK_BUCKET)
+    assert run_isolation.report_endpoint_check_bucket(there, CHECK_BUCKET, said.append) is False
+    assert len(said) == 1 and said[0].startswith(f"FAIL  a vector bucket named {CHECK_BUCKET}")
+
+    # A stack deployed before the program named the bucket: nothing can be said, and nothing
+    # is listed.
+    said.clear()
+    unasked = VectorBuckets()
+    assert run_isolation.report_endpoint_check_bucket(unasked, "", said.append) is False
+    assert unasked.asked == [] and said[0].startswith("FAIL  the stack has no output")
+
+
+def test_the_vector_bucket_check_is_the_first_thing_a_run_does() -> None:
+    from assay_infra import vectors
+
+    assert vectors.endpoint_check_bucket("assay-dev") == CHECK_BUCKET
+    source = (SCRIPTS / "run_isolation.py").read_text(encoding="utf-8")
+    main = source[source.index("def main() -> int:") :]
+    first = main.index("run_endpoint_check_bucket(session, args.stack)")
+    assert first < main.index("run_endpoint_policies(session, args.stack)")
+    assert first < main.index("run_tests(") < main.index("run_worker_probe(")
+    assert "return 1" in main[first : main.index("run_endpoint_policies(session, args.stack)")]
+    # The name comes from the stack's own output, the one the program exports.
+    assert run_isolation.ENDPOINT_CHECK_OUTPUT == "vectors_endpoint_check_bucket"
+    program = (SCRIPTS.parent / "infra" / "__main__.py").read_text(encoding="utf-8")
+    assert (
+        'pulumi.export("vectors_endpoint_check_bucket", endpoint_check_bucket(prefix))' in program
+    )

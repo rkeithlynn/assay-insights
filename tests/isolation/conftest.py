@@ -76,6 +76,13 @@ class Env:
     bedrock_probe_profile: str
     tenant_a: uuid.UUID
     tenant_b: uuid.UUID
+    # Stage 4a, all from stack config: the embedding model's ID (the call the Bedrock endpoint
+    # must refuse), the size of every tenant's vector index, and the resource the S3 Vectors
+    # endpoint's policy must refuse (a vector bucket that is no tenant's and does not exist).
+    bedrock_embed_model: str = ""
+    vector_dimensions: int = 0
+    vectors_check_bucket: str = ""
+    vectors_check_index: str = ""
 
     @property
     def account_id(self) -> str:
@@ -135,6 +142,10 @@ def env() -> Env:
         bedrock_probe_profile=os.environ["BEDROCK_PROBE_PROFILE"],
         tenant_a=tenant_a,
         tenant_b=tenant_b,
+        bedrock_embed_model=os.environ["BEDROCK_EMBED_MODEL"],
+        vector_dimensions=int(os.environ["VECTOR_DIMENSIONS"]),
+        vectors_check_bucket=os.environ["VECTORS_ENDPOINT_CHECK_BUCKET"],
+        vectors_check_index=os.environ["VECTORS_ENDPOINT_CHECK_INDEX"],
     )
 
 
