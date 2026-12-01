@@ -207,10 +207,18 @@ const STEPS_BEFORE_LAST: readonly string[] = ["split", "signers"];
 const NO_TASK_COMING_MS = 10 * 60 * 1000;
 
 /**
- * Until steps 5 to 10 exist: a document that passed every step there is stays Processing.
- * That is one that passed inspection, or (uploaded before inspection existed) one that
- * passed fingerprint a while ago with nothing since.
- * TODO(build step 6, second half, stage 4): remove this and its note.
+ * A document that rests at Processing because it was last processed before the pipeline's
+ * last step existed: it passed every step there was then, and nothing set a final status.
+ * That is one that passed field extraction, or (processed earlier still) the text step, the
+ * inspection, or fingerprint a while ago with nothing since.
+ *
+ * Since stage 4b the last step, `embed` (the search index), sets the final status inside the
+ * processing task, so an attempt that has reached that step is never one of these: it is
+ * running, finished or failed. Such a document reaches a final status by "Process again"
+ * (owner, 2026-11-30), and the panel says so.
+ *
+ * (The name is from before stage 4b, when the note said that later steps were not available
+ * yet. That note is gone.)
  */
 export function laterStepsPending(
   status: string,
@@ -218,6 +226,9 @@ export function laterStepsPending(
   now: number = Date.now(),
 ): boolean {
   if (status !== "processing") return false;
+  // An attempt that got as far as the search index step is not resting: the step is running,
+  // or it failed, and the document's status says which.
+  if (events.some((e) => e.step === EMBED_STEP)) return false;
   // The extract step is the last one there is (stage 3b). Once any of the steps after the
   // text step has started, only extract's own result says the document has passed
   // everything: while one of them runs, or after one stopped, the note would be wrong.
@@ -269,6 +280,9 @@ export const STEP_TEXT: Record<string, string> = {
   split: "Form split",
   signers: "Signers",
   extract: "Field extraction",
+  // Step 10 (stage 4b): each page's text in passages, written to the tenant's search index.
+  // It is the last step, and sets the document's final status.
+  embed: "Search index",
   companion: "Companion file",
   review: "Review",
   failed: "Failed",
@@ -286,7 +300,8 @@ export function canReprocess(status: string): boolean {
 }
 
 /** What the confirmation says before documents are processed again. Processing a Ready
- * document again runs the AI steps again, which costs money: the dialog says how many. */
+ * document again runs the AI steps again, which costs money, and takes it out of search until
+ * processing finishes (owner, 2026-11-30): the dialog says how many, and says both. */
 export function reprocessSummary(statuses: string[]): { count: number; ready: number } {
   return { count: statuses.length, ready: statuses.filter((s) => s === "ready").length };
 }
@@ -410,6 +425,8 @@ export interface StepSummary {
   model_calls?: number | null;
   model_retries?: number | null;
   review_reasons?: number | null;
+  /** Passages of page text written to the search index (the Search index step). */
+  chunks?: number | null;
   review?: string[];
   /** Notes (owner, 2026-11-30): codes that describe the document and are never a reason for
    * review. An event written before notes had a list of their own has none: its codes are
@@ -442,6 +459,9 @@ export function stepCountsText(
     said.push(plural(summary.fields, "field"));
     if (summary.fields_flagged) said.push(`${summary.fields_flagged} to check`);
   }
+  if (step === EMBED_STEP && typeof summary.chunks === "number") {
+    said.push(`${plural(summary.chunks, "passage")} indexed`);
+  }
   if (forMaster) {
     if (summary.review_reasons) said.push(plural(summary.review_reasons, "reason for review", "reasons for review"));
     if (typeof summary.model_calls === "number") {
@@ -464,6 +484,9 @@ const REVIEW_TEXT: Record<string, string> = {
   page_text_truncated: "A page had more text than can be read at once, so its end was left out",
   extraction_incomplete: "Not every form was read",
   pages_unread: "Some pages could not be read",
+  // Ready must mean search can find the document (owner, 2026-12-01): one with no text at all
+  // has nothing in the search index.
+  no_text: "No text was found in this document, so search cannot find it",
   // An audit trail that gave no signer or no signing event, and a value left out because it
   // was not what its place holds (owner, 2026-11-29): none of them goes by without a word.
   no_signer_read: "An e-signature audit trail was found, but no signer could be read from it",
@@ -475,6 +498,24 @@ const REVIEW_TEXT: Record<string, string> = {
   value_as_written:
     "A date, an amount or a number could not be put in its standard form, so it is kept as the page writes it",
 };
+
+/** The pipeline's last step (stage 4b): it writes the search index and sets the final status. */
+export const EMBED_STEP = "embed";
+
+/**
+ * Why a document needs review, as codes: every reason for review its latest attempt recorded.
+ * The Search index step's result lists them all (it makes the status from them). A document
+ * with no such result falls back to the reasons its latest attempt's other steps recorded.
+ */
+export function needsReviewCodes(
+  events: { step: string; attempt?: number; summary?: { review?: string[] } | null }[],
+): string[] {
+  const latest = Math.max(1, ...events.map((e) => e.attempt ?? 1));
+  const current = events.filter((e) => (e.attempt ?? 1) === latest);
+  const decided = current.filter((e) => e.step === EMBED_STEP && e.summary?.review?.length);
+  const from = decided.length > 0 ? decided.slice(-1) : current;
+  return [...new Set(from.flatMap((e) => e.summary?.review ?? []))];
+}
 
 /** A reason for review in plain words. One with no wording has its underscores replaced, as
  * a companion file's problems do: the stored code is never shown as it is. */

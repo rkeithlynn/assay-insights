@@ -7,6 +7,8 @@ The steps, in order (`assay_workers.progress.WORKER_STEPS`):
 - **`split`**, **`signers`**, **`extract`** (stage 3b, steps 6 to 8), each in its own module.
   They ask the tenant's ingest model (`assay_workers.worker.ask`): from here on tenant text
   goes to Bedrock.
+- **`embed`** (stage 4b, step 10), in `assay_workers.worker.embed`: the embedding model, the
+  tenant's vector index, the content pointer and the document's final status.
 
 How the attempt runs:
 
@@ -38,9 +40,11 @@ How the attempt runs:
 5. `split`: every page assigned to a form, by rules and then by the model.
 6. `signers`: the audit trail's signers and signing events. (The signature check's sandbox
    job is not built yet: `signers` says so.)
-7. `extract`: each form's fields, grounded against their pages; the fields object; and the
-   content pointer, which this last content step moves.
-8. Step 10 follows in stage 4. Until then a document that passes stays `processing`.
+7. `extract`: each form's fields, grounded against their pages, and the fields object.
+8. `embed`: each page's text in chunks, embedded and written to the tenant's vector index;
+   then, in one transaction, the `chunks` rows, the content pointer and the final status:
+   `ready`, or `needs_review` if a step of this attempt recorded a reason for review. That is
+   the task's last write: the document reads finished when the work is finished.
 
 The steps after `text` work from what the task holds in memory (`context.Source`): the
 attempt's page text, the forms, the model. The task can read none of it back, so a step
@@ -67,6 +71,7 @@ from assay_db import batches
 from assay_tss import keys
 from assay_workers import progress
 from assay_workers.sandbox.runner import SandboxError, SandboxLimit, SandboxNotStarted
+from assay_workers.worker import embed as embed_step
 from assay_workers.worker import extract as extract_step
 from assay_workers.worker import signers as signers_step
 from assay_workers.worker import split as split_step
@@ -81,6 +86,7 @@ from assay_workers.worker.context import (
     ChecksumMismatch,
     Deps,
     Document,
+    EmbedSettings,
     ExtractSettings,
     Pages,
     Source,
@@ -115,6 +121,7 @@ __all__ = [
     "STEPS",
     "Deps",
     "Document",
+    "EmbedSettings",
     "ExtractSettings",
     "Pages",
     "Refused",
@@ -284,7 +291,7 @@ def inspect(doc: Document, deps: Deps, source: Source) -> str:
             target_key=original_key,
             content_type=batches.CONTENT_TYPES[batches.PDF],
         )
-    # The companion file is copied and stored by the pipeline's `companion` step, after this
+    # The companion file is copied and stored by the pipeline's `companion` step, before this
     # task (assay_workers.companion_data): it is plain JSON and needs no sandbox.
     has_companion = companion is not None and companion.version_id is not None
     with deps.engine.begin() as conn:
@@ -306,12 +313,14 @@ STEPS: dict[str, Callable[[Document, Deps, Source], str]] = {
     split_step.STEP: split_step.split,
     signers_step.STEP: signers_step.signers,
     extract_step.STEP: extract_step.extract,
+    embed_step.STEP: embed_step.embed,
 }
 
 
 def run(job: Job, deps: Deps) -> str:
     """Run the attempt's steps in order. Returns the last outcome; raises on a failure that
-    is not the document's (the database, storage, the TSS, Textract, Bedrock)."""
+    is not the document's (the database, storage, the TSS, Textract, Bedrock, the vector
+    index)."""
     if keys.is_reserved(job.document_id):
         raise Refused("the reserved isolation-test document ID is never processed")
     with deps.engine.begin() as conn:

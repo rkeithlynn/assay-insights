@@ -165,3 +165,14 @@ config:
   # (owner's decision 3: 60 and 70).
   assay-platform:workerTimeoutMinutes: "60"
   assay-platform:workerGrantMinutes: "70"
+  # Step 10 (stage 4b; owner's decision 2, 2026-11-30): how a page's text is cut into chunks
+  # for the search index, in characters. A chunk lies inside one page. It ends at the first
+  # good place (the end of a paragraph, a line, a sentence, a word) at or after the target,
+  # and at the most at the latest; the next begins the overlap before that end. All four are
+  # required.
+  assay-platform:chunkTargetChars: "1200"
+  assay-platform:chunkMaxChars: "1600"
+  assay-platform:chunkOverlapChars: "200"
+  # Which chunking this is. Every chunks row records it, so a later change can be told from
+  # an earlier one: raise it whenever a size above, or the worker's chunking rules, change.
+  assay-platform:chunkingVersion: "1"

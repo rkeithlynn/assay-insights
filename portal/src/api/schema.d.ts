@@ -1412,9 +1412,11 @@ export interface components {
         };
         /**
          * StepCounts
-         * @description What one of steps 6 to 8 did. Numbers only.
+         * @description What one of steps 6 to 8, or step 10, did. Numbers only.
          */
         StepCounts: {
+            /** Chunks */
+            chunks?: number | null;
             /** Fields */
             fields?: number | null;
             /** Fields Flagged */
@@ -1437,6 +1439,8 @@ export interface components {
          * @description A step's counts, as the master view has them, and what only the tenant sees.
          */
         StepSummary: {
+            /** Chunks */
+            chunks?: number | null;
             /** Fields */
             fields?: number | null;
             /** Fields Flagged */

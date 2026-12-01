@@ -79,7 +79,7 @@ import pulumi
 import pulumi_aws as aws
 
 from assay_infra.api import _ecs_tasks_trust, execution_role_policy
-from assay_infra.config import CatalogModel, EmbeddingModel, schedule_state
+from assay_infra.config import CatalogModel, ChunkConfig, EmbeddingModel, schedule_state
 from assay_infra.database import Database, db_user_arn
 from assay_infra.images import WORKSPACE_MANIFESTS, ContainerImage
 from assay_infra.network import Network
@@ -180,6 +180,12 @@ WORKER_VARIABLES = (
     # Stage 4a, from stack config (`vectorDimensions`): the size of every tenant's vector
     # index, which an embedding is asked for in.
     "VECTOR_DIMENSIONS",
+    # Step 10 (stage 4b), all from stack config: the three chunk sizes, in characters, and
+    # the chunking's version, which every `chunks` row records.
+    "CHUNK_TARGET_CHARS",
+    "CHUNK_MAX_CHARS",
+    "CHUNK_OVERLAP_CHARS",
+    "CHUNKING_VERSION",
 )
 # The spend guard reads Textract's own count of successful calls. Each call is one page.
 TEXTRACT_NAMESPACE = "AWS/Textract"
@@ -822,9 +828,14 @@ def state_machine_definition(
     """Input: `{"tenant_id", "document_id", "attempt"}`, from the starter. Every Lambda step
     gets the attempt and does nothing unless it is still the document's current one.
 
-    Fingerprint (Lambda), then the worker task for everything that needs the PDF opened, then
-    `Companion` (Lambda, step 9: the companion file's values, plain code):
+    Fingerprint (Lambda), then `Companion` (Lambda, step 9: the companion file's values,
+    plain code), then the worker task for everything that needs the PDF opened:
 
+    - `Companion` runs before the claim (stage 4b; owner's decision 10, 2026-11-30). The
+      worker task sets the document's final status at its last write, so nothing may be left
+      to do after it: a document reads finished when the work is finished, and Fargate's
+      teardown of the task and the slot's release happen out of sight. It answers `stopped`
+      for a document that is no longer to be processed, and `Claim` then stops as well.
     - `Claim` takes one of the tenant's worker slots and creates the attempt grant. With no
       slot free it answers `wait`; the execution waits and asks again.
     - `Worker` runs one Fargate task and waits for it. The task gets the document, the
@@ -834,6 +845,7 @@ def state_machine_definition(
       started. If it never did (no capacity, an image that could not be pulled), that is not
       the document's failure: the execution waits and claims again. The execution's own
       timeout is the only limit, and it leaves the document `processing`, never `failed`.
+      After a task that ended well it is the execution's last state.
 
     A step's error goes to its own Pass state, which sets `failed_step` to that step's name
     (fixed text from this definition, never from the error), then to `Failed`. `Failed` gets
@@ -924,7 +936,7 @@ def state_machine_definition(
 
     return json.dumps(
         {
-            "Comment": "Ingest one PDF: fingerprint, then the worker task (build step 6)",
+            "Comment": "Ingest one PDF: fingerprint, companion, the worker task (build step 6)",
             "StartAt": "Fingerprint",
             "TimeoutSeconds": EXECUTION_TIMEOUT_SECONDS,
             "States": {
@@ -951,7 +963,7 @@ def state_machine_definition(
                         {
                             "Variable": "$.fingerprint.outcome",
                             "StringEquals": "continue",
-                            "Next": "Claim",
+                            "Next": "Companion",
                         },
                         {
                             "Variable": "$.fingerprint.outcome",
@@ -962,6 +974,14 @@ def state_machine_definition(
                     # duplicate, failed: the document's status says why.
                     "Default": "Stopped",
                 },
+                # Step 9, before the claim (stage 4b): the task's last write is the document's
+                # final status, so nothing follows the task but its release. It answers
+                # `stopped` for a document that is no longer to be processed; `Claim` sees the
+                # same and stops.
+                "Companion": step(
+                    "companion", result="$.companion", failed="CompanionFailed", then="Claim"
+                ),
+                "CompanionFailed": caught("companion"),
                 "Claim": step("claim", result="$.claim", failed="ClaimFailed", then="Claimed"),
                 "ClaimFailed": caught("claim"),
                 "Claimed": {
@@ -983,8 +1003,9 @@ def state_machine_definition(
                 },
                 "WaitForSlot": {"Type": "Wait", "Seconds": SLOT_WAIT_SECONDS, "Next": "Claim"},
                 "Worker": worker,
-                # The task ended well. A release that fails leaves the grant to expire and
-                # fails the execution (alarmed); the document's state is the task's.
+                # The task ended well, and the document has the status the task gave it. A
+                # release that fails leaves the grant to expire and fails the execution
+                # (alarmed); the document's state is the task's.
                 "Release": {
                     **invoke("release"),
                     "ResultSelector": {"result.$": "$.Payload"},
@@ -992,13 +1013,8 @@ def state_machine_definition(
                     "OutputPath": "$",
                     "TimeoutSeconds": FUNCTIONS["steps"].timeout + 60,
                     "Retry": [LAMBDA_RETRY, STEP_RETRY],
-                    "Next": "Companion",
+                    "Next": "Done",
                 },
-                # Step 9. It answers `stopped` for a document the task held or failed.
-                "Companion": step(
-                    "companion", result="$.companion", failed="CompanionFailed", then="Done"
-                ),
-                "CompanionFailed": caught("companion"),
                 "ReleaseAfterFailure": step(
                     "release", result="$.claim", failed="WorkerFailed", then="WorkerStarted"
                 ),
@@ -1189,6 +1205,10 @@ class Pipeline(pulumi.ComponentResource):
         field_confidence_threshold: str,
         split_confidence_threshold: str,
         attempt_cost_cap: str,
+        # Step 10 (stage 4b), from stack config: `chunkTargetChars`, `chunkMaxChars`,
+        # `chunkOverlapChars` and `chunkingVersion`. The worker task gets all four in its
+        # environment and does not start without them.
+        chunks: ChunkConfig,
         # How a date written in numbers alone is read (`defaultDateOrder`); None: the stack
         # sets no default, and the worker's environment has no such variable.
         default_date_order: str | None = None,
@@ -1496,6 +1516,10 @@ class Pipeline(pulumi.ComponentResource):
                 "SPLIT_CONFIDENCE_THRESHOLD": split_confidence_threshold,
                 "ATTEMPT_COST_CAP": attempt_cost_cap,
                 "VECTOR_DIMENSIONS": str(vector_dimensions),
+                "CHUNK_TARGET_CHARS": str(chunks.target_chars),
+                "CHUNK_MAX_CHARS": str(chunks.max_chars),
+                "CHUNK_OVERLAP_CHARS": str(chunks.overlap_chars),
+                "CHUNKING_VERSION": str(chunks.version),
                 **(
                     {} if default_date_order is None else {"DEFAULT_DATE_ORDER": default_date_order}
                 ),

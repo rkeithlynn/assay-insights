@@ -393,5 +393,7 @@ def split(doc: Document, deps: Deps, source: Source) -> str:
         )
         event(conn, doc, STEP, CONTINUE, detail)
     source.parts = tuple(parts)
+    # For `embed`, which makes the final status from every step's reasons for review.
+    source.review.update(review)
     log.info("split", extra={**doc.fields, **{k: v for k, v in detail.items() if k != "review"}})
     return CONTINUE

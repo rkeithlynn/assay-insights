@@ -116,8 +116,11 @@ marker, below):
    - (stage 4a) with the document's storage credentials one vector is written to the
      tenant's index, under the document's own key; reading it back, querying, deleting a
      vector and reading the index's settings are refused, as is writing to the other
-     tenant's index; the task's own role writes nowhere. (Listing is not tried: the
-     pipeline's code makes no listing call, the probe included.)
+     tenant's index; the task's own role writes nowhere;
+   - (stage 4b; owner, 2026-12-01) listing the vectors of its own tenant's index is refused
+     too. This is the one listing call in the pipeline's code: it is made once, in one
+     function of the probe, to show the refusal, and `tests/unit/test_no_listing.py` names
+     that function as its one exemption. With it the probe makes 187 checks.
    - (stage 4a) a bound session writes a `chunks` row for its own attempt and for nothing
      else, and cannot read the table; an embedding call's usage row is refused for any model
      but the embedding model, for another attempt and under any step but `embed`; and `ready`

@@ -16,7 +16,16 @@ import pytest
 
 from tests.unit.pgtest import requires_db
 from tests.unit.stage2 import SETTINGS, InProcessPages, NoOcr
-from tests.unit.stage3 import EXTRACT, Call, FakeModels, audit_trail, paystub
+from tests.unit.stage3 import (
+    EMBED,
+    EXTRACT,
+    Call,
+    FakeEmbedder,
+    FakeModels,
+    audit_trail,
+    paystub,
+)
+from tests.unit.step6 import seed_embed_model
 from tests.unit.test_api_step6 import World, fresh_batch, register, upload_scan, w  # noqa: F401
 from tests.unit.test_worker_stage2 import make, unique
 
@@ -67,6 +76,8 @@ def extracted(w: World, tmp_path_factory: pytest.TempPathFactory) -> dict[str, A
     claim = steps.handle({"step": "claim", **event}, deps)
     job = Job(document_id=document, attempt=claim["attempt"], token=claim["token"])
     engine = worker_db.bound_engine(w.db.worker_connection, job)
+    # Step 10 (stage 4b) needs the catalog's embedding model.
+    seed_embed_model(w.db)
     models = FakeModels(
         answers={
             "record_loan_application": answers,
@@ -87,6 +98,9 @@ def extracted(w: World, tmp_path_factory: pytest.TempPathFactory) -> dict[str, A
                 text=SETTINGS,
                 models=models,
                 extract=EXTRACT,
+                # Step 10 (stage 4b): a stand-in embedding model.
+                embedder=FakeEmbedder(),
+                embed=EMBED,
             ),
         )
     finally:
@@ -228,6 +242,7 @@ def test_the_tenants_step_lines_have_counts_and_the_reasons_for_review(
         "model_calls": 0,
         "model_retries": 0,
         "review_reasons": 0,
+        "chunks": None,  # stage 4b: the Search index step's count, on that step alone
         "review": [],
         "notes": [],  # E: approved by the owner on 2026-11-30
         "text_reused": False,
@@ -279,6 +294,7 @@ def test_no_master_route_shows_an_extracted_value(
         "model_calls": 0,
         "model_retries": 0,
         "review_reasons": 0,
+        "chunks": None,  # stage 4b: the Search index step's count, on that step alone
     }
     assert by_step["signers"]["counts"]["signers"] == 1
     assert by_step["extract"]["counts"]["fields"] == 11

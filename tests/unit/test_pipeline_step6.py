@@ -142,6 +142,22 @@ def close(w: World, b: Batch) -> list[uuid.UUID]:
         return batches.close(conn, b.id)
 
 
+def review_reasons(w: Any, doc_id: Any) -> list[str]:
+    """Every reason for review the document's current attempt recorded, exactly: the list its
+    last step (`embed`) made the final status from (stage 4b). The owner's condition of
+    2026-12-01: a test that expects `needs_review` also says for which reasons."""
+    row = w.db.row(
+        "SELECT e.detail -> 'review' FROM assay.document_events e "
+        "JOIN assay.documents d ON d.id = e.document_id AND d.attempt = e.attempt "
+        "WHERE e.document_id = %s AND e.step = 'embed' AND e.status = 'continue' "
+        "ORDER BY e.at DESC LIMIT 1",
+        doc_id,
+    )
+    assert row is not None, "the attempt has no Search index result"
+    reasons: list[str] = list(row[0])
+    return reasons
+
+
 def doc(w: World, doc_id: uuid.UUID) -> tuple[Any, ...]:
     row = w.db.row(
         "SELECT status, error_code, s3_key, sha256, duplicate_of, has_companion, page_count "

@@ -22,7 +22,7 @@ import pytest
 from assay_infra import alerts, pipeline
 from assay_infra.api import api_task_role
 from assay_infra.auth_events import sqs_endpoint_policy
-from assay_infra.config import CatalogModel, EmbeddingModel
+from assay_infra.config import CatalogModel, ChunkConfig, EmbeddingModel
 from assay_infra.database import Database
 from assay_infra.network import Network, states_endpoint_policy
 from tests.unit.conftest import (
@@ -86,11 +86,13 @@ def _stack(
     prefix: str, *, scan_reserved: int | None = None, sleeping: bool = False, **settings: Any
 ) -> pipeline.Pipeline:
     """`settings`: stage 3b's stack settings, for the tests that set them
-    (`test_infra_stage3b.py`); by default they are as the development stack has them."""
+    (`test_infra_stage3b.py`), and stage 4b's chunk sizes (`test_infra_stage4b.py`); by
+    default they are as the development stack has them."""
     stage_3b: dict[str, Any] = {
         "field_confidence_threshold": "0.7",
         "split_confidence_threshold": "0.7",
         "attempt_cost_cap": "3",
+        "chunks": ChunkConfig(target_chars=1200, max_chars=1600, overlap_chars=200, version=1),
         **settings,
     }
     network = Network(prefix, cfg=NET, region=REGION, account_id=ACCOUNT_ID)
@@ -422,11 +424,13 @@ def test_the_state_machine_never_logs_execution_data_and_only_runs_its_steps() -
         from assay_workers.steps import PIPELINE_STEPS
 
         assert named <= PIPELINE_STEPS
-        # Step 9 runs after the task's grant is released, and its failure names it.
-        assert states["Release"]["Next"] == "Companion"
+        # Step 9 runs before the claim (stage 4b), and its failure names it. The release is
+        # the last thing an execution does after a task that ended well.
+        assert states["Outcome"]["Choices"][0]["Next"] == "Companion"
         assert states["Companion"]["Parameters"]["Payload"]["step"] == "companion"
-        assert states["Companion"]["Next"] == "Done"
+        assert states["Companion"]["Next"] == "Claim"
         assert states["Companion"]["Catch"][0]["Next"] == "CompanionFailed"
+        assert states["Release"]["Next"] == "Done"
         # Every Lambda step is told which attempt its execution was started for.
         for name, state in states.items():
             if state.get("Resource") == "arn:aws:states:::lambda:invoke":

@@ -104,13 +104,11 @@ def test_process_again_starts_an_attempt_queues_it_and_is_audited(
     w: World, ready_doc: dict[str, Any]
 ) -> None:
     document = ready_doc["id"]
-    # Under way a moment ago: refused, and nothing queued.
+    # The document has a final status (Needs review: its PDF is blank pages), and a final
+    # status is accepted at once, with no wait (stage 4b; owner's decision 11). The refusal
+    # of one that is under way ends this test, and has a test of its own in
+    # test_api_stage4b.py.
     queued = len(w.queue.sent)
-    busy = w.req("POST", f"/api/documents/{document}/reprocess", "a-admin")
-    assert (busy.status_code, busy.json()["detail"]) == (409, "attempt_running")
-    assert len(w.queue.sent) == queued
-
-    settle(w, document)
     before = audit(w, document)
     response = w.req("POST", f"/api/documents/{document}/reprocess", "a-admin")
     assert response.status_code == 202, response.text
@@ -123,7 +121,7 @@ def test_process_again_starts_an_attempt_queues_it_and_is_audited(
     assert (action, role) == ("reprocess_requested", "tenant-admin")
     assert email and (ip, agent) == ("198.51.100.7", "pytest-browser")
     assert detail == {
-        "before": {"status": "processing", "attempt": 1},
+        "before": {"status": "needs_review", "attempt": 1},
         "after": {"status": "processing", "attempt": 2},
     }
     shown = w.req("GET", f"/api/documents/{document}", "a-user").json()

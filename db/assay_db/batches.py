@@ -720,20 +720,27 @@ def requeue_candidates(conn: Connection, now: dt.datetime) -> list[uuid.UUID]:
 
 # --- After ingestion: process again, mark as reviewed, replace the companion file -------
 
-# "Process again" (owner decision 3, second half). `processing` is here for a document whose
-# attempt has ended without a final status: every document until the last stage is built.
+# "Process again" (owner decision 3, second half). `failed`, `ready` and `needs_review` are
+# final statuses, and are accepted at once: since stage 4b the worker task sets the final
+# status at its last write, so a document with one is not running (owner's decision 11,
+# 2026-11-30). `processing` is here for a document that is stuck, and for one that an
+# attempt before stage 4b left at `processing` (owner's decision 13: it reaches a final
+# status by "Process again", by hand).
 REPROCESSABLE = ("failed", "ready", "needs_review", "processing")
 # A `processing` document is under way while it has a live worker grant, or anything
-# happened to its current attempt this recently. Until stage 4 a document that passed its
-# steps stays `processing`, so its status cannot say whether an attempt runs. Stage 4 sets
-# the final status inside the worker task and replaces this rule (owner, 2026-11-27).
+# happened to its current attempt this recently. That remnant of the rule is the way out for
+# a stuck document, and what keeps a second start out of the gaps between a live attempt's
+# events with no live grant: the queue, the starter, a Lambda's retries, the waits for a
+# worker slot.
 RUNNING_GRACE = dt.timedelta(minutes=5)
 # Every event is stamped with its document's current attempt, also one written when no
 # attempt runs. Such an event carries this key (true) in its detail and is not the attempt's
 # activity. Today that is the scan step's event for a companion file attached or replaced
 # after ingestion: the replacement is complete in the transaction that writes it, and it must
 # not hold "Process again" for five minutes (owner, 2026-11-27). The pipeline's own companion
-# step, which ends every attempt, writes its event without the key and still counts.
+# step, which is part of every attempt's run, writes its event without the key and still
+# counts. (Such a replacement is made on a document with a final status or a resting
+# `processing` one; only the latter is held by the rule above.)
 OUTSIDE_ATTEMPT = "outside_attempt"
 # A companion file may be attached or replaced once the document has been through the
 # pipeline's checks (owner decision A4).

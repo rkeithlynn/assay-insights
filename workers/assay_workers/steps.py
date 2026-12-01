@@ -24,8 +24,10 @@ user and its credentials in its environment. Opening one is the worker task's sa
   task ever started (it writes a `worker`/`running` event when it does). A task that never
   started, for lack of Fargate capacity for example, is not the document's failure: the
   state machine waits and claims again.
-- `companion` (step 9), after the task: the companion file's values, stored by version
-  (`assay_workers.companion_data`). Plain code; no PDF is opened and no model is called.
+- `companion` (step 9), before the claim (since stage 4b: the task's last write is the
+  document's final status, so nothing follows it): the companion file's values, stored by
+  version (`assay_workers.companion_data`). Plain code; no PDF is opened and no model is
+  called.
 - `failed`: the state machine's catch. The document becomes `failed` with `{step}_failed`,
   which is all a tenant user sees. For the worker task the step is the one whose progress
   mark is still open (`assay_workers.progress`), read from the database, never from the
@@ -82,6 +84,9 @@ PIPELINE_STEPS = frozenset(
     {"fingerprint", "claim", progress.WORKER, *progress.WORKER_STEPS, companion_data.STEP}
 )
 DEFAULT_FAILURE = "pipeline_error"
+# The log line, at ERROR, for a failure that arrives when the document already has a status
+# other than `processing`: the document is not changed, and it did not fail.
+ALREADY_FINAL = "a step failed after the document was already final; the document is not changed"
 # The error's name as Step Functions gives it: an exception type, an AWS error code or a
 # `States.*` name. Kept only if it matches; never its message or stack trace.
 ERROR_TYPE = re.compile(r"[A-Za-z0-9_.]{1,64}")
@@ -443,16 +448,26 @@ def failed(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
                 status="failed",
                 detail={"error": code, "error_type": name},
             )
+        else:
+            final = conn.execute(
+                text("SELECT status FROM assay.documents WHERE id = :id"), {"id": document_id}
+            ).scalar_one_or_none()
+    fields = {
+        "tenant_id": str(tenant_id),
+        "document_id": str(document_id),
+        "error": code,
+        "error_type": name,
+    }
+    if changed is None:
+        # The document was no longer `processing`: the worker task had already given it its
+        # status (stage 4b: the task's last write is the final status) and something failed
+        # after that, the task's own ending for example. The document did not fail and is not
+        # changed, so this must not read as "document failed" (owner, 2026-12-01). Still an
+        # error: something of the pipeline went wrong, and someone should hear of it.
+        log.error(ALREADY_FINAL, extra=fields | {"status": final})
+        return {"outcome": STOPPED}
     # The error's name is logged (an exception type or a state's error, never content).
-    log.error(
-        "document failed",
-        extra={
-            "tenant_id": str(tenant_id),
-            "document_id": str(document_id),
-            "error": code,
-            "error_type": name,
-        },
-    )
+    log.error("document failed", extra=fields)
     return {"outcome": FAILED, "error": code}
 
 
@@ -480,7 +495,8 @@ def companion(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
             log.info("companion step already done", extra=fields | {"outcome": previous})
             return {"outcome": str(previous)}
         storage = deps.storage.pipeline(tenant_id, SERVICE, f"companion-{document_id.hex[:12]}")
-        # The attempt's own last step: its event is the attempt's activity.
+        # A step of the attempt's own run (before the worker task since stage 4b): its event
+        # is the attempt's activity.
         applied = companion_data.apply(
             conn, storage, tenant_id=tenant_id, document_id=document_id, in_attempt=True
         )

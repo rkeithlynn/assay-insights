@@ -2414,8 +2414,19 @@
         "type": "object"
       },
       "StepCounts": {
-        "description": "What one of steps 6 to 8 did. Numbers only.",
+        "description": "What one of steps 6 to 8, or step 10, did. Numbers only.",
         "properties": {
+          "chunks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunks"
+          },
           "fields": {
             "anyOf": [
               {
@@ -2511,6 +2522,17 @@
       "StepSummary": {
         "description": "A step's counts, as the master view has them, and what only the tenant sees.",
         "properties": {
+          "chunks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunks"
+          },
           "fields": {
             "anyOf": [
               {

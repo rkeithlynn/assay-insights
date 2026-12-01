@@ -28,7 +28,7 @@ from assay_workers import scan
 from tests.unit.fakes import FakeCognito, FakeProvisioning
 from tests.unit.pgtest import requires_db
 from tests.unit.stage2 import SETTINGS, InProcessPages, NoOcr
-from tests.unit.stage3 import EXTRACT, FakeModels
+from tests.unit.stage3 import EMBED, EXTRACT, FakeEmbedder, FakeModels
 from tests.unit.step6 import (
     PREFIX,
     USERS,
@@ -38,8 +38,10 @@ from tests.unit.step6 import (
     checksum,
     minimal_pdf,
     scan_event,
+    seed_embed_model,
     sha256_hex,
 )
+from tests.unit.test_pipeline_step6 import review_reasons
 from tests.unit.tokens import make_issuer
 
 pytestmark = requires_db
@@ -291,6 +293,8 @@ def ready_doc(w: World, tmp_path_factory: pytest.TempPathFactory) -> dict[str, A
     claim = steps.handle({"step": "claim", **event}, deps)
     job = Job(document_id=document, attempt=claim["attempt"], token=claim["token"])
     engine = worker_db.bound_engine(w.db.worker_connection, job)
+    # Step 10 (stage 4b) needs the catalog's embedding model.
+    seed_embed_model(w.db)
     try:
         outcome = worker_run.run(
             job,
@@ -306,6 +310,9 @@ def ready_doc(w: World, tmp_path_factory: pytest.TempPathFactory) -> dict[str, A
                 # Steps 6 to 8 (stage 3b): a stand-in model that finds nothing.
                 models=FakeModels(),
                 extract=EXTRACT,
+                # Step 10 (stage 4b): a stand-in embedding model.
+                embedder=FakeEmbedder(),
+                embed=EMBED,
             ),
         )
     finally:
@@ -320,11 +327,14 @@ def test_history_for_tenant_members(w: World, ready_doc: dict[str, Any]) -> None
         page = w.req("GET", f"/api/documents?batch_id={ready_doc['batch_id']}", sub).json()
         [row] = page["documents"]
         assert row["file_name"] == "History=Report.pdf"
+        # The test's PDF is blank pages: no text was found, so it is not called `ready`
+        # (owner, 2026-12-01).
         assert (row["status"], row["page_count"], row["uploaded_by"]) == (
-            "processing",
+            "needs_review",
             2,
             "Name a-admin2",
         )
+    assert review_reasons(w, ready_doc["id"]) == ["no_text"]
     others = w.req("GET", "/api/documents?status=processing", "b-user").json()["documents"]
     assert ready_doc["id"] not in [d["id"] for d in others]
 

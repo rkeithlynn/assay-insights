@@ -22,6 +22,7 @@ are written by hand (no PDF library), so the script needs nothing beyond Python.
     10-filled-form.pdf               a typed form whose answers are in form fields
 
     uv run scripts/make_test_files.py --fresh --pages-1000
+    uv run scripts/make_test_files.py --fresh --pages-100
 
 also writes `11-scanned-1000-pages.pdf`: 1,000 pages of pictures, to time one run of the text
 step against the worker task's 30-minute limit. Every one of its pages goes to Textract, so
@@ -66,6 +67,13 @@ Files 12 to 18 are for the split, signers and extract steps (stage 3b):
                                      that begins with a title's words, and the certificate
     25-title-in-text.pdf             one page whose sentences mention a passport, a driver
                                      license, a pay stub and a loan application
+    26-needs-review.pdf              a cover page and a page of fine print with more text than
+                                     is read at once (over 20,000 characters): the page is cut
+                                     there, which is a reason for review, so the document must
+                                     end Needs review (stage 4b). Its text is still indexed
+    27-hundred-pages.pdf             with --pages-100 only: a 100-page agreement with a text
+                                     layer, to time one run of the whole pipeline and see what
+                                     it costs. No Textract page; about 25 cents of model calls
     19-scanned-print.pdf             the three-page package as a printed page comes back
                                      from an office scanner: typed in mixed case, drawn at
                                      150 dots an inch in greys, a little crooked, unevenly
@@ -222,10 +230,16 @@ def _text(value: str) -> str:
 
 
 def pdf(
-    pages: list[list[str]], *, password: str | None = None, seed: str = "", bits: int = 40
+    pages: list[list[str]],
+    *,
+    password: str | None = None,
+    seed: str = "",
+    bits: int = 40,
+    fine_print: frozenset[int] = frozenset(),
 ) -> bytes:
     """A small PDF: one page per list of lines, in Helvetica. `seed` makes the bytes unique.
-    With a password it is encrypted with RC4 at `bits` (40 or 128)."""
+    With a password it is encrypted with RC4 at `bits` (40 or 128). The pages whose index is
+    in `fine_print` are set in small type, from the top of the page."""
     file_id = hashlib.sha256(f"assay-test:{seed}".encode()).digest()[:16]
     encryption = Encryption(password, file_id, bits=bits) if password is not None else None
     objects: dict[int, bytes] = {}
@@ -236,6 +250,8 @@ def pdf(
         content_number = page_number + 1
         kids.append(f"{page_number} 0 R")
         ops = ["BT", "/F1 12 Tf", "72 720 Td", "16 TL"]
+        if index in fine_print:
+            ops = ["BT", f"/F1 {FINE_PRINT_SIZE} Tf", "36 770 Td", f"{FINE_PRINT_LEADING} TL"]
         for line in lines:
             ops.append(f"({_text(line)}) Tj T*")
         ops.append("ET")
@@ -966,6 +982,135 @@ def split_files(run: str | None = None) -> dict[str, bytes]:
     }
 
 
+# --- For the embed step and the final statuses (stage 4b) ---------------------------------------
+
+REVIEW_NAME = "26-needs-review.pdf"
+LONG_NAME = "27-hundred-pages.pdf"
+LONG_PAGES = 100
+# Fine print: the size of its type and the distance between its lines, in points, and how many
+# characters a line of it holds. A page of it holds more text than the pipeline reads at once.
+FINE_PRINT_SIZE, FINE_PRINT_LEADING = 4, 4.6
+FINE_PRINT_LINE_CHARS = 220
+FINE_PRINT_LINES = 120
+# A typed page of ordinary size: characters a line, and lines a page.
+TYPED_LINE_CHARS = 84
+TYPED_PAGE_LINES = 44
+# What a clause of the synthetic agreements says. Each is filled in with numbers of its own, so
+# no two clauses are the same text.
+CLAUSES = (
+    "The provider shall deliver the services described in schedule {a} with reasonable skill "
+    "and care, and shall correct at its own cost any service that does not meet the agreed "
+    "service level within {b} days of written notice from the customer.",
+    "The customer shall pay each undisputed invoice within {b} days of its date; an amount "
+    "that is overdue bears interest at {a} percent a year from the day it fell due until the "
+    "day it is paid.",
+    "Either party may end this agreement by giving {b} days of written notice if the other "
+    "party fails to remedy a material breach described in clause {a} after being asked to do "
+    "so in writing.",
+    "Each party shall keep the other party's confidential information secret for {a} years "
+    "after this agreement ends, and shall use it only to perform its duties under schedule "
+    "{b} of this agreement.",
+    "Neither party is liable to the other for a failure caused by an event outside its "
+    "reasonable control, provided that it tells the other party within {b} days and resumes "
+    "its duties under clause {a} as soon as it can.",
+    "The provider shall keep records of the work done under schedule {a} for {b} months and "
+    "shall let the customer, on reasonable notice, inspect those records during ordinary "
+    "business hours.",
+    "A notice under this agreement is in writing, is sent to the address in schedule {b}, "
+    "and is taken to be received {a} business days after it is posted or on the day it is "
+    "delivered by hand.",
+    "The fees in schedule {a} are fixed for the first {b} months of the term; after that the "
+    "provider may change them once a year by no more than the published change in consumer "
+    "prices.",
+)
+
+
+def clause(section: int, number: int) -> str:
+    """One numbered clause of a synthetic agreement. No two are the same text."""
+    words = CLAUSES[(section + number) % len(CLAUSES)]
+    return f"{section}.{number} " + words.format(a=section + number, b=10 + 5 * number)
+
+
+def wrapped(text: str, room: int) -> list[str]:
+    """`text` in lines of at most `room` characters, broken between words."""
+    lines: list[str] = []
+    line = ""
+    for word in text.split():
+        if line and len(line) + 1 + len(word) > room:
+            lines.append(line)
+            line = word
+        else:
+            line = f"{line} {word}" if line else word
+    return [*lines, line] if line else lines
+
+
+def fine_print_page() -> list[str]:
+    """A page of terms in small type: `FINE_PRINT_LINES` full lines. The same on every run."""
+    lines = ["VEHICLE STORAGE AGREEMENT - Package 026 - terms and conditions, continued"]
+    section = 1
+    while len(lines) < FINE_PRINT_LINES:
+        text = " ".join(clause(section, number) for number in range(1, 7))
+        lines += wrapped(text, FINE_PRINT_LINE_CHARS)
+        section += 1
+    return lines[:FINE_PRINT_LINES]
+
+
+def needs_review_pages(run: str | None = None) -> list[list[str]]:
+    """A cover page of an agreement and its terms in fine print. The second page has more
+    text than the pipeline reads of one page at once, so it is cut there and the document is
+    flagged: it must end Needs review, whatever a model says about it."""
+    cover = [
+        NOTE,
+        "",
+        "Vehicle Storage Agreement - Package 026",
+        "This agreement is made on November 2, 2026 between Example Storage Yard, LLC",
+        "and Ora Testperson for the storage of one vehicle.",
+        "Monthly fee: $140.00",
+        "Agreement number: VSA-2026-0426",
+        "The terms and conditions on the next page are part of this agreement.",
+    ]
+    if run is not None:
+        cover.insert(1, f"Test run: {run}")
+    return [cover, fine_print_page()]
+
+
+def long_agreement_pages(run: str | None = None) -> list[list[str]]:
+    """`LONG_PAGES` typed pages of one agreement: a title on the first, then a section of
+    numbered clauses on every page."""
+    pages: list[list[str]] = []
+    for number in range(1, LONG_PAGES + 1):
+        lines = [NOTE, ""]
+        if number == 1:
+            lines += [
+                "Master Services Agreement - Package 027",
+                "between Example Services, LLC and Example Customer, Inc.",
+                "Agreement number: MSA-2026-0027   Dated: November 2, 2026",
+                "",
+            ]
+        lines.append(f"Section {number}")
+        for item in range(1, 12):
+            lines += wrapped(clause(number, item), TYPED_LINE_CHARS)
+        lines = lines[: TYPED_PAGE_LINES - 2]
+        lines += ["", f"Master Services Agreement - page {number}"]
+        pages.append(lines)
+    return _with_run(pages, run)
+
+
+def review_files(run: str | None = None) -> dict[str, bytes]:
+    """File 26, by name: the document that must end Needs review (owner, 2026-11-30)."""
+    return {
+        REVIEW_NAME: pdf(
+            needs_review_pages(run), seed=f"needs-review:{run}", fine_print=frozenset({1})
+        )
+    }
+
+
+def hundred_pages(run: str | None = None) -> dict[str, bytes]:
+    """The 100-page file (`--pages-100`): one run of it measures the whole pipeline's time
+    and cost on a long typed document (owner, 2026-11-30). No page of it goes to Textract."""
+    return {LONG_NAME: pdf(long_agreement_pages(run), seed=f"hundred-pages:{run}")}
+
+
 def extraction_files(run: str | None = None) -> dict[str, bytes]:
     """Files 14 to 18, by name. The same bytes on every call without `run`."""
     return {
@@ -1232,6 +1377,12 @@ def main() -> int:
         help=f"also write {LARGE_NAME}: {LARGE_PAGES} scanned pages, to time one run of the "
         f"text step. Uploading it sends {LARGE_PAGES} pages to Textract",
     )
+    parser.add_argument(
+        "--pages-100",
+        action="store_true",
+        help=f"also write {LONG_NAME}: {LONG_PAGES} typed pages, to time one run of the whole "
+        "pipeline and see its cost. No Textract page; the model calls cost about 25 cents",
+    )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     run = new_run_id() if args.fresh else None
@@ -1245,9 +1396,12 @@ def main() -> int:
         | general_files(run)
         | stamped_files(run)
         | split_files(run)
+        | review_files(run)
     )
     if args.pages_1000:
         written |= large(run)
+    if args.pages_100:
+        written |= hundred_pages(run)
     for name, body in written.items():
         (args.out / name).write_bytes(body)
         digest = hashlib.sha256(body).hexdigest()[:16]

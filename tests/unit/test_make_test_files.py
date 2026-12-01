@@ -428,6 +428,9 @@ def test_the_command_writes_every_file_and_no_key(
         # joins this set with the commit that adds it (the owner's standing approval of
         # that day, for this one assertion only).
         *script.SPLIT_NAMES,
+        # 26, the file that must end Needs review (asked for with stage 4's plan, 2026-11-30;
+        # joined under the standing approval above).
+        script.REVIEW_NAME,
     }
     assert set(written) == expected
     assert all(name.endswith((".pdf", ".json")) for name in written)

@@ -8,6 +8,9 @@
 - `reads_the_package`: answers as a careful model would for the synthetic loan package of
   `scripts/make_test_files.py`: it finds the values in the text it was shown and quotes them.
 - `EXTRACT`: the steps' settings as the development stack has them.
+- `FakeEmbedder` and `EMBED` (stage 4b): the embedding model as the `embed` step calls it
+  (`context.EmbedClient`), and that step's settings as the development stack has them, but
+  for a small vector. It never calls anything, and keeps every text it was sent.
 """
 
 from __future__ import annotations
@@ -19,10 +22,47 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from assay_workers.worker.context import ExtractSettings
+from assay_workers.worker.chunking import Sizes
+from assay_workers.worker.context import EmbedSettings, ExtractSettings
+from assay_workers.worker.embedding import Embedding
 from assay_workers.worker.model import TOOL_USE, Reply, Tool
+from tests.unit.step6 import TEST_DIMENSIONS
 
 EXTRACT = ExtractSettings(field_threshold=0.7, split_threshold=0.7, cost_cap=Decimal("3"))
+# The development stack's chunk sizes (`chunkTargetChars`, `chunkMaxChars`,
+# `chunkOverlapChars`, `chunkingVersion`), and the test tenants' small vector indexes.
+EMBED = EmbedSettings(
+    sizes=Sizes(target=1200, most=1600, overlap=200, version=1), dimensions=TEST_DIMENSIONS
+)
+
+
+@dataclass
+class FakeEmbedder:
+    """The embedding model: one text in, one vector of the size asked for out. It keeps what
+    it was sent, in order, so a test can read exactly what would have gone to the model."""
+
+    sent: list[dict[str, Any]] = field(default_factory=list)
+    # Raised in place of an answer, for the call with this number (from 1).
+    fail_at: int | None = None
+    failure: Exception | None = None
+
+    @property
+    def texts(self) -> list[str]:
+        return [str(call["text"]) for call in self.sent]
+
+    def embed(self, *, model_id: str, text: str, dimensions: int) -> Embedding:
+        self.sent.append({"model_id": model_id, "text": text, "dimensions": dimensions})
+        if self.failure is not None and self.fail_at == len(self.sent):
+            raise self.failure
+        # Tokens as a model would count them, near enough: never more than the bytes.
+        tokens = max(1, len(text.encode("utf-8")) // 4)
+        return Embedding(
+            vector=tuple(0.5 for _ in range(dimensions)),
+            input_tokens=tokens,
+            request_id=f"embed-request-{len(self.sent)}",
+        )
+
+
 # A page's opening line inside a framed block: `PAGE <number> <the call's random value>`.
 PAGE_LINE = re.compile(r"^PAGE (\d+) ([0-9a-f]{32})$", re.MULTILINE)
 BEGIN_LINE = re.compile(r"^BEGIN DOCUMENT TEXT ([0-9a-f]{32})$", re.MULTILINE)

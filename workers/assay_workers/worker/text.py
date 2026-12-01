@@ -19,7 +19,7 @@ For one document's attempt, in the worker task's main process:
 4. **The rows.** One `pages` row a page, for this attempt, in the transaction that writes the
    step's result. **The content pointer is not moved here** (owner's decision 6, 2026-11-28:
    one pointer, moved by the last content step): the version this attempt read is in its
-   `text` event and in the task's hands, and `extract` moves the pointer to the attempt's
+   `text` event and in the task's hands, and `embed` moves the pointer to the attempt's
    text and fields together.
 5. **The steps after this one** read the text from the task's own copy (`pagetext`), built
    from the very object that was uploaded.
@@ -699,7 +699,7 @@ def _store(
     # What the later steps of this task read: the object that was just uploaded.
     texts = PageTexts.from_text_object(target, source.private / "page-texts.jsonl")
     with deps.engine.begin() as conn:
-        # The content pointer stays where it is (decision 6): `extract` moves it. The row is
+        # The content pointer stays where it is (decision 6): `embed` moves it. The row is
         # locked so that "Process again" cannot start a newer attempt under this write.
         mine = conn.execute(
             sql(

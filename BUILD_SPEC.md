@@ -552,10 +552,11 @@ Trigger: a PDF starts only when its batch is closed **and** its malware scan is 
      event, was read is flagged whatever the reason, and so is any value left out in code
      (owner, 2026-11-29).
 9. **Companion file.** Validate with plain code, never the model. Store reserved keys as
-   set out below and every custom pair in `document_labels`. It runs as a Lambda step after
-   the worker task, not inside it (it is plain JSON and needs no sandbox), and copies the
-   companion file beside the PDF in `originals/`. The values are stored by version; nothing
-   is deleted.
+   set out below and every custom pair in `document_labels`. It runs as a Lambda step, not
+   inside the worker task (it is plain JSON and needs no sandbox), and copies the companion
+   file beside the PDF in `originals/`. Since stage 4b it runs before the task, because the
+   task's last write is the document's final status. The values are stored by version;
+   nothing is deleted.
 10. **Embed and index.** Chunk by section with page numbers and word positions, embed,
     write to the tenant's vector index with document ID and page as metadata, write
     `search_tsv`, set `ready`. As decided for stage 4 (owner, 2026-11-30; section 14): a
@@ -606,12 +607,13 @@ Stages of steps 5 to 10 (each a deploy and the owner's checks):
 | 1 | The worker task, the attempt grant, the sandbox, `app_worker`; attempts and "Process again"; step 9; companion attach and replace; the quarantine notice; "Mark as reviewed" (migrations `0010`, `0011`) | None | Complete, verified 2026-11-27 |
 | 2 | Step 5: text layer, Textract for pages that fail the quality score (migration `0012`) | Textract | Complete, verified in dev 2026-11-27 |
 | 3 | Steps 6, 7, 8: split, signer details, `pyHanko`, field extraction (migrations `0014`, `0015`) | Bedrock (Claude) | 3a (the Bedrock plumbing) and 3b (the three steps, the panel, the cost cap, text reuse), with the change after 3b's first run, deployed and **verified in dev on Isolation Test A** (2026-11-29 and 2026-11-30). Still open: a short repeat on Infinity Loans, and the signature check's sandbox job with the envelope-stamp capture, on or after 2026-12-03 |
-| 4 | Step 10: chunk, embed, index; final statuses; the Titan catalog row (migration `0016`) | Bedrock (Titan) | The plan is approved (2026-11-30; section 14). Two deploys. **4a, the plumbing, is built (2026-11-30) and not deployed**: no tenant content goes to the embedding model in it. 4b, the step itself, is not started |
+| 4 | Step 10: chunk, embed, index; final statuses; the Titan catalog row (migration `0016`) | Bedrock (Titan) | The plan is approved (2026-11-30; section 14). Two deploys. **4a, the plumbing, is deployed and verified in dev (2026-12-01)**: no tenant content goes to the embedding model in it. **4b, the step itself, is built (2026-12-01) and not deployed** |
 
-Until stage 4, a document that passes its steps stays `processing`. In stage 4 the final
-status is set inside the worker task, at its last write, and the companion step runs before
-the task or beside it: Fargate takes about 30 seconds to stop a task, and nothing should wait
-for that (owner, 2026-11-27).
+Until stage 4b is deployed, a document that passes its steps stays `processing`. From 4b the
+final status is set inside the worker task, at its last write, and the companion step runs
+before the claim: Fargate takes about 30 seconds to stop a task, and nothing should wait for
+that (owner, 2026-11-27). A document left at `processing` by an attempt before 4b reaches a
+final status by "Process again".
 
 Treat document text as untrusted input. The model gets no tools beyond the extraction
 schema, and nothing it returns chooses a tenant, a bucket or a SQL statement.
@@ -1419,6 +1421,67 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
 - **In 4b**: a test file that must end `needs_review`; a 100-page file, run once, to measure
   time and cost (the owner is told the cost before it runs); and a report of how many test
   documents end `needs_review`, and for which reason, so the rule can be tuned.
+
+**Stage 4b as built (2026-12-01; `CLAUDE.md` has the detail and what waits for the owner)**
+
+- **AWS's statement of the embedding model's data retention was read and quoted to the owner
+  on 2026-12-01.** It is a statement by exclusion: stored inputs and outputs are for "certain
+  models identified on the Bedrock abuse detection page" (Service Terms 50.12.2), that page is
+  "a full list of models requiring data retention", and no Amazon model is on it. No AWS page
+  names the embedding model, and its `allowed_modes` cannot be read (Bedrock's models endpoint
+  lists no Amazon model). An account setting, `none` ("Zero data retention"), would make a
+  model that needs retention fail instead: the owner's to decide; not set.
+- **Chunking rules.** A page no longer than the most is one chunk. Otherwise a chunk ends at
+  the first good place at or after the target (the end of a paragraph, then of a line, then of
+  a sentence, then a space), and at the most at the latest; the next begins the overlap before
+  that end, at the start of a word. A chunk is a slice of its page's text and has no spacing
+  at its ends. The stack's sizes are `chunkTargetChars`, `chunkMaxChars`, `chunkOverlapChars`
+  (1200, 1600, 200), and `chunkingVersion` (1) is what `chunks.chunking` records: it is raised
+  whenever a size or a rule changes. No chunk may be longer than 2,000 characters, whatever a
+  stack says: the model reads at most 8,192 tokens.
+- **A chunk's digest** is the SHA-256 of its text in UTF-8, the text stored beside its vector.
+  Its `word_start` and `word_end` are the first and last of the page's words that begin in it,
+  by their position in the page's word list in the text object; both are empty when a page's
+  words cannot be placed in its text.
+- **A vector's metadata**: `document_id`, `attempt`, `page`, `chunk`, and the chunk's text
+  under `text`. Vectors are written 100 a call.
+- **Embedding calls are made one at a time**, each reserved against the attempt's cost cap
+  before it is sent and recorded in `ai_usage` when it returns (job and step `embed`).
+- **The final status** is `needs_review` if any step of the attempt recorded a reason for
+  review, or a page is unread; otherwise `ready`. The reasons reach the last step in the
+  task's memory, and its event lists them all.
+- **A document is never final with part of its text unindexed**: the cost cap reached while
+  indexing fails the document (`attempt_cost_cap`); every other failure of the step is
+  `embed_failed`.
+- **`ready` means search can find the document** (owner, 2026-12-01). A document from which
+  no text at all was read has no chunk: it ends `needs_review`, with a reason of its own
+  (`no_text`: "No text was found in this document, so search cannot find it.").
+- **A failure that arrives after the final status is set** (the task's own ending, its time
+  limit) changes nothing of the document and is not logged as a failed document: it has
+  its own ERROR line (owner, 2026-12-01).
+- **The retention statement is accepted as a statement by exclusion, for dev, where every
+  document is a synthetic test file** (owner, 2026-12-01). The account's zero-data-retention
+  setting is planned and not built.
+- **The state machine**: Fingerprint, Companion, Claim, Worker, Release (the plan's decision
+  10; confirmed by the owner on 2026-12-01). The companion step therefore also runs for a
+  document the task then holds or fails. **A failure of the companion step itself is never
+  silent**: after its retries the document is `failed` with `companion_failed`, the failure
+  is alarmed, no task is started, and "Process again" runs everything.
+- **"Process again"**: no rule changed. Final statuses were already accepted at once, and the
+  five-minute rule was already for a `processing` document alone.
+- **The worker's listing refusal** (owner, 2026-12-01): the isolation probe asks S3 Vectors
+  to list its own tenant's index, once, in one function, and must be refused. It is the one
+  listing call in the pipeline's code; the source test names that function as its one
+  exemption. The probe makes 187 checks.
+- **The portal** shows a Search index line with the number of passages; a notice for a
+  document that needs review, with every reason in plain words and that it is left out of
+  search until it is marked as reviewed; and, before a Ready document is processed again,
+  that it will be out of search until processing finishes. The "later steps are not available
+  yet" note is gone; a document that rests at `processing` from before the Search index step
+  says so, and that "Process again" finishes it.
+- **Test files**: `26-needs-review.pdf` ends `needs_review` by a rule in code (a page of fine
+  print with more text than is read of one page at once), not by a model's answer;
+  `27-hundred-pages.pdf` (`--pages-100`) is the 100-page run, about 20 cents.
 
 **Audit and what master roles see (sections 5 and 7a)**
 

@@ -312,6 +312,10 @@ class PolicyVectors:
         self._check("s3vectors:GetIndex", vectorBucketName, indexName)
         return {"index": {"dimension": DIMENSIONS}}
 
+    def list_vectors(self, *, vectorBucketName: str, indexName: str, **_: Any) -> dict[str, Any]:
+        self._check("s3vectors:ListVectors", vectorBucketName, indexName)
+        return {"vectors": []}
+
 
 class RoleVectors(PolicyVectors):
     """S3 Vectors for the worker task's own role: its policy has no vector action at all."""
@@ -583,7 +587,7 @@ STAGE_3_TABLES = (
     "signature_check",
 )
 # How many checks a run of the probe makes: what `scripts/run_isolation.py` reports.
-CHECKS = 186
+CHECKS = 187
 
 
 def failed(checks: list[worker_probe.Check]) -> list[str]:

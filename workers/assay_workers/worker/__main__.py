@@ -22,7 +22,8 @@ from decimal import Decimal
 from pathlib import Path
 
 from assay_workers.worker import logs
-from assay_workers.worker.context import DATE_ORDERS, ExtractSettings, TextSettings
+from assay_workers.worker.chunking import Sizes
+from assay_workers.worker.context import DATE_ORDERS, EmbedSettings, ExtractSettings, TextSettings
 from assay_workers.worker.db import GrantRefused, Job
 
 log = logging.getLogger("assay.worker")
@@ -73,6 +74,32 @@ def default_date_order(env: Mapping[str, str]) -> str | None:
     return order
 
 
+def vector_dimensions(env: Mapping[str, str]) -> int:
+    """The size of every tenant's vector index (stack config `vectorDimensions`), which an
+    embedding is asked for in (stage 4a). There is no default: no size is written in the
+    worker's code."""
+    dimensions = int(env["VECTOR_DIMENSIONS"])
+    if dimensions < 1:
+        raise ValueError("VECTOR_DIMENSIONS is not a size")
+    return dimensions
+
+
+def embed_settings(env: Mapping[str, str]) -> EmbedSettings:
+    """Step 10's settings, from the task definition (stack config; stage 4b): the three
+    chunk sizes, the chunking's version, and the size of the vector indexes. There is no
+    default: a task without them does not run, and no size is written in the worker's
+    code."""
+    return EmbedSettings(
+        sizes=Sizes(
+            target=int(env["CHUNK_TARGET_CHARS"]),
+            most=int(env["CHUNK_MAX_CHARS"]),
+            overlap=int(env["CHUNK_OVERLAP_CHARS"]),
+            version=int(env["CHUNKING_VERSION"]),
+        ),
+        dimensions=vector_dimensions(env),
+    )
+
+
 def harden() -> None:
     """Not dumpable: no core dump, and no other user's process may read this one's memory
     or environment, whatever else changes. (The sandbox child is another user already.)"""
@@ -82,9 +109,10 @@ def harden() -> None:
 
 def run_job(env: Mapping[str, str]) -> int:
     from assay_tss.client import TssClient
-    from assay_workers.runtime import S3Objects, TenantStorage
+    from assay_workers.runtime import S3Objects, S3Vectors, TenantStorage
     from assay_workers.sandbox import runner
     from assay_workers.worker import db
+    from assay_workers.worker.embedding import Embedder
     from assay_workers.worker.model import BedrockModel
     from assay_workers.worker.ocr import TextractOcr
     from assay_workers.worker.run import Deps, Refused, error_name, run
@@ -98,6 +126,7 @@ def run_job(env: Mapping[str, str]) -> int:
     try:
         settings = text_settings(env)
         extraction = dataclasses.replace(extract_settings(env), date_order=default_date_order(env))
+        indexing = embed_settings(env)
     except KeyError, ValueError, ArithmeticError:
         log.error("the task was started without usable settings for its steps", extra=fields)
         return EXIT_FAILED
@@ -105,7 +134,8 @@ def run_job(env: Mapping[str, str]) -> int:
 
     def storage() -> TenantStorage:
         ctx = tss.resolve_worker(job.document_id, job.attempt, job.token)
-        return TenantStorage(context=ctx, objects=S3Objects(ctx))
+        # The vector index is written with the same credentials, and with nothing else.
+        return TenantStorage(context=ctx, objects=S3Objects(ctx), vectors=S3Vectors(ctx))
 
     engine = db.aurora_engine(job)
     try:
@@ -123,6 +153,10 @@ def run_job(env: Mapping[str, str]) -> int:
                 # Bedrock, with the task's own role, through the VPC's endpoint.
                 models=BedrockModel.for_region(env["AWS_REGION"]),
                 extract=extraction,
+                # Step 10: the embedding model, with the task's own role, through the VPC's
+                # endpoint; the vectors go through the document's storage, above.
+                embedder=Embedder.for_region(env["AWS_REGION"]),
+                embed=indexing,
                 # The signature check's sandbox job does not exist yet (`pyHanko`, on or
                 # after 2026-12-03): no check is made, and `signers` says so.
                 signature=None,
@@ -143,16 +177,6 @@ def run_job(env: Mapping[str, str]) -> int:
         engine.dispose()
     log.info("worker finished", extra=fields | {"outcome": outcome})
     return 0
-
-
-def vector_dimensions(env: Mapping[str, str]) -> int:
-    """The size of every tenant's vector index (stack config `vectorDimensions`), which an
-    embedding is asked for in (stage 4a). There is no default: no size is written in the
-    worker's code."""
-    dimensions = int(env["VECTOR_DIMENSIONS"])
-    if dimensions < 1:
-        raise ValueError("VECTOR_DIMENSIONS is not a size")
-    return dimensions
 
 
 def run_probe(env: Mapping[str, str]) -> int:

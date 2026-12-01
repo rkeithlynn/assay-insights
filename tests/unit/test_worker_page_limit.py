@@ -22,7 +22,7 @@ from assay_workers.worker import run as worker_run
 from tests.unit.pgtest import requires_db
 from tests.unit.stage2 import SETTINGS
 from tests.unit.test_pipeline_part2 import LATER, now, reprocess
-from tests.unit.test_pipeline_step6 import World, doc
+from tests.unit.test_pipeline_step6 import World, doc, review_reasons
 from tests.unit.test_worker_step6 import (
     claimed,
     deps_for,
@@ -115,7 +115,10 @@ def test_a_document_at_the_limit_exactly_is_processed(
     set_limit(w, b.tenant_id, 2)
     job = claimed(w, b.tenant_id, doc_id)
     assert worker_run.run(job, deps_for(w, job, b.tenant_id, tmp_path, engines)) == "continue"
-    assert doc(w, doc_id)[:2] == ("processing", None)
+    # The test's PDF is blank pages: no text was found, so search cannot find it, and it is
+    # not called `ready` (owner, 2026-12-01).
+    assert doc(w, doc_id)[:2] == ("needs_review", None)
+    assert review_reasons(w, doc_id) == ["no_text"]
     assert inspect_event(w, doc_id) == []
 
 
@@ -148,7 +151,10 @@ def test_one_tenants_limit_does_not_reach_another_tenants_documents(
     assert worker_run.run(job_a, deps_for(w, job_a, a.tenant_id, tmp_path, engines)) == "failed"
     assert worker_run.run(job_b, deps_for(w, job_b, b.tenant_id, tmp_path, engines)) == "continue"
     assert doc(w, doc_a)[:2] == ("failed", "over_page_limit")
-    assert doc(w, doc_b)[:2] == ("processing", None)
+    # The test's PDF is blank pages: no text was found, so search cannot find it, and it is
+    # not called `ready` (owner, 2026-12-01).
+    assert doc(w, doc_b)[:2] == ("needs_review", None)
+    assert review_reasons(w, doc_b) == ["no_text"]
 
 
 def test_process_again_works_after_the_limit_is_raised_with_no_new_upload(
@@ -178,11 +184,14 @@ def test_process_again_works_after_the_limit_is_raised_with_no_new_upload(
     third = claimed(w, tenant, doc_id)
     assert worker_run.run(third, deps_for(w, third, tenant, tmp_path, engines)) == "continue"
     status, error, s3_key, _, _, _, pages = doc(w, doc_id)
-    assert (status, error, pages) == ("processing", None, 2)
+    # The test's PDF is blank pages: no text was found, so search cannot find it, and it is
+    # not called `ready` (owner, 2026-12-01).
+    assert (status, error, pages) == ("needs_review", None, 2)
+    assert review_reasons(w, doc_id) == ["no_text"]
     assert s3_key is not None
-    # (Steps 6 to 8 follow the text step since stage 3b.)
-    assert events(w, doc_id)[-8:-6] == [("text", "running"), ("text", "continue")]
-    assert events(w, doc_id)[-1] == ("extract", "continue")
+    # (Steps 6 to 8 follow the text step since stage 3b, and step 10 since stage 4b.)
+    assert events(w, doc_id)[-10:-8] == [("text", "running"), ("text", "continue")]
+    assert events(w, doc_id)[-1] == ("embed", "continue")
     # No file was registered in between.
     assert (
         w.db.row("SELECT count(*) FROM assay.batch_files WHERE document_id = %s", doc_id) == uploads

@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import os
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -99,12 +99,22 @@ class Objects(Protocol):
     def upload(self, key: str, path: Path, content_type: str) -> str | None: ...
 
 
+class Vectors(Protocol):
+    """One tenant's vector index, written to and nothing else: no reading, no querying, no
+    listing and no deleting (stage 4; the worker's session may do none of them)."""
+
+    def put(self, entries: Sequence[Mapping[str, Any]]) -> None: ...
+
+
 @dataclass(frozen=True)
 class TenantStorage:
     """A PIPELINE context (for its key builders) and the objects it reaches."""
 
     context: StorageContext
     objects: Objects
+    # The tenant's vector index, for the worker task's `embed` step alone (stage 4b). None
+    # everywhere else: no Lambda writes a vector.
+    vectors: Vectors | None = None
 
 
 class StorageSource(Protocol):
@@ -198,6 +208,30 @@ class S3Objects:
                 ChecksumAlgorithm="SHA256",
             )
         return response.get("VersionId")
+
+
+class S3Vectors:
+    """`PutVectors` on the tenant's index, with the credentials the TSS issued for one
+    document's attempt (a WORKER context). The session's policy allows that one action of
+    S3 Vectors, on that one index (P4): S3 Vectors has no permission narrower than an index,
+    so which document a vector belongs to is held by its key, which is built only through
+    the context, and by the document's `chunks` rows.
+
+    The index and the vector bucket are the context's own; nothing here names either."""
+
+    def __init__(self, ctx: StorageContext) -> None:
+        if ctx.access is not StorageAccess.WORKER:
+            raise ValueError("only the worker task writes vectors")
+        self._bucket = ctx.vector_bucket
+        self._index = ctx.vector_index
+        self._client: Any = ctx.session().client(
+            "s3vectors", region_name=ctx.region, config=AWS_CONFIG
+        )
+
+    def put(self, entries: Sequence[Mapping[str, Any]]) -> None:
+        self._client.put_vectors(
+            vectorBucketName=self._bucket, indexName=self._index, vectors=list(entries)
+        )
 
 
 class TssStorageSource:

@@ -20,7 +20,7 @@ import datetime as dt
 import hashlib
 import itertools
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -101,6 +101,26 @@ class Db:
 TEST_INGEST_MODEL = uuid.UUID("0f1e2d3c-4b5a-4687-9a0b-1c2d3e4f5a6b")
 TEST_INGEST_PROFILE = "us.test.ingest-model-v1"
 TEST_PRICE_IN, TEST_PRICE_OUT = "1.00", "5.00"
+# Stage 4b: the platform's one embedding model in the test catalog, for the worker's `embed`
+# step. A made-up row: nothing in a unit test reaches Bedrock. It is seeded when a test builds
+# a worker task's dependencies (`seed_embed_model`), not with the database: the isolation
+# probe's tests bring an embedding model of their own, and the catalog may hold one.
+TEST_EMBED_MODEL = uuid.UUID("7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d")
+TEST_EMBED_MODEL_ID = "example.test-embed-v1:0"
+TEST_EMBED_PRICE = "0.02"
+TEST_DIMENSIONS = 8
+
+
+def seed_embed_model(db: Db) -> None:
+    """The test catalog's embedding model, once for a database."""
+    db.execute(
+        "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, status) "
+        "VALUES (%s, 'Test embedding model', %s, ARRAY['embed'], %s, 0, 'active') "
+        "ON CONFLICT (id) DO NOTHING",
+        TEST_EMBED_MODEL,
+        TEST_EMBED_MODEL_ID,
+        TEST_EMBED_PRICE,
+    )
 
 
 @pytest.fixture(scope="module")
@@ -208,6 +228,10 @@ class FakeBuckets:
     deletes: list[tuple[str, str]] = field(default_factory=list)
     uploads: list[tuple[str, str]] = field(default_factory=list)
     reads: list[tuple[str, str, str | None]] = field(default_factory=list)
+    # Stage 4b: what the worker task put into each tenant's vector index, by
+    # (vector bucket, index, key), and each call's keys in order.
+    vectors: dict[tuple[str, str, str], dict[str, Any]] = field(default_factory=dict)
+    vector_puts: list[list[str]] = field(default_factory=list)
     _counter: Iterator[int] = field(default_factory=itertools.count)
 
     def put(self, bucket: str, key: str, body: bytes, content_type: str = "x") -> str:
@@ -274,6 +298,20 @@ class FakeObjects:
         )
 
 
+class FakeVectors:
+    """One tenant's vector index, as the worker task's session has it: written to, and
+    nothing else (`runtime.Vectors`)."""
+
+    def __init__(self, buckets: FakeBuckets, vector_bucket: str, index: str) -> None:
+        self._b = buckets
+        self._where = (vector_bucket, index)
+
+    def put(self, entries: Sequence[Mapping[str, Any]]) -> None:
+        self._b.vector_puts.append([str(entry["key"]) for entry in entries])
+        for entry in entries:
+            self._b.vectors[(*self._where, str(entry["key"]))] = dict(entry)
+
+
 def context(tenant_id: uuid.UUID, access: StorageAccess) -> StorageContext:
     bucket = naming.bucket_name(PREFIX, tenant_id)
     return StorageContext(
@@ -317,7 +355,11 @@ class FakeStorage:
         ctx = context(tenant_id, StorageAccess.WORKER).model_copy(
             update={"document_id": document_id}
         )
-        return TenantStorage(context=ctx, objects=FakeObjects(self.buckets, ctx.bucket))
+        return TenantStorage(
+            context=ctx,
+            objects=FakeObjects(self.buckets, ctx.bucket),
+            vectors=FakeVectors(self.buckets, ctx.vector_bucket, ctx.vector_index),
+        )
 
 
 @dataclass

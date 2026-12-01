@@ -26,13 +26,15 @@ For each part the split step found, except the audit trail (step 7 reads that):
    tenant's key. The database row holds the last four characters and says so (`masked`).
 6. **The fields object**, `derived/fields/{doc}.json`: every part, every field with its whole
    value, quote and flags, and what the audit trail said. Its S3 version ID goes into the
-   step's event and `documents.fields_version_id`.
-7. **The content pointer** (decision 6): this is the last content step, so it moves
-   `documents.content_attempt` to this attempt, with the text version this attempt read and
-   the fields version just written, in the transaction that writes the field rows and the
-   step's result. Until then readers see the previous attempt's content, whole.
+   step's event, and is handed to `embed`, which puts it into `documents.fields_version_id`.
+7. **The content pointer is not moved here** (stage 4b; owner's decision 7, 2026-11-30):
+   `embed`, the last content step, moves `documents.content_attempt` to this attempt, with the
+   text version this attempt read and the fields version written here, in the transaction
+   that sets the final status. Until then readers see the previous attempt's content, whole:
+   this attempt's field rows are there, and nothing reads them yet.
 
-Reasons for review recorded here, in the event's `review` list (applied in stage 4):
+Reasons for review recorded here, in the event's `review` list, and handed to `embed`, which
+makes the final status from them:
 `validation_failed`, `ungrounded_value`, `page_text_truncated`, `extraction_incomplete` (the
 cost cap had no room for a call: that form is skipped) and `value_dropped` (nothing was left
 of a returned value once it was cleaned, so it was left out).
@@ -477,26 +479,25 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         "version_id": version,
     }
     with deps.engine.begin() as conn:
+        # The content pointer stays where it is: `embed`, the last content step, moves it
+        # (stage 4b). The row is locked so that "Process again" cannot start a newer attempt
+        # under this write.
+        mine = conn.execute(
+            sql(
+                "SELECT 1 FROM assay.documents WHERE id = :id AND status = 'processing' "
+                "AND attempt = :attempt FOR UPDATE"
+            ),
+            {"id": doc.document_id, "attempt": doc.attempt},
+        ).first()
+        if mine is None:
+            raise RuntimeError("the document is no longer this attempt's to write")
         if rows:
             conn.execute(FIELD_ROW, rows)
-        # The last content step moves the pointer (decision 6): this attempt's text and
-        # fields become the document's content together.
-        moved = conn.execute(
-            sql(
-                "UPDATE assay.documents SET content_attempt = :attempt, "
-                "text_version_id = :text, fields_version_id = :fields "
-                "WHERE id = :id AND status = 'processing' AND attempt = :attempt RETURNING id"
-            ),
-            {
-                "id": doc.document_id,
-                "attempt": doc.attempt,
-                "text": source.text_version,
-                "fields": version,
-            },
-        ).first()
-        if moved is None:
-            raise RuntimeError("the document is no longer this attempt's to write")
         event(conn, doc, STEP, CONTINUE, detail)
+    # For `embed`: the fields version the pointer will carry, and the reasons for review
+    # (never the notes) the final status is made from.
+    source.fields_version = version
+    source.review.update(review - NOTE_CODES)
     numbers = {k: v for k, v in detail.items() if isinstance(v, int) and not isinstance(v, bool)}
     log.info("fields extracted", extra={**doc.fields, **numbers})
     return CONTINUE

@@ -77,6 +77,8 @@ import {
   foundByText,
   isActivity,
   laterStepsPending,
+  EMBED_STEP,
+  needsReviewCodes,
   MASKED_NOTE,
   maskedText,
   resultText,
@@ -225,6 +227,9 @@ export function reprocessBody(statuses: string[]): ReactNode {
         <Alert type="warning">
           {ready === 1 ? "1 document is" : `${ready} documents are`} Ready. Processing a Ready document again runs
           the AI steps again, which costs money.
+          <Box display="block" data-testid="reprocess-out-of-search">
+            {ready === 1 ? "It" : "Each"} will be out of search until processing finishes.
+          </Box>
         </Alert>
       )}
     </SpaceBetween>
@@ -273,7 +278,8 @@ export function resultLine(e: StepEvent, forMaster = false): string {
   const said = [e.step === "viewed" && e.viewer ? `${words} by ${e.viewer}` : words];
   // The Text step says what it did with the pages, the unread count included.
   if (e.step === "text" && e.text_pages) said.push(textPagesText(e.text_pages));
-  // Steps 6 to 8 say how many forms, signers and fields; the Text step, that it reused text.
+  // Steps 6 to 8 say how many forms, signers and fields; the Text step, that it reused text;
+  // the Search index step, how many passages it indexed.
   const counts = stepCountsText(e.step, e.summary ?? e.counts, { forMaster });
   if (counts) said.push(counts);
   return said.join(" \u00b7 ");
@@ -285,7 +291,9 @@ export function resultLine(e: StepEvent, forMaster = false): string {
  * master view has the reasons' number in the line, and no words. */
 function Result({ event, forMaster }: { event: StepEvent; forMaster: boolean }) {
   const line = resultLine(event, forMaster);
-  const reasons = forMaster ? [] : reviewLines(event.summary?.review);
+  // The Search index step's list is every reason of the attempt, each already said under the
+  // step that found it (and in the panel's "Needs review" notice): it is not said again here.
+  const reasons = forMaster || event.step === EMBED_STEP ? [] : reviewLines(event.summary?.review);
   const notes = forMaster ? [] : noteLines(event.summary?.notes);
   if (reasons.length === 0 && notes.length === 0) return <>{line}</>;
   return (
@@ -302,6 +310,36 @@ function Result({ event, forMaster }: { event: StepEvent; forMaster: boolean }) 
         </Box>
       ))}
     </>
+  );
+}
+
+/**
+ * Why a document needs review (stage 4b): every reason its latest attempt recorded, in plain
+ * words, never the stored codes; and what happens next. A document that needs review is in the
+ * search index but is left out of search until a tenant admin marks it as reviewed.
+ */
+export function NeedsReview({ events, canAct }: { events: StepEvent[]; canAct: boolean }) {
+  const reasons = reviewLines(needsReviewCodes(events));
+  return (
+    <div data-testid="needs-review">
+      <Alert type="warning" header="This document needs review">
+        {reasons.length > 0 ? (
+          <ul>
+            {reasons.map((reason) => (
+              <li key={reason}>{reason}.</li>
+            ))}
+          </ul>
+        ) : (
+          <Box>Something in this document should be checked. Its pipeline steps below say what.</Box>
+        )}
+        <Box>
+          It is left out of search until it is marked as reviewed.{" "}
+          {canAct
+            ? "Check it against the PDF, then choose Mark as reviewed."
+            : "A tenant admin can mark it as reviewed once it has been checked."}
+        </Box>
+      </Alert>
+    </div>
   );
 }
 
@@ -368,10 +406,9 @@ export function Steps({
         />
       </div>
       {laterStepsPending(documentStatus, current) && (
-        // TODO(build step 6, second half, stage 4): remove with laterStepsPending.
-        <Alert type="info">
-          This document passed every step there is so far. The steps after them are not available yet, so it
-          shows as Processing for now.
+        <Alert type="info" data-testid="resting-at-processing">
+          This document was last processed before the search index was added, so it never got a final status and
+          still shows as Processing. A tenant admin can choose Process again to finish it.
         </Alert>
       )}
       {activity.length > 0 && (
@@ -843,6 +880,7 @@ function DocumentPanel({
                 { label: detail.attempt > 1 ? `Duration (attempt ${detail.attempt})` : "Duration", value: formatDuration(detail.duration_seconds) },
               ]}
             />
+            {detail.status === "needs_review" && <NeedsReview events={detail.events} canAct={canAct} />}
             <SpaceBetween direction="horizontal" size="xs">
               {detail.pdf_available && (
                 <Button iconName="external" iconAlign="right" loading={opening} onClick={() => void openPdf()}>

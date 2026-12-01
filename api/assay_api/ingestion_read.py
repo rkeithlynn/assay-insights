@@ -104,15 +104,20 @@ def text_pages(event: Any) -> TextPages | None:
 # (owner's decision 10: counts only). The tenant's own panel also shows which reasons, in
 # plain words. No form type, field name or value is in an event at all.
 MODEL_STEPS = ("split", "signers", "extract")
-# (the count, the steps whose events hold it), as migration 0015's view has them.
+# Step 10 (stage 4b): the `embed` event holds how many chunks went into the search index and
+# how many calls to the embedding model that took. Numbers, like the others.
+EMBED_STEP = "embed"
+CALL_STEPS = (*MODEL_STEPS, EMBED_STEP)
+# (the count, the steps whose events hold it), as migration 0016's view has them.
 STEP_COUNTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("parts", ("split",)),
     ("signers", ("signers",)),
     ("signing_events", ("signers",)),
     ("fields", ("extract",)),
     ("fields_flagged", ("extract",)),
-    ("model_calls", MODEL_STEPS),
-    ("model_retries", MODEL_STEPS),
+    ("model_calls", CALL_STEPS),
+    ("model_retries", CALL_STEPS),
+    ("chunks", (EMBED_STEP,)),
 )
 REVIEW_REASONS = "review_reasons"
 # A reason for review, as the worker writes it: a short code.
@@ -144,9 +149,12 @@ def step_counts_sql(detail: str) -> str:
 
 def tenant_summary_sql(detail: str) -> str:
     """What only the tenant's own panel shows, beside the counts: which reasons for review
-    a step recorded (codes), and whether the text step reused an earlier attempt's text."""
+    a step recorded (codes), and whether the text step reused an earlier attempt's text.
+
+    The `embed` event's list is every reason for review of its attempt, the ones that made
+    the document's final status (stage 4b): the panel's "Needs review" notice reads it."""
     return (
-        f"CASE WHEN step IN ({_steps_sql(MODEL_STEPS)}) "
+        f"CASE WHEN step IN ({_steps_sql(CALL_STEPS)}) "
         f"AND jsonb_typeof({detail} -> 'review') = 'array' THEN {detail} -> 'review' END "
         f"AS review, CASE WHEN step IN ({_steps_sql(MODEL_STEPS)}) "
         f"AND jsonb_typeof({detail} -> 'notes') = 'array' THEN {detail} -> 'notes' END "
@@ -155,7 +163,7 @@ def tenant_summary_sql(detail: str) -> str:
 
 
 class StepCounts(BaseModel):
-    """What one of steps 6 to 8 did. Numbers only."""
+    """What one of steps 6 to 8, or step 10, did. Numbers only."""
 
     # Forms found (split).
     parts: int | None = None
@@ -171,12 +179,14 @@ class StepCounts(BaseModel):
     model_retries: int | None = None
     # How many reasons for review the step recorded.
     review_reasons: int | None = None
+    # Chunks of page text written to the tenant's search index (embed).
+    chunks: int | None = None
 
 
 def step_counts(event: Any) -> StepCounts | None:
     """The counts of an event's row (from `step_counts_sql`, or the master view's own
     columns), or None for an event of any other step and for one that has none."""
-    if event.step not in MODEL_STEPS:
+    if event.step not in CALL_STEPS:
         return None
     values = {key: getattr(event, key) for key, _steps in STEP_COUNTS}
     values[REVIEW_REASONS] = getattr(event, REVIEW_REASONS)

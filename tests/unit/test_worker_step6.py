@@ -28,13 +28,13 @@ from assay_workers.sandbox.runner import InspectResult
 from assay_workers.worker import db as worker_db
 from assay_workers.worker import run as worker_run
 from assay_workers.worker.__main__ import job_from_env
-from assay_workers.worker.context import ModelClient, SignatureResult
+from assay_workers.worker.context import EmbedClient, ModelClient, SignatureResult
 from assay_workers.worker.db import GrantRefused, Job
 from assay_workers.worker.ocr import Ocr
 from tests.unit.pgtest import requires_db
 from tests.unit.stage2 import SETTINGS, InProcessPages, NoOcr
-from tests.unit.stage3 import EXTRACT, FakeModels
-from tests.unit.step6 import Db, FakeQueue, FakeStorage
+from tests.unit.stage3 import EMBED, EXTRACT, FakeEmbedder, FakeModels
+from tests.unit.step6 import Db, FakeQueue, FakeStorage, seed_embed_model
 from tests.unit.test_pipeline_step6 import (
     World,
     close,
@@ -44,6 +44,7 @@ from tests.unit.test_pipeline_step6 import (
     file_row,
     open_batch,
     put,
+    review_reasons,
     scanned,
     upload_and_scan,
 )
@@ -113,13 +114,20 @@ def deps_for(
     models: ModelClient | None = None,
     extract: worker_run.ExtractSettings = EXTRACT,
     signature: Callable[[Path], SignatureResult] | None = None,
+    embedder: EmbedClient | None = None,
+    embed: worker_run.EmbedSettings = EMBED,
 ) -> worker_run.Deps:
     """The text step (stage 2) runs after the inspection. By default its page jobs run in
     this process and Textract must not be called: these tests' documents have blank pages or
     a good text layer.
 
     Steps 6 to 8 (stage 3b) run after it. By default the model is a stand-in that finds
-    nothing (`stage3.FakeModels`), and no signature check exists, as in the task today."""
+    nothing (`stage3.FakeModels`), and no signature check exists, as in the task today.
+
+    Step 10 (stage 4b) runs last. By default the embedding model is a stand-in
+    (`stage3.FakeEmbedder`), the catalog has the test embedding model, and the vectors go to
+    the stand-in for the tenant's index (`w.storage.buckets.vectors`)."""
+    seed_embed_model(w.db)
     engine = worker_db.bound_engine(w.db.worker_connection, job)
     engines.append(engine)
     return worker_run.Deps(
@@ -133,6 +141,8 @@ def deps_for(
         models=models or FakeModels(),
         extract=extract,
         signature=signature,
+        embedder=embedder or FakeEmbedder(),
+        embed=embed,
     )
 
 
@@ -261,16 +271,24 @@ def test_the_worker_inspects_then_copies_the_pinned_version_to_originals(
     assert worker_run.run(job, deps_for(w, job, b.tenant_id, tmp_path, engines)) == "continue"
 
     status, error, s3_key, _, _, _, pages = doc(w, doc_id)
-    assert (status, error, s3_key, pages) == ("processing", None, keys.original_key(doc_id), 2)
+    # The test's PDF is blank pages: no text was found, so search cannot find it, and it is
+    # not called `ready` (owner, 2026-12-01).
+    assert (status, error, s3_key, pages) == (
+        "needs_review",
+        None,
+        keys.original_key(doc_id),
+        2,
+    )
+    assert review_reasons(w, doc_id) == ["no_text"]
     # Read and copied at exactly the version that scanned clean.
     [copy] = [c for c in w.storage.buckets.copies if c[1] == pdf.key]
     assert copy == (b.bucket, pdf.key, version, keys.original_key(doc_id))
     assert (b.bucket, pdf.key, version) in w.storage.buckets.reads
     # It asked for a worker context for this document, never a pipeline one.
     assert w.storage.asked[-1][:2] == (b.tenant_id, StorageAccess.WORKER)
-    # The text step (stage 2) and steps 6 to 8 (stage 3b) follow the inspection in the same
-    # task.
-    assert events(w, doc_id)[-11:] == [
+    # The text step (stage 2), steps 6 to 8 (stage 3b) and step 10 (stage 4b) follow the
+    # inspection in the same task.
+    assert events(w, doc_id)[-13:] == [
         ("worker", "running"),
         ("inspect", "running"),
         ("inspect", "continue"),
@@ -282,6 +300,8 @@ def test_the_worker_inspects_then_copies_the_pinned_version_to_originals(
         ("signers", "continue"),
         ("extract", "running"),
         ("extract", "continue"),
+        ("embed", "running"),
+        ("embed", "continue"),
     ]
     # Nothing is left in the task's work directory.
     assert list(tmp_path.iterdir()) == []
@@ -307,13 +327,16 @@ def test_the_task_leaves_the_companion_to_the_companion_step(
     [doc_id] = close(w, b)
     assert step(w, "fingerprint", tenant, doc_id) == {"outcome": "continue"}
     companion_version = file_row(w, b.files["PAIR.json"].id)[2]
-    job = claimed(w, tenant, doc_id)
-    assert worker_run.run(job, deps_for(w, job, tenant, tmp_path, engines)) == "continue"
     copy = (b.bucket, b.files["PAIR.json"].key, companion_version, keys.companion_key(doc_id))
     assert copy not in w.storage.buckets.copies
-    assert step(w, "release", tenant, doc_id) == {"worker_started": True}
+    # The companion step runs before the task since stage 4b, and copies the file.
     assert step(w, "companion", tenant, doc_id) == {"outcome": "stored"}
-    assert copy in w.storage.buckets.copies
+    assert w.storage.buckets.copies.count(copy) == 1
+    job = claimed(w, tenant, doc_id)
+    assert worker_run.run(job, deps_for(w, job, tenant, tmp_path, engines)) == "continue"
+    # The task copied the PDF and left the companion file alone.
+    assert w.storage.buckets.copies.count(copy) == 1
+    assert step(w, "release", tenant, doc_id) == {"worker_started": True}
     detail = w.db.row(
         "SELECT detail FROM assay.document_events WHERE document_id = %s AND step = 'inspect' "
         "AND status = 'continue'",
@@ -491,9 +514,11 @@ def test_a_repeat_of_the_task_does_nothing_again(
     def must_not_run(_path: Path) -> InspectResult:
         raise AssertionError("the PDF was opened a second time")
 
-    again = claimed(w, b.tenant_id, doc_id)
-    deps = deps_for(w, again, b.tenant_id, tmp_path, engines, inspect=must_not_run)
-    assert worker_run.run(again, deps) == "continue"
+    # The document has its final status (stage 4b): no new grant is claimed for it, and a
+    # repeat of the same task has nothing to do.
+    assert step(w, "claim", b.tenant_id, doc_id) == {"outcome": "stopped"}
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, inspect=must_not_run)
+    assert worker_run.run(job, deps) == "not_eligible"
     assert (len(w.storage.buckets.copies), len(w.storage.buckets.reads)) == (copies, reads)
 
 
@@ -589,6 +614,8 @@ def test_the_worker_refuses_the_reserved_document(
         text=SETTINGS,
         models=FakeModels(),
         extract=EXTRACT,
+        embedder=FakeEmbedder(),
+        embed=EMBED,
     )
     with pytest.raises(worker_run.Refused):
         worker_run.run(job, deps)

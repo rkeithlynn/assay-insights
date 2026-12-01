@@ -22,9 +22,10 @@ from __future__ import annotations
 from assay_schemas.pipeline import PROGRESS_MARKS, RUNNING, STEP_ERROR, WORKER_STEP
 
 WORKER = WORKER_STEP
-# The task's steps, in the order it runs them: the inspection, step 5 (text, stage 2), then
-# steps 6 to 8 (split, signers, extract: stage 3b). Step 10 follows in stage 4.
-WORKER_STEPS: tuple[str, ...] = ("inspect", "text", "split", "signers", "extract")
+# The task's steps, in the order it runs them: the inspection, step 5 (text, stage 2),
+# steps 6 to 8 (split, signers, extract: stage 3b), then step 10 (embed, stage 4b), which
+# sets the document's final status.
+WORKER_STEPS: tuple[str, ...] = ("inspect", "text", "split", "signers", "extract", "embed")
 ERROR = STEP_ERROR
 MARKS = PROGRESS_MARKS
 

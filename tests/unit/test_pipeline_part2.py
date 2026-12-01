@@ -4,6 +4,7 @@ file attached or replaced after ingestion, the quarantine notice, and "Mark as r
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 import logging
@@ -18,7 +19,7 @@ from assay_db import batches
 from assay_schemas.pipeline import IngestJob, execution_name
 from assay_tss import keys
 from assay_tss.models import StorageAccess
-from assay_workers import scan, starter
+from assay_workers import scan, starter, steps
 from assay_workers.runtime import tenant_tx
 from assay_workers.worker import run as worker_run
 from tests.unit.pgtest import requires_db
@@ -34,9 +35,11 @@ from tests.unit.test_pipeline_step6 import (
     file_row,
     open_batch,
     put,
+    review_reasons,
     scanned,
     upload_and_scan,
 )
+from tests.unit.test_worker_stage2 import make
 from tests.unit.test_worker_step6 import claimed, deps_for, engines, events, step
 
 pytestmark = requires_db
@@ -57,7 +60,8 @@ def now() -> dt.datetime:
 def processed(
     w: World, tenant: str, files: list[tuple[str, bytes]], tmp_path: Path, made: list[Any]
 ) -> tuple[uuid.UUID, Batch]:
-    """One document through the whole first attempt: fingerprint, task, release, companion."""
+    """One document through the whole first attempt: fingerprint, companion, task, release.
+    It ends with its final status (stage 4b)."""
     b = open_batch(w, tenant, f"{tenant}-admin", files)
     upload_and_scan(w, b, *[name for name, _ in files])
     [doc_id] = close(w, b)
@@ -69,11 +73,23 @@ def run_attempt(
     w: World, tenant_id: uuid.UUID, doc_id: uuid.UUID, attempt: int, tmp_path: Path, made: list[Any]
 ) -> None:
     assert step(w, "fingerprint", tenant_id, doc_id, attempt=attempt) == {"outcome": "continue"}
+    # The companion step runs before the claim since stage 4b: the task's last write is the
+    # document's final status.
+    step(w, "companion", tenant_id, doc_id, attempt=attempt)
     job = claimed(w, tenant_id, doc_id)
     assert job.attempt == attempt
     assert worker_run.run(job, deps_for(w, job, tenant_id, tmp_path, made)) == "continue"
     step(w, "release", tenant_id, doc_id, attempt=attempt)
-    step(w, "companion", tenant_id, doc_id, attempt=attempt)
+
+
+def still_processing(w: World, doc_id: uuid.UUID) -> None:
+    """Put a processed document back at `processing`, as one whose attempt has not ended
+    (or one an attempt before stage 4b left there). "Process again" takes a final status at
+    once since stage 4b; the five-minute rule is for a `processing` document alone."""
+    w.db.execute(
+        "UPDATE assay.documents SET status = 'processing', completed_at = NULL WHERE id = %s",
+        doc_id,
+    )
 
 
 def reprocess(w: World, tenant_id: uuid.UUID, doc_id: uuid.UUID, at: dt.datetime) -> int:
@@ -156,11 +172,11 @@ def test_process_again_starts_a_new_attempt_with_its_own_execution_and_events(
     )
     assert by_attempt == [
         (1, "fingerprint", "continue"),
-        (1, "inspect", "continue"),
         (1, "companion", "none"),
+        (1, "inspect", "continue"),
         (2, "fingerprint", "continue"),
-        (2, "inspect", "continue"),
         (2, "companion", "none"),
+        (2, "inspect", "continue"),
     ]
     assert len(events(w, doc_id)) > len(first)
     # The PDF is already in originals/: the same bytes are not written there again.
@@ -222,6 +238,9 @@ def test_process_again_is_refused_while_an_attempt_is_under_way(
 ) -> None:
     tenant = w.db.tenants["a"]
     doc_id, _ = processed(w, "a", [("busy.pdf", minimal_pdf(text="busy"))], tmp_path, engines)
+    # A final status is accepted at once (owner's decision 11): the rule is for a document
+    # that is still `processing`.
+    still_processing(w, doc_id)
     # Something happened to it a moment ago.
     with pytest.raises(batches.BatchError, match="attempt_running"):
         reprocess(w, tenant, doc_id, now())
@@ -279,6 +298,7 @@ def test_a_replacement_applied_by_the_scan_step_does_not_hold_the_document(
     tenant = w.db.tenants["a"]
     files = [("held.pdf", minimal_pdf(text="held")), ("held.json", companion_body(tenant, **FULL))]
     doc_id, b = processed(w, "a", files, tmp_path, engines)
+    still_processing(w, doc_id)
     settle(w, doc_id)
 
     replace_companion(w, b, doc_id, "held.json", ApplicationId="APP-HELD", LoanTerm=120)
@@ -304,6 +324,7 @@ def test_the_mark_is_what_frees_the_document_and_only_the_value_true(
     tenant = w.db.tenants["a"]
     files = [("mark.pdf", minimal_pdf(text="mark")), ("mark.json", companion_body(tenant, **FULL))]
     doc_id, b = processed(w, "a", files, tmp_path, engines)
+    still_processing(w, doc_id)
     settle(w, doc_id)
     replace_companion(w, b, doc_id, "mark.json", ApplicationId="APP-MARK")
 
@@ -330,20 +351,24 @@ def test_the_mark_is_what_frees_the_document_and_only_the_value_true(
 def test_the_pipelines_own_companion_step_still_holds_the_document(
     w: World, tmp_path: Path, engines: list[Any]
 ) -> None:
-    """The companion step ends every attempt. Its event is the attempt's activity: it carries
-    no mark, also when the file it stores is a replacement that had not been applied."""
+    """The companion step is part of every attempt's run (before the task since stage 4b).
+    Its event is the attempt's activity: it carries no mark, also when the file it stores is
+    a replacement that had not been applied. So it holds a document that is still
+    `processing`."""
     tenant = w.db.tenants["a"]
     files = [("own.pdf", minimal_pdf(text="own")), ("own.json", companion_body(tenant, **FULL))]
     doc_id, _ = processed(w, "a", files, tmp_path, engines)
     status, attempt, detail = last_companion_event(w, doc_id)
     assert (status, attempt) == ("stored", 1)
     assert batches.OUTSIDE_ATTEMPT not in detail
+    still_processing(w, doc_id)
     with pytest.raises(batches.BatchError, match="attempt_running"):
         reprocess(w, tenant, doc_id, now())
     # A document with no companion file: the step's `none` event holds it just the same.
     bare, _ = processed(w, "a", [("own-bare.pdf", minimal_pdf(text="own-bare"))], tmp_path, engines)
     status, _, detail = last_companion_event(w, bare)
     assert status == "none" and not (detail or {}).get(batches.OUTSIDE_ATTEMPT)
+    still_processing(w, bare)
     with pytest.raises(batches.BatchError, match="attempt_running"):
         reprocess(w, tenant, bare, now())
 
@@ -407,7 +432,10 @@ def test_a_failed_document_that_became_someone_elses_original_ends_a_duplicate(
         first,
     )
     second, _ = processed(w, "a", [("second.pdf", body)], tmp_path, engines)
-    assert doc(w, second)[0] == "processing"
+    # The test's PDF is blank pages: no text was found, so search cannot find it, and it is
+    # not called `ready` (owner, 2026-12-01).
+    assert doc(w, second)[0] == "needs_review"
+    assert review_reasons(w, second) == ["no_text"]
 
     assert reprocess(w, tenant, first, now() + LATER) == 2
     assert doc(w, first)[3] is None  # it gave up its hash, so the check runs again
@@ -442,7 +470,9 @@ def test_the_companion_step_stores_every_value_as_version_one(
         keys.companion_key(doc_id),
     )
     assert w.storage.buckets.copies.count(copy) == 1
-    # A repeat of the step (a retried state) stores nothing twice.
+    # A repeat of the step (a retried state) stores nothing twice. The step runs while the
+    # document is still `processing` (before the task, since stage 4b): it is put back there.
+    still_processing(w, doc_id)
     assert step(w, "companion", tenant, doc_id, attempt=1) == {"outcome": "stored"}
     assert companion_rows(w, doc_id)["version"] == 1
 
@@ -562,7 +592,7 @@ def test_a_replacement_takes_effect_at_its_scan_and_names_both_files(
     # The document itself is untouched: no new attempt, no task, nothing queued.
     assert w.db.row("SELECT attempt, status FROM assay.documents WHERE id = %s", doc_id) == (
         1,
-        "processing",
+        "needs_review",  # blank pages: no text was found (owner, 2026-12-01)
     )
     assert w.queue.sent == [] or doc_id not in [j.document_id for j in w.queue.sent[-1:]]
     assert len(events(w, doc_id)) == before_events + 1
@@ -976,7 +1006,10 @@ def test_an_infected_replacement_is_quarantined_with_a_notice_and_changes_nothin
     _, event = infected(w, b, "inf.json", notices, "Test.Threat")
     assert scan.handle(event, scan_deps(w, notices)) == "infected"
     assert companion_rows(w, doc_id) == before
-    assert doc(w, doc_id)[0] == "processing"
+    # The test's PDF is blank pages: no text was found, so search cannot find it, and it is
+    # not called `ready` (owner, 2026-12-01).
+    assert doc(w, doc_id)[0] == "needs_review"
+    assert review_reasons(w, doc_id) == ["no_text"]
     assert f"Document ID: {doc_id}" in notices.sent[0][1]
     assert "a companion file" in notices.sent[0][1]
     assert file_row(w, new.id)[0] == "infected"
@@ -995,7 +1028,12 @@ def test_mark_as_reviewed_moves_needs_review_to_ready_and_nothing_else(
     w: World, tmp_path: Path, engines: list[Any]
 ) -> None:
     tenant, user = w.db.tenants["a"], w.db.users["a-admin"]
-    doc_id, _ = processed(w, "a", [("rev.pdf", minimal_pdf(text="review"))], tmp_path, engines)
+    # A document with text, which ends `ready` (stage 4b). A blank one would end
+    # `needs_review` by itself (no text was found: owner, 2026-12-01), and this test's first
+    # refusal is of a document that does not need review.
+    with_text = make.pdf([["Notes for the file", "A page with text, to be marked as reviewed."]])
+    doc_id, _ = processed(w, "a", [("rev.pdf", with_text)], tmp_path, engines)
+    assert doc(w, doc_id)[0] == "ready"
 
     def mark(tenant_id: uuid.UUID = tenant) -> None:
         with tenant_tx(w.db.app_tenant, tenant_id) as conn:
@@ -1011,3 +1049,113 @@ def test_mark_as_reviewed_moves_needs_review_to_ready_and_nothing_else(
     assert events(w, doc_id)[-1] == ("review", "reviewed")
     with pytest.raises(batches.BatchError, match="not_needs_review"):
         mark()
+
+
+# --- Stage 4b: the companion step runs before the task -------------------------------------------
+
+
+def test_a_repeat_of_the_companion_step_stores_nothing_twice_and_stops_once_the_document_is_final(
+    w: World, tmp_path: Path, engines: list[Any]
+) -> None:
+    """The owner's condition of 2026-12-01. In the order the state machine runs them:
+    fingerprint, then the companion step. A repeat while the document is still `processing`
+    answers `stored` again and stores nothing twice; once the task has given the document its
+    final status, a repeat answers `stopped` and still stores nothing."""
+    tenant = w.db.tenants["a"]
+    files = [
+        ("twice.pdf", minimal_pdf(text="companion-twice")),
+        ("twice.json", companion_body(tenant, **FULL)),
+    ]
+    b = open_batch(w, "a", "a-admin", files)
+    upload_and_scan(w, b, "twice.pdf", "twice.json")
+    [doc_id] = close(w, b)
+    assert step(w, "fingerprint", tenant, doc_id, attempt=1) == {"outcome": "continue"}
+    copy = (
+        b.bucket,
+        b.files["twice.json"].key,
+        file_row(w, b.files["twice.json"].id)[2],
+        keys.companion_key(doc_id),
+    )
+
+    # Before the task: the step, and a repeat of it (a retried state).
+    assert step(w, "companion", tenant, doc_id, attempt=1) == {"outcome": "stored"}
+    assert doc(w, doc_id)[0] == "processing"
+    assert step(w, "companion", tenant, doc_id, attempt=1) == {"outcome": "stored"}
+    assert companion_rows(w, doc_id)["version"] == 1
+    assert w.storage.buckets.copies.count(copy) == 1
+
+    # The task gives the document its final status.
+    job = claimed(w, tenant, doc_id)
+    assert worker_run.run(job, deps_for(w, job, tenant, tmp_path, engines)) == "continue"
+    step(w, "release", tenant, doc_id, attempt=1)
+    assert doc(w, doc_id)[0] == "needs_review"  # blank pages: no text was found
+
+    # After it: nothing to do, and nothing stored twice.
+    assert step(w, "companion", tenant, doc_id, attempt=1) == {"outcome": "stopped"}
+    stored = companion_rows(w, doc_id)
+    assert stored["version"] == 1 and stored["signers"] == [
+        (1, "Jane Smith", "Atlanta, GA", "companion")
+    ]
+    assert w.storage.buckets.copies.count(copy) == 1
+
+
+class StorageDown:
+    """Tenant storage that cannot be reached: the TSS, or S3, is failing."""
+
+    def pipeline(self, tenant_id: uuid.UUID, service: str, job: str) -> Any:
+        raise RuntimeError("storage is down")
+
+
+def test_a_companion_step_that_raises_fails_the_document_by_name_and_never_silently(
+    w: World, tmp_path: Path, engines: list[Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    """The companion step runs before the task since stage 4b, so an error in it stops the PDF
+    from being processed. It must not do so silently (owner, 2026-12-01): the step raises, the
+    state machine's catch names it, and the document is `failed` with `companion_failed`, with
+    a `failed` event and an ERROR line (the alarm). No worker slot was taken. "Process again"
+    then runs the step and the task."""
+    tenant = w.db.tenants["a"]
+    files = [
+        ("down.pdf", minimal_pdf(text="companion-down")),
+        ("down.json", companion_body(tenant, **FULL)),
+    ]
+    b = open_batch(w, "a", "a-admin", files)
+    upload_and_scan(w, b, "down.pdf", "down.json")
+    [doc_id] = close(w, b)
+    assert step(w, "fingerprint", tenant, doc_id, attempt=1) == {"outcome": "continue"}
+
+    # The step itself raises: nothing is swallowed, so the state machine's catch sees it.
+    down = dataclasses.replace(w.steps_deps(), storage=StorageDown())
+    job = {"step": "companion", "tenant_id": str(tenant), "document_id": str(doc_id), "attempt": 1}
+    with pytest.raises(RuntimeError, match="storage is down"):
+        steps.handle(job, down)
+    # Nothing was written, and the document is not left looking as if it were on its way.
+    assert doc(w, doc_id)[0] == "processing"
+    assert companion_rows(w, doc_id)["version"] is None
+    assert ("companion", "stored") not in events(w, doc_id)
+
+    # The catch (`CompanionFailed`, then `Failed`): the step's name, and the error's name.
+    caplog.set_level(logging.INFO)
+    failed = step(
+        w, "failed", tenant, doc_id, attempt=1, failed_step="companion", error_type="RuntimeError"
+    )
+    assert failed == {"outcome": "failed", "error": "companion_failed"}
+    assert doc(w, doc_id)[:2] == ("failed", "companion_failed")
+    assert events(w, doc_id)[-1] == ("failed", "failed")
+    recorded = w.db.row(
+        "SELECT detail FROM assay.document_events WHERE document_id = %s AND step = 'failed'",
+        doc_id,
+    )
+    assert recorded == ({"error": "companion_failed", "error_type": "RuntimeError"},)
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors == ["document failed"]
+    # No task was started for it: no worker slot was ever claimed.
+    assert w.db.row("SELECT count(*) FROM assay.worker_grants WHERE document_id = %s", doc_id) == (
+        0,
+    )
+
+    # "Process again": a failed document is accepted at once, and now everything runs.
+    assert reprocess(w, tenant, doc_id, now()) == 2
+    run_attempt(w, tenant, doc_id, 2, tmp_path, engines)
+    assert companion_rows(w, doc_id)["version"] == 1
+    assert doc(w, doc_id)[0] == "needs_review"  # blank pages: no text was found

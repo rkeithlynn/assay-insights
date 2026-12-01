@@ -2,7 +2,8 @@
 
 Plain code, never the model. Used in two places, with the same function:
 
-- the pipeline's `companion` step, after the worker task, for every attempt of a document;
+- the pipeline's `companion` step, before the worker task (since stage 4b: the task's last
+  write is the document's final status), for every attempt of a document;
 - the scan step, when a companion file attached or replaced after ingestion scans clean and
   valid (owner decision A4). No worker task runs and no AI service is called. The event it
   writes is marked as written outside an attempt's run (`batches.OUTSIDE_ATTEMPT`), so it

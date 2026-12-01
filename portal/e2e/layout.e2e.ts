@@ -154,6 +154,21 @@ const SCREENS: Screen[] = [
   },
   { id: "tenant-user-home", persona: "tenant-user", path: "/", ready: "Welcome, Ada Lovelace" },
   {
+    // A document the pipeline finished as Needs review (stage 4b): the notice with every
+    // reason in plain words, the Mark as reviewed button, and the Search index step's line.
+    id: "tenant-admin-ingestion-needs-review",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-1.pdf",
+    setup: async (page) => {
+      // The seventh row: the third of the documents with the long file name.
+      await page.getByRole("link", { name: "smith-package-final-signed-2026-10-28-with-cosigner.pdf" }).nth(2).click();
+      const dialog = page.getByRole("dialog").filter({ visible: true });
+      await dialog.getByTestId("needs-review").waitFor();
+      await checkNeedsReview(dialog);
+    },
+  },
+  {
     // A tenant user sees the same forms and fields as a tenant admin.
     id: "tenant-user-ingestion-extracted",
     persona: "tenant-user",
@@ -390,12 +405,32 @@ async function checkStepLines(dialog: Locator): Promise<void> {
   await expect(dialog.getByText("To check: Some pages may be assigned to the wrong form.")).toBeVisible();
   await expect(dialog.getByText("To check: Some new reason.")).toBeVisible();
   expect(await dialog.getByText(STORED_NAMES).count(), "no stored name or code shows").toBe(0);
-  // Extract passed: the document passed every step there is, so the note shows.
-  await expect(dialog.getByText("passed every step there is so far", { exact: false })).toBeVisible();
+  // Extract passed and the Search index step never ran: the document rests at Processing
+  // from before that step existed, and the panel says so.
+  await expect(dialog.getByText("was last processed before the search index was added", { exact: false })).toBeVisible();
 }
 
 /** What people did is under "Activity", below the pipeline's steps and never among them; and
  * a step's new reasons for review show in words (owner, 2026-11-29). */
+/** The Needs review notice (stage 4b): its reasons in plain words, what to do next, and the
+ * Search index step's own line below it. */
+async function checkNeedsReview(dialog: Locator): Promise<void> {
+  const notice = dialog.getByTestId("needs-review");
+  await expect(notice.getByText("This document needs review", { exact: true })).toBeVisible();
+  await expect(notice.getByText("Some values were not found on the page they were read from.")).toBeVisible();
+  await expect(notice.getByText("Some pages could not be read.")).toBeVisible();
+  await expect(
+    notice.getByText("A page had more text than can be read at once, so its end was left out."),
+  ).toBeVisible();
+  await expect(notice.getByText("It is left out of search until it is marked as reviewed.", { exact: false })).toBeVisible();
+  expect(await notice.getByText(STORED_NAMES).count(), "no stored name or code shows").toBe(0);
+  await expect(dialog.getByRole("button", { name: "Mark as reviewed" })).toBeVisible();
+  await dialog.getByText("Search index", { exact: true }).scrollIntoViewIfNeeded();
+  await expect(dialog.getByText("Passed \u00b7 41 passages indexed")).toBeVisible();
+  // A finished document is never one that rests at Processing.
+  await expect(dialog.getByTestId("resting-at-processing")).toHaveCount(0);
+}
+
 async function checkActivity(dialog: Locator): Promise<void> {
   const steps = dialog.getByTestId("pipeline-steps");
   const activity = dialog.getByTestId("activity");

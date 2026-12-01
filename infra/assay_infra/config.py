@@ -134,6 +134,24 @@ DATE_ORDERS = ("month_first", "day_first")
 
 
 @dataclass(frozen=True)
+class ChunkConfig:
+    """Step 10's chunking (build step 6, second half, stage 4b; owner's decision 2,
+    2026-11-30). Every value is the owner's, from stack config: none has a default here, and
+    a stack without one fails its preview."""
+
+    # A chunk of a page's text ends at the first good place at or after this many characters
+    # (`chunkTargetChars`), and at this many at the latest (`chunkMaxChars`).
+    target_chars: int
+    max_chars: int
+    # The next chunk begins this many characters before the last one ended
+    # (`chunkOverlapChars`).
+    overlap_chars: int
+    # Which chunking this is (`chunkingVersion`). Every `chunks` row records it: raise it
+    # whenever a size above, or the worker's chunking rules, change.
+    version: int
+
+
+@dataclass(frozen=True)
 class TenancyConfig:
     # The only principal that may assume the break-glass role (an IAM role ARN).
     break_glass_principal_arn: str
@@ -221,6 +239,7 @@ class PlatformConfig:
     models: ModelsConfig
     text: TextConfig
     extract: ExtractConfig
+    chunks: ChunkConfig
     pipeline: PipelineConfig = PipelineConfig()
     # Asleep (stack config `sleep`; owner, 2026-11-28): the API service has no task, the
     # sweeper's and the partition job's schedules are disabled and the API's 5xx alarm sends
@@ -416,6 +435,29 @@ def validate_extract(cfg: ExtractConfig) -> ExtractConfig:
         raise ValueError(
             f"workerGrantMinutes must be {least} to {most} minutes more than workerTimeoutMinutes"
         )
+    return cfg
+
+
+# The most characters one chunk may have, whatever a stack says: the embedding model reads
+# at most 8,192 tokens, a token is never shorter than a byte, and a character is at most four
+# bytes. The worker holds the same limit (`assay_workers.worker.chunking.MOST_CHARS_EVER`).
+CHUNK_MAX_CHARS_LIMIT = 2_000
+# A chunk shorter than this says too little to be found by.
+CHUNK_TARGET_CHARS_MIN = 200
+CHUNKING_VERSION_RANGE = (1, 999_999)
+
+
+def validate_chunks(cfg: ChunkConfig) -> ChunkConfig:
+    if not CHUNK_TARGET_CHARS_MIN <= cfg.target_chars <= cfg.max_chars <= CHUNK_MAX_CHARS_LIMIT:
+        raise ValueError(
+            f"chunkTargetChars must be at least {CHUNK_TARGET_CHARS_MIN} and at most "
+            f"chunkMaxChars, and chunkMaxChars at most {CHUNK_MAX_CHARS_LIMIT}"
+        )
+    if not 0 <= cfg.overlap_chars < cfg.target_chars:
+        raise ValueError("chunkOverlapChars must be zero or more and less than chunkTargetChars")
+    low, high = CHUNKING_VERSION_RANGE
+    if not low <= cfg.version <= high:
+        raise ValueError(f"chunkingVersion must be between {low} and {high}")
     return cfg
 
 
@@ -669,6 +711,14 @@ def load_config() -> PlatformConfig:
                 default_date_order=(conf.get("defaultDateOrder") or "").strip() or None,
                 worker_timeout_minutes=conf.require_int("workerTimeoutMinutes"),
                 worker_grant_minutes=conf.require_int("workerGrantMinutes"),
+            )
+        ),
+        chunks=validate_chunks(
+            ChunkConfig(
+                target_chars=conf.require_int("chunkTargetChars"),
+                max_chars=conf.require_int("chunkMaxChars"),
+                overlap_chars=conf.require_int("chunkOverlapChars"),
+                version=conf.require_int("chunkingVersion"),
             )
         ),
         edge=validate_edge(

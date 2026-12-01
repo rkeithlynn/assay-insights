@@ -1,7 +1,8 @@
 """What every step of the worker task works with: its document, its dependencies, the PDF.
 
-Shared by `run` (the loop and the `inspect` step), `text` (step 5) and the steps that ask a
-model (`split`, `signers`, `extract`: steps 6 to 8), so none imports another.
+Shared by `run` (the loop and the `inspect` step), `text` (step 5), the steps that ask a
+model (`split`, `signers`, `extract`: steps 6 to 8) and `embed` (step 10), so none imports
+another.
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ from assay_db import batches
 from assay_workers.runtime import TenantStorage
 from assay_workers.sandbox.runner import InspectResult, PageImage, PageRecord
 from assay_workers.worker.budget import Budget
+from assay_workers.worker.chunking import Sizes
+from assay_workers.worker.embedding import Embedding
 from assay_workers.worker.model import Reply, Tool, WorkerModel
 from assay_workers.worker.ocr import Ocr
 from assay_workers.worker.pagetext import PageTexts
@@ -106,6 +109,28 @@ class ExtractSettings:
             raise ValueError("the cost cap must be above zero")
 
 
+class EmbedClient(Protocol):
+    """The embedding model, as step 10 uses it (`embedding.Embedder`): one text, one vector,
+    tried again while Bedrock is busy. Raises `embedding.EmbeddingFailed`."""
+
+    def embed(self, *, model_id: str, text: str, dimensions: int) -> Embedding: ...
+
+
+@dataclass(frozen=True)
+class EmbedSettings:
+    """Step 10's settings, all from stack config (never from code)."""
+
+    # How a page's text is cut into chunks (`chunkTargetChars`, `chunkMaxChars`,
+    # `chunkOverlapChars`), and the version of that chunking (`chunkingVersion`).
+    sizes: Sizes
+    # The size of every tenant's vector index (`vectorDimensions`).
+    dimensions: int
+
+    def __post_init__(self) -> None:
+        if isinstance(self.dimensions, bool) or self.dimensions < 1:
+            raise ValueError("the size of the vector index is a whole number from 1")
+
+
 @dataclass(frozen=True)
 class SignatureResult:
     """What the signature check's sandbox job answers: numbers and a code from a fixed set
@@ -134,6 +159,10 @@ class Deps:
     # Steps 6 to 8 (stage 3b): Bedrock, through the task's own role, and the steps' settings.
     models: ModelClient
     extract: ExtractSettings
+    # Step 10 (stage 4b): the embedding model, through the task's own role, and the step's
+    # settings. The vectors are written with the document's storage (`storage().vectors`).
+    embedder: EmbedClient
+    embed: EmbedSettings
     # The signature check, in a sandbox child. None until its job exists (`pyHanko` arrives on
     # or after 2026-12-03; owner, 2026-11-29): the `signers` step then records that no check
     # was made, writes no `signature_check` row and flags nothing.
@@ -198,6 +227,11 @@ class Source:
     parts: tuple[Part, ...] | None = None
     # - what the audit trail said, for the fields object (the signers step);
     trail: dict[str, Any] | None = field(default=None, repr=False)
+    # - the S3 version of the fields object (the extract step);
+    fields_version: str | None = None
+    # - every reason for review a step of this attempt recorded, as codes, never a note
+    #   (`split`, `signers`, `extract`): the last step makes the final status from them;
+    review: set[str] = field(default_factory=set)
     # - and what the attempt has spent against its cap.
     _budget: Budget | None = field(default=None, repr=False)
 

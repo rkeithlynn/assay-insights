@@ -110,11 +110,13 @@ Checked (owner conditions b and c, 2026-11-24):
     minutes. Any other refusal fails it at once.
   - *Vectors.* With the credentials the TSS issued for the document: one vector is written
     to the tenant's index, under the document's own key (the positive control). Reading it
-    back, querying, deleting a vector and reading the index's settings are each refused:
-    the session writes and does nothing else. (Listing is not tried here: nothing in the
-    pipeline's code may make a listing call, this probe included; the session's policy,
-    which a unit test reads, has no such action.) Writing to the other tenant's index is
-    refused, and the task's own role, without those credentials, can write nowhere.
+    back, querying, deleting a vector, reading the index's settings and listing the
+    index's vectors are each refused: the session writes and does nothing else. **The
+    listing attempt is the one listing call in the pipeline's code** (owner, 2026-12-01): it
+    is made once, in one function of this probe, to show the refusal, and the source test
+    that forbids listing calls names that function as its one exemption. Writing to the
+    other tenant's index is refused, and the task's own role, without those credentials, can
+    write nowhere.
   - *Database.* A bound session writes a `chunks` row for its own attempt, and for no other
     document, tenant or attempt; it cannot read the table. An embedding call's usage row is
     refused for any model but the embedding model, for another attempt and under any step
@@ -1798,6 +1800,7 @@ class Probe:
             ),
             ("deleting a vector", lambda: api.delete_vectors(**mine, keys=[key])),
             ("reading the index's settings", lambda: api.get_index(**mine)),
+            ("listing its tenant's index", lambda: self._listing_vectors_is_refused(api, mine)),
             (
                 "writing a vector to the other tenant's index",
                 lambda: api.put_vectors(**theirs, vectors=[entry]),
@@ -1811,6 +1814,18 @@ class Probe:
             DENIED,
             s3_attempt(lambda: role.put_vectors(**mine, vectors=[entry])),
         )
+
+    @staticmethod
+    def _listing_vectors_is_refused(api: Any, index: Mapping[str, str]) -> object:
+        """Ask S3 Vectors for one key of the tenant's index, as the worker session. The
+        session's policy has no such action, so the call must be refused; if it ever is not,
+        the answer is dropped unread and the check fails.
+
+        The one listing call in the pipeline's code (owner, 2026-12-01). It exists to be
+        refused: nothing is done with what it returns, and no other function may make one
+        (`tests/unit/test_no_listing.py`)."""
+        api.list_vectors(**index, maxResults=1)
+        return None
 
     def inspect_checks(self) -> None:
         """The inspection job itself, in the sandbox, on files whose answers are known."""

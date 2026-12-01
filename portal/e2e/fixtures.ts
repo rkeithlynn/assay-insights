@@ -362,6 +362,40 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
   if (path === "/api/documents") {
     return { documents: DOCUMENTS, total: DOCUMENTS.length, page: 1, page_size: 50, start: "2026-11-17T16:00:00Z", end: "2026-11-24T16:00:00Z" };
   }
+  if (path === `/api/documents/${DOC(6)}`) {
+    // A document the pipeline finished (stage 4b): it went through every step, its text is in
+    // the search index, and it needs review for four reasons the Search index step lists.
+    return {
+      ...DOCUMENTS[6],
+      status: "needs_review",
+      error_code: null,
+      forms_found: STAGE_3B_CONTENT.parts.length,
+      duplicate_of: null,
+      pdf_available: true,
+      attempt: 1,
+      companion: null,
+      companion_files: [],
+      events: [
+        ...STAGE_3B_PANEL_EVENTS,
+        {
+          step: "embed",
+          status: "continue",
+          at: "2026-11-24T15:03:55Z",
+          error_code: null,
+          viewer: null,
+          attempt: 1,
+          summary: {
+            chunks: 41,
+            model_calls: 41,
+            review: ["ungrounded_value", "validation_failed", "pages_unread", "page_text_truncated"],
+            notes: [],
+            text_reused: false,
+          },
+        },
+      ],
+      ...STAGE_3B_CONTENT,
+    };
+  }
   if (path === `/api/documents/${DOC(2)}`) {
     // A document that went through steps 6 to 8 (stage 3b): forms, fields, signers.
     return {

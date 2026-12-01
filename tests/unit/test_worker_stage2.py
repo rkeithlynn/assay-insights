@@ -40,7 +40,7 @@ from tests.unit.stage2 import (
     synthetic_files,
 )
 from tests.unit.step6 import Db, FakeQueue, FakeStorage
-from tests.unit.test_pipeline_step6 import World, doc
+from tests.unit.test_pipeline_step6 import World, doc, review_reasons
 from tests.unit.test_worker_step6 import claimed, deps_for, events, fingerprinted, step
 
 pytestmark = requires_db
@@ -158,7 +158,10 @@ def test_a_typed_document_is_read_from_its_text_layer_and_nothing_goes_to_textra
     assert all(row[3] == 1.0 and row[4] is None and row[5] > 100 for row in page_rows(w, doc_id))
     assert usage_rows(w, doc_id) == []
     assert pages.render_calls == []
-    assert doc(w, doc_id)[0] == "processing"  # until stage 4 a document that passed stays so
+    # Final since stage 4b. The stand-in model reads no signer from the package's audit
+    # trail, which is a reason for review.
+    assert doc(w, doc_id)[0] == "needs_review"
+    assert review_reasons(w, doc_id) == ["no_signer_read", "no_signing_event_read"]
 
     # The version that was written is in the event and is the one the document points at.
     # (Since stage 3b the fields object is uploaded after it, by `extract`.)
@@ -292,7 +295,8 @@ def test_a_page_textract_will_not_take_is_recorded_unread_and_the_document_goes_
     assert (detail["pages"], detail["pages_ocr"], detail["pages_unread"]) == (3, 2, 1)
     # A page that was refused was not billed: it has no usage row.
     assert len(usage_rows(w, doc_id)) == 2
-    assert doc(w, doc_id)[:2] == ("processing", None)
+    assert doc(w, doc_id)[:2] == ("needs_review", None)
+    assert review_reasons(w, doc_id) == ["pages_unread"]
     assert [row[4] is None for row in page_rows(w, doc_id)].count(True) == 1
 
 
@@ -544,7 +548,8 @@ def test_a_repeat_of_the_task_reads_nothing_again(
     assert worker_run.run(job, deps_for(w, job, b.tenant_id, tmp_path, engines)) == "continue"
     pages = InProcessPages()
     again = deps_for(w, job, b.tenant_id, tmp_path, engines, pages=pages)
-    assert worker_run.run(job, again) == "continue"
+    # The document has its final status (stage 4b): a repeat of the task has nothing to do.
+    assert worker_run.run(job, again) == "not_eligible"
     # The text object and (since stage 3b) the fields object, each once.
     assert pages.text_calls == [] and len(w.storage.buckets.uploads) == 2
     assert len(page_rows(w, doc_id)) == 3
@@ -588,7 +593,11 @@ def test_process_again_keeps_the_first_attempts_text_and_moves_the_pointer(
     assert step(w, "release", b.tenant_id, doc_id) == {"worker_started": True}
 
     # "Process again": a new attempt, from fingerprint.
-    w.db.execute("UPDATE assay.documents SET attempt = 2, sha256 = NULL WHERE id = %s", doc_id)
+    w.db.execute(
+        "UPDATE assay.documents SET attempt = 2, sha256 = NULL, status = 'processing', "
+        "completed_at = NULL WHERE id = %s",
+        doc_id,
+    )
     assert step(w, "fingerprint", b.tenant_id, doc_id, attempt=2) == {"outcome": "continue"}
     second_job = claimed(w, b.tenant_id, doc_id)
     assert second_job.attempt == 2
@@ -687,8 +696,8 @@ def test_the_pages_table_holds_numbers_and_a_source_and_no_search_text_yet(
 
 
 def test_text_is_a_worker_step_and_a_step_a_failure_can_name() -> None:
-    # `split`, `signers` and `extract` since stage 3b.
-    assert progress.WORKER_STEPS == ("inspect", "text", "split", "signers", "extract")
+    # `split`, `signers` and `extract` since stage 3b; `embed` since stage 4b.
+    assert progress.WORKER_STEPS == ("inspect", "text", "split", "signers", "extract", "embed")
     assert text_step.STEP == "text" and "text" in steps.PIPELINE_STEPS
     assert steps.failure_code("text") == "text_failed"
     assert set(worker_run.STEPS) == set(progress.WORKER_STEPS)

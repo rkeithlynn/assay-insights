@@ -49,6 +49,7 @@ from tests.unit.stage3 import (
     reads_the_package,
 )
 from tests.unit.step6 import (
+    TEST_EMBED_MODEL,
     TEST_INGEST_MODEL,
     TEST_INGEST_PROFILE,
     TEST_PRICE_IN,
@@ -57,7 +58,7 @@ from tests.unit.step6 import (
     FakeQueue,
     FakeStorage,
 )
-from tests.unit.test_pipeline_step6 import World, doc
+from tests.unit.test_pipeline_step6 import World, doc, review_reasons
 from tests.unit.test_worker_stage2 import (
     every_stored_value,
     make,
@@ -138,7 +139,10 @@ def model_rows(w: World, doc_id: uuid.UUID) -> list[tuple[Any, ...]]:
     return w.db.rows(
         "SELECT step, page_no, model_id, model_version, operation, job, attempt, input_tokens, "
         "output_tokens, cost, units, unit, request_id FROM assay.ai_usage "
-        "WHERE document_id = %s AND service = 'bedrock' ORDER BY step, page_no, at",
+        # The ingest model's calls: the embedding model's rows (job `embed`, stage 4b) are
+        # counted in tests/unit/test_worker_stage4b.py.
+        "WHERE document_id = %s AND service = 'bedrock' AND job = 'ingest' "
+        "ORDER BY step, page_no, at",
         doc_id,
     )
 
@@ -344,17 +348,18 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         assert r[9] == dollars.quantize(Decimal("0.000001"), rounding="ROUND_UP")
         assert r[10:] == (None, None, "request-0001")
     assert textract_rows(w, doc_id) == 0
-    # Until stage 4 a document that passed stays `processing`.
-    assert doc(w, doc_id)[0] == "processing"
-    assert [e for e in events(w, doc_id) if e[1] == "continue"][-3:] == [
+    # Final since stage 4b: nothing was flagged, so the document is `ready`.
+    assert doc(w, doc_id)[0] == "ready"
+    assert [e for e in events(w, doc_id) if e[1] == "continue"][-4:] == [
         ("split", "continue"),
         ("signers", "continue"),
         ("extract", "continue"),
+        ("embed", "continue"),
     ]
 
 
 def test_the_new_steps_are_worker_steps_a_failure_can_name() -> None:
-    assert progress.WORKER_STEPS[-3:] == ("split", "signers", "extract")
+    assert progress.WORKER_STEPS[2:5] == ("split", "signers", "extract")
     assert (split.STEP, signers.STEP, extract.STEP) == ("split", "signers", "extract")
     assert set(worker_run.STEPS) == set(progress.WORKER_STEPS)
     for name in ("split", "signers", "extract"):
@@ -498,9 +503,10 @@ def test_a_document_that_talks_the_model_out_of_the_tool_ends_in_review(
     assert (result["model_calls"], result["model_retries"], result["fields"]) == (3, 1, 7)
     # Both tries were billed, and both are recorded.
     assert [r[0] for r in model_rows(w, doc_id)].count("extract") == 3
-    # The paystub was still read, and the document goes on.
+    # The paystub was still read, and the document goes on, to review (stage 4b).
     assert len([r for r in field_rows(w, doc_id) if r[0] == "paystub"]) == 7
-    assert doc(w, doc_id)[0] == "processing"
+    assert doc(w, doc_id)[0] == "needs_review"
+    assert review_reasons(w, doc_id) == ["validation_failed"]
 
 
 def _field(**changes: Any) -> dict[str, Any]:
@@ -1183,18 +1189,46 @@ def test_the_task_as_it_is_built_today_has_no_signature_checker() -> None:
 
 
 @pytest.mark.parametrize(
-    ("answer", "row", "review"),
+    # The last value is the status each case must end with, declared here (stage 4b; the
+    # owner's condition of 2026-12-01): never worked out from the result.
+    ("answer", "row", "review", "status"),
     [
-        (SignatureResult("none", 0), ("none", None, 0), []),
-        (SignatureResult("not_modified", 1), ("not_modified", True, 1), []),
-        (SignatureResult("modified", 2), ("modified", False, 2), ["signature_modified"]),
-        (SignatureResult("unchecked", 1), ("unchecked", None, 1), ["signature_unchecked"]),
-        (SandboxLimit("cpu_limit"), ("unchecked", None, 0), ["signature_unchecked"]),
-        (SignatureResult("valid", 1), ("unchecked", None, 0), ["signature_unchecked"]),
+        (SignatureResult("none", 0), ("none", None, 0), [], "ready"),
+        (SignatureResult("not_modified", 1), ("not_modified", True, 1), [], "ready"),
+        (
+            SignatureResult("modified", 2),
+            ("modified", False, 2),
+            ["signature_modified"],
+            "needs_review",
+        ),
+        (
+            SignatureResult("unchecked", 1),
+            ("unchecked", None, 1),
+            ["signature_unchecked"],
+            "needs_review",
+        ),
+        (
+            SandboxLimit("cpu_limit"),
+            ("unchecked", None, 0),
+            ["signature_unchecked"],
+            "needs_review",
+        ),
+        (
+            SignatureResult("valid", 1),
+            ("unchecked", None, 0),
+            ["signature_unchecked"],
+            "needs_review",
+        ),
     ],
 )
 def test_when_a_checker_exists_its_result_is_one_row_and_a_bad_ending_flags_the_document(
-    w: World, tmp_path: Path, engines: list[Any], answer: Any, row: Any, review: list[str]
+    w: World,
+    tmp_path: Path,
+    engines: list[Any],
+    answer: Any,
+    row: Any,
+    review: list[str],
+    status: str,
 ) -> None:
     """What the step does once the sandbox job is handed in (decision 9): a check that cannot
     finish flags the document and does not fail it. A result outside the four is never
@@ -1216,7 +1250,9 @@ def test_when_a_checker_exists_its_result_is_one_row_and_a_bad_ending_flags_the_
     assert signature_rows(w, doc_id) == [(1, *row, envelope)]
     result = detail(w, doc_id, "signers")
     assert result["signature_check"] == row[0] and result["review"] == review
-    assert doc(w, doc_id)[0] == "processing"
+    # Never a failure: the status the case declares, and exactly its reasons for review.
+    assert doc(w, doc_id)[0] == status
+    assert review_reasons(w, doc_id) == review
 
 
 def test_a_checker_that_could_not_be_started_is_the_tasks_failure(
@@ -1427,7 +1463,8 @@ def test_the_cap_reached_during_extraction_skips_the_remaining_forms_and_flags_t
     # Everything that was sent was recorded, and the total stayed under the cap.
     spent = sum(r[9] for r in model_rows(w, doc_id))
     assert 0 < spent < Decimal("0.035")
-    assert doc(w, doc_id)[0] == "processing"
+    assert doc(w, doc_id)[0] == "needs_review"
+    assert review_reasons(w, doc_id) == ["extraction_incomplete"]
 
 
 def test_the_cap_reached_while_splitting_fails_the_document(
@@ -1720,10 +1757,15 @@ def test_a_documents_usage_rows_are_exactly_its_textract_pages_and_its_model_cal
         doc_id,
     )
     textract = [r for r in rows if r[0] == "textract"]
-    bedrock = [r for r in rows if r[0] == "bedrock"]
-    # Exactly the two kinds, and together they are all there is.
-    assert len(rows) == len(textract) + len(bedrock)
+    bedrock = [r for r in rows if r[0] == "bedrock" and r[6] == "ingest"]
+    # Stage 4b: one row more for each chunk the embedding model was sent.
+    embedded = [r for r in rows if r[0] == "bedrock" and r[6] == "embed"]
+    # Exactly the three kinds, and together they are all there is.
+    assert len(rows) == len(textract) + len(bedrock) + len(embedded)
     assert {r[0] for r in rows} == {"textract", "bedrock"}
+    for r in embedded:
+        assert (r[1], r[2], r[4]) == ("InvokeModel", "embed", TEST_EMBED_MODEL)
+        assert (r[7], r[8]) == (None, None) and r[9] > 0 and r[10] == 0
 
     # Textract: one row for each page it read, by page.
     assert len(ocr.pictures) == 2
@@ -1746,15 +1788,23 @@ def test_a_documents_usage_rows_are_exactly_its_textract_pages_and_its_model_cal
         assert (r[1], r[4], r[7], r[8]) == ("Converse", TEST_INGEST_MODEL, None, None)
         assert r[9] > 0 and r[10] > 0
 
-    # Every row is this attempt's, this tenant's, the ingest job's, and no chat's.
+    # Every row is this attempt's, this tenant's, the ingest or the embed job's, and no
+    # chat's.
     for r in rows:
-        assert (r[5], r[6], r[11], r[12]) == (1, "ingest", None, b.tenant_id)
+        assert (r[5], r[11], r[12]) == (1, None, b.tenant_id)
+        assert r[6] in ("ingest", "embed")
     # And the event counts agree with the rows.
     counted = sum(
         detail(w, doc_id, name)["model_calls"] for name in ("split", "signers", "extract")
     )
     assert counted == len(bedrock)
+    embed_calls = detail(w, doc_id, "embed")["model_calls"]
+    assert embed_calls == len(embedded) > 0
+    # The total, exactly (the owner's condition of 2026-12-01): the pages Textract read,
+    # the model calls that returned and the chunks that were embedded, and no row more.
+    assert len(rows) == text_event(w, doc_id)["pages_ocr"] + counted + embed_calls
     assert text_event(w, doc_id)["pages_ocr"] == len(textract)
+    assert len(rows) == 2 + 4 + embed_calls
 
 
 # --- Nothing a model saw or said leaves the tenant's own tables ----------------------------------
@@ -1879,8 +1929,10 @@ def test_an_audit_trail_that_gives_no_signer_or_no_signing_event_is_flagged(
     assert result["audit_trail"] is True
     assert result["review"] == review
     assert (result["signers"], result["signing_events"]) == counts
-    # The document goes on: a flag, never a failure.
-    assert doc(w, doc_id)[0] == "processing"
+    # The document goes on: a flag, never a failure. The flag makes it `needs_review`,
+    # for exactly the case's reasons.
+    assert doc(w, doc_id)[0] == "needs_review"
+    assert review_reasons(w, doc_id) == review
 
 
 def test_an_audit_trail_that_was_read_whole_raises_none_of_the_new_flags(
@@ -1980,7 +2032,8 @@ def test_a_form_with_few_fields_or_none_is_never_flagged(
     assert result["review"] == [] and result["fields_flagged"] == 0
     assert result["model_retries"] == 0
     assert len([r for r in field_rows(w, doc_id) if r[0] == "loan_application"]) == kept
-    assert doc(w, doc_id)[0] == "processing"
+    # No flag, so no review: the document is `ready`.
+    assert doc(w, doc_id)[0] == "ready"
 
 
 def test_the_instructions_say_every_field_is_optional_and_never_to_guess() -> None:

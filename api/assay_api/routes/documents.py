@@ -164,7 +164,9 @@ class DocumentEventOut(BaseModel):
     # its page count only). The document's own page count is `page_count`.
     page_limit: int | None = None
     # What steps 6 to 8 did (split, signers, extract): counts, and the reasons for review
-    # the step recorded, as codes the portal puts into words.
+    # the step recorded, as codes the portal puts into words. And step 10 (embed): how many
+    # chunks went into the search index, and every reason for review of the attempt, which
+    # made the document's final status.
     summary: StepSummary | None = None
 
 

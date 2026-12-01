@@ -42,6 +42,9 @@ class PageText:
     text_layer: str | None
     # Textract would not read the page: it has no text.
     unread: bool
+    # The page's words, in the order the text object lists them (their boxes stay in the
+    # object). For step 10's word positions; empty if the object's words are not usable.
+    words: tuple[str, ...] = ()
 
 
 def _page(value: Any, number: int) -> dict[str, Any]:
@@ -63,7 +66,21 @@ def _page(value: Any, number: int) -> dict[str, Any]:
         "text": text,
         "text_layer": layer_text,
         "unread": value.get("problem") is not None,
+        "words": _words(value.get("words")),
     }
+
+
+def _words(value: Any) -> list[str]:
+    """The words of a page as the text object lists them: `[x, y, width, height, word, ...]`
+    each. Anything of another shape gives no words at all, never some of them."""
+    if not isinstance(value, list):
+        return []
+    words: list[str] = []
+    for item in value:
+        if not isinstance(item, list) or len(item) < 5 or not isinstance(item[4], str):
+            return []
+        words.append(item[4])
+    return words
 
 
 class PageTexts:
@@ -102,6 +119,7 @@ class PageTexts:
             raise IndexError("no such page")
         self._reader.seek(self._offsets[number - 1])
         value = json.loads(self._reader.readline())
+        value["words"] = tuple(value.get("words") or ())
         return PageText(page=number, **value)
 
     def close(self) -> None:

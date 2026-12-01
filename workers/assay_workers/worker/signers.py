@@ -381,6 +381,8 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
             )
         event(conn, doc, STEP, CONTINUE, detail)
 
+    # For `embed`, which makes the final status from every step's reasons for review.
+    source.review.update(review)
     # For the fields object (the tenant's bucket): what the trail said, whole.
     source.trail = {
         "signature_check": detail["signature_check"],

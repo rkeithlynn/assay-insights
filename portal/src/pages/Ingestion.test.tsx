@@ -362,7 +362,7 @@ describe("what people did is not a pipeline step (owner, 2026-11-29)", () => {
     const passed = [step("fingerprint", "continue"), step("inspect", "continue"), step("text", "continue"), step("extract", "continue")];
     // An opened PDF stamped with a later attempt does not hide the note of the steps' attempt.
     const { unmount } = render(<Steps documentStatus="processing" events={[...passed, { ...opened, attempt: 2 }]} />);
-    expect(screen.getByText(/passed every step there is so far/)).toBeInTheDocument();
+    expect(screen.getByText(/was last processed before the search index was added/)).toBeInTheDocument();
     unmount();
     // And while a second attempt's steps run, what was done during the first does not bring
     // the first attempt's note back.
@@ -372,7 +372,7 @@ describe("what people did is not a pipeline step (owner, 2026-11-29)", () => {
         events={[...passed, step("split", "running", 2), { ...reviewed, attempt: 1 }, { ...opened, attempt: 1 }]}
       />,
     );
-    expect(screen.queryByText(/passed every step there is so far/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/was last processed before the search index was added/)).not.toBeInTheDocument();
   });
 
   it("puts a master view's review under Activity too, with no name", () => {
