@@ -392,10 +392,16 @@ const ACTIVITY_TEXT: Record<string, string> = {
   review: "Marked as reviewed",
 };
 
-/** What someone did, in plain words. Who opened a PDF is sent to tenant admins only. */
-export function activityText(event: { step: string; viewer?: string | null }): string {
+/**
+ * What someone did, in plain words. Who opened a PDF, and who marked the document as
+ * reviewed (owner, 2026-12-01), is sent to tenant admins only. A mark as reviewed also says
+ * which attempt it marked: it is for that attempt and does not carry over to the next.
+ * Opening the PDF is about no attempt.
+ */
+export function activityText(event: { step: string; viewer?: string | null; attempt?: number | null }): string {
   const words = ACTIVITY_TEXT[event.step] ?? stepText(event.step);
-  return event.step === "viewed" && event.viewer ? `${words} by ${event.viewer}` : words;
+  const who = isActivity(event.step) && event.viewer ? `${words} by ${event.viewer}` : words;
+  return event.step === "review" && typeof event.attempt === "number" ? `${who} (attempt ${event.attempt})` : who;
 }
 
 // --- Steps 6 to 8 (stage 3b): forms, signers, fields -----------------------------------------

@@ -366,8 +366,12 @@ describe("what people did with a document (owner, 2026-11-29)", () => {
     expect(activityText({ step: "viewed", viewer: null })).toBe("PDF opened");
     expect(activityText({ step: "viewed" })).toBe("PDF opened");
     expect(activityText({ step: "review" })).toBe("Marked as reviewed");
-    // A review never names anyone, whatever the event carries.
-    expect(activityText({ step: "review", viewer: "admin@example.test" })).toBe("Marked as reviewed");
+    // H: approved by the owner on 2026-12-01. A review names who marked it, when that was
+    // sent: to tenant admins only, as who opened a PDF is. This replaces the earlier rule
+    // that a review never names anyone.
+    expect(activityText({ step: "review", viewer: "admin@example.test" })).toBe(
+      "Marked as reviewed by admin@example.test",
+    );
   });
 });
 

@@ -51,6 +51,10 @@ from assay_tss.models import StorageAccess
 router = APIRouter()
 log = logging.getLogger(__name__)
 
+# The events that name the user who did them, to tenant admins: opening the PDF, and marking
+# the document as reviewed.
+NAMED_EVENTS = ("viewed", "review")
+
 # A document's step events, for its tenant: the step's code (`detail.error`), who opened the
 # PDF, and the Text step's page counts. Nothing else of an event's detail: a failed step's
 # error type is for master admins, in their own view. Fixed text; the only value bound at run
@@ -641,7 +645,8 @@ def get_document(document_id: uuid.UUID, caller: TenantMember) -> DocumentDetail
     fields, signers, signing_events, signature, threshold = _content(
         caller.conn, row, [p.id for p in parts]
     )
-    # Who opened a PDF is for tenant admins only (owner decision, 2026-11-24).
+    # Who opened a PDF is for tenant admins only (owner decision, 2026-11-24), and so is who
+    # marked the document as reviewed (owner, 2026-12-01): the same key of the event.
     show_viewer = caller.account.role == TENANT_ADMIN
     return DocumentDetail(
         **_row(row),
@@ -656,7 +661,7 @@ def get_document(document_id: uuid.UUID, caller: TenantMember) -> DocumentDetail
                 status=e.status,
                 at=e.at,
                 error_code=e.error_code,
-                viewer=e.viewer if show_viewer and e.step == "viewed" else None,
+                viewer=e.viewer if show_viewer and e.step in NAMED_EVENTS else None,
                 attempt=e.attempt,
                 text_pages=ingestion_read.text_pages(e),
                 page_limit=ingestion_read.page_limit(e),

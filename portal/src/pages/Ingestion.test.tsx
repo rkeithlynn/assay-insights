@@ -321,7 +321,8 @@ describe("what people did is not a pipeline step (owner, 2026-11-29)", () => {
     const activity = screen.getByTestId("activity");
     expect(within(activity).getByText("Activity")).toBeInTheDocument();
     expect(within(activity).getByText("PDF opened by admin@example.test")).toBeInTheDocument();
-    expect(within(activity).getByText("Marked as reviewed")).toBeInTheDocument();
+    // G: approved by the owner on 2026-12-01. The row says which attempt was marked.
+    expect(within(activity).getByText("Marked as reviewed (attempt 1)")).toBeInTheDocument();
     // Two things were done: two rows under the header's row.
     expect(within(activity).getAllByRole("row")).toHaveLength(3);
     expect(within(activity).queryByText("Attempt")).not.toBeInTheDocument();

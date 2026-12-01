@@ -154,9 +154,10 @@ Everything below it is the record: read the part a task touches.
   **The owner's decision: no bump yet; a dated exception** ("The advisory against semver",
   below). **The owner saw the audit step's change and approved it as shown (2026-12-01); it
   is committed with Bandit made to run whether or not the audit passes.**
-- **The Activity row for "Marked as reviewed" is built in the working tree** (the owner's
-  one change, 2026-12-01): **two existing assertions wait for the owner** ("The Activity
-  row", below). Its own commit, after the exception's.
+- **The Activity row for "Marked as reviewed" is committed** (the owner's one change,
+  2026-12-01; "The Activity row", below): it names the user and the attempt. **It replaces
+  the earlier rule that a review never names anyone: the name goes to tenant admins only, as
+  who opened a PDF does** (owner, 2026-12-01). Not deployed.
 - **Next, in this order:**
   1. The owner sees the audit step's change. Then it is committed and pushed, and CI is
      reported, Bandit included.
@@ -238,9 +239,12 @@ locally on 2026-12-01: 111 locked packages audited, the one advisory excepted un
 `if: ${{ !cancelled() }}` on its step. It used to run only if the audit passed, which is how
 it came not to run on 7e7c0e1. A test holds it.
 
-### The Activity row for "Marked as reviewed" (owner, 2026-12-01; built, not committed)
+### The Activity row for "Marked as reviewed" (owner, 2026-12-01; committed, not deployed)
 
 The row names the user, as the row for an opened PDF does, and the attempt it marked.
+**This replaces the earlier rule that a review never names anyone** (the portal's rule since
+2026-11-29, held by a test): **the name goes to tenant admins only, as who opened a PDF
+does** (owner, 2026-12-01).
 
 - **The event** (`batches.mark_reviewed`) now also holds who marked the document, under the
   key a `viewed` event holds who opened the PDF (`viewer`); it has always held the user's ID,
@@ -259,18 +263,19 @@ The row names the user, as the row for an opened PDF does, and the attempt it ma
 - **A read path that widens:** one more event (`review`) whose `viewer` tenant admins see. No
   grant, no migration, no permission.
 
-**The two existing assertions that would change. Neither is changed: each waits for the
-owner.**
+**The two existing assertions that changed** (shown to the owner first; G and H approved on
+2026-12-01, and then applied).
 
-| # | Where | Is now | Would be |
+| # | Where | Was | Is |
 | --- | --- | --- | --- |
 | G | `portal/src/pages/Ingestion.test.tsx`, "lists an opened PDF and a review under Activity, and not among the steps" | `getByText("Marked as reviewed")` (the event is of attempt 1) | `getByText("Marked as reviewed (attempt 1)")` |
 | H | `portal/src/pages/ingestionStage3.test.ts`, "reads in plain words, with who opened the PDF only when that was sent" | `activityText({ step: "review", viewer: "admin@example.test" })` is `"Marked as reviewed"`, under the comment "A review never names anyone, whatever the event carries" | `"Marked as reviewed by admin@example.test"`, under "A review names who marked it, when that was sent (owner, 2026-12-01)" |
 
 **Tested** (2026-12-01, with both left as they are, and with the audit exception in the tree):
 the whole Python suite, nothing skipped, **2,899 passed, none failed** (2,870 before; 6 new
-tests here, 23 for the audit exception). Portal: type check and lint pass; **238 passed, 2
-failed** (the two above; 7 new tests); the rendered check 80 of 80. New tests:
+tests here, 23 for the audit exception). Portal: type check and lint pass; 238 passed and 2
+failed (the two above; 7 new tests), and **240 of 240 with G and H applied**; the rendered
+check 80 of 80. New tests:
 `tests/unit/test_api_reviewed_activity.py`, `portal/src/pages/ingestionActivity.test.tsx`.
 
 ### The 4b run in dev, and the five answers (owner, 2026-12-01)

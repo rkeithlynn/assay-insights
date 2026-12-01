@@ -821,9 +821,19 @@ def reprocess(
 
 
 def mark_reviewed(
-    conn: Connection, *, tenant_id: uuid.UUID, document_id: uuid.UUID, user_id: uuid.UUID
+    conn: Connection,
+    *,
+    tenant_id: uuid.UUID,
+    document_id: uuid.UUID,
+    user_id: uuid.UUID,
+    user_email: str | None = None,
 ) -> None:
-    """`needs_review` becomes `ready` (owner decision 7). Refused for any other status."""
+    """`needs_review` becomes `ready` (owner decision 7). Refused for any other status.
+
+    The event names who marked it (owner, 2026-12-01), under the key a `viewed` event names
+    who opened the PDF: the document's panel shows both to tenant admins. The event carries
+    the attempt that was marked, as every event carries its attempt: a mark does not carry
+    over to a later attempt."""
     changed = conn.execute(
         text(
             "UPDATE assay.documents SET status = 'ready' "
@@ -842,7 +852,7 @@ def mark_reviewed(
         document_id=document_id,
         step="review",
         status="reviewed",
-        detail={"user_id": str(user_id)},
+        detail={"user_id": str(user_id)} | ({"viewer": user_email} if user_email else {}),
     )
 
 

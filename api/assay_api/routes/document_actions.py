@@ -144,6 +144,7 @@ def mark_reviewed(document_id: uuid.UUID, caller: TenantAdmin, request: Request)
             tenant_id=account.tenant_id,
             document_id=document_id,
             user_id=account.user_id,
+            user_email=account.email,
         )
     except batches.BatchError as exc:
         raise _error(exc) from None

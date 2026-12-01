@@ -196,7 +196,7 @@ interface StepEvent {
   // The master view only: a failed step's error type.
   error_type?: string | null;
   // The tenant view, for tenant admins only (the API leaves it out for tenant users): who
-  // opened the PDF.
+  // opened the PDF, or who marked the document as reviewed.
   viewer?: string | null;
   // The tenant view: which run of the pipeline ("Process again" starts a new one).
   attempt?: number;
