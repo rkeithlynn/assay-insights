@@ -37,6 +37,11 @@ change. Where this file and the spec differ, the spec wins.
 - **Adding a model to the catalog** (owner, 2026-11-28) requires reading AWS's
   data-retention terms for that model and running the AI services check
   (`uv run scripts/check_deployment.py --ai-services`) first.
+- **Zero data retention** (owner, 2026-12-01). The account's Bedrock data-retention mode
+  reads `none` in the stack's Regions (`zeroDataRetentionRegions`), and the AI services
+  check fails if it does not. **The owner sets the mode; no code and no script does.** A
+  model that requires retention is then refused by Bedrock, so a model added to the
+  catalog must answer under `none`.
 - **Four operating levels** (owner, 2026-11-28): sleep, development, pilot and general
   availability. Build and cost nothing for pilot or general availability now; a "before
   production" item is filed under one of them (the same section).
@@ -91,108 +96,233 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **built, committed and pushed (7e7c0e1), and not deployed** (2026-12-01): four fixes after the owner's two real documents, with migration `0017`; the six changes to existing assertions and the build decisions approved by the owner the same day. **CI on it is red at the dependency audit** (a new advisory against `semver`, not the change): a dated exception is built and waits for the owner to see it. Built and waiting on two existing assertions: the Activity row for "Marked as reviewed". **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). Approved and not built: the stamp plan. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). Approved and not built: the stamp plan. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: 4b verified; six commits wait for the owner's deploy: the fixes, the audit exception, the Activity row, the window change, text reuse (state on 2026-12-01, night)
+## Start here: everything through text reuse deployed and verified; zero data retention set and checked; the signature check is next, on or after 2026-12-03 (state on 2026-12-01, night)
 
 A new session starts from this section and BUILD_SPEC.md sections 8 and 14 ("Stage 4").
 Everything below it is the record: read the part a task touches.
 
 ### Where the build stands
 
-- **4a is deployed and verified in dev** (owner, 2026-12-01): migration `0016`, the catalog
-  seeded, isolation 87, 28, 186 and 28 with every test passed, all three endpoint policies
-  "refused at once", no vector bucket of the check's name, the marker search passed, "Awake and
-  verified". What that run settled, and what it did not: "Stage 4a: not verified, and what
-  settles each", in the record below.
-- **3b is confirmed on a second tenant** (owner, 2026-12-01, Infinity Loans): files 01, 19, 20
-  and 22 each passed every step with the expected forms, fields, signers and signing events,
-  the OCR file and the stamped file split "By rule" among them. The tenant's Limits show a
-  choice of 100 and a ceiling of 250. Attempt 4 of `04-with-companion.pdf` passed every step.
-  **Still open in stage 3: the signature check with the envelope-stamp capture, on or after
-  2026-12-03.**
-- **AWS's statement of the embedding model's data retention was read and quoted to the owner
-  on 2026-12-01** ("The embedding model's data retention", below). **The owner's decision
-  (2026-12-01): accepted as a statement by exclusion, for dev, where every document is a
-  synthetic test file.** It is to be looked at again before a document that is not a test
-  file goes to the model.
-- **4b is built in the working tree** (2026-12-01): the `embed` step, the final statuses, the
-  companion step before the claim, the chunk sizes in stack config, the API's and the portal's
-  parts, two test files, and the worker probe's listing refusal (the owner's approval of
-  2026-12-01: one entry in `test_no_listing.py`, `CHECKS = 187`). **No migration.**
-- **The owner decided on it the same day** ("The owner's decisions on 4b", below): the 44
-  changes to existing assertions approved with five conditions, and applied; a document with
-  no text ends `needs_review`; a distinct error line for a failure after the final status;
-  the other build decisions accepted. **It is committed and pushed**: the whole suite passes
-  (2,811 passed, none failed, none skipped).
-- **4b is deployed and verified in dev** (owner, 2026-12-01). The AI services check passed.
-  Wake: 15 updated, 12 replaced, 341 unchanged; no migration; isolation 87, 28, 187 and 28,
-  every test passed, the new check among them ("vectors: listing its tenant's index":
-  expected denied, was denied); "Awake and verified". The search of the worker's log for an
-  unrecorded billed call returned 0. **The whole run, the measurement owed and the five
-  answers: "The 4b run in dev", below.** Where the sections below say 4b is not deployed,
-  this is the present state.
+- **Everything built so far is deployed and verified in dev** (owner, 2026-12-01, night).
+  Wake: 15 updated, 12 replaced, 341 unchanged, with no role, policy or endpoint in the list;
+  the database at migration `0018` (the owner's report names migrations 0016 to 0018; `0016`
+  came with 4a earlier the same day); isolation 87, 28, 187 and 28, every test passed; "Awake
+  and verified". It deployed 7e7c0e1 (the four fixes), 04cf215 (the Activity row), 709b080
+  (window disagreements) and 83ad02b (text reuse); d751f66 changes CI only. **Where a section
+  below says "committed, not deployed" of any of these, this is the present state.**
+- **Each fix was seen by the owner** (2026-12-01):
+
+  | Fix | What the owner saw |
+  | --- | --- |
+  | The invisible form field | A fresh `12-signed.pdf`: 3 pages from the text layer, 0 by OCR |
+  | Text reuse | "Process again" on the owner's five-page document read the text afresh: 5 pages from the text layer, 0 by OCR. **So the certifying signature's field was the cause of its OCR page** |
+  | The looser check | On that document the page 5 address reads "Found by a looser check", and the page 3 loan number is no longer flagged |
+  | The loan number | Shown whole in the general form; the policy number stays masked |
+  | Window disagreements | `27-hundred-pages.pdf` cites its title from page 1, with "Read differently elsewhere" on the row and no low-confidence note |
+  | The Activity row | "Marked as reviewed by" the owner's address, "(attempt 1)" |
+
+- **Zero data retention is set, tested and checked** (owner, 2026-12-01; "Zero data
+  retention: set, tested and checked", below). Both `us-east-1` and `us-east-2` read `none`
+  since 2026-12-01 23:08 UTC. Under it `run_isolation.py` passed in full, `seed.py`'s four
+  test calls all answered, and `check_deployment.py` passed. **It replaces the statement by
+  exclusion for the embedding model with a test.** The check is built into
+  `check_deployment.py --ai-services` and committed (2026-12-01); it changed no existing
+  assertion.
+- **One row of the owner's five-page document still needs review, rightly**: a loan term in
+  months that the page does not print. The model worked it out from two dates, and the
+  grounding check flagged it. **A wording for the extraction instructions is proposed, with
+  how its effect would be measured first; nothing is built** ("A value the model worked
+  out", below).
 - **The stack is asleep** (owner, 2026-12-01). The `sleep` line of `infra/Pulumi.dev.yaml`
   reads `"true"` in the working tree: **do not commit that line.**
 - **Dev holds two real documents, both the owner's own** ("Two real documents in dev",
   below).
-- **a8ad481 is deployed and verified in dev** (owner, 2026-12-01): the Signing notice shows
-  on the five-page document; the six-page document shows its signer and four signing events
-  and no notice. (The commit: the Signing section's words for a document with no audit-trail
-  page, and the guard test for a certifying signature's time; CI passed on it first time.
-  The records were committed after it as a0989cc, and CI passed on that too.)
-- **The four fixes are built, committed and pushed, and not deployed** (2026-12-01; "The
-  four fixes", below). The owner approved the six changes to existing assertions (A to F) as
-  listed and the eight build decisions as described, migration `0017` and the worker's
-  insert on `extracted_fields.grounded_by` among them. The whole suite passes (2,870).
-  Commit 7e7c0e1.
-- **CI on 7e7c0e1 is red, and not by the change** (2026-12-01): `portal` and
-  `portal-render` passed; `python` passed every step up to and including the unit tests and
-  failed at "Dependency audit", on an advisory published the day before against `semver`
-  3.1.2 (CVE-2026-140095). Bandit, the step after it, did not run on CI; it passes locally.
-  **The owner's decision: no bump yet; a dated exception** ("The advisory against semver",
-  below). **The owner saw the audit step's change and approved it as shown (2026-12-01); it
-  is committed (d751f66) with Bandit made to run whether or not the audit passes. CI passed
-  on d751f66** (`python`, `portal`, `portal-render`): the audit excepted the one advisory
-  until 2026-12-10, and Bandit ran and passed.
-- **The Activity row for "Marked as reviewed" is committed** (the owner's one change,
-  2026-12-01; "The Activity row", below): it names the user and the attempt. **It replaces
-  the earlier rule that a review never names anyone: the name goes to tenant admins only, as
-  who opened a PDF does** (owner, 2026-12-01). Not deployed. Commit 04cf215; **CI passed
-  on it**, all three jobs, the audit and Bandit among its steps.
-- **Window disagreements: committed, not deployed** (owner, 2026-12-01; "Window
-  disagreements", below). The owner approved the seven changes to existing assertions (I to
-  O), migration `0018` and the worker's insert on `extracted_fields.parts_disagreed`, and
-  refined the rule before the commit: the first window at or above the low-confidence
-  threshold wins, and if none reaches it, the highest confidence. Commit 709b080; **CI
-  passed on it**, all three jobs, the audit and Bandit among its steps.
-- **Text reuse: committed, not deployed** (owner's approval of 2026-12-01; "Text reuse and
-  the rules that choose OCR pages", below). **It changed no existing assertion.** No
-  migration, no grant.
+- **CI is green on every commit since d751f66.** 7e7c0e1 was red at the dependency audit
+  only, by a new advisory against `semver` and not by the change ("The advisory against
+  semver", below): its dated exception holds until 2026-12-10.
 - **Next, in this order:**
-  1. The owner's next session: the wake, what to upload or process again to see each fix,
-     then zero data retention ("The owner's next session", below).
-  3. The preview for the whole set: **not made on 2026-12-01, because the AWS sign-in Pulumi
-     uses had expired** (the owner runs `aws sso login --profile pilar-dev`). Wake shows its
-     own preview before it applies anything.
-  4. The owner deploys with wake (it runs the update, then migrations `0017` and, once the
-     window change is committed, `0018`, then the checks). **Until they are in, the worker's
-     field rows are refused and the tenant's document panel fails: upload nothing in
-     between.** Expect isolation 87, 28, 187 and 28.
-  5. **Zero data retention is approved and waits** (owner, 2026-12-01): its check is not
-     built until the four fixes and the Activity row are deployed and verified, because the
-     check fails until the owner sets the account ("Zero data retention", below, has the
-     commands).
-  6. On or after 2026-12-03, with the signature check and in its migration: the envelope
+  1. The owner's decisions: the extraction wording and its measurement (about a dollar of
+     billed calls, told before they run); and whether the models endpoint's own setting
+     should also read `none` ("Zero data retention", below, has what was found).
+  2. On or after 2026-12-03, with the signature check and in its migration: the envelope
      stamp and the page stamps, as approved.
-  7. **On or after 2026-12-10: bump `semver` to the fixed release, show the owner what
+  3. **On or after 2026-12-10: bump `semver` to the fixed release, show the owner what
      `tests/unit/image_packages.json` gains and loses, and remove the exception.** CI fails
      from 2026-12-11 if the exception is still there.
+- **Open in zero data retention** (owner, 2026-12-01): AWS's answer on which Region governs a
+  call that a `us.` profile routes; and the rule in the foundation stack that refuses any
+  other mode.
 - **Deploy order for pilot** is recorded as designed; the owner decides on it when it is
   built.
 - **Branch:** `build-step-6`. **Step 6 and pull request #5 stay open until the signature
-  check, the envelope-stamp capture and the page stamps** (owner, 2026-12-01).
+  check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner,
+  2026-12-01).
+
+### Zero data retention: set, tested and checked (owner, 2026-12-01)
+
+**Set by the owner.** The account's Bedrock data-retention mode reads `none` in `us-east-1`
+and in `us-east-2` since 2026-12-01 23:08 UTC (the control plane's own times: 23:08:32 and
+23:08:33).
+
+**Tested under it** (owner, the same evening): `run_isolation.py` passed in full; `seed.py`'s
+four test calls all answered (Claude Haiku 4.5, Claude Sonnet 4.6, Claude Opus 4.6 and Amazon
+Titan Text Embeddings V2); `check_deployment.py` passed.
+
+**This replaces the statement by exclusion for the embedding model with a test** (owner,
+2026-12-01). AWS documents that under `none` a model that requires retention is blocked ("If
+your account in a specific Region or project is configured for zero data retention
+(`data_retention_mode: none`) and you invoke a model that requires retention, Amazon Bedrock
+will block the request and return an error"), and all four answered. Under `none`, "No
+request or response data is written to durable storage by AWS or shared with the model
+provider." The acceptance "for dev, where every document is a synthetic test file" is no
+longer what the embedding model rests on.
+
+**The check** (`uv run scripts/check_deployment.py --ai-services`, and first in every mode of
+that script, so also in every wake). Read-only: it sets nothing.
+
+- **The account's mode must read `none` in every Region the stack names** (stack config
+  `zeroDataRetentionRegions`, `"us-east-1,us-east-2"` in dev; it must include the stack's
+  own Region). Any other mode fails. A Region that cannot be read fails too, in its own
+  words ("could not be read"), so it is never taken for a wrong mode or for a right one.
+- **Each catalog model the models endpoint lists must allow `none`** (its `allowed_modes`).
+  A catalog model the endpoint does not list is reported as "cannot be read", which is no
+  failure. In dev: Claude Haiku 4.5 allows `none`; Claude Sonnet 4.6, Claude Opus 4.6 and
+  the embedding model cannot be read. (For those three the owner's test calls are the
+  evidence.)
+- **A Region a catalog profile may route a call to that the stack does not name is said on
+  every run as "not checked"**: `us-west-2` in dev, which this account can neither read nor
+  set. It neither passes nor fails the check.
+- The catalog is the stack's (`aiModels`, `embeddingModel`), and each profile's model and
+  Regions are read from Bedrock's own listing of the profile, as the Pulumi program reads
+  them. No Region and no model ID is in the script (a test holds it).
+
+**As it ran in dev on 2026-12-01** (read-only, free): both Regions `ok`, `us-west-2` "not
+checked", Haiku `ok`, the other three "cannot be read", exit 0.
+
+**Decisions made while building, for the owner to correct.**
+
+1. **A new stack config key, `zeroDataRetentionRegions`.** Regions belong in stack config,
+   not in code. The script reads it; the Pulumi program does not. A stack without it fails
+   the AI services check.
+2. **The models endpoint not answering, or answering in a form the check cannot read, fails
+   the check.** Otherwise every model would read "cannot be read" and the check would pass on
+   nothing. So a wake now also depends on that endpoint answering.
+3. **A model the endpoint lists without saying which modes it allows fails**: it is listed,
+   and nothing shows it allows `none`.
+4. **Which listed name is a catalog model's.** The endpoint lists a model under a shorter
+   name than Bedrock's own ID for it (without the release date, version and revision). A
+   listed name counts only if what is left of the catalog model's ID after it is a date of
+   eight digits, a version and a revision, in that order, each optional. So a model is never
+   taken for one whose name only begins the same way (4 is not 4.6).
+5. **The models endpoint's host is written in the script by its pattern** (the service's
+   name, the Region, AWS's domain), as the SDK holds every other service's. The SDK has no
+   client for it. The request is one GET, signed with the caller's own credentials.
+6. **The earlier two settings keep their own verdict line**, and the new part has its own
+   after it, so that no existing assertion changed. Either failing fails the script.
+
+**Calls the check makes with the owner's credentials** (all read-only and free; no IAM, role
+or policy in the stack changes): `bedrock:GetAccountDataRetention` once in each named Region;
+`bedrock:GetInferenceProfile` once for each catalog profile; one `GET /v1/models` on the
+models endpoint (`bedrock-mantle:ListModels`).
+
+**Found while building, for the owner's decision** (2026-12-01, read-only). **The models
+endpoint keeps an account setting of its own, and it reads `inherit` in both Regions.**
+
+- AWS's page gives two ways in: `PUT /v1/data_retention` on the models endpoint, and the
+  Bedrock control plane "to check your current configuration on a bedrock-runtime endpoint".
+  The owner's commands set the control plane's, which reads `none`. The models endpoint's own
+  `GET /v1/data_retention` still answers `inherit`, and each model it lists shows an
+  effective mode of `default`, from `model_default`.
+- **Every call of this build is on `bedrock-runtime`** (Converse, InvokeModel), so the
+  setting that reads `none` is the one that governs them. Nothing in the project calls the
+  models endpoint but this check's one read, and a test fails if that changes
+  (`test_nothing_else_in_the_project_calls_the_models_endpoint`).
+- So the check judges a model's `allowed_modes` only, and neither that endpoint's setting
+  nor a model's effective mode there.
+- **Not known:** whether AWS means the two settings to be one. The AWS CLI has no command
+  for the endpoint's own; setting it would be a signed `PUT`. Nothing was set.
+
+**Open** (owner, 2026-12-01):
+
+- **Which Region governs a call that a `us.` profile routes**: the Region it was made in or
+  the Region that served it. AWS's pages do not say; AWS's answer is owed. Both Regions the
+  account can set read `none`, so it matters only for a call served in `us-west-2`.
+- **The rule in the foundation stack that refuses any mode but `none`** (AWS's page gives an
+  SCP with the condition key `bedrock:DataRetentionMode`). Not in this project.
+- The models endpoint's own setting, above.
+
+**The commands** (PowerShell, one line each; each Region is set by itself):
+
+- Read: `aws bedrock get-account-data-retention --profile pilar-dev --region us-east-1` (and
+  `us-east-2`).
+- Put back: `aws bedrock put-account-data-retention --mode inherit --profile pilar-dev --region us-east-1`
+  (and `us-east-2`). The check then fails, as it should.
+- The role needs `bedrock:PutAccountDataRetention` and `bedrock:GetAccountDataRetention`.
+  The SCP allows `us-east-1` and `us-east-2`; `us-west-2` can be neither read nor set from
+  this account.
+
+**Tested** (2026-12-01). **No existing assertion changed.** The whole Python suite, nothing
+skipped: **2,992 passed, none failed** (2,926 before; 66 new tests,
+`tests/unit/test_check_data_retention.py`). Ruff, the format check, mypy, Bandit and the
+line-ending check pass. The portal is not touched. No billed call was made.
+
+### A value the model worked out: a wording proposed, not built (owner's question, 2026-12-01)
+
+**What was seen** (kinds of value only). After the deploy the owner's five-page document
+still ends Needs review for one row: a loan term in months that no page prints. The model
+worked it out from two dates. The grounding check flagged it, and was right to.
+
+**Do the instructions forbid it? Not in so many words.**
+
+- Every system prompt (`ask.DATA_RULES`): "Record only what the pages themselves show. If a
+  value is not on the pages, leave it out; never guess or invent one."
+- Every form's instructions (`extract.FORMATS`): "Record only what the pages show. Leave out
+  any name whose value is not on the pages. Never guess a value, and never fill a name in to
+  make the form complete."
+- **Nothing says "never work a value out".** A value calculated from two printed dates is
+  neither guessed nor invented, so a model can read it as allowed.
+- **Two things pull the other way.** The same instructions tell the model to rewrite what it
+  finds (a date as `YYYY-MM-DD`, an amount as a plain number), so changing a value's form is
+  expected. And the field's own note asks for a unit: `loan_term_months` is "the loan's term
+  in months, a whole number", which a page that gives years, or only dates, can satisfy only
+  by arithmetic.
+
+**The wording proposed** (not applied).
+
+- Added to `extract.FORMATS`, after "Never guess a value ...":
+  "Record a value only if a page prints that value itself. Never work a value out: do not
+  calculate one from other values (a length of time from two dates, a total from its parts,
+  an age from a date of birth), do not convert one into another unit (years into months, a
+  yearly amount into a monthly one), and do not put one together from pieces printed in
+  different places. If the pages print only what a value could be worked out from, leave
+  that name out."
+- The note of `loan_term_months` becomes: "the loan's term in months, only where a page
+  states the term itself. If the page states it in another unit, record it as the page writes
+  it; if no page states a term, leave it out."
+- "As the page writes it" is the stored form's existing rule: a term in years is stored as
+  written, with the note "Kept as the page writes it". No stored form changes.
+- The grounding check stays the backstop either way.
+
+**How its effect would be measured before it is changed** (not run; each call is billed, and
+the owner is told the cost before it runs).
+
+- `scripts/check_extraction_tools.py` gains a way to send the same pages under a second
+  wording read from a file, without touching what the worker sends. The worker's
+  instructions change only after the owner has seen the numbers.
+- **Three made-up loan pages**, ten answers each, under each wording: one that prints two
+  dates and no term; one that states the term in years; one that prints the term in months
+  (the control). Counted: how often a term in months is returned that the page does not
+  print (the aim: from some to none), and whether the printed term is still returned every
+  time.
+- **That the new words do not make the model leave out what is printed**: the six tools'
+  clean pages and the three general forms, ten answers each, under each wording, counting
+  every value on the page that was left out (`--repeat 10`, `--general-forms`).
+- About 240 calls to Claude Haiku 4.5, **about a dollar**. Then, once deployed, "Process
+  again" on the five-page document (about two cents): one answer, so it shows the row, not a
+  rate.
 
 ### The advisory against semver, and its dated exception (owner, 2026-12-01)
 
@@ -250,7 +380,7 @@ locally on 2026-12-01: 111 locked packages audited, the one advisory excepted un
 `if: ${{ !cancelled() }}` on its step. It used to run only if the audit passed, which is how
 it came not to run on 7e7c0e1. A test holds it.
 
-### Text reuse and the rules that choose OCR pages (owner, 2026-12-01; committed, not deployed)
+### Text reuse and the rules that choose OCR pages (owner, 2026-12-01; deployed and verified in dev the same day)
 
 **The owner's approval: the text object records the version of the rules that choose OCR
 pages, and text read under older rules is not reused, so "Process again" reads the text
@@ -275,7 +405,10 @@ afresh once.**
   failed** (2,918 before; 8 new tests, `tests/unit/test_worker_text_rules_version.py`).
   Ruff, the format check, mypy and Bandit pass. The portal is not touched.
 
-### The owner's next session, in order (as given to the owner on 2026-12-01)
+### The owner's session of 2026-12-01, in order (as given to the owner; done that night)
+
+**Done by the owner on 2026-12-01: every row was seen, and zero data retention is set**
+("Where the build stands", above). Kept as the order for a later deploy.
 
 PowerShell, one line each. The whole set of six commits is deployed by the one wake.
 
@@ -310,7 +443,7 @@ Zero data retention, after those are verified:
 10. If a call is refused: the same `put` command with `--mode inherit`, in each Region.
 11. `uv run scripts/check_deployment.py`, then `uv run scripts/dev_sleep.py sleep`.
 
-### Window disagreements (owner, 2026-12-01; committed, not deployed)
+### Window disagreements (owner, 2026-12-01; deployed and verified in dev the same day)
 
 The owner's approval, with its condition: **two windows that give the same value from
 different pages agree, keep the first page, and raise no note. A note is raised only when
@@ -374,7 +507,7 @@ pass, **247 of 247** (240 before); the rendered check 80 of 80. New tests:
 `test_worker_window_disagreements.py` (14: a test for each branch of the rule),
 `test_db_parts_disagreed.py` (4), `portal/src/pages/ingestionPartsDisagreed.test.tsx` (7).
 
-### The Activity row for "Marked as reviewed" (owner, 2026-12-01; committed, not deployed)
+### The Activity row for "Marked as reviewed" (owner, 2026-12-01; deployed and verified in dev the same day)
 
 The row names the user, as the row for an opened PDF does, and the attempt it marked.
 **This replaces the earlier rule that a review never names anyone** (the portal's rule since
@@ -488,27 +621,7 @@ disagreement, on that field's row; and the first window that gives a field wins.
 - **The indexes' kind goes into the step 7 plan** (`CLASSIC` or `ENHANCED`; `GetIndex` shows
   it; only `ENHANCED` filters before the vector search and offers full-text search).
 
-### Zero data retention: approved, and waits (owner, 2026-12-01)
-
-**Approved. Its check is not built until the four fixes and the Activity row are deployed and
-verified**, because the check fails until the owner sets the account. The commands, as given
-to the owner (PowerShell, one line each; each Region is set by itself):
-
-- Set: `aws bedrock put-account-data-retention --mode none --profile pilar-dev --region us-east-1`
-  and `aws bedrock put-account-data-retention --mode none --profile pilar-dev --region us-east-2`
-- Read: `aws bedrock get-account-data-retention --profile pilar-dev --region us-east-1` (and
-  `us-east-2`). Both read `inherit` on 2026-12-01.
-- Put back: the same command with `--mode inherit`, in each Region.
-- **What the role needs:** `bedrock:PutAccountDataRetention` and
-  `bedrock:GetAccountDataRetention`. IAM's simulator allows the owner's administrator role
-  both (2026-12-01). The SCP allows `us-east-1` and `us-east-2`; `us-west-2` can be neither
-  read nor set from this account.
-- **What to know first:** with `none`, a model that requires retention is refused with an
-  error. Claude Haiku 4.5 allows `none`; Claude Sonnet 4.6, Claude Opus 4.6 and the embedding
-  model could not be read. An isolation run after setting it (one Haiku call, one embedding
-  call) shows whether those two still answer.
-
-### The four fixes: built, approved, committed and pushed; not deployed (2026-12-01)
+### The four fixes: built and approved 2026-12-01; deployed and verified in dev the same night
 
 Built as one change after the owner verified a8ad481 (owner's go-ahead, 2026-12-01).
 **Committed and pushed; not deployed.** As approved ("Approved, to be built as one change",
@@ -929,6 +1042,11 @@ recall) and only `ENHANCED` offers full-text and hybrid search over a metadata k
 could be the chunk's `text` and so keep lexical search under the tenant's key.
 
 ### The embedding model's data retention: AWS's statement (read 2026-12-01)
+
+**Replaced by a test the same day** (owner): the account is set to zero data retention,
+under which a model that requires retention is blocked, and the embedding model answered
+("Zero data retention: set, tested and checked", under "Start here"). What follows is the
+record of what AWS's pages say.
 
 The pages that would not load on 2026-11-30 load now. Quoted word for word:
 
@@ -5799,9 +5917,9 @@ whenever a stage sends content somewhere new.
 | What | Where it is processed | Stored there | Since |
 | --- | --- | --- | --- |
 | Page pictures of pages that fail the quality score | Amazon Textract, `us-east-1`, as bytes through the VPC's endpoint | No: Textract is never pointed at a bucket, and the AI services opt-out policy is in effect | Stage 2, 2026-11-27 |
-| The source text of a document's pages (stage 3, once it is built) | Amazon Bedrock, through `us.` inference profiles called in `us-east-1`. **Processed in `us-east-2` in practice** (all 51 calls to the three profiles seen in CloudTrail were served there) **and possibly in `us-west-2`**: each profile lists `us-east-1`, `us-east-2` and `us-west-2` | **Not stored there** (owner, 2026-11-28): model invocation logging is off, the opt-out policy is in effect, and AWS's abuse-detection page lists no retention for the three configured models. Processed, not stored | Tenant text: from stage 3b's deploy (built 2026-11-29, not yet deployed). Since stage 3a (deployed 2026-11-29) each isolation run sends one fixed prompt, with nothing of any tenant's |
+| The source text of a document's pages (stage 3, once it is built) | Amazon Bedrock, through `us.` inference profiles called in `us-east-1`. **Processed in `us-east-2` in practice** (all 51 calls to the three profiles seen in CloudTrail were served there) **and possibly in `us-west-2`**: each profile lists `us-east-1`, `us-east-2` and `us-west-2` | **Not stored there** (owner, 2026-11-28): model invocation logging is off, the opt-out policy is in effect, and AWS's abuse-detection page lists no retention for the three configured models. **Since 2026-12-01 the account's data-retention mode is `none` in `us-east-1` and `us-east-2`, and all three models answered under it.** Not known for a call served in `us-west-2`, whose setting this account can neither read nor set. Processed, not stored | Tenant text: since stage 3b's deploy (2026-11-29). Since stage 3a (deployed 2026-11-29) each isolation run sends one fixed prompt, with nothing of any tenant's |
 
-| The source text of a document's pages, in chunks, for embedding (stage 4b: built 2026-12-01, not yet deployed) | Amazon Bedrock, the embedding model, called by its model ID in `us-east-1` through the VPC's endpoint. **Processed in `us-east-1` only**: it has no inference profile, so nothing routes a call elsewhere | Not stored there, on what has been read: model invocation logging is off, the opt-out policy is in effect, the account's Bedrock data-retention mode is `inherit`, and AWS's abuse-detection and data-retention pages name no Titan model. **AWS's statement was read on 2026-12-01** ("The embedding model's data retention", under "Start here"): stored inputs are for "certain models identified on the Bedrock abuse detection page", that page is "a full list", and no Amazon model is on it. No AWS page names this model | Tenant text: from stage 4b's deploy. Since stage 4a (built 2026-11-30, not yet deployed) each isolation run embeds one fixed sentence, and `seed.py` one fixed word, with nothing of any tenant's |
+| The source text of a document's pages, in chunks, for embedding (stage 4b, deployed 2026-12-01) | Amazon Bedrock, the embedding model, called by its model ID in `us-east-1` through the VPC's endpoint. **Processed in `us-east-1` only**: it has no inference profile, so nothing routes a call elsewhere | **Not stored there: since 2026-12-01 the account's data-retention mode is `none` in `us-east-1`, where every call to this model is made and served, and the model answered under it** (a model that requires retention is blocked under `none`). Model invocation logging is off and the opt-out policy is in effect. Before that it rested on a statement by exclusion: **AWS's statement was read on 2026-12-01** ("The embedding model's data retention", under "Start here"): stored inputs are for "certain models identified on the Bedrock abuse detection page", that page is "a full list", and no Amazon model is on it. No AWS page names this model | Tenant text: since stage 4b's deploy (2026-12-01). Since stage 4a (deployed 2026-12-01) each isolation run embeds one fixed sentence, and `seed.py` one fixed word, with nothing of any tenant's |
 | The same chunks, each as a vector with its text beside it | Amazon S3 Vectors, the tenant's own vector bucket and index, `us-east-1`, under the tenant's key | Stored there: that is the index. Readable only with TSS-issued tenant credentials | From stage 4b's deploy. Since 4a the isolation run keeps three fixture vectors in the two test tenants' indexes (fixed words, no tenant's content) |
 
 - The Region that served a call is in CloudTrail (`additionalEventData.inferenceRegion`).
@@ -5809,6 +5927,9 @@ whenever a stage sends content somewhere new.
   own: their content went to Textract (one page each), Claude Haiku 4.5 and the embedding
   model, as the table says of any document. The retention acceptance of that day was made
   for synthetic files.
+- **The AI services check asserts the `none` mode on every run** (`check_deployment.py`,
+  in every mode; since 2026-12-01). The models endpoint's own setting reads `inherit`;
+  nothing of this build calls that endpoint.
 - A model added to the catalog can change the "stored" column: Claude Fable 5.x is listed
   with 30 days of retention. Read AWS's data-retention terms for the model first (working
   rules).

@@ -104,6 +104,13 @@ config:
     name: Amazon Titan Text Embeddings V2
     modelId: amazon.titan-embed-text-v2:0
     priceIn: "0.02"
+  # Zero data retention (owner, 2026-12-01): the Regions in which the account's Bedrock
+  # data-retention mode must read `none`, so that Bedrock stores no request and no response
+  # and refuses a model that requires retention. This stack's own Region, and the other
+  # Region the organization allows, where the `us.` profiles serve calls in practice. The
+  # owner sets the mode (`aws bedrock put-account-data-retention --mode none`, a Region at a
+  # time); `uv run scripts/check_deployment.py --ai-services` reads it and changes nothing.
+  assay-platform:zeroDataRetentionRegions: "us-east-1,us-east-2"
   # The models every new tenant starts with (section 7b). Must be aiModels profile IDs.
   assay-platform:defaultIngestModel: us.anthropic.claude-haiku-4-5-20251001-v1:0
   assay-platform:defaultQueryModel: us.anthropic.claude-sonnet-4-6

@@ -18,6 +18,16 @@ event and no object, only whether one exists.
      fails.
    - Bedrock model invocation logging is off in the stack's Region: the account has no
      logging configuration there at all.
+   - Zero data retention (owner, 2026-12-01). The account's Bedrock data-retention mode
+     reads `none` in every Region the stack names (`zeroDataRetentionRegions`, which must
+     include the stack's own). Under `none` Bedrock stores no request and no response, and
+     refuses a model that requires retention. A Region that cannot be read fails, and is
+     said apart from one that reads another mode. A Region a catalog inference profile may
+     route a call to that the stack does not name is reported as not checked.
+   - Each catalog model that Bedrock's models endpoint lists must allow `none`
+     (`allowed_modes`). A catalog model the endpoint does not list is reported as "cannot
+     be read", which is not a failure: the setting above is what refuses it. An endpoint
+     that cannot be read at all fails.
 
 1. Lambda concurrency.
    - The account's limit (a warning). It must cover the two reservations below and what
@@ -73,6 +83,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import shutil
 
 # Runs the Pulumi CLI with fixed arguments and no shell.
@@ -80,11 +91,15 @@ import subprocess  # nosec B404
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
 import boto3
-from botocore.exceptions import ClientError
+from botocore.auth import SigV4Auth
+from botocore.awsrequest import AWSRequest
+from botocore.exceptions import BotoCoreError, ClientError
+from botocore.httpsession import URLLib3Session
 
 from assay_db.batches import MAX_PDFS_PER_BATCH
 
@@ -259,6 +274,219 @@ def ai_services_report(organizations: Any, bedrock: Any, region: str) -> tuple[b
             "Rekognition until both settings above are ok."
         )
     return opted_out and logging_off, lines
+
+
+# --- AI services: zero data retention (owner, 2026-12-01) -------------------------------------
+#
+# Two things are read, and nothing is changed.
+#
+# - The account's data-retention mode, from Bedrock's control plane, in each Region the stack
+#   names. That is the setting AWS documents for calls on the `bedrock-runtime` endpoint
+#   (Converse, InvokeModel), which is how every call of this build is made.
+# - Each catalog model's `allowed_modes`, from Bedrock's models endpoint: AWS's page says the
+#   control plane has no such signal a model. That endpoint keeps an account setting and an
+#   effective mode of its own, for calls made through it. Nothing of this build calls it, so
+#   neither is judged here: only whether a model allows `none`.
+
+RETENTION_REGIONS_KEY = "zeroDataRetentionRegions"
+CATALOG_KEY = "aiModels"
+EMBEDDING_KEY = "embeddingModel"
+ZERO_RETENTION = "none"
+# The models endpoint: AWS's own service host, by Region, and the name its requests are
+# signed for. The SDK has no client for it.
+MODELS_SERVICE = "bedrock-mantle"
+MODELS_PATH = "/v1/models"
+MODELS_TIMEOUT_SECONDS = 30
+_REGION = re.compile(r"[a-z]{2}(-[a-z]+)+-[0-9]")
+_FOUNDATION_MODEL = re.compile(
+    r"arn:aws:bedrock:(?P<region>[a-z0-9-]+)::foundation-model/(?P<id>[A-Za-z0-9._:-]+)"
+)
+# What a catalog model's ID may have after the name the models endpoint lists it under: a
+# release date, a version, a revision, and nothing else. So a model is never taken for one
+# whose name only begins the same way.
+_RELEASE_SUFFIX = re.compile(r"(-[0-9]{8})?(-v[0-9]+)?(:[0-9]+)?")
+
+
+@dataclass(frozen=True)
+class CatalogModel:
+    """One model of the catalog, as Bedrock lists it now: the foundation model's own ID, and
+    the Regions a call to it may be served in."""
+
+    name: str
+    model_id: str
+    regions: tuple[str, ...]
+
+
+def config_objects(stack: str) -> dict[str, Any]:
+    """The stack's (non-secret) config values that are objects or lists, by key without the
+    project's prefix."""
+    raw = json.loads(pulumi("config", "--json", stack=stack))
+    return {
+        key.split(":", 1)[-1]: entry["objectValue"]
+        for key, entry in raw.items()
+        if not entry.get("secret") and "objectValue" in entry
+    }
+
+
+def retention_regions(raw: str | None, region: str) -> tuple[tuple[str, ...], str | None]:
+    """The Regions the stack names, and what is wrong with the setting if anything is."""
+    names = tuple(part.strip() for part in (raw or "").split(",") if part.strip())
+    if not names:
+        return (), f"the stack's config names no Regions ({RETENTION_REGIONS_KEY})."
+    if any(_REGION.fullmatch(name) is None for name in names) or len(set(names)) != len(names):
+        return (), f"{RETENTION_REGIONS_KEY} is not a list of Regions, each named once."
+    if region not in names:
+        return (), f"{RETENTION_REGIONS_KEY} does not include the stack's own Region ({region})."
+    return names, None
+
+
+def catalog_models(bedrock: Any, models: Any, embedding: Any, region: str) -> list[CatalogModel]:
+    """The catalog (`aiModels`, `embeddingModel`) as Bedrock lists it. An inference profile is
+    asked for its models, as the Pulumi program asks: no model ID and no Region is written
+    here. The embedding model has no profile and is called in the stack's Region."""
+    catalog = []
+    for entry in models:
+        listing = bedrock.get_inference_profile(inferenceProfileIdentifier=entry["profileId"])
+        found = [_FOUNDATION_MODEL.fullmatch(model["modelArn"]) for model in listing["models"]]
+        ids = {match["id"] for match in found if match is not None}
+        if None in found or len(ids) != 1:
+            raise ValueError(f"Bedrock's listing of {entry['profileId']!r} is not one model")
+        regions = tuple(sorted({match["region"] for match in found if match is not None}))
+        catalog.append(CatalogModel(str(entry["name"]), ids.pop(), regions))
+    catalog.append(CatalogModel(str(embedding["name"]), str(embedding["modelId"]), (region,)))
+    return catalog
+
+
+def retention_modes_report(
+    bedrock_in: Callable[[str], Any], regions: Iterable[str], routed: Iterable[str]
+) -> tuple[bool, list[str]]:
+    """The account's mode in each named Region: `none`, or a failure. `routed`: every Region
+    a catalog model may be served in; one that is not named is said, and not judged."""
+    lines = ["Bedrock data retention (the account's mode, a Region):"]
+    named = tuple(regions)
+    passed = True
+    for region in named:
+        try:
+            answer = bedrock_in(region).get_account_data_retention()
+        except ClientError as error:
+            passed = False
+            code = error.response["Error"]["Code"]
+            lines.append(f"  FAILED: {region}: could not be read ({code}).")
+            continue
+        mode = answer.get("mode")
+        if mode != ZERO_RETENTION:
+            passed = False
+            lines.append(f"  FAILED: {region}: {mode} (it must be {ZERO_RETENTION}).")
+            continue
+        updated = answer.get("updatedAt")
+        since = f", set {updated.astimezone(dt.UTC):%Y-%m-%d %H:%M:%S} UTC" if updated else ""
+        lines.append(f"  ok: {region}: {mode}{since}")
+    for region in sorted(set(routed) - set(named)):
+        lines.append(
+            f"  not checked: {region}: a catalog inference profile may route a call there, "
+            f"and the stack's {RETENTION_REGIONS_KEY} does not name it."
+        )
+    return passed, lines
+
+
+def listed_as(model_id: str, listed: Iterable[str]) -> str | None:
+    """The name the models endpoint lists a catalog model under: the model's own ID, or its
+    ID without its release date, version and revision. The longest such name."""
+    names = [
+        name
+        for name in listed
+        if model_id.startswith(name) and _RELEASE_SUFFIX.fullmatch(model_id[len(name) :])
+    ]
+    return max(names, key=len) if names else None
+
+
+def model_modes_report(
+    listing: Callable[[], tuple[int, bytes]], catalog: Iterable[CatalogModel], region: str
+) -> tuple[bool, list[str]]:
+    """Whether each catalog model the models endpoint lists allows `none`. A model it does
+    not list cannot be read, which is said and is no failure. A listing that cannot be read
+    is a failure: an error is not an answer."""
+    lines = [f"Bedrock models that allow zero data retention (the models endpoint, {region}):"]
+    try:
+        status, body = listing()
+    except BotoCoreError as error:
+        lines.append(f"  FAILED: the models endpoint could not be read ({type(error).__name__}).")
+        return False, lines
+    if status != HTTPStatus.OK:
+        lines.append(f"  FAILED: the models endpoint could not be read (HTTP {status}).")
+        return False, lines
+    try:
+        answer: Any = json.loads(body)
+        models = {str(model["id"]): model for model in answer["data"]}
+    except KeyError, TypeError, ValueError:
+        lines.append("  FAILED: the models endpoint's answer is not in the form this check reads.")
+        return False, lines
+    if answer.get("has_more"):
+        lines.append("  FAILED: the models endpoint lists more than the one page this reads.")
+        return False, lines
+
+    passed = True
+    for model in catalog:
+        name = listed_as(model.model_id, models)
+        if name is None:
+            lines.append(f"  cannot be read: {model.name}: the models endpoint does not list it.")
+            continue
+        retention = models[name].get("data_retention")
+        modes = retention.get("allowed_modes") if isinstance(retention, dict) else None
+        if not isinstance(modes, list):
+            passed = False
+            lines.append(f"  FAILED: {model.name}: listed as {name}, without its allowed modes.")
+        elif ZERO_RETENTION not in modes:
+            passed = False
+            allowed = ", ".join(sorted(str(mode) for mode in modes)) or "no mode"
+            lines.append(f"  FAILED: {model.name}: listed as {name}; it allows only {allowed}.")
+        else:
+            lines.append(f"  ok: {model.name}: allows {ZERO_RETENTION} (listed as {name})")
+    return passed, lines
+
+
+def data_retention_report(
+    bedrock_in: Callable[[str], Any],
+    listing: Callable[[], tuple[int, bytes]],
+    *,
+    region: str,
+    regions_setting: str | None,
+    models: Any,
+    embedding: Any,
+) -> tuple[bool, list[str]]:
+    """Both parts, always both, so one failure never hides the other."""
+    catalog = catalog_models(bedrock_in(region), models, embedding, region)
+    named, wrong = retention_regions(regions_setting, region)
+    if wrong is None:
+        set_to_none, lines = retention_modes_report(
+            bedrock_in, named, (r for model in catalog for r in model.regions)
+        )
+    else:
+        set_to_none = False
+        lines = ["Bedrock data retention (the account's mode, a Region):", f"  FAILED: {wrong}"]
+    allowed, more = model_modes_report(listing, catalog, region)
+    lines += ["", *more, ""]
+    if set_to_none and allowed:
+        lines.append("Bedrock data retention: ok. No request or response is stored by Bedrock.")
+    else:
+        lines.append(
+            "Bedrock data retention: FAILED. No document content may go to Bedrock until "
+            "both parts above are ok."
+        )
+    return set_to_none and allowed, lines
+
+
+def models_listing(session: Any, region: str) -> Callable[[], tuple[int, bytes]]:
+    """One signed GET of the models endpoint's list, with the caller's own credentials."""
+
+    def get() -> tuple[int, bytes]:
+        url = f"https://{MODELS_SERVICE}.{region}.api.aws{MODELS_PATH}"
+        request = AWSRequest(method="GET", url=url)
+        SigV4Auth(session.get_credentials(), MODELS_SERVICE, region).add_auth(request)
+        reply = URLLib3Session(timeout=MODELS_TIMEOUT_SECONDS).send(request.prepare())
+        return reply.status_code, reply.content
+
+    return get
 
 
 # --- Lambda concurrency -----------------------------------------------------------------------
@@ -880,7 +1108,10 @@ def main() -> int:
     parser.add_argument(
         "--ai-services",
         action="store_true",
-        help="only the AI services check (opt-out policy, Bedrock invocation logging)",
+        help=(
+            "only the AI services check (opt-out policy, Bedrock invocation logging, "
+            "zero data retention)"
+        ),
     )
     parser.add_argument(
         "--before-deploy",
@@ -912,6 +1143,18 @@ def main() -> int:
     # document content may go to an AI service at all.
     ai_ok, lines = ai_services_report(client("organizations"), client("bedrock"), region)
     print("\n".join(lines) + "\n", flush=True)
+    # Zero data retention (owner, 2026-12-01): part of the same check, in every mode.
+    objects = config_objects(args.stack)
+    retention_ok, lines = data_retention_report(
+        lambda name: session.client("bedrock", region_name=name),
+        models_listing(session, region),
+        region=region,
+        regions_setting=stack_values(args.stack).get(RETENTION_REGIONS_KEY),
+        models=objects[CATALOG_KEY],
+        embedding=objects[EMBEDDING_KEY],
+    )
+    print("\n".join(lines) + "\n", flush=True)
+    ai_ok = ai_ok and retention_ok
     if args.ai_services:
         return 0 if ai_ok else 1
 

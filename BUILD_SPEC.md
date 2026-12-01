@@ -1038,7 +1038,8 @@ owner accepted.
     (`textractDailyPagesAlarm`, 2,000), sent to the alarms topic.
 12. The AI services check (the opt-out policy in effect, and Bedrock invocation logging off)
     is part of `scripts/check_deployment.py` in every mode, and must pass before any content
-    goes to an AI service.
+    goes to an AI service. Since 2026-12-01 it also requires zero data retention (section
+    14, "Zero data retention").
 
 **After stage 2 (all 2026-11-27)**
 
@@ -1430,8 +1431,9 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
   models identified on the Bedrock abuse detection page" (Service Terms 50.12.2), that page is
   "a full list of models requiring data retention", and no Amazon model is on it. No AWS page
   names the embedding model, and its `allowed_modes` cannot be read (Bedrock's models endpoint
-  lists no Amazon model). An account setting, `none` ("Zero data retention"), would make a
-  model that needs retention fail instead: the owner's to decide; not set.
+  lists no Amazon model). An account setting, `none` ("Zero data retention"), makes a
+  model that needs retention fail instead: **set by the owner on 2026-12-01, and the
+  embedding model answered under it** ("Zero data retention", below).
 - **Chunking rules.** A page no longer than the most is one chunk. Otherwise a chunk ends at
   the first good place at or after the target (the end of a paragraph, then of a line, then of
   a sentence, then a space), and at the most at the latest; the next begins the overlap before
@@ -1460,9 +1462,20 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
 - **A failure that arrives after the final status is set** (the task's own ending, its time
   limit) changes nothing of the document and is not logged as a failed document: it has
   its own ERROR line (owner, 2026-12-01).
-- **The retention statement is accepted as a statement by exclusion, for dev, where every
-  document is a synthetic test file** (owner, 2026-12-01). The account's zero-data-retention
-  setting is planned and not built.
+- **The retention statement was accepted as a statement by exclusion, for dev, where every
+  document is a synthetic test file** (owner, 2026-12-01). The next item replaced it the
+  same day with a test.
+- **Zero data retention** (owner, 2026-12-01). The account's Bedrock data-retention mode is
+  `none` in `us-east-1` and `us-east-2`, set by the owner. Under `none` Bedrock stores no
+  request and no response and blocks a model that requires retention; all four catalog
+  models answered under it (`seed.py`'s test calls, and the isolation run).
+  `scripts/check_deployment.py --ai-services` requires `none` in every Region of stack
+  config `zeroDataRetentionRegions`, and that each catalog model Bedrock's models endpoint
+  lists allows `none`; a model it does not list is reported as "cannot be read". The
+  script sets nothing. **Open:** which Region governs a call a `us.` profile routes (a
+  call served in `us-west-2`, whose setting this account can neither read nor set); the
+  foundation stack's rule that refuses any other mode; and the models endpoint's own
+  setting, which reads `inherit` and governs no call of this build.
 - **Dev holds two real documents, both the owner's own** (owner, 2026-12-01). The acceptance
   above was made for synthetic files, not for them. No value from either is written into
   code, tests or this specification.
