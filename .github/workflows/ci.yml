@@ -101,12 +101,17 @@ jobs:
       - name: Unit tests
         run: uv run pytest
 
+      # The same audit of the locked dependencies as before (pip-audit: strict, hashes
+      # required), judged against the dated exceptions in audit-exceptions.toml. It fails on
+      # an advisory no exception covers, on an exception past its expiry, and on an exception
+      # for an advisory the audit no longer reports.
       - name: Dependency audit
-        run: |
-          uv export --locked --no-emit-workspace --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
-          uv run pip-audit --strict --disable-pip --require-hashes -r "$RUNNER_TEMP/requirements.txt"
+        run: uv run scripts/audit_dependencies.py
 
+      # Runs whether or not the audit passed (owner, 2026-12-01): on 2026-12-01 a new advisory
+      # failed the audit, and this scan did not run at all.
       - name: Bandit
+        if: ${{ !cancelled() }}
         run: uv run bandit -c pyproject.toml -r api infra db schemas scripts tss workers
 
   portal:

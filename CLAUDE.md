@@ -63,6 +63,13 @@ change. Where this file and the spec differ, the spec wins.
   its document is `ready`, its attempt is the document's content attempt, and the hit's text
   matches the row's digest. A mismatch is dropped and raises a security notice. **Step 7 may
   not be built without this.**
+- **An advisory against a dependency** (owner, 2026-12-01). **One that untrusted input can
+  reach is fixed at once, whatever the age of the fix. One that cannot be reached gets a
+  dated exception, until the fix is two weeks old.** The evidence for "cannot be reached" is
+  shown to the owner first: every place the package is used, and where each input comes
+  from. Exceptions are entries of `audit-exceptions.toml`; CI's audit
+  (`uv run scripts/audit_dependencies.py`) fails on an advisory with no exception, on an
+  exception past its expiry, and on an exception for an advisory the audit no longer reports.
 - **Dev holds two real documents, both the owner's own** (owner, 2026-12-01; Infinity
   Loans). **No value from either goes into code, tests, this file or BUILD_SPEC.md.** Write
   about them in counts, page numbers and kinds of value; reproduce with made-up text. The
@@ -84,10 +91,10 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **built, committed and pushed, and not deployed** (2026-12-01): four fixes after the owner's two real documents, with migration `0017`; the six changes to existing assertions and the build decisions approved by the owner the same day. Approved and not built: the stamp plan. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **built, committed and pushed (7e7c0e1), and not deployed** (2026-12-01): four fixes after the owner's two real documents, with migration `0017`; the six changes to existing assertions and the build decisions approved by the owner the same day. **CI on it is red at the dependency audit** (a new advisory against `semver`, not the change): a dated exception is built and waits for the owner to see it. Built and waiting on two existing assertions: the Activity row for "Marked as reviewed". **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). Approved and not built: the stamp plan. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: stage 4b is verified; the four fixes are committed and not deployed (state on 2026-12-01, night)
+## Start here: 4b verified; the four fixes committed, CI red on a new advisory; two changes wait for the owner (state on 2026-12-01, night)
 
 A new session starts from this section and BUILD_SPEC.md sections 8 and 14 ("Stage 4").
 Everything below it is the record: read the part a task touches.
@@ -122,11 +129,10 @@ Everything below it is the record: read the part a task touches.
 - **4b is deployed and verified in dev** (owner, 2026-12-01). The AI services check passed.
   Wake: 15 updated, 12 replaced, 341 unchanged; no migration; isolation 87, 28, 187 and 28,
   every test passed, the new check among them ("vectors: listing its tenant's index":
-  expected denied, was denied); "Awake and verified". **The rest of the owner's report of
-  that run was cut off where it was pasted** (after "The search"): the search check, the
-  panels, the 100-page run's time and cost and how many documents ended Needs review are
-  not recorded here, and were asked for again on 2026-12-01. Where the sections below say 4b
-  is not deployed, this is the present state.
+  expected denied, was denied); "Awake and verified". The search of the worker's log for an
+  unrecorded billed call returned 0. **The whole run, the measurement owed and the five
+  answers: "The 4b run in dev", below.** Where the sections below say 4b is not deployed,
+  this is the present state.
 - **The stack is asleep** (owner, 2026-12-01). The `sleep` line of `infra/Pulumi.dev.yaml`
   reads `"true"` in the working tree: **do not commit that line.**
 - **Dev holds two real documents, both the owner's own** ("Two real documents in dev",
@@ -140,17 +146,232 @@ Everything below it is the record: read the part a task touches.
   four fixes", below). The owner approved the six changes to existing assertions (A to F) as
   listed and the eight build decisions as described, migration `0017` and the worker's
   insert on `extracted_fields.grounded_by` among them. The whole suite passes (2,870).
-  CI's result on that commit is recorded with the next change.
+  Commit 7e7c0e1.
+- **CI on 7e7c0e1 is red, and not by the change** (2026-12-01): `portal` and
+  `portal-render` passed; `python` passed every step up to and including the unit tests and
+  failed at "Dependency audit", on an advisory published the day before against `semver`
+  3.1.2 (CVE-2026-140095). Bandit, the step after it, did not run on CI; it passes locally.
+  **The owner's decision: no bump yet; a dated exception** ("The advisory against semver",
+  below). **The owner saw the audit step's change and approved it as shown (2026-12-01); it
+  is committed with Bandit made to run whether or not the audit passes.**
+- **The Activity row for "Marked as reviewed" is built in the working tree** (the owner's
+  one change, 2026-12-01): **two existing assertions wait for the owner** ("The Activity
+  row", below). Its own commit, after the exception's.
 - **Next, in this order:**
-  1. The owner deploys with wake (it runs the update, then migration `0017`, then the
+  1. The owner sees the audit step's change. Then it is committed and pushed, and CI is
+     reported, Bandit included.
+  2. The Activity row: the owner decides on its two assertions; then its own commit.
+  3. **Text reuse** (approved by the owner, 2026-12-01; not built): the text object records
+     the version of the rules that choose OCR pages, and text read under older rules is not
+     reused, so "Process again" reads the text afresh once. **Its own commit, after CI is
+     green. Every existing assertion is shown first.**
+  4. The owner deploys with wake (it runs the update, then migration `0017`, then the
      checks). **Until `0017` is in, the worker's field rows are refused and the tenant's
-     document panel fails: upload nothing in between.** Expect isolation 87, 28, 187 and 28
-     (the fixes add no check).
-  2. On or after 2026-12-03, with the signature check and in its migration: the stamp plan,
-     as approved ("Signature stamps on the pages", below).
-- **Still waiting for the owner:** the zero-data-retention plan; the rest of the 4b run's
-  report.
-- **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
+     document panel fails: upload nothing in between.** Expect isolation 87, 28, 187 and 28.
+  5. **Zero data retention is approved and waits** (owner, 2026-12-01): its check is not
+     built until the four fixes and the Activity row are deployed and verified, because the
+     check fails until the owner sets the account ("Zero data retention", below, has the
+     commands).
+  6. On or after 2026-12-03, with the signature check and in its migration: the envelope
+     stamp and the page stamps, as approved.
+  7. **On or after 2026-12-10: bump `semver` to the fixed release, show the owner what
+     `tests/unit/image_packages.json` gains and loses, and remove the exception.** CI fails
+     from 2026-12-11 if the exception is still there.
+- **Deploy order for pilot** is recorded as designed; the owner decides on it when it is
+  built.
+- **Branch:** `build-step-6`. **Step 6 and pull request #5 stay open until the signature
+  check, the envelope-stamp capture and the page stamps** (owner, 2026-12-01).
+
+### The advisory against semver, and its dated exception (owner, 2026-12-01)
+
+**The advisory.** CVE-2026-140095 (GHSA-3qgw-g8j9-rcg4), published 2026-11-30: a slow regular
+expression in `semver` before 3.1.3, reached through `bump_build` with a hostile version
+string. `semver` 3.1.2 is in the lock through `pulumi`: in the infra program's environment
+and in the provisioning image, and in no other image. The fix, 3.1.3, was released on
+2026-11-26.
+
+**The evidence that untrusted input cannot reach it** (read from the installed packages,
+2026-12-01; shown to the owner before the exception):
+
+- **The slow expression (`_LAST_NUMBER`) is used in one place, `_increment_string`, which is
+  called only by `bump_prerelease` and `bump_build` (and through them `next_version`).
+  Nothing installed calls any of the three** but `semver`'s own files: not `pulumi`, not
+  `pulumi_aws`, not `pulumi_command`, not this project. Parsing and comparing a version do
+  not use it.
+- Every place a version string is parsed, and where the string comes from:
+
+  | Where | What is parsed | Where it comes from |
+  | --- | --- | --- |
+  | `pulumi/_version.py` | The SDK's own version | A constant in the pinned `pulumi` package |
+  | `pulumi/automation/_minimum_version.py` | "3.1.0" | A constant in the same package |
+  | `pulumi/automation/_cmd.py`, `_stack.py` | What `pulumi version` prints | The Pulumi CLI. Used only by the provisioning task (`assay_tss/provision/stack.py`), whose CLI is baked into its image at a pinned version, checked by its SHA-256. The infra program does not use the automation API |
+  | `pulumi/runtime/rpc.py` (`get_resource_package`, `get_resource_module`) | The provider package version of a resource reference the engine hands back | Our own stack state, written by our own pinned provider packages (the platform stack's in Pulumi Cloud, a tenant stack's in the state bucket only the provisioning role reads) |
+  | `pulumi/runtime/invoke.py` | A provider version, for three Kubernetes functions only | Not reached: the program calls no Kubernetes function |
+  | `pulumi_aws/_utilities.py`, `pulumi_command/_utilities.py` | Nothing is parsed: a version is built from the numbers of the installed package's own version | The pinned package |
+
+- **None of them can come from a tenant, a document, a request or a model.** So the rule's
+  second half applies: a dated exception.
+
+**The exception** (`audit-exceptions.toml`): CVE-2026-140095, `semver` 3.1.2, expires
+2026-12-10 (the day the fix is two weeks old), with the reason above.
+
+**The audit step** (`scripts/audit_dependencies.py`; CI's "Dependency audit" runs
+`uv run scripts/audit_dependencies.py`). The same `pip-audit` of the locked dependencies as
+before (strict, hashes required), then judged:
+
+- an advisory the audit reports fails it, unless an exception covers that advisory in that
+  version of that package;
+- **an exception past its expiry fails it** (the day of the expiry is the last day it
+  holds), whether or not the advisory is still reported;
+- **an exception for an advisory the audit no longer reports fails it** (the package was
+  upgraded or the advisory withdrawn: remove the entry);
+- an entry without an ID, a package, a version, an expiry that is a date, and a reason
+  fails it; so does pip-audit not finishing.
+
+No `--ignore-vuln` anywhere: a test fails if one appears.
+`tests/unit/test_audit_exceptions.py` holds each rule on the judging function, with no
+network. **Shown to the owner and approved as shown (2026-12-01), then committed.** Run
+locally on 2026-12-01: 111 locked packages audited, the one advisory excepted until
+2026-12-10, exit 0.
+
+**Bandit runs whether or not the audit passes** (owner, 2026-12-01; the same commit):
+`if: ${{ !cancelled() }}` on its step. It used to run only if the audit passed, which is how
+it came not to run on 7e7c0e1. A test holds it.
+
+### The Activity row for "Marked as reviewed" (owner, 2026-12-01; built, not committed)
+
+The row names the user, as the row for an opened PDF does, and the attempt it marked.
+
+- **The event** (`batches.mark_reviewed`) now also holds who marked the document, under the
+  key a `viewed` event holds who opened the PDF (`viewer`); it has always held the user's ID,
+  and the audit row has always named the user. It carries the attempt that was marked, as
+  every event carries its attempt.
+- **The API** (`GET /documents/{id}`): an event's `viewer` is sent for `viewed` and `review`
+  events, **to tenant admins only**, as who opened a PDF is (owner, 2026-11-24). A tenant
+  user sees that it was marked, and the attempt.
+- **The panel**: "Marked as reviewed by ada@example.test (attempt 2)". Without a name:
+  "Marked as reviewed (attempt 2)". The attempt is in the row's words, not in a column:
+  two existing assertions hold that Activity has no Attempt column (owner, 2026-11-29), and
+  they stand.
+- **A mark made before this change shows no name** (the two of 2026-12-01 on file 26): its
+  event holds the user's ID only. The audit row names the user.
+- **No master route has the name**: the master step view shows no event's detail (tested).
+- **A read path that widens:** one more event (`review`) whose `viewer` tenant admins see. No
+  grant, no migration, no permission.
+
+**The two existing assertions that would change. Neither is changed: each waits for the
+owner.**
+
+| # | Where | Is now | Would be |
+| --- | --- | --- | --- |
+| G | `portal/src/pages/Ingestion.test.tsx`, "lists an opened PDF and a review under Activity, and not among the steps" | `getByText("Marked as reviewed")` (the event is of attempt 1) | `getByText("Marked as reviewed (attempt 1)")` |
+| H | `portal/src/pages/ingestionStage3.test.ts`, "reads in plain words, with who opened the PDF only when that was sent" | `activityText({ step: "review", viewer: "admin@example.test" })` is `"Marked as reviewed"`, under the comment "A review never names anyone, whatever the event carries" | `"Marked as reviewed by admin@example.test"`, under "A review names who marked it, when that was sent (owner, 2026-12-01)" |
+
+**Tested** (2026-12-01, with both left as they are, and with the audit exception in the tree):
+the whole Python suite, nothing skipped, **2,899 passed, none failed** (2,870 before; 6 new
+tests here, 23 for the audit exception). Portal: type check and lint pass; **238 passed, 2
+failed** (the two above; 7 new tests); the rendered check 80 of 80. New tests:
+`tests/unit/test_api_reviewed_activity.py`, `portal/src/pages/ingestionActivity.test.tsx`.
+
+### The 4b run in dev, and the five answers (owner, 2026-12-01)
+
+**The run** (owner). The AI services check passed. Wake: 15 updated, 12 replaced, 341
+unchanged; no migration; isolation 87, 28, 187 and 28; "Awake and verified". The search of
+the worker's log for "a billed call was not recorded" returned 0.
+
+| Where | Document | What the owner saw |
+| --- | --- | --- |
+| Isolation Test A | `01-normal.pdf` | Ready in 0:52; 3 passages indexed; the companion step after Fingerprint |
+| | `26-needs-review.pdf` | Needs review, with the reason in words and the statement that it is left out of search until marked as reviewed. "Mark as reviewed" made it Ready. "Process again" (attempt 2, text reused) ended Needs review again and needed a second mark: **a mark does not carry over** |
+| | `04-with-companion.pdf` with its JSON | Stored before Inspection; Ready |
+| | 08, 19, 20, 22 | All Ready |
+| | `16-page-markers-image-version.pdf` (from 2026-11-30) | "Process again" ended Ready; text reused; 5 passages indexed |
+| | `27-hundred-pages.pdf` | Ready in 1:29; 200 passages indexed in 46 seconds; field extraction took 6 seconds |
+| | `11-scanned-1000-pages.pdf`, uploaded by mistake | Failed in 27 seconds |
+| Infinity Loans | `19-scanned-print.pdf` | "Process again": Ready in 1:05; text reused; 3 passages indexed |
+
+**The measurement owed** (owner, 2026-11-30 and 2026-12-01): **of the nine test documents on
+Isolation Test A, one ended Needs review: file 26, by design.**
+
+**The five answers** (2026-12-01; read-only: the worker's count-only log and CloudWatch's
+metrics. **No billed call, and the database was not woken. The usage rows could not be read:
+`ai_usage` has no read path, awake or asleep.**)
+
+1. **File 27.** 6 calls to the ingest model in its minute (3 for the split, 3 for the
+   fields), **109,694 tokens in and 3,070 out**; **200 embedding calls, 59,444 tokens**. At
+   the configured prices: about 12.1 cents in, 1.7 out, 0.1 for the embeddings: **about 14
+   cents** (the estimate was about 110,000 tokens and 20 cents). **All 100 pages were read
+   by the model, twice.** The split showed it the first 1,500 characters of every page, 40
+   pages a call. The extraction showed it every page whole, in three windows of whole pages
+   under 120,000 characters a call, one page repeated between windows: pages 1 to 49, 49 to
+   97, 97 to 100 (worked out from the file with the pipeline's own limits). Two calls run at
+   once, which is how three took six seconds.
+2. **The low-confidence note with no row under it.** The note is recorded for a field under
+   the threshold **or when the windows of a long form disagreed on a field** (`extract.py`:
+   `if low or disagreed`). The log has `fields_low_confidence: 0` and `fields_disagreed: 1`.
+   The field is the title, the one field a general form has once: the windows gave different
+   titles, and the one kept has a confidence of 100%, so no row is under the threshold. **A
+   defect: the step's note and the rows do not agree.** Which value each window gave could
+   not be read; the file's pages explain it (answer 3).
+3. **Why the title cites page 99.** Every page of the file ends with a footer that repeats
+   the agreement's name. The third window (pages 97 to 100) gave a title from page 99 with a
+   confidence of 100%; the first gave the title on page 1 with 95%. When windows disagree on
+   a field a form has once, the higher confidence wins, whatever the page.
+4. **File 11.** The worker's log: "not processed", `over_page_limit`, step `inspect`, 1,000
+   pages, limit 100. No text step ran for it; CloudWatch has no Textract page for it.
+5. **The day's totals** (2026-12-01 UTC, the account):
+
+   | | CloudWatch counted | The documents and runs should have made |
+   | --- | --- | --- |
+   | Textract pages | 14 | 11 by documents whose text was read afresh, 3 by the day's three isolation runs |
+   | Calls to Claude Haiku 4.5 | 56 | 52 by documents (9 split, 11 signers, 32 fields), 3 by the isolation runs, 1 by `seed.py` |
+   | Calls to the other two catalog models | 1 each | `seed.py`'s test call each |
+   | Embedding calls | 315 | 311 by documents, 3 by the isolation runs, 1 by `seed.py` |
+
+   Each matches. Tokens: Haiku 202,692 in and 18,740 out; the embedding model 86,550. **At
+   the configured prices: about 36 cents** (Haiku 32.6, the other two models 0.8, Textract
+   2.1, embeddings 0.2). AI calls only: not Fargate, storage or the vector index.
+
+**Proposed, for the owner's decision; nothing built** (answers 2 and 3).
+
+- **A note of its own for a disagreement**, in its own words ("A long form was read in
+  several parts, and the parts gave different values for a field"), and a mark on that
+  field's row. The row's mark needs one more stored value a field.
+- **For a field a form has once, the first window that gives it wins**, not the higher
+  confidence: a title is at the start of a form, and a footer that repeats it is on every
+  page. The disagreement is still noted.
+
+**Recorded, nothing to build** (owner, 2026-12-01).
+
+- **Field names must come from definitions.** On file 26 the model named a general form's
+  field "Form Title" in attempt 1 and "Title" in attempt 2 (the label a general form's field
+  carries is the model's own). Recorded against the tenant-level phase ("For the
+  tenant-level phase", in the record).
+- **Create one tenant in dev before the pilot.** Six of the seven S3 Vectors calls that
+  provisioning makes are read in the endpoint's policy and not seen ("Two answers on what
+  the 4a run did not settle"). Filed under pilot.
+- **The indexes' kind goes into the step 7 plan** (`CLASSIC` or `ENHANCED`; `GetIndex` shows
+  it; only `ENHANCED` filters before the vector search and offers full-text search).
+
+### Zero data retention: approved, and waits (owner, 2026-12-01)
+
+**Approved. Its check is not built until the four fixes and the Activity row are deployed and
+verified**, because the check fails until the owner sets the account. The commands, as given
+to the owner (PowerShell, one line each; each Region is set by itself):
+
+- Set: `aws bedrock put-account-data-retention --mode none --profile pilar-dev --region us-east-1`
+  and `aws bedrock put-account-data-retention --mode none --profile pilar-dev --region us-east-2`
+- Read: `aws bedrock get-account-data-retention --profile pilar-dev --region us-east-1` (and
+  `us-east-2`). Both read `inherit` on 2026-12-01.
+- Put back: the same command with `--mode inherit`, in each Region.
+- **What the role needs:** `bedrock:PutAccountDataRetention` and
+  `bedrock:GetAccountDataRetention`. IAM's simulator allows the owner's administrator role
+  both (2026-12-01). The SCP allows `us-east-1` and `us-east-2`; `us-west-2` can be neither
+  read nor set from this account.
+- **What to know first:** with `none`, a model that requires retention is refused with an
+  error. Claude Haiku 4.5 allows `none`; Claude Sonnet 4.6, Claude Opus 4.6 and the embedding
+  model could not be read. An isolation run after setting it (one Haiku call, one embedding
+  call) shows whether those two still answer.
 
 ### The four fixes: built, approved, committed and pushed; not deployed (2026-12-01)
 
@@ -2164,6 +2385,11 @@ standard disclosure. They were extracted as a general form, with five fields. Fo
 phase: a kind of page (a service's own boilerplate: a disclosure, a consent to electronic
 records) that is recognised, named as what it is, and from which no field is extracted.
 
+**Field names must come from definitions** (owner, 2026-12-01; nothing to build). On
+`26-needs-review.pdf` the model named a general form's field "Form Title" in attempt 1 and
+"Title" in attempt 2: the label of a general form's field is the model's own wording, and it
+changes from run to run. A reason a tenant's form definitions name the fields.
+
 **Limits proposed for hints and names** (Claude's proposal, for the owner's decision then).
 
 - **A hint and a name never go into the system prompt or the tool's schema.** The model is
@@ -2977,6 +3203,7 @@ items and known gaps" and in the build notes.
 | Pilot | An AWS Budget alert on the account, in the foundation stack |
 | Pilot | The usage and cost view (and its check of the 1,000 Textract rows) |
 | Pilot | **How long each AI call took**, recorded with its usage row and shown in the usage and cost view (owner, 2026-11-30, after one Bedrock call took 60.5 seconds: only CloudWatch has a call's duration today) |
+| Pilot | **Create one tenant in dev** (owner, 2026-12-01): of the seven S3 Vectors calls that adding a tenant makes, six are read in the S3 Vectors endpoint's policy and have not gone through it. A new tenant shows whether the policy admits each |
 | Pilot | **Deploy order when the stack cannot be asleep: a migration is applied before the code that needs it serves a request** (owner, 2026-12-01, after migration `0017`: until it is in, the worker's field rows are refused and the tenant's document panel fails). Today `pulumi up` rolls the new code first and the migration follows, which is safe only because nothing is uploaded in between. "Deploy order for pilot", under "Open items and known gaps", has how it is to be handled. **Designed, not built** |
 | Pilot | **Whether opening a document's details writes an audit row, as opening its PDF does** (owner, 2026-11-29; not for now). Since stage 3b the panel shows extracted personal values (names, dates of birth, the last four characters of ID and account numbers) |
 | Pilot | **A record written before each AI call** (filed by the owner on 2026-11-29, for their decision at pilot; not built): so that a call whose task dies before it returns still has a row, at its worst-case cost. With the usage and cost view, which is also where `ai_usage` is first compared with CloudTrail and CloudWatch |
