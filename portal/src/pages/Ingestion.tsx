@@ -81,6 +81,8 @@ import {
   needsReviewCodes,
   MASKED_NOTE,
   maskedText,
+  NO_AUDIT_TRAIL_TEXT,
+  noAuditTrail,
   resultText,
   noteLines,
   reviewLines,
@@ -531,6 +533,8 @@ interface FormsContent {
   low_confidence_below?: number | null;
 }
 interface SigningContent {
+  // The document's forms: whether one of them is an e-signature audit trail.
+  parts?: DetailPart[];
   signers?: DetailSigner[];
   signing_events?: DetailSigningEvent[];
   signature?: DocumentDetail["signature"];
@@ -662,13 +666,16 @@ function signerName(signers: DetailSigner[], index: number | null | undefined): 
 /**
  * What the PDF's own e-signature audit trail says, and the signature line. Kept apart from
  * the companion file's signers, which the tenant supplied. Nothing shows for a document that
- * has none of it.
+ * has none of it. A document whose forms include no audit trail is told so, and that
+ * signatures stamped on its pages are not read (owner, 2026-12-01): "0 signers" must not read
+ * as "nobody signed".
  */
 export function Signing({ detail }: { detail: SigningContent }) {
   const signers = detail.signers ?? [];
   const events = detail.signing_events ?? [];
   const line = signatureText(detail.signature);
-  if (signers.length === 0 && events.length === 0 && !line) return null;
+  const noTrail = noAuditTrail(detail);
+  if (signers.length === 0 && events.length === 0 && !line && !noTrail) return null;
   const text = (value: string | null | undefined) => (value ? value : "-");
   const time = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : "-");
   return (
@@ -676,6 +683,7 @@ export function Signing({ detail }: { detail: SigningContent }) {
       <Header variant="h3" description="Read from the PDF's e-signature audit trail, not from the companion file.">
         Signing
       </Header>
+      {noTrail && <Box data-testid="no-audit-trail">{NO_AUDIT_TRAIL_TEXT}</Box>}
       {line && <Box data-testid="signature-line">{line}</Box>}
       {signers.length > 0 && (
         <Table

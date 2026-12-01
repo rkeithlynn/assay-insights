@@ -365,18 +365,25 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
   if (path === `/api/documents/${DOC(6)}`) {
     // A document the pipeline finished (stage 4b): it went through every step, its text is in
     // the search index, and it needs review for four reasons the Search index step lists.
+    // It has no e-signature audit trail page (owner, 2026-12-01): no signers were read, and
+    // its Signing section says so.
+    const forms = STAGE_3B_CONTENT.parts.filter((part) => part.form_type !== "audit_trail");
     return {
       ...DOCUMENTS[6],
       status: "needs_review",
       error_code: null,
-      forms_found: STAGE_3B_CONTENT.parts.length,
+      forms_found: forms.length,
       duplicate_of: null,
       pdf_available: true,
       attempt: 1,
       companion: null,
       companion_files: [],
       events: [
-        ...STAGE_3B_PANEL_EVENTS,
+        ...STAGE_3B_PANEL_EVENTS.map((e) => {
+          if (e.step !== "signers" || !("summary" in e)) return e;
+          const summary = (e as { summary: Record<string, unknown> }).summary;
+          return { ...e, summary: { ...summary, signers: 0, signing_events: 0, model_calls: 0, review_reasons: 0, review: [] } };
+        }),
         {
           step: "embed",
           status: "continue",
@@ -394,6 +401,10 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
         },
       ],
       ...STAGE_3B_CONTENT,
+      parts: forms,
+      fields: STAGE_3B_CONTENT.fields.filter((f) => f.part < forms.length),
+      signers: [],
+      signing_events: [],
     };
   }
   if (path === `/api/documents/${DOC(2)}`) {

@@ -429,6 +429,19 @@ async function checkNeedsReview(dialog: Locator): Promise<void> {
   await expect(dialog.getByText("Passed \u00b7 41 passages indexed")).toBeVisible();
   // A finished document is never one that rests at Processing.
   await expect(dialog.getByTestId("resting-at-processing")).toHaveCount(0);
+  // This document has no e-signature audit trail page (owner, 2026-12-01): the Signing
+  // section says so in words, says that stamped signatures are not read, and lists no signer.
+  const none = dialog.getByTestId("no-audit-trail");
+  await none.scrollIntoViewIfNeeded();
+  await expect(none).toHaveText(
+    "No e-signature audit trail page was found in this document, so no signers or signing events were read. " +
+      "Signatures stamped on the pages are not read yet.",
+  );
+  await expect(dialog.getByText("Signers in the audit trail", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText("Passed \u00b7 0 signers, 0 signing events")).toBeVisible();
+  await expect(dialog.getByTestId("signature-line")).toHaveText("Digital signatures are not checked yet.");
+  expect(await dialog.getByText(/\b(valid|trusted|verified)\b/i).count(), 'nothing in the panel says "valid", "trusted" or "verified"').toBe(0);
+  expect(await overflowing(dialog), "every value wraps inside its cell").toEqual([]);
 }
 
 async function checkActivity(dialog: Locator): Promise<void> {

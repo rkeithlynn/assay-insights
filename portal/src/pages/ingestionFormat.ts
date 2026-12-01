@@ -656,6 +656,31 @@ export function signatureText(signature: { state: string } | null | undefined): 
   return SIGNATURE_TEXT[signature.state] ?? null;
 }
 
+/**
+ * What the Signing section says when the document's forms include no e-signature audit trail
+ * (owner, 2026-12-01). Signers are read from an audit-trail page and from nothing else: a
+ * signature stamped on a page ("Name (date, time, zone)") is not read. Saying so keeps "0
+ * signers" from reading as "nobody signed".
+ */
+export const NO_AUDIT_TRAIL_TEXT =
+  "No e-signature audit trail page was found in this document, so no signers or signing events were read. " +
+  "Signatures stamped on the pages are not read yet.";
+
+const AUDIT_TRAIL_FORM = "audit_trail";
+
+/**
+ * Whether to say that no audit-trail page was found. Only for a document whose signers step
+ * has run (the API then sends a signature state) and whose forms are known: a document with
+ * no forms yet, or one processed before the step existed, is told nothing it was not asked.
+ */
+export function noAuditTrail(detail: {
+  parts?: readonly { form_type: string }[] | null;
+  signature?: { state: string } | null;
+}): boolean {
+  const parts = detail.parts ?? [];
+  return Boolean(detail.signature) && parts.length > 0 && !parts.some((part) => part.form_type === AUDIT_TRAIL_FORM);
+}
+
 /** What the history's table shows of a document, and the panel knows too. */
 export interface RowFacts {
   status: string;
