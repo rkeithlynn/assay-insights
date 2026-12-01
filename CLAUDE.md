@@ -157,7 +157,14 @@ What was read for the plan (2026-12-01, read-only):
 - The setting is per Region, and "governs every request in the Region where you set it".
   AWS's pages do not say whether a call routed by a `us.` profile is governed by the Region
   it was made in (`us-east-1`) or the Region that served it (`us-east-2` in practice,
-  `us-west-2` possibly). The SCP denies this account every action in `us-west-2`.
+  `us-west-2` possibly). The SCP denies this account every action in `us-west-2`: reading the
+  setting there is refused (`AccessDeniedException`, tried 2026-12-01).
+- How it is set and read: `aws bedrock put-account-data-retention --mode none --region <Region>`
+  and `aws bedrock get-account-data-retention --region <Region>` (IAM actions
+  `bedrock:PutAccountDataRetention`, `bedrock:GetAccountDataRetention`; the SDK has both).
+  **The Pulumi AWS provider has no resource for it** (the installed version was searched).
+  AWS's page gives an SCP that denies setting any mode but `none`, with the condition key
+  `bedrock:DataRetentionMode`.
 
 ### Two answers on what the 4a run did not settle (2026-12-01; no build)
 
@@ -488,6 +495,8 @@ once; the five-minute rule is for a `processing` document):
 
 ### Stage 4b: tested (2026-12-01)
 
+- **CI passed on commit 090a48b, first time** (2026-12-01: `python`, `portal`,
+  `portal-render`).
 - **As committed** (the list applied with the owner's conditions, the no-text rule and the
   new error line): the whole Python suite, with the test PostgreSQL and the image tests
   required: **2,811 passed, none failed, none skipped** (2,726 before 4b).
