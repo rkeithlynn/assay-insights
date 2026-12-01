@@ -499,7 +499,8 @@ Trigger: a PDF starts only when its batch is closed **and** its malware scan is 
    the `pages` rows. Do not use PyMuPDF (AGPL), and do not use `pdfplumber` (owner,
    2026-11-24). As built (owner, 2026-11-27; section 14 has each decision):
    - A page's score is 1.0 if it is blank, 0.0 if annotations draw on it (form fields,
-     stamps) or it has content and no text, and otherwise its text's legibility times the
+     stamps; not a form field with no area or hidden, which draws nothing: owner,
+     2026-12-01) or it has content and no text, and otherwise its text's legibility times the
      share of the page that no image covers. A page below `textQualityThreshold` (0.90) goes
      to Textract, so a page with an image over about a tenth of it does, whatever its text
      layer says.
@@ -1474,6 +1475,27 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
   2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed. The
   signature check says only whether the PDF changed after it was signed: it stores and shows
   no time of the signature's, and none becomes a signer's or a signing event's time.
+- **Four changes after the first real documents** (owner, 2026-12-01; built and approved
+  that day; migration `0017`, which must be in before the new code runs):
+  - **Which grounding rule failed is recorded**: for each field in the tenant's fields
+    object, whether its quote is on the page and whether the quote confirms the value; on
+    the `extract` event, a count of each. Counts only in the event and the log.
+  - **The looser grounding check.** The two rules stay. A value they refuse is still
+    grounded when the page itself shows it: a text value by its words (punctuation and line
+    breaks ignored; a value of three words or more also as at most two unbroken runs of the
+    page's words, in order, with at most 25 words between them); a code of six characters or
+    more when the whole value is one unbroken run of the page, never from parts. A date, an
+    amount and a whole number keep the two rules. Such a value carries a note
+    (`grounded_loosely`, shown on its row), never a reason for review;
+    `extracted_fields.grounded_by` says how each grounded value was found.
+  - **A general form's reference number that equals an identifier the same document already
+    stores whole is stored whole too.** The reference number only: never a tax ID, an
+    identity document number or a bank number. Decided in code once every form is read,
+    from the values, never from a label.
+  - **A form field with no area, or hidden, does not send its page to Textract.** A visible
+    field still does. (A digital signature's field is usually one that draws nothing.)
+    **Known limit:** a document already processed keeps its OCR page on "Process again",
+    because the stored text is reused as it is.
 - **The state machine**: Fingerprint, Companion, Claim, Worker, Release (the plan's decision
   10; confirmed by the owner on 2026-12-01). The companion step therefore also runs for a
   document the task then holds or fails. **A failure of the companion step itself is never

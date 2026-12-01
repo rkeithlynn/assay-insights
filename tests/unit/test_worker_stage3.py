@@ -286,6 +286,12 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "fields": 14,
         "fields_flagged": 0,
         "fields_ungrounded": 0,
+        # Owner, 2026-12-01: which grounding rule failed, how many values the looser check
+        # grounded, and how many reference numbers were stored whole. Counts only.
+        "fields_quote_not_on_page": 0,
+        "fields_value_not_in_quote": 0,
+        "fields_grounded_loosely": 0,
+        "fields_unmasked": 0,
         "fields_low_confidence": 0,
         "fields_disagreed": 0,
         "fields_empty": 0,  # approved by the owner on 2026-11-30 (decision 4)
@@ -321,8 +327,15 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "confidence": 0.95,
         "quote": "Amount: $250,000.00",
         "grounded": True,
+        # Owner, 2026-12-01: each of the two grounding rules by itself, and how the value
+        # was grounded.
+        "quote_on_page": True,
+        "value_in_quote": True,
+        "grounded_by": "quote",
         "text_layer_match": None,
         "sensitive": False,
+        # Owner, 2026-12-01: not a reference number stored whole.
+        "unmasked": False,
         "as_written": None,  # approved by the owner on 2026-11-30 (decision 6)
     }
     assert stored["audit_trail"]["signature_check"] == "not_available"
@@ -2343,7 +2356,7 @@ def test_the_split_test_files_are_placed_as_their_pages_are(
 # --- Notes have a list of their own (owner, 2026-11-30) ------------------------------------------
 
 
-def test_the_note_codes_are_these_four_and_only_extract_records_notes(
+def test_the_note_codes_are_these_five_and_only_extract_records_notes(
     w: World, tmp_path: Path, engines: list[Any]
 ) -> None:
     from assay_schemas.extraction import NOTE_CODES
@@ -2353,6 +2366,8 @@ def test_the_note_codes_are_these_four_and_only_extract_records_notes(
         "date_order_unclear",
         "empty_form",
         "low_confidence",
+        # Owner, 2026-12-01: a value the looser grounding check found.
+        "grounded_loosely",
     }
     doc_id, b, job = start(w, pdf(package()))
     deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=reads_the_package())

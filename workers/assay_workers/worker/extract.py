@@ -18,12 +18,21 @@ For each part the split step found, except the audit trail (step 7 reads that):
    read as its kind, the value is stored as written and flagged. Values stay text.
    **Grounding** (`grounding`) still compares with the page's own wording: each value's
    quote must be on its page and must confirm the value. A value that fails is kept, marked
-   not grounded and flagged.
+   not grounded and flagged. **Which of the two rules failed is recorded** (owner,
+   2026-12-01): two booleans a field in the fields object, two counts in the event. **A text
+   value or a code those rules refuse can still be grounded by the looser check**
+   (`grounding.looser`: the page itself shows the value); it then carries a note,
+   `grounded_loosely`, which is never a reason for review.
 4. **The text-layer flag**: for a value on a page read by OCR that kept its text layer,
    whether the quote is in that text layer too. Stored; never a reason for review.
 5. **Sensitive fields** (question A): government ID, account and routing numbers and a
    general form's reference numbers are whole only in the fields object, which is under the
    tenant's key. The database row holds the last four characters and says so (`masked`).
+   **One exception** (owner, 2026-12-01): a general form's reference number that equals, as
+   a code, an identifier the same document's attempt already stores whole (a loan
+   application's loan number) is stored whole too, because masking it would hide nothing.
+   It is decided in code once every form of the document is read, from the values alone:
+   never from a label, and never for a tax ID, an identity document number or a bank number.
 6. **The fields object**, `derived/fields/{doc}.json`: every part, every field with its whole
    value, quote and flags, and what the audit trail said. Its S3 version ID goes into the
    step's event, and is handed to `embed`, which puts it into `documents.fields_version_id`.
@@ -42,7 +51,8 @@ of a returned value once it was cleaned, so it was left out).
 **Notes, in a list of their own (`notes`), never a reason for review** (owner, 2026-11-30):
 `low_confidence` (a field below `fieldConfidenceThreshold`, or windows that disagreed: the
 model's number is not calibrated), `empty_form` (a general form from which nothing at all
-was extracted), `date_order_unclear` and `value_as_written` (the stored form, point 3). The
+was extracted), `date_order_unclear` and `value_as_written` (the stored form, point 3), and
+`grounded_loosely` (a value the looser check grounded: owner, 2026-12-01). The
 step's "to check" number (`fields_flagged`) counts the fields not found on the page, and no
 note.
 
@@ -57,6 +67,7 @@ the database.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 from collections.abc import Mapping, Sequence
@@ -68,6 +79,7 @@ from sqlalchemy import text as sql
 
 from assay_schemas.extraction import (
     AUDIT_TRAIL,
+    CODE,
     FORMS,
     GENERAL_FORM,
     MAX_LABEL_CHARS,
@@ -91,7 +103,6 @@ from assay_workers.worker.context import (
 )
 from assay_workers.worker.model import Tool
 from assay_workers.worker.pagetext import OCR, NotInHand, PageTexts
-from assay_workers.worker.signers import FIELD_ROW
 from assay_workers.worker.values import VALUE_DROPPED, clean, json_text, masked
 
 log = logging.getLogger("assay.worker")
@@ -107,6 +118,19 @@ UNGROUNDED_VALUE = "ungrounded_value"
 EMPTY_FORM = "empty_form"
 PAGE_TEXT_TRUNCATED = "page_text_truncated"
 EXTRACTION_INCOMPLETE = "extraction_incomplete"
+# A note (`NOTE_CODES`): a value was grounded by the looser check, not by its quote.
+GROUNDED_LOOSELY = "grounded_loosely"
+# The one sensitive name the whole-value exception applies to (owner, 2026-12-01).
+REFERENCE_NUMBER = "reference_number"
+
+# This step's field row. `grounded_by`: how a grounded value was found (migration 0017).
+FIELD_ROW = sql(
+    "INSERT INTO assay.extracted_fields (tenant_id, document_id, attempt, part_id, field, "
+    "value, page_no, confidence, schema_version, model_version, grounded, text_layer_match, "
+    "masked, grounded_by) VALUES (:tenant, :document, :attempt, :part, :field, "
+    "CAST(:value AS jsonb), :page, :confidence, :schema, :version, :grounded, :layer, "
+    ":masked, :by)"
+)
 
 FORMATS = (
     "For each value you find, record: name (one of the names below), value, page (the "
@@ -192,6 +216,16 @@ class Found:
     sensitive: bool
     # Why the value is not in its kind's stored form, if it is not (`normal`).
     as_written: str | None = None
+    # Today's two rules, each by itself (owner, 2026-12-01): the quote is on the named page;
+    # the quote confirms the value. Recorded so that "why was it flagged" can be answered.
+    quote_on_page: bool = True
+    value_in_quote: bool = True
+    # How a grounded value was found: `grounding.BY_QUOTE` (both rules held) or
+    # `grounding.BY_PAGE` (the looser check). None for a value that is not grounded.
+    grounded_by: str | None = None
+    # A reference number stored whole because the document already stores the same value
+    # whole (`stored_whole`).
+    unmasked: bool = False
 
     @property
     def field(self) -> str:
@@ -236,6 +270,12 @@ def _found(
             and grounding.normalise(kept.value) in grounding.normalise(quote)
         )
     )
+    on_page = quote is not None and grounding.quote_on_page(quote, page.text)
+    by: str | None = grounding.BY_QUOTE if confirmed and on_page else None
+    if by is None and grounding.looser(kind, kept.value, quote or "", page.text):
+        # The two rules refused it and the page itself shows it (a text value or a code
+        # only): grounded, with a note that says how.
+        by = grounding.BY_PAGE
     return Found(
         name=raw.name,
         label=label if spec.form_type == GENERAL_FORM else None,
@@ -243,7 +283,10 @@ def _found(
         page=raw.page,
         confidence=float(raw.confidence),
         quote=quote or "",
-        grounded=confirmed and quote is not None and grounding.quote_on_page(quote, page.text),
+        grounded=by is not None,
+        quote_on_page=on_page,
+        value_in_quote=confirmed,
+        grounded_by=by,
         as_written=kept.reason,
         text_layer_match=(
             grounding.text_layer_match(quote or "", page.text_layer) if page.source == OCR else None
@@ -281,6 +324,45 @@ def merged(spec: FormSpec, windows: Sequence[Sequence[Found]]) -> tuple[list[Fou
     return fields, len(disagreed)
 
 
+def stored_whole(
+    results: Sequence[tuple[Part, Sequence[Found]]],
+) -> tuple[list[tuple[Part, list[Found]]], int]:
+    """The forms' fields with one exception to masking applied, and how many fields it
+    changed (owner, 2026-12-01).
+
+    A general form's reference number that equals, as a code, an identifier this document
+    already stores whole is stored whole too: the same value is in the database beside it,
+    so its last four characters would hide nothing. Looked at once every form is read, over
+    the whole document, so the order of the forms does not matter. Decided from the values
+    alone, never from a label a model gave. It reaches a general form's reference numbers
+    and no other sensitive name: a tax ID, an identity document number and a bank number
+    stay masked whatever they equal."""
+    whole = {
+        code
+        for part, fields in results
+        for f in fields
+        if not f.sensitive
+        and FORMS[part.form_type].kinds[f.name] == CODE
+        and (code := grounding.code(f.value))
+    }
+    changed = 0
+    out: list[tuple[Part, list[Found]]] = []
+    for part, fields in results:
+        kept: list[Found] = []
+        for f in fields:
+            if (
+                part.form_type == GENERAL_FORM
+                and f.name == REFERENCE_NUMBER
+                and f.sensitive
+                and grounding.code(f.value) in whole
+            ):
+                f = dataclasses.replace(f, sensitive=False, unmasked=True)
+                changed += 1
+            kept.append(f)
+        out.append((part, kept))
+    return out, changed
+
+
 def write_fields_object(
     target: Path,
     *,
@@ -315,8 +397,16 @@ def write_fields_object(
                         "confidence": f.confidence,
                         "quote": f.quote,
                         "grounded": f.grounded,
+                        # Which of the two rules held, and how a grounded value was found:
+                        # by its quote, or on the page itself (the looser check).
+                        "quote_on_page": f.quote_on_page,
+                        "value_in_quote": f.value_in_quote,
+                        "grounded_by": f.grounded_by,
                         "text_layer_match": f.text_layer_match,
                         "sensitive": f.sensitive,
+                        # A reference number kept whole because the document already stores
+                        # the same value whole.
+                        "unmasked": f.unmasked,
                         # Why it is stored as the page writes it, if it is (`normal`).
                         "as_written": f.as_written,
                     }
@@ -396,11 +486,16 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         results.append((part, fields))
         if part.form_type == GENERAL_FORM and not fields and answered[index]:
             review.add(EMPTY_FORM)
+    # Every form is read: a reference number the document already stores whole stays whole.
+    results, unmasked = stored_whole(results)
     every = [f for _part, fields in results for f in fields]
     ungrounded = sum(1 for f in every if not f.grounded)
+    loosely = sum(1 for f in every if f.grounded_by == grounding.BY_PAGE)
     low = sum(1 for f in every if f.confidence < threshold)
     if ungrounded:
         review.add(UNGROUNDED_VALUE)
+    if loosely:
+        review.add(GROUNDED_LOOSELY)
     # A value stored as the page writes it, because nothing may choose its form for it.
     review.update(f.as_written for f in every if f.as_written is not None)
     if low or disagreed:
@@ -455,6 +550,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
             "grounded": f.grounded,
             "layer": f.text_layer_match,
             "masked": f.sensitive,
+            "by": f.grounded_by,
         }
         for part, fields in results
         for f in fields
@@ -466,6 +562,13 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         # is a note (owner, 2026-11-30), and so is a value stored as written.
         "fields_flagged": ungrounded,
         "fields_ungrounded": ungrounded,
+        # Which of the two rules failed, each counted over every field (owner, 2026-12-01),
+        # whether or not the looser check then grounded the value. Counts only.
+        "fields_quote_not_on_page": sum(1 for f in every if not f.quote_on_page),
+        "fields_value_not_in_quote": sum(1 for f in every if not f.value_in_quote),
+        "fields_grounded_loosely": loosely,
+        # Reference numbers stored whole because the document already stores the value whole.
+        "fields_unmasked": unmasked,
         "fields_low_confidence": low,
         "fields_disagreed": disagreed,
         "fields_empty": empty,

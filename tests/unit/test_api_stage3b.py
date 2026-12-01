@@ -137,6 +137,8 @@ def test_the_tenants_panel_shows_each_forms_fields_with_page_and_confidence(
         "grounded": True,
         "text_layer_match": None,
         "as_written": False,  # approved by the owner on 2026-11-30 (decision 6)
+        # Owner, 2026-12-01: whether the looser grounding check found the value.
+        "grounded_loosely": False,
     }
     # A sensitive value: its last four characters, and marked as such. The whole value is in
     # no response at all.

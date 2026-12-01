@@ -42,7 +42,7 @@ from assay_api.security import TENANT_ADMIN, TenantMember
 from assay_api.storage import view_link
 from assay_db import audit, batches
 from assay_db.models import DOCUMENT_STATUSES
-from assay_schemas.extraction import FORMS, in_stored_form
+from assay_schemas.extraction import FORMS, GROUNDED_BY_PAGE, in_stored_form
 from assay_schemas.pipeline import visible_events
 from assay_tss import keys
 from assay_tss.client import TssRequestError
@@ -197,6 +197,10 @@ class FieldOut(BaseModel):
     # kind's stored form (owner, 2026-11-30): worked out from the stored value and the
     # form's own schema. Always false for text, a code, and a masked value.
     as_written: bool = False
+    # The value's quote did not pass the two grounding rules and the page itself shows the
+    # value (owner, 2026-12-01): grounded by the looser check. A note, never a reason for
+    # review. False for a field written before this was recorded.
+    grounded_loosely: bool = False
 
 
 class SignerOut(BaseModel):
@@ -532,7 +536,8 @@ def _content(
     fields = conn.execute(
         text(
             "SELECT f.part_id, f.field, f.value, f.masked, f.page_no, f.confidence, "
-            "f.grounded, f.text_layer_match, p.form_type FROM assay.extracted_fields f "
+            "f.grounded, f.text_layer_match, f.grounded_by, p.form_type "
+            "FROM assay.extracted_fields f "
             "JOIN assay.document_parts p ON p.tenant_id = f.tenant_id AND p.id = f.part_id "
             "WHERE f.document_id = :id AND f.attempt = :attempt "
             "ORDER BY f.page_no NULLS LAST, f.field, f.id"
@@ -591,6 +596,7 @@ def _content(
                 grounded=f.grounded,
                 text_layer_match=f.text_layer_match,
                 as_written=_as_written(f.form_type, f.field, f.value, f.masked),
+                grounded_loosely=f.grounded is True and f.grounded_by == GROUNDED_BY_PAGE,
             )
             for f in fields
             if f.part_id in position

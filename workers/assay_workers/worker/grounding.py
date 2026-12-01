@@ -16,6 +16,27 @@ here is logged.
 
 The text-layer flag (decision 5) uses the same normalising: for a page read by OCR that kept
 its text layer, whether the quote is in that text layer too.
+
+**The looser check** (owner, 2026-12-01, after two values printed on a real page were
+flagged). A value the two rules above refuse is still grounded when the page itself shows
+it, within these limits, and then carries a note saying so (never a reason for review):
+
+- **A text value** (a name, an address, a title): the rules are applied to words, not
+  characters, so punctuation the page does not have (a comma put between two printed lines)
+  does not fail. Or, for a value of `MIN_WORDS_FROM_RUNS` words or more: every word of the
+  value is on the named page as at most `MAX_RUNS` unbroken runs, in order, with at most
+  `MAX_GAP_WORDS` of the page's words between them (an address printed across two lines,
+  with another column's line between).
+- **A code** (a reference number, an identifier): **never from parts.** A code of
+  `MIN_CODE_CHARS` characters or more is grounded when the whole value is one unbroken run
+  of the named page, even where the quote is not (a number in a box whose label is in
+  another row).
+- **A date, an amount and a whole number keep the two rules above**: a short number is on
+  every page.
+
+What it still refuses: a value with a word that is not on the page, words in another order,
+a value put together from words scattered over the page, a short code, and a code that is
+only part of a longer one.
 """
 
 from __future__ import annotations
@@ -23,12 +44,31 @@ from __future__ import annotations
 import datetime as dt
 import re
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
-from assay_schemas.extraction import AMOUNT, CODE, DATE, INTEGER, TEXT
+from assay_schemas.extraction import (
+    AMOUNT,
+    CODE,
+    DATE,
+    GROUNDED_BY_PAGE,
+    GROUNDED_BY_QUOTE,
+    INTEGER,
+    TEXT,
+)
 
 SAME, ABSENT = "same", "absent"
+
+# How a grounded value was found (`extracted_fields.grounded_by`): by its quote (the two
+# rules), or on the page itself (the looser check).
+BY_QUOTE, BY_PAGE = GROUNDED_BY_QUOTE, GROUNDED_BY_PAGE
+
+# The looser check's limits (owner, 2026-12-01). Each is held by a test that states it.
+MIN_WORDS_FROM_RUNS = 3
+MAX_RUNS = 2
+MAX_GAP_WORDS = 25
+MIN_CODE_CHARS = 6
 
 # Typographic characters and their plain forms.
 _PLAIN = str.maketrans(
@@ -43,6 +83,11 @@ _SPACING = re.compile(r"\s+")
 # A hyphen that ends a line: the word may go on in the next one.
 _LINE_HYPHEN = re.compile(r"-[ \t]*\r?\n[ \t]*")
 _CODE_NOISE = re.compile(r"[\s\-.()\[\]/]")
+# What may stand between two characters of a code as a page writes it, other than a space.
+_CODE_JOIN = r"[\-.()\[\]/]*"
+# A word: letters and digits. Punctuation, spacing and line breaks are not part of one.
+_WORD = re.compile(r"[^\W_]+")
+_LETTER_OR_DIGIT = r"[^\W_]"
 _NUMBER = re.compile(r"(?<![\w.])[-(]?\$?\s?\d[\d,]*(?:\.\d+)?\)?")
 _ISO_DATE = re.compile(r"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)")
 _SLASH_DATE = re.compile(r"(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})(?!\d)")
@@ -199,8 +244,13 @@ def number_tokens(text: str) -> list[str]:
     return [match.group() for match in _NUMBER.finditer(normalise(text))]
 
 
-def _code(text: str) -> str:
+def code(text: str) -> str:
+    """A code as it is compared: case-folded, with no spacing, hyphens, dots, brackets or
+    slashes."""
     return _CODE_NOISE.sub("", normalise(text))
+
+
+_code = code
 
 
 def confirms(kind: str, value: str, quote: str) -> bool:
@@ -231,6 +281,94 @@ def confirms(kind: str, value: str, quote: str) -> bool:
 def grounded(kind: str, value: str, quote: str, page_text: str) -> bool:
     """Both rules. The value is kept either way: this only says whether it is grounded."""
     return quote_on_page(quote, page_text) and confirms(kind, value, quote)
+
+
+def words(text: str) -> list[str]:
+    """A text as its words, in the form the two sides are compared in."""
+    return _WORD.findall(normalise(text))
+
+
+def _starts(
+    needle: list[str], haystack: list[str], begin: int = 0, end: int | None = None
+) -> Iterator[int]:
+    """Every position from `begin` to `end` at which `needle` is an unbroken run of
+    `haystack`."""
+    last = len(haystack) - len(needle)
+    if end is not None:
+        last = min(end, last)
+    first = needle[0]
+    for at in range(begin, last + 1):
+        if haystack[at] == first and haystack[at : at + len(needle)] == needle:
+            yield at
+
+
+def _is_run(needle: list[str], haystack: list[str]) -> bool:
+    return bool(needle) and next(_starts(needle, haystack), None) is not None
+
+
+def _in_runs(value: list[str], page: list[str]) -> bool:
+    """Every word of the value on the page as one unbroken run, or as two, in order, with at
+    most `MAX_GAP_WORDS` of the page's words between them."""
+    for cut in range(len(value), 0, -1):
+        head, tail = value[:cut], value[cut:]
+        for at in _starts(head, page):
+            if not tail:
+                return True
+            after = at + len(head)
+            if next(_starts(tail, page, after, after + MAX_GAP_WORDS), None) is not None:
+                return True
+    return False
+
+
+def text_by_words(value: str, quote: str, page_text: str) -> bool:
+    """The two rules, on words: the value's words are an unbroken run of the quote's, and the
+    quote's an unbroken run of the page's."""
+    wanted, said = words(value), words(quote)
+    if not _is_run(wanted, said):
+        return False
+    return any(_is_run(said, words(form)) for form in page_forms(page_text))
+
+
+def text_in_runs(value: str, page_text: str) -> bool:
+    """A text value of `MIN_WORDS_FROM_RUNS` words or more whose every word is on the page as
+    at most `MAX_RUNS` unbroken runs, in order and close together. The quote plays no part."""
+    wanted = words(value)
+    if len(wanted) < MIN_WORDS_FROM_RUNS:
+        return False
+    return any(_in_runs(wanted, words(form)) for form in page_forms(page_text))
+
+
+def code_on_page(value: str, page_text: str) -> bool:
+    """A code of `MIN_CODE_CHARS` characters or more that is, whole, one unbroken run of the
+    page: its characters in order, with nothing between them but what a page puts inside a
+    code (a hyphen, a dot, a bracket, a slash; a space only where the value has one), and no
+    letter or digit before or after it. Never put together from parts."""
+    if len(_code(value)) < MIN_CODE_CHARS:
+        return False
+    pieces: list[str] = []
+    spaced = False
+    for character in normalise(value):
+        if character.isspace():
+            spaced = bool(pieces)
+            continue
+        if _CODE_NOISE.fullmatch(character):
+            continue
+        if pieces:
+            pieces.append(_CODE_JOIN + (r"(?:\s" + _CODE_JOIN + ")?" if spaced else ""))
+        pieces.append(re.escape(character))
+        spaced = False
+    pattern = re.compile(f"(?<!{_LETTER_OR_DIGIT})" + "".join(pieces) + f"(?!{_LETTER_OR_DIGIT})")
+    return any(pattern.search(form) is not None for form in page_forms(page_text))
+
+
+def looser(kind: str, value: str, quote: str, page_text: str) -> bool:
+    """The looser check, for a value the two rules refused. Only a text value and a code can
+    pass it: a date, an amount and a whole number keep the two rules."""
+    if kind == TEXT:
+        return text_by_words(value, quote, page_text) or text_in_runs(value, page_text)
+    if kind == CODE:
+        return code_on_page(value, page_text)
+    return False
 
 
 def text_layer_match(quote: str, text_layer: str | None) -> str | None:

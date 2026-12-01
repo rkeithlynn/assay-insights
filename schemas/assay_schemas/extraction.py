@@ -70,7 +70,20 @@ STORED_FORM: Mapping[str, re.Pattern[str]] = {
 # low confidence (its number is not calibrated). Every other code a step records is a reason
 # for review, which stage 4 applies. Notes are recorded in a list of their own (`notes`),
 # never in `review`.
-NOTE_CODES = frozenset({"value_as_written", "date_order_unclear", "empty_form", "low_confidence"})
+# How a grounded value was found (`extracted_fields.grounded_by`; owner, 2026-12-01): by its
+# quote (the two grounding rules held), or on the page itself (the looser check).
+GROUNDED_BY_QUOTE, GROUNDED_BY_PAGE = "quote", "page"
+
+NOTE_CODES = frozenset(
+    {
+        "value_as_written",
+        "date_order_unclear",
+        "empty_form",
+        "low_confidence",
+        # A value grounded by the looser check, not by its quote (owner, 2026-12-01).
+        "grounded_loosely",
+    }
+)
 
 
 def in_stored_form(kind: str, value: str) -> bool:

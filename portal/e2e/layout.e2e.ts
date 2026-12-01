@@ -342,6 +342,12 @@ async function checkExtracted(dialog: Locator): Promise<void> {
     return tops.size;
   });
   expect(keptLines, "the as-written mark is on one line").toBe(1);
+  // A value the looser check found on the page says so on its own row, as a note and never
+  // as something to check (owner, 2026-12-01).
+  const loosely = dialog.locator("tr").filter({ hasText: "Net pay" });
+  await expect(loosely).toHaveCount(1);
+  await expect(loosely.getByTestId("field-notes").getByText("Found by a looser check", { exact: true })).toBeVisible();
+  await expect(loosely.getByTestId("field-checks")).toHaveCount(0);
   // Notes are kept apart from what is to check (owner, 2026-11-30): a group of their own in
   // the cell, under the one warning, and not drawn in the warning's colour.
   const checks = dialog.getByTestId("field-checks");

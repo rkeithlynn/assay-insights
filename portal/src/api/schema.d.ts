@@ -1072,6 +1072,11 @@ export interface components {
             field: string;
             /** Grounded */
             grounded: boolean | null;
+            /**
+             * Grounded Loosely
+             * @default false
+             */
+            grounded_loosely: boolean;
             /** Masked */
             masked: boolean;
             /** Page */

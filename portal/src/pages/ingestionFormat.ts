@@ -497,6 +497,10 @@ const REVIEW_TEXT: Record<string, string> = {
   date_order_unclear: "A date could be day first or month first, so it is kept as the page writes it",
   value_as_written:
     "A date, an amount or a number could not be put in its standard form, so it is kept as the page writes it",
+  // A note (owner, 2026-12-01): the value's quote did not match the page exactly, and the
+  // page itself shows the value.
+  grounded_loosely:
+    "Some values were found on the page by a looser check: the page shows them, though not in the exact words quoted for them",
 };
 
 /** The pipeline's last step (stage 4b): it writes the search index and sets the final status. */
@@ -597,12 +601,16 @@ export interface ExtractedField {
   /** A date, an amount or a whole number stored as the page writes it, not in its kind's
    * standard form (owner, 2026-11-30). The API works it out; absent on older answers. */
   as_written?: boolean | null;
+  /** The value's quote did not match the page exactly, and the page itself shows the value
+   * (owner, 2026-12-01). A note; absent on older answers. */
+  grounded_loosely?: boolean | null;
 }
 
 export const NOT_GROUNDED = "Not found on the page";
 export const LOW_CONFIDENCE = "Low confidence";
 export const NOT_IN_TEXT_LAYER = "Not in the page's text layer";
 export const AS_WRITTEN = "Kept as the page writes it";
+export const GROUNDED_LOOSELY = "Found by a looser check";
 
 /** What to check about a field (owner, 2026-11-30): only that its value was not found on
  * the page. Every other mark is a note (`fieldNotes`). */
@@ -627,6 +635,8 @@ export function fieldNotes(field: ExtractedField, threshold: number | null | und
   if (field.text_layer_match === "absent") notes.push(NOT_IN_TEXT_LAYER);
   // The value itself is on the page: only its form is the page's own ("360 months").
   if (field.as_written === true) notes.push(AS_WRITTEN);
+  // Found on the page, though not by its exact quote: a note, and never something to check.
+  if (field.grounded !== false && field.grounded_loosely === true) notes.push(GROUNDED_LOOSELY);
   return notes;
 }
 

@@ -617,6 +617,8 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             "grounded",
             "text_layer_match",
             "masked",
+            # Migration 0017 (owner, 2026-12-01): how a grounded value was found.
+            "grounded_by",
         },
         ("signing_events", "INSERT"): {
             "tenant_id",

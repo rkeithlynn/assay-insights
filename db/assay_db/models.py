@@ -755,6 +755,10 @@ class ExtractedField(Base):
             "text_layer_match IS NULL OR text_layer_match IN ('same', 'absent')",
             name="text_layer_match",
         ),
+        CheckConstraint(
+            "grounded_by IS NULL OR (grounded IS TRUE AND grounded_by IN ('quote', 'page'))",
+            name="grounded_by",
+        ),
         child_of("document_parts", "part_id"),
         child_of("documents", "document_id"),
         same_attempt("document_parts", "part_id", "fk_extracted_fields_part_of_same_attempt"),
@@ -783,6 +787,10 @@ class ExtractedField(Base):
     # The row holds the value's last four characters only; the whole value is in the tenant's
     # fields object.
     masked: Mapped[bool] = mapped_column(server_default=text("false"))
+    # How a grounded value was found (migration 0017): `quote` when the two grounding rules
+    # held, `page` when the looser check found the value on the page itself. NULL: not
+    # grounded, or written before the column existed.
+    grounded_by: Mapped[str | None]
 
 
 # --- AI questions ----------------------------------------------------------------------

@@ -237,7 +237,10 @@ COVERAGE_GRID = 64
 PAGE_OBJECT_IMAGE = 3
 # Annotations that draw content a person sees and the text layer does not hold: form fields
 # (FPDF_ANNOT_WIDGET), free text, stamps and ink.
-DRAWN_ANNOTATIONS = frozenset({20, 3, 13, 15})
+ANNOTATION_FORM_FIELD = 20
+DRAWN_ANNOTATIONS = frozenset({ANNOTATION_FORM_FIELD, 3, 13, 15})
+# pypdfium2.raw: FPDF_ANNOT_FLAG_HIDDEN. A hidden annotation is neither shown nor printed.
+ANNOTATION_HIDDEN = 2
 
 # Rendering. Textract reads text 15 pixels high or more: 8-point type at 150 DPI.
 RENDER_DPI = 200
@@ -362,6 +365,21 @@ def _objects_and_image_coverage(page: Any, device: _Device) -> tuple[int, float]
     return count, sum(cells) / len(cells)
 
 
+def _draws_nothing(pdfium: Any, annotation: Any) -> bool:
+    """A form field a person cannot see (owner, 2026-12-01): hidden, or with no area. It
+    shows nothing the text layer lacks, so it does not send its page to Textract. The field
+    of a digital signature is usually one of these. A field whose rectangle cannot be read
+    counts as visible."""
+    if pdfium.FPDFAnnot_GetFlags(annotation) & ANNOTATION_HIDDEN:
+        return True
+    rectangle = pdfium.FS_RECTF()
+    if not pdfium.FPDFAnnot_GetRect(annotation, ctypes.byref(rectangle)):
+        return False
+    width = float(rectangle.right) - float(rectangle.left)
+    height = float(rectangle.top) - float(rectangle.bottom)
+    return width == 0.0 or height == 0.0
+
+
 def _drawn_annotations(pdfium: Any, page: Any) -> int:
     total = pdfium.FPDFPage_GetAnnotCount(page.raw)
     if total > MAX_ANNOTATIONS:
@@ -372,8 +390,13 @@ def _drawn_annotations(pdfium: Any, page: Any) -> int:
         if not annotation:
             continue
         try:
-            if pdfium.FPDFAnnot_GetSubtype(annotation) in DRAWN_ANNOTATIONS:
-                drawn += 1
+            subtype = pdfium.FPDFAnnot_GetSubtype(annotation)
+            if subtype not in DRAWN_ANNOTATIONS:
+                continue
+            # A visible form field still counts. A stamp, free text and ink always do.
+            if subtype == ANNOTATION_FORM_FIELD and _draws_nothing(pdfium, annotation):
+                continue
+            drawn += 1
         finally:
             pdfium.FPDFPage_CloseAnnot(annotation)
     return drawn

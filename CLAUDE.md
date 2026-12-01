@@ -84,10 +84,10 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and was deployed by the owner's wake the same day** (the worker probe's log: 187 checks, none failed). **The owner's verification of 4b is not recorded here yet.** After it, committed and pushed and not deployed (2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Approved and not built: four fixes after the owner's two real documents, and the stamp plan. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **built, committed and pushed, and not deployed** (2026-12-01): four fixes after the owner's two real documents, with migration `0017`; the six changes to existing assertions and the build decisions approved by the owner the same day. Approved and not built: the stamp plan. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: stage 4b is deployed; two real documents in dev; four fixes approved and not built (state on 2026-12-01, evening)
+## Start here: stage 4b is verified; the four fixes are committed and not deployed (state on 2026-12-01, night)
 
 A new session starts from this section and BUILD_SPEC.md sections 8 and 14 ("Stage 4").
 Everything below it is the record: read the part a task touches.
@@ -119,32 +119,168 @@ Everything below it is the record: read the part a task touches.
   no text ends `needs_review`; a distinct error line for a failure after the final status;
   the other build decisions accepted. **It is committed and pushed**: the whole suite passes
   (2,811 passed, none failed, none skipped).
-- **4b was deployed by the owner's wake on 2026-12-01** (read from the worker's log, which
-  holds counts only: the probe finished at 16:13 UTC with 187 checks and none failed, and
-  documents went through the Search index step from 16:24 UTC, the 100-page file among
-  them; no ERROR line that day). **The owner's own report of that run (the isolation
-  counts, the panels, how many documents ended Needs review and why) is not recorded here
-  yet.** Where the sections below say 4b is not deployed, this is the present state.
-- **The stack was awake when this was written** (the `sleep` line read `"false"`, as
-  committed). Asleep, that line reads `"true"` in the working tree: **do not commit it.**
+- **4b is deployed and verified in dev** (owner, 2026-12-01). The AI services check passed.
+  Wake: 15 updated, 12 replaced, 341 unchanged; no migration; isolation 87, 28, 187 and 28,
+  every test passed, the new check among them ("vectors: listing its tenant's index":
+  expected denied, was denied); "Awake and verified". **The rest of the owner's report of
+  that run was cut off where it was pasted** (after "The search"): the search check, the
+  panels, the 100-page run's time and cost and how many documents ended Needs review are
+  not recorded here, and were asked for again on 2026-12-01. Where the sections below say 4b
+  is not deployed, this is the present state.
+- **The stack is asleep** (owner, 2026-12-01). The `sleep` line of `infra/Pulumi.dev.yaml`
+  reads `"true"` in the working tree: **do not commit that line.**
 - **Dev holds two real documents, both the owner's own** ("Two real documents in dev",
   below).
-- **Built after 4b, committed and pushed, not deployed** (2026-12-01, commit a8ad481): the
-  Signing section's words for a document with no audit-trail page, and the guard test for a
-  certifying signature's time. Only those files were committed, as the owner asked. **CI
-  passed on a8ad481, first time** (`python`, `portal`, `portal-render`). The records of this
-  section in this file and BUILD_SPEC.md were not part of that commit: the owner had them
-  committed after it, as a docs commit of their own.
-- **Next, in this order** (owner, 2026-12-01):
-  1. The owner deploys a8ad481 and looks at the Signing section. **Nothing below is built
-     before that.**
-  2. Then one change: the four approved fixes ("Approved, to be built as one change", below).
-     **For each item, every existing assertion that would change is shown to the owner before
-     it is applied.**
-  3. On or after 2026-12-03, with the signature check and in its migration: the stamp plan,
+- **a8ad481 is deployed and verified in dev** (owner, 2026-12-01): the Signing notice shows
+  on the five-page document; the six-page document shows its signer and four signing events
+  and no notice. (The commit: the Signing section's words for a document with no audit-trail
+  page, and the guard test for a certifying signature's time; CI passed on it first time.
+  The records were committed after it as a0989cc, and CI passed on that too.)
+- **The four fixes are built, committed and pushed, and not deployed** (2026-12-01; "The
+  four fixes", below). The owner approved the six changes to existing assertions (A to F) as
+  listed and the eight build decisions as described, migration `0017` and the worker's
+  insert on `extracted_fields.grounded_by` among them. The whole suite passes (2,870).
+  CI's result on that commit is recorded with the next change.
+- **Next, in this order:**
+  1. The owner deploys with wake (it runs the update, then migration `0017`, then the
+     checks). **Until `0017` is in, the worker's field rows are refused and the tenant's
+     document panel fails: upload nothing in between.** Expect isolation 87, 28, 187 and 28
+     (the fixes add no check).
+  2. On or after 2026-12-03, with the signature check and in its migration: the stamp plan,
      as approved ("Signature stamps on the pages", below).
-- **Still waiting for the owner:** the zero-data-retention plan.
+- **Still waiting for the owner:** the zero-data-retention plan; the rest of the 4b run's
+  report.
 - **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
+
+### The four fixes: built, approved, committed and pushed; not deployed (2026-12-01)
+
+Built as one change after the owner verified a8ad481 (owner's go-ahead, 2026-12-01).
+**Committed and pushed; not deployed.** As approved ("Approved, to be built as one change",
+below), with what was decided while building said here. **The owner approved all of it the
+same day**: the six changes to existing assertions as listed, and the eight build decisions
+as described.
+
+| # | What | Where |
+| --- | --- | --- |
+| 1 | **Which grounding rule failed is recorded.** Each field of the fields object says `quote_on_page` and `value_in_quote` (the two rules, each by itself) and `grounded_by`. The `extract` event has `fields_quote_not_on_page` and `fields_value_not_in_quote`, counted over every field, whether or not the looser check then grounded the value. Counts only in the event and the log | `worker/extract.py` |
+| 2 | **The looser check.** A text value or a code the two rules refuse is grounded when the page itself shows it. Then: `grounded` true, `grounded_by` `page`, the note `grounded_loosely` on the event, "Found by a looser check" on the field's row in "To check / Notes". Never a reason for review. The two rules themselves are unchanged | `worker/grounding.py` (`looser`), `extract.py`, the API's field, the portal |
+| 3 | **A reference number the document already stores whole is stored whole too.** Looked at once every form is read (`extract.stored_whole`), from the values alone | `worker/extract.py` |
+| 4 | **A form field with no area, or hidden, does not send its page to Textract.** A visible field, a stamp, free text and ink still do | `sandbox/jobs.py` (`_draws_nothing`) |
+
+**The looser check's limits** (`grounding.py`; each is stated by a test in
+`tests/unit/test_worker_grounding_looser.py`):
+
+- A word is a run of letters and digits; punctuation, spacing and line breaks are none.
+- **A text value**: the two rules on words (the value's words an unbroken run of the quote's,
+  the quote's an unbroken run of the page's). Or, for a value of **three words or more**
+  (`MIN_WORDS_FROM_RUNS`): every word of the value on the named page as at most **two**
+  unbroken runs (`MAX_RUNS`), in order, with **at most 25 of the page's words between them**
+  (`MAX_GAP_WORDS`: the bound for "close together"). The quote plays no part in that.
+- **A code**: **six letters and digits or more** (`MIN_CODE_CHARS`), the whole value one
+  unbroken run of the named page: nothing between its characters but a hyphen, a dot, a
+  bracket or a slash (a space only where the value itself has one), and no letter or digit
+  before or after it. Never part of a longer code, never put together from two values that
+  stand side by side, never across a line break.
+- A date, an amount and a whole number: the two rules, and nothing else.
+
+**Decided while building (all approved by the owner, 2026-12-01).**
+
+1. **A migration, `0017`, and one column grant.** The note must show on the field's own row,
+   and nothing stored for a field said how it was grounded: `extracted_fields.grounded_by`
+   (`quote`, `page`, or empty), held by a check to those words and to grounded fields.
+   **`app_worker` may INSERT that one column** in the rows its policy of 0014 already binds to
+   its attempt; it cannot read it. No other role gains anything. (Item 1 by itself needed no
+   migration, as approved; item 2's note does.)
+2. **"Accepted by the looser check" means: refused by today's two rules, accepted by the new
+   ones.** So a value the two rules accept never carries the note, and the two booleans of
+   item 1 are today's rules exactly.
+3. **The note's words**: on the row, "Found by a looser check"; under Field extraction,
+   "Note: Some values were found on the page by a looser check: the page shows them, though
+   not in the exact words quoted for them."
+4. **"Stored whole" is compared as a code** (case, spacing, hyphens, dots, brackets and
+   slashes ignored), **against the document's identifiers that are not sensitive** (a field of
+   the code kind: a loan number, a phone number). Narrower than "any value stored whole": a
+   reference number that happens to equal a name or an amount stays masked. The companion
+   file's loan number is not looked at (the worker cannot read it).
+5. **Hidden is the PDF flag Hidden** (neither shown nor printed). A field that is only not
+   shown on screen (NoView) is still printed, and still sends its page. A field whose
+   rectangle cannot be read counts as visible.
+6. **Two more counts on the event**, beside the two approved: `fields_grounded_loosely` and
+   `fields_unmasked`.
+
+**New grants, permissions and read paths (approved by the owner, 2026-12-01).**
+
+| What | Who |
+| --- | --- |
+| INSERT on `extracted_fields.grounded_by` (migration `0017`), bound as its other field columns are | `app_worker` |
+| One more value on each field of `GET /documents/{id}`: `grounded_loosely` (true or false) | Tenant admins and users, own tenant |
+| The note code `grounded_loosely` in the `extract` step's summary (`notes`), on the same route | The same |
+
+No IAM, endpoint, bucket, key, queue or tenant stack change. No master view or route has the
+column or the mark. `app_tenant` reads the new column by the table-level grant it holds.
+
+**The six existing assertions that changed** (shown to the owner first; approved as listed
+on 2026-12-01, and then applied). Each failed by exactly what the fixes add. Eight tests
+failed on them: A failed three, D two (its parametrized cases), E and F are the same test.
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| A | `tests/unit/pgtest.py` | `HEAD_REVISION = "0016"` | `"0017"` (three tests of `test_db_security.py` read it) |
+| B | `test_db_worker.py`, `test_app_worker_column_grants_are_exactly_these` | `("extracted_fields", "INSERT")`: thirteen columns, ending `"grounded", "text_layer_match", "masked"` | and `"grounded_by"` |
+| C | `test_worker_stage3.py`, `test_the_note_codes_are_these_four_and_only_extract_records_notes` | `set(NOTE_CODES) == {"value_as_written", "date_order_unclear", "empty_form", "low_confidence"}` | and `"grounded_loosely"`; the test's name says five |
+| D | `test_api_stage3b.py`, `test_the_tenants_panel_shows_each_forms_fields_with_page_and_confidence` | `loan["applicant_name"] == {...}`, nine keys ending `"as_written": False` | and `"grounded_loosely": False` |
+| E | `test_worker_stage3.py`, `test_the_package_is_split_by_rules_read_and_extracted` | `detail(w, doc_id, "extract") == {...}`, thirteen keys | and `"fields_quote_not_on_page": 0`, `"fields_value_not_in_quote": 0`, `"fields_grounded_loosely": 0`, `"fields_unmasked": 0` |
+| F | The same test | the fields object's `loan_amount` field `== {...}`, ten keys | and `"quote_on_page": True`, `"value_in_quote": True`, `"grounded_by": "quote"`, `"unmasked": False` |
+
+**No existing assertion on grounding, on masking or on the signed test files had to change**,
+though that was expected before building: the two rules are untouched
+(`test_worker_grounding.py` passes as it is), no existing test has a reference number that
+equals a whole value, and no test pinned the signed files' page read by OCR.
+
+**Test setup extended, with no assertion changed:** `portal/src/pages/Ingestion.test.tsx`: its
+nine field literals gained `grounded_loosely: false` (the generated type requires the key);
+`portal/e2e/fixtures.ts`: one field of the rendered check's document is marked, and
+`layout.e2e.ts` gained the check that the mark shows as a note on its row.
+
+**Tested** (2026-12-01). **As committed, with the six applied: the whole Python suite,
+nothing skipped, 2,870 passed, none failed** (2,814 before; 56 new tests). Before they were
+applied it stood at 2,862 passed and 8 failed, the eight above: the list was complete.
+Ruff, the format check, mypy, Bandit and the line-ending check pass. Portal: type
+check and lint pass, **233 of 233** unit tests (225 before); the rendered check **80 of 80**.
+New tests: `test_worker_grounding_looser.py` (28), `test_worker_extract_fixes.py` (7),
+`test_db_grounded_by.py` (12), `test_invisible_form_field.py` (5),
+`test_api_grounded_loosely.py` (4), `portal/src/pages/ingestionGrounding.test.tsx` (8).
+
+**The preview** (2026-12-01, the stack asleep, nothing applied): **12 to update, 12 to
+replace, 344 unchanged.** Replace: the eight image builds, the API, worker and provisioning
+task definitions, the portal build. Update: nine functions, the two state machines, the API
+service. No role, policy, endpoint, queue, topic, key, alarm or tenant stack change.
+**Migration `0017` is the only database change: until it is in, the worker's field rows are
+refused and the tenant's document panel fails** (both name the new column). Wake runs the
+migration straight after the update; upload nothing in between.
+
+**What changes for documents already processed** (the owner's question, 2026-12-01).
+
+- Nothing, until "Process again". Fixes 1 to 3 then apply: they are made from the stored
+  text. About two cents for a five-page document (a few model calls and the embedding
+  calls; no Textract page).
+- **Fix 4 does not reach a document already processed. "Process again" reuses the earlier
+  attempt's stored text as it is**, and a page that was read by OCR stays read by OCR: the
+  reuse asks whether the stored text is this PDF's, at today's threshold and schema, and
+  nothing about the rule that sent a page to Textract. The page's text-layer text is in the
+  same object, beside the OCR text, marked as not the page's source.
+- **How the fix is seen today**: on a document that has not been processed. A fresh
+  `12-signed.pdf` (`uv run scripts/make_test_files.py --fresh`) shows "3 pages from the text
+  layer" where it showed 2 and 1, and costs no Textract page (about two cents of model
+  calls). The same PDF again in the same tenant is a duplicate and is not processed.
+- **Proposed, not built, for the owner's decision**: the text object records the version of
+  the rules that decide which pages go to Textract, and an object read under older rules is
+  not reused. "Process again" then reads such a document's text afresh, once. What that
+  costs: Textract again for every page that still goes to OCR (a scan pays its pages a
+  second time, at the configured price a page; a typed document with an invisible field
+  pays nothing). It would be a rule for every later change of those rules too.
+
+**No billed call was made.**
 
 ### Two real documents in dev, and what their run showed (owner, 2026-12-01)
 
@@ -207,9 +343,9 @@ only; committed and pushed as a8ad481 with the guard test and nothing else; not 
 | 3 | One page read by OCR although every page has a text layer | **Which page and its score could not be read.** A page with a text layer goes to Textract for three reasons only: an annotation that draws content (score 0.0), images over about a tenth of it, or text that does not read as language. **Ruled blank lines are none of them, and do not count against a page today**: an underscore is an ordinary character, and a drawn line is not looked at (a page of prose and 24 ruled lines scores 1.0). The likely cause is the certifying signature's field: a form field on one page, which scores that page 0.0. The synthetic `12-signed.pdf` does exactly that (an invisible field with no area on page 1). The owner's 6-page document also had exactly one OCR page. A change is approved, not built (below) |
 | 4 | A promissory note and a disbursement authorization both labelled "Loan application" | Recorded against the tenant-level phase ("For the tenant-level phase", in the record). Nothing built |
 
-**Approved, to be built as one change** (owner, 2026-12-01). **Not built. It is built only
-after the owner has deployed a8ad481 and looked at it. For each item, every existing
-assertion that would change is shown to the owner before it is applied.**
+**Approved, to be built as one change** (owner, 2026-12-01). **Built the same day, after the
+owner verified a8ad481: "The four fixes", above, has what was built and the existing
+assertions that wait.** As approved:
 
 1. **Grounding: record which rule failed.** As proposed: two booleans a field in the fields
    object (the quote is on the page; the value is in the quote) and two counts on the
@@ -234,9 +370,9 @@ assertion that would change is shown to the owner before it is applied.**
 4. **The invisible form field.** A form field with no area, or hidden, does not send its page
    to Textract. **A visible field still does.**
 
-Known before building: item 2 changes assertions of `tests/unit/test_worker_grounding.py`,
-item 3 assertions on masking, item 4 the expected Text line of files 12 and 13 and how stage
-2's decision 6 was built. The full lists are made by building and running, and shown first.
+Expected before building, and not so: that item 2 would change assertions of
+`tests/unit/test_worker_grounding.py`, and item 3 assertions on masking. Neither did ("The
+four fixes", above, has the six that would change).
 
 **For the owner's own copy of a PDF** (no AWS call, numbers only, nothing written):
 `uv run python <scratchpad>\page_quality.py <file>` printed each page's score, image
@@ -2022,6 +2158,12 @@ nearest to either, and nothing else names a loan document. A tenant's own form n
 choices the model picks from, are the answer; until then such forms are read with the loan
 application's field names.
 
+**A page kind to recognise and not extract** (owner, 2026-12-01; nothing to build). In the
+owner's six-page real document the pages after the audit trail are the e-signature service's
+standard disclosure. They were extracted as a general form, with five fields. For this
+phase: a kind of page (a service's own boilerplate: a disclosure, a consent to electronic
+records) that is recognised, named as what it is, and from which no field is extracted.
+
 **Limits proposed for hints and names** (Claude's proposal, for the owner's decision then).
 
 - **A hint and a name never go into the system prompt or the tool's schema.** The model is
@@ -2835,6 +2977,7 @@ items and known gaps" and in the build notes.
 | Pilot | An AWS Budget alert on the account, in the foundation stack |
 | Pilot | The usage and cost view (and its check of the 1,000 Textract rows) |
 | Pilot | **How long each AI call took**, recorded with its usage row and shown in the usage and cost view (owner, 2026-11-30, after one Bedrock call took 60.5 seconds: only CloudWatch has a call's duration today) |
+| Pilot | **Deploy order when the stack cannot be asleep: a migration is applied before the code that needs it serves a request** (owner, 2026-12-01, after migration `0017`: until it is in, the worker's field rows are refused and the tenant's document panel fails). Today `pulumi up` rolls the new code first and the migration follows, which is safe only because nothing is uploaded in between. "Deploy order for pilot", under "Open items and known gaps", has how it is to be handled. **Designed, not built** |
 | Pilot | **Whether opening a document's details writes an audit row, as opening its PDF does** (owner, 2026-11-29; not for now). Since stage 3b the panel shows extracted personal values (names, dates of birth, the last four characters of ID and account numbers) |
 | Pilot | **A record written before each AI call** (filed by the owner on 2026-11-29, for their decision at pilot; not built): so that a call whose task dies before it returns still has a row, at its worst-case cost. With the usage and cost view, which is also where `ai_usage` is first compared with CloudTrail and CloudWatch |
 | Pilot | **Build the cost safeguards that are designed and not built** (below): the monthly AI budget with its hard stop, the tenant's lower limit, the attempt limit, the two views of spend |
@@ -4575,6 +4718,8 @@ Each is recorded in full further down; this is the index.
 | A finished document changes what a test's setup leaves behind | Since 4b a processed document is `ready` or `needs_review`: a test that wants one at `processing` must put it there, and a hand-written "Process again" must set `status = 'processing'` as the real one does | "Stage 4b: the existing assertions that wait for the owner" |
 | A flagged field's quote cannot be read | The model's quote is only in the tenant's fields object, and a page's quality score only in `pages` and the text object: no route returns either. "Why was it flagged" is answered from the code and a made-up reproduction, and said so | "Two real documents in dev" |
 | A signed PDF's invisible signature field counts as a form field | Any form field scores its page 0.0, so a digitally signed PDF has one page read by OCR. Ruled blank lines do not count against a page | The same section |
+| A new field of an API answer is required in the portal's generated types | A response model's field with a default is still a required key in `schema.d.ts`: existing portal tests that build a document's fields fail the type check until their data has the key. Test setup, not an assertion | "The four fixes" |
+| The first failing assertion hides the next | A test with two exact comparisons shows only the first that fails. Apply the proposed replacements in a scratch run (and reverse them) to see that the list is complete | The same section |
 | `proconfig` as text | `{"search_path=pg_catalog, pg_temp"}`: quoted, because the value has a comma | `test_db_stage4a.py` |
 
 ### Open items and known gaps
@@ -4668,6 +4813,37 @@ Decisions the owner has still to make, or things to do:
   object version, there is no lifecycle rule, and every version of every object is kept
   (inbox uploads, originals, text objects, noncurrent versions). It needs its own design
   covering originals, derived objects and noncurrent versions together. **Not designed.**
+
+**Deploy order for pilot: migrate first, then roll the code** (owner's question,
+2026-12-01; designed, not built; filed under pilot).
+
+- **The rule: every migration is additive and safe for the code already running** (a new
+  table, a new column that may be empty, a new grant, a wider check). The old code keeps
+  working on the new schema, so the migration can go in while the old code serves. `0017`
+  is such a migration: the old worker writes its rows without the new column, and the old
+  API does not read it.
+- **The order, as two phases of one deploy script** (the owner runs it; it runs `pulumi up`
+  twice, as `dev_sleep.py wake` runs it once):
+  1. Update only the migration function and its image (`pulumi up` with those targets),
+     run the migration, and verify it (`migrate.py --command verify`).
+  2. Update everything else. ECS then rolls the API to the new task definition, and new
+     executions start the new worker.
+  Nothing new serves a request before phase 1 has passed. If phase 1 fails, phase 2 does
+  not run and the old code is still serving on the old schema.
+- **A change that is not additive** (dropping or renaming a column, tightening a check the
+  old code breaks) **is split over two releases**: first the code that no longer needs the
+  old shape, then the migration that removes it.
+- **Work in flight**: an execution keeps the task definition it started with, and an old
+  worker task runs to its end against the new schema, which the first rule makes safe.
+- **A check before the deploy**: a test that every migration since the deployed revision is
+  additive by this rule (it can read the migration's operations), so that one that is not
+  stops the script before phase 1.
+- **Going back**: the code goes back by redeploying the earlier commit; an additive
+  migration stays in (its downgrade is not part of a rollback).
+- **What it needs from the owner then**: the migration's place in the working rules
+  ("Migrations run only in the migration Lambda, started by `scripts/migrate.py` after
+  `pulumi up`") changes to "between the two phases", and `pulumi up` with targets is used
+  by a script.
 
 Two CI failures that were not the change (2026-11-27, commit e90b479, the `python` job; the
 same suite passed locally, 1,838 with nothing skipped). **Both are fixed** (owner's

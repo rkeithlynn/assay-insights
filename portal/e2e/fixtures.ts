@@ -290,7 +290,8 @@ const STAGE_3B_CONTENT = {
     field(0, "bank_account_number", "4411", 3, 0.88, { masked: true, text_layer_match: "absent" }),
     field(1, "employee_name", "Alexandra Richardson-Whitfield", 5, 0.97, { text_layer_match: "same" }),
     field(1, "gross_pay", "4000.00", 5, 0.41, { grounded: false, text_layer_match: "absent" }),
-    field(1, "net_pay", "3000.00", 5, 0.96),
+    // Grounded by the looser check (owner, 2026-12-01): a note on its own row.
+    field(1, "net_pay", "3000.00", 5, 0.96, { grounded_loosely: true }),
     field(2, "title: Title", "Residential purchase and sale agreement, with addendum", 7, 0.9),
     field(2, "party: Seller", "Bartholomew Featherstonehaugh-Montgomery", 7, 0.86),
     field(2, "reference_number: Policy number", "9012", 8, 0.91, { masked: true }),
