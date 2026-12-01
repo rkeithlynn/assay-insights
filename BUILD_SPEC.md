@@ -1494,8 +1494,15 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
     from the values, never from a label.
   - **A form field with no area, or hidden, does not send its page to Textract.** A visible
     field still does. (A digital signature's field is usually one that draws nothing.)
-    **Known limit:** a document already processed keeps its OCR page on "Process again",
-    because the stored text is reused as it is.
+  - **Text reuse knows the rules** (owner, 2026-12-01): a text object records the version
+    of the rules that choose which pages go to Textract, and a later attempt does not reuse
+    text read under older rules. After a change to those rules, "Process again" reads a
+    document's text afresh, once; a scanned page then pays Textract a second time.
+  - **A long form read in several windows** (owner, 2026-12-01; migration `0018`): for a
+    field a form has once, the first window at or above the low-confidence threshold wins,
+    and if none reaches it, the highest confidence. Windows that give the same value (case
+    and spacing ignored) agree. Windows that give different values raise a note of their own
+    on that field's row; the low-confidence note is for a field under the threshold only.
 - **The state machine**: Fingerprint, Companion, Claim, Worker, Release (the plan's decision
   10; confirmed by the owner on 2026-12-01). The companion step therefore also runs for a
   document the task then holds or fails. **A failure of the companion step itself is never

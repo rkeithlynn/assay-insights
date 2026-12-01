@@ -30,11 +30,15 @@ new attempt from the same upload. If an earlier attempt's text step passed
 and nothing else; it reads the version from the text event's own column,
 `text_version_id`), the stored object is read at exactly that version, and it is reused only
 if it says it is this document's, written from a PDF with this PDF's SHA-256, at today's
-quality threshold and in today's schema, with a page for every page. Then this attempt's
+quality threshold, **under today's rules for which pages go to Textract**
+(`quality.OCR_RULES_VERSION`; owner, 2026-12-01) and in today's schema, with a page for
+every page. Then this attempt's
 `pages` rows are rebuilt from it, its event names the same version, and nothing is read
 again: no sandbox child, no Textract call, no new version of the object. Anything else, and
 the text is read afresh. An object written before stage 3b does not say which PDF it came
-from, so it is not reused.
+from, so it is not reused; one read under older rules for which pages go to Textract (or
+that names no rules) is not reused either, so "Process again" reads such a document's text
+afresh, once, and a scanned page pays Textract a second time.
 
 **The cost cap** (`budget`): each Textract page is reserved at its price before it is sent.
 If the attempt's total would pass the cap, the page is not sent and the document fails
@@ -398,6 +402,9 @@ def write_text_object(
         "document_id": str(document_id),
         "attempt": attempt,
         "threshold": threshold,
+        # The rules that chose which of these pages went to Textract (owner, 2026-12-01):
+        # text read under older rules is not reused.
+        "ocr_rules": quality.OCR_RULES_VERSION,
     }
     if pdf_sha256 is not None:
         head["pdf_sha256"] = pdf_sha256
@@ -545,8 +552,9 @@ def _stored_rows(
     stored: Any, doc: Document, *, threshold: float, pdf_sha256: str | None, total: int
 ) -> list[dict[str, Any]]:
     """The `pages` rows a stored text object gives this attempt. Raises ValueError unless the
-    object says it is this document's text, read from this PDF, at this threshold, in this
-    schema, with a page for each of the document's pages."""
+    object says it is this document's text, read from this PDF, at this threshold, under
+    today's rules for which pages go to Textract, in this schema, with a page for each of the
+    document's pages. An object that names no rules was read under older ones."""
     if not isinstance(stored, dict) or not isinstance(stored.get("pages"), list):
         raise ValueError("not a text object")
     same = (
@@ -556,6 +564,9 @@ def _stored_rows(
         and float(stored["threshold"]) == threshold
         and isinstance(pdf_sha256, str)
         and stored.get("pdf_sha256") == pdf_sha256
+        # `type(...) is int`: true is not a version.
+        and type(stored.get("ocr_rules")) is int
+        and stored["ocr_rules"] == quality.OCR_RULES_VERSION
         and len(stored["pages"]) == total
     )
     if not same:

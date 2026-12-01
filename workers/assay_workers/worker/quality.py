@@ -45,6 +45,22 @@ _VOWEL = re.compile(r"[AEIOUYaeiouy]")
 # The vowel factor says nothing until the page has this many longer words.
 MIN_WORDS_FOR_VOWELS = 30
 
+# The version of the rules that choose which pages go to Textract (owner, 2026-12-01): this
+# module's score, and what the sandbox's page reader counts for it (`sandbox/jobs.py`: which
+# annotations draw content, which objects are images, how coverage is measured). Each text
+# object records the version it was read under, and a later attempt reuses stored text only
+# if it was read under today's (`text._stored_rows`): after a change to the rules, "Process
+# again" reads a document's text afresh, once.
+#
+# **Raise it with every change that can send a page to Textract that was not sent before,
+# or keep one that was.** The threshold is not part of it: it is stack config, and a text
+# object records it by itself.
+#
+#   1  The rules up to 2026-12-01: any form field sent its page to Textract. (A text object
+#      that names no version was read under these.)
+#   2  A form field with no area, or hidden, draws nothing and does not count.
+OCR_RULES_VERSION = 2
+
 
 @dataclass(frozen=True)
 class Score:

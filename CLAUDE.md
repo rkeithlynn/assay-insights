@@ -94,7 +94,7 @@ change. Where this file and the spec differ, the spec wins.
 | 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **built, committed and pushed (7e7c0e1), and not deployed** (2026-12-01): four fixes after the owner's two real documents, with migration `0017`; the six changes to existing assertions and the build decisions approved by the owner the same day. **CI on it is red at the dependency audit** (a new advisory against `semver`, not the change): a dated exception is built and waits for the owner to see it. Built and waiting on two existing assertions: the Activity row for "Marked as reviewed". **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). Approved and not built: the stamp plan. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: 4b verified; the fixes, the audit exception, the Activity row and the window change committed; text reuse is next (state on 2026-12-01, night)
+## Start here: 4b verified; six commits wait for the owner's deploy: the fixes, the audit exception, the Activity row, the window change, text reuse (state on 2026-12-01, night)
 
 A new session starts from this section and BUILD_SPEC.md sections 8 and 14 ("Stage 4").
 Everything below it is the record: read the part a task touches.
@@ -165,12 +165,14 @@ Everything below it is the record: read the part a task touches.
   disagreements", below). The owner approved the seven changes to existing assertions (I to
   O), migration `0018` and the worker's insert on `extracted_fields.parts_disagreed`, and
   refined the rule before the commit: the first window at or above the low-confidence
-  threshold wins, and if none reaches it, the highest confidence.
+  threshold wins, and if none reaches it, the highest confidence. Commit 709b080; **CI
+  passed on it**, all three jobs, the audit and Bandit among its steps.
+- **Text reuse: committed, not deployed** (owner's approval of 2026-12-01; "Text reuse and
+  the rules that choose OCR pages", below). **It changed no existing assertion.** No
+  migration, no grant.
 - **Next, in this order:**
-  1. **Text reuse** (approved by the owner, 2026-12-01): the text object records the version
-     of the rules that choose OCR pages, and text read under older rules is not reused, so
-     "Process again" reads the text afresh once. **Its own commit. Every existing assertion
-     is shown first; if it changes none, it is committed and pushed.**
+  1. The owner's next session: the wake, what to upload or process again to see each fix,
+     then zero data retention ("The owner's next session", below).
   3. The preview for the whole set: **not made on 2026-12-01, because the AWS sign-in Pulumi
      uses had expired** (the owner runs `aws sso login --profile pilar-dev`). Wake shows its
      own preview before it applies anything.
@@ -248,6 +250,66 @@ locally on 2026-12-01: 111 locked packages audited, the one advisory excepted un
 `if: ${{ !cancelled() }}` on its step. It used to run only if the audit passed, which is how
 it came not to run on 7e7c0e1. A test holds it.
 
+### Text reuse and the rules that choose OCR pages (owner, 2026-12-01; committed, not deployed)
+
+**The owner's approval: the text object records the version of the rules that choose OCR
+pages, and text read under older rules is not reused, so "Process again" reads the text
+afresh once.**
+
+- **`quality.OCR_RULES_VERSION`** is 2. 1: the rules up to 2026-12-01, when any form field
+  sent its page to Textract. 2: a form field with no area, or hidden, does not count.
+  **Raise it with every change that can send a page to Textract that was not sent before, or
+  keep one that was**: this module's score, and what the sandbox's page reader counts for
+  it. The threshold is not part of it: it is stack config, and the object records it by
+  itself.
+- **The text object's head has `ocr_rules`.** A later attempt reuses a stored object only if
+  that is today's version (`text._stored_rows`). **An object that names no rules was read
+  under older ones**: every text object written before this change.
+- **What it does to documents already processed:** the first "Process again" after the
+  deploy reads the text afresh, for every document, once: a scanned page pays Textract a
+  second time (the configured price a page), and a typed page pays nothing. After that the
+  new object is reused as before. The owner's five-page document should then show 5 pages
+  from the text layer, if its OCR page was the certifying signature's field.
+- **No existing assertion changed.** No migration, no grant, no permission, no new read path.
+- **Tested** (2026-12-01): the whole Python suite, nothing skipped, **2,926 passed, none
+  failed** (2,918 before; 8 new tests, `tests/unit/test_worker_text_rules_version.py`).
+  Ruff, the format check, mypy and Bandit pass. The portal is not touched.
+
+### The owner's next session, in order (as given to the owner on 2026-12-01)
+
+PowerShell, one line each. The whole set of six commits is deployed by the one wake.
+
+1. `aws sso login --profile pilar-dev` (the sign-in Pulumi uses had expired on 2026-12-01,
+   so **no preview of the whole set was made**; wake shows its own before it applies).
+2. `uv run scripts/check_deployment.py --ai-services`
+3. `uv run scripts/dev_sleep.py wake`: the update, migrations `0017` and `0018`, the
+   isolation suite, the deployment check. Expect 87, 28, 187 and 28, and "Awake and
+   verified". About a quarter of a cent. **Upload nothing until it has finished.**
+4. `uv run scripts/make_test_files.py --fresh --pages-100 --tenant-id cfd08356-aac4-4dfe-a3f5-32a2f3294c4e`
+
+| To see | Do | Expect | About |
+| --- | --- | --- | --- |
+| The invisible form field | Isolation Test A: upload `12-signed.pdf` | Text: 3 pages from the text layer, 0 by OCR (was 2 and 1) | 2 cents, no Textract |
+| The Activity row | Upload `26-needs-review.pdf`; then "Mark as reviewed" | "Marked as reviewed by <the admin> (attempt 1)". A tenant user sees it with no name | 2 cents |
+| Window disagreements | Upload `27-hundred-pages.pdf` | The title cites page 1. If the model again reads the footer differently: that row says "Read differently elsewhere", with a note under Field extraction, and no low-confidence note | 14 cents |
+| Text reuse, and the invisible field on a document already processed | Infinity Loans: "Process again" on the five-page document | The Text line does not say "Text reused" this once; 5 pages from the text layer if the OCR page was the signature's field | 2 cents |
+| Grounding and the loan number | The same attempt | The two flagged rows show "Found by a looser check", or stay "Not found on the page"; the reference number that equals the loan number is whole. The worker's log then has which rule failed, as counts | - |
+| Text reuse, the second time | "Process again" once more on the same document | "Text reused from an earlier attempt" | 2 cents |
+
+Zero data retention, after those are verified:
+
+5. `aws bedrock put-account-data-retention --mode none --profile pilar-dev --region us-east-1`
+6. `aws bedrock put-account-data-retention --mode none --profile pilar-dev --region us-east-2`
+7. `aws bedrock get-account-data-retention --profile pilar-dev --region us-east-1` and the
+   same for `us-east-2`: each prints `none`. Free.
+8. `uv run scripts/run_isolation.py`: one Textract page, one Haiku call, one embedding call;
+   about a quarter of a cent. It shows whether Haiku and the embedding model answer under
+   `none`.
+9. `uv run scripts/seed.py`: four test calls, under one cent. It shows whether Sonnet 4.6 and
+   Opus 4.6 answer.
+10. If a call is refused: the same `put` command with `--mode inherit`, in each Region.
+11. `uv run scripts/check_deployment.py`, then `uv run scripts/dev_sleep.py sleep`.
+
 ### Window disagreements (owner, 2026-12-01; committed, not deployed)
 
 The owner's approval, with its condition: **two windows that give the same value from
@@ -307,7 +369,7 @@ threshold, and its name and comment describe the rule.
 
 **Tested** (2026-12-01). Before the seven were applied: 2,903 passed and 9 failed, the
 nine above. **As committed, with the refined rule: the whole Python suite, nothing skipped,
-2,918 passed, none failed** (2,900 before; 18 new tests.** Ruff, the format check, mypy and Bandit pass. Portal: type check and lint
+2,918 passed, none failed** (2,900 before; 18 new tests). Ruff, the format check, mypy and Bandit pass. Portal: type check and lint
 pass, **247 of 247** (240 before); the rendered check 80 of 80. New tests:
 `test_worker_window_disagreements.py` (14: a test for each branch of the rule),
 `test_db_parts_disagreed.py` (4), `portal/src/pages/ingestionPartsDisagreed.test.tsx` (7).
@@ -567,12 +629,12 @@ migration straight after the update; upload nothing in between.
   `12-signed.pdf` (`uv run scripts/make_test_files.py --fresh`) shows "3 pages from the text
   layer" where it showed 2 and 1, and costs no Textract page (about two cents of model
   calls). The same PDF again in the same tenant is a duplicate and is not processed.
-- **Proposed, not built, for the owner's decision**: the text object records the version of
-  the rules that decide which pages go to Textract, and an object read under older rules is
-  not reused. "Process again" then reads such a document's text afresh, once. What that
-  costs: Textract again for every page that still goes to OCR (a scan pays its pages a
-  second time, at the configured price a page; a typed document with an invisible field
-  pays nothing). It would be a rule for every later change of those rules too.
+- **Approved by the owner and built the same day** ("Text reuse and the rules that choose
+  OCR pages", under "Start here"): the text object records the version of the rules that
+  decide which pages go to Textract, and an object read under older rules is not reused.
+  "Process again" then reads such a document's text afresh, once. What that costs: Textract
+  again for every page that still goes to OCR (a scan pays its pages a second time, at the
+  configured price a page; a typed document with an invisible field pays nothing).
 
 **No billed call was made.**
 
