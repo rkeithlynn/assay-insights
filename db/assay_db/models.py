@@ -791,6 +791,9 @@ class ExtractedField(Base):
     # held, `page` when the looser check found the value on the page itself. NULL: not
     # grounded, or written before the column existed.
     grounded_by: Mapped[str | None]
+    # A long form was read in several windows and they gave different values for this field;
+    # the row holds the winning window's (migration 0018).
+    parts_disagreed: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 # --- AI questions ----------------------------------------------------------------------

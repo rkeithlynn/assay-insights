@@ -82,6 +82,8 @@ NOTE_CODES = frozenset(
         "low_confidence",
         # A value grounded by the looser check, not by its quote (owner, 2026-12-01).
         "grounded_loosely",
+        # The windows of a long form gave different values for a field (owner, 2026-12-01).
+        "parts_disagreed",
     }
 )
 

@@ -1083,6 +1083,11 @@ export interface components {
             page: number | null;
             /** Part */
             part: number;
+            /**
+             * Parts Disagreed
+             * @default false
+             */
+            parts_disagreed: boolean;
             /** Text Layer Match */
             text_layer_match: string | null;
             /** Value */

@@ -336,6 +336,8 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "sensitive": False,
         # Owner, 2026-12-01: not a reference number stored whole.
         "unmasked": False,
+        # Owner, 2026-12-01: the windows of a long form did not disagree on it.
+        "parts_disagreed": False,
         "as_written": None,  # approved by the owner on 2026-11-30 (decision 6)
     }
     assert stored["audit_trail"]["signature_check"] == "not_available"
@@ -969,7 +971,7 @@ def test_windows_are_whole_pages_with_one_page_of_overlap(tmp_path: Path) -> Non
     assert ask.MAX_CALL_CHARS == 120_000 and ask.MAX_PAGE_CHARS == 20_000
 
 
-def test_windows_that_disagree_are_merged_by_confidence_and_counted() -> None:
+def test_windows_that_disagree_keep_the_first_read_at_or_above_the_threshold() -> None:
     def found(name: str, value: str, confidence: float, page: int = 1) -> extract.Found:
         return extract.Found(
             name=name,
@@ -993,10 +995,13 @@ def test_windows_that_disagree_are_merged_by_confidence_and_counted() -> None:
                 found("loan_amount", "250.00", 0.6),
             ],
         ],
+        threshold=EXTRACT.field_threshold,
     )
-    # The same name said the same way twice is no disagreement; the higher confidence wins.
+    # N: approved by the owner on 2026-12-01. The same name said the same way twice is no
+    # disagreement. The first read at or above the threshold (0.7) is kept: here the first
+    # window's, at exactly 0.7, and not the later one at 0.95.
     assert [(f.name, f.value, f.confidence) for f in fields] == [
-        ("applicant_name", "JANE  TESTPERSON", 0.95),
+        ("applicant_name", "Jane Testperson", 0.7),
         ("loan_amount", "100.00", 0.9),
     ]
     assert disagreed == 1
@@ -1004,8 +1009,10 @@ def test_windows_that_disagree_are_merged_by_confidence_and_counted() -> None:
     fields, disagreed = extract.merged(
         general,
         [[found("party", "A", 0.9), found("party", "B", 0.9)], [found("party", "a", 0.95)]],
+        threshold=EXTRACT.field_threshold,
     )
-    assert [(f.value, f.confidence) for f in fields] == [("B", 0.9), ("a", 0.95)] and disagreed == 0
+    # O: approved by the owner on 2026-12-01. Each value once, the first time it is given.
+    assert [(f.value, f.confidence) for f in fields] == [("A", 0.9), ("B", 0.9)] and disagreed == 0
 
 
 def test_a_long_part_is_read_in_windows_and_a_cut_page_is_flagged(
@@ -2356,7 +2363,7 @@ def test_the_split_test_files_are_placed_as_their_pages_are(
 # --- Notes have a list of their own (owner, 2026-11-30) ------------------------------------------
 
 
-def test_the_note_codes_are_these_five_and_only_extract_records_notes(
+def test_the_note_codes_are_these_six_and_only_extract_records_notes(
     w: World, tmp_path: Path, engines: list[Any]
 ) -> None:
     from assay_schemas.extraction import NOTE_CODES
@@ -2368,6 +2375,8 @@ def test_the_note_codes_are_these_five_and_only_extract_records_notes(
         "low_confidence",
         # Owner, 2026-12-01: a value the looser grounding check found.
         "grounded_loosely",
+        # Owner, 2026-12-01: the windows of a long form gave different values for a field.
+        "parts_disagreed",
     }
     doc_id, b, job = start(w, pdf(package()))
     deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=reads_the_package())

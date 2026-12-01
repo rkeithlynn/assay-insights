@@ -94,7 +94,7 @@ change. Where this file and the spec differ, the spec wins.
 | 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **built, committed and pushed (7e7c0e1), and not deployed** (2026-12-01): four fixes after the owner's two real documents, with migration `0017`; the six changes to existing assertions and the build decisions approved by the owner the same day. **CI on it is red at the dependency audit** (a new advisory against `semver`, not the change): a dated exception is built and waits for the owner to see it. Built and waiting on two existing assertions: the Activity row for "Marked as reviewed". **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). Approved and not built: the stamp plan. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: 4b verified; the four fixes committed, CI red on a new advisory; two changes wait for the owner (state on 2026-12-01, night)
+## Start here: 4b verified; the fixes, the audit exception, the Activity row and the window change committed; text reuse is next (state on 2026-12-01, night)
 
 A new session starts from this section and BUILD_SPEC.md sections 8 and 14 ("Stage 4").
 Everything below it is the record: read the part a task touches.
@@ -153,22 +153,31 @@ Everything below it is the record: read the part a task touches.
   3.1.2 (CVE-2026-140095). Bandit, the step after it, did not run on CI; it passes locally.
   **The owner's decision: no bump yet; a dated exception** ("The advisory against semver",
   below). **The owner saw the audit step's change and approved it as shown (2026-12-01); it
-  is committed with Bandit made to run whether or not the audit passes.**
+  is committed (d751f66) with Bandit made to run whether or not the audit passes. CI passed
+  on d751f66** (`python`, `portal`, `portal-render`): the audit excepted the one advisory
+  until 2026-12-10, and Bandit ran and passed.
 - **The Activity row for "Marked as reviewed" is committed** (the owner's one change,
   2026-12-01; "The Activity row", below): it names the user and the attempt. **It replaces
   the earlier rule that a review never names anyone: the name goes to tenant admins only, as
-  who opened a PDF does** (owner, 2026-12-01). Not deployed.
+  who opened a PDF does** (owner, 2026-12-01). Not deployed. Commit 04cf215; **CI passed
+  on it**, all three jobs, the audit and Bandit among its steps.
+- **Window disagreements: committed, not deployed** (owner, 2026-12-01; "Window
+  disagreements", below). The owner approved the seven changes to existing assertions (I to
+  O), migration `0018` and the worker's insert on `extracted_fields.parts_disagreed`, and
+  refined the rule before the commit: the first window at or above the low-confidence
+  threshold wins, and if none reaches it, the highest confidence.
 - **Next, in this order:**
-  1. The owner sees the audit step's change. Then it is committed and pushed, and CI is
-     reported, Bandit included.
-  2. The Activity row: the owner decides on its two assertions; then its own commit.
-  3. **Text reuse** (approved by the owner, 2026-12-01; not built): the text object records
-     the version of the rules that choose OCR pages, and text read under older rules is not
-     reused, so "Process again" reads the text afresh once. **Its own commit, after CI is
-     green. Every existing assertion is shown first.**
-  4. The owner deploys with wake (it runs the update, then migration `0017`, then the
-     checks). **Until `0017` is in, the worker's field rows are refused and the tenant's
-     document panel fails: upload nothing in between.** Expect isolation 87, 28, 187 and 28.
+  1. **Text reuse** (approved by the owner, 2026-12-01): the text object records the version
+     of the rules that choose OCR pages, and text read under older rules is not reused, so
+     "Process again" reads the text afresh once. **Its own commit. Every existing assertion
+     is shown first; if it changes none, it is committed and pushed.**
+  3. The preview for the whole set: **not made on 2026-12-01, because the AWS sign-in Pulumi
+     uses had expired** (the owner runs `aws sso login --profile pilar-dev`). Wake shows its
+     own preview before it applies anything.
+  4. The owner deploys with wake (it runs the update, then migrations `0017` and, once the
+     window change is committed, `0018`, then the checks). **Until they are in, the worker's
+     field rows are refused and the tenant's document panel fails: upload nothing in
+     between.** Expect isolation 87, 28, 187 and 28.
   5. **Zero data retention is approved and waits** (owner, 2026-12-01): its check is not
      built until the four fixes and the Activity row are deployed and verified, because the
      check fails until the owner sets the account ("Zero data retention", below, has the
@@ -238,6 +247,70 @@ locally on 2026-12-01: 111 locked packages audited, the one advisory excepted un
 **Bandit runs whether or not the audit passes** (owner, 2026-12-01; the same commit):
 `if: ${{ !cancelled() }}` on its step. It used to run only if the audit passed, which is how
 it came not to run on 7e7c0e1. A test holds it.
+
+### Window disagreements (owner, 2026-12-01; committed, not deployed)
+
+The owner's approval, with its condition: **two windows that give the same value from
+different pages agree, keep the first page, and raise no note. A note is raised only when
+the values differ, on that field's own row, and it is a note, not a reason for review. The
+low-confidence note is then raised only for a field under the threshold.**
+
+**The owner's refinement, before the commit (2026-12-01): for a field a form has once, the
+first window whose confidence is at or above the low-confidence threshold wins. If no window
+reaches the threshold, the highest confidence wins. So a doubtful early read does not beat a
+confident later one. Whether two values are the same is decided the way the repeatable
+fields decide it, ignoring case and spacing: two reads that differ only in case agree and
+raise no note.**
+
+As built (`extract.merged`, the step, migration `0018`, the API's field, the portal):
+
+- **For a name a form has once**: the first window at or above the threshold
+  (`fieldConfidenceThreshold`, 0.7 in dev; exactly at it counts) wins; if none reaches it,
+  the highest confidence, the first of equals. The winner's value, page and confidence are
+  kept. Windows that give different values (case and spacing ignored) disagree: the winner
+  is kept and marked. A repeatable name keeps each different value once, the first time it
+  is given.
+- **A consequence to know:** the same value read under the threshold on page 1 and over it
+  on a later page is kept from the later page, with no note: the rule picks the read that
+  reached the threshold.
+- **The note** is `parts_disagreed`, a note code of its own. On the row: "Read differently
+  elsewhere". Under Field extraction: "Note: A long form was read in several parts, and the
+  parts gave different values for a field."
+- **`low_confidence` is raised for a field under the threshold and for nothing else.**
+- **Migration `0018`**: `extracted_fields.parts_disagreed` (true or false, false by
+  default), so that the row itself can be marked. **One more grant: `app_worker` may INSERT
+  that column**, in rows already bound to its attempt; it cannot read it. (The earlier note
+  that the row's mark "needs one more stored value a field" is this.)
+- **One more value on each field of `GET /documents/{id}`**: `parts_disagreed`. No master
+  route has it.
+- The event's `fields_disagreed` count is as it was.
+
+**The seven existing assertions that changed** (shown to the owner first; I to O approved
+on 2026-12-01, and then applied). Nine tests failed on them: I failed three, K two (its
+parametrized cases). **N under the refined rule keeps the 0.7 read** (the threshold is 0.7,
+and the first window is exactly at it), so N is as it was listed; its two calls now give the
+threshold, and its name and comment describe the rule.
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| I | `tests/unit/pgtest.py` | `HEAD_REVISION = "0017"` | `"0018"` |
+| J | `test_db_worker.py`, `test_app_worker_column_grants_are_exactly_these` | `("extracted_fields", "INSERT")` ends `"masked", "grounded_by"` | and `"parts_disagreed"` |
+| K | `test_api_stage3b.py`, the tenant's panel test | `loan["applicant_name"] == {...}`, ending `"grounded_loosely": False` | and `"parts_disagreed": False` |
+| L | `test_worker_stage3.py`, the package test | the fields object's `loan_amount` field, ending `"unmasked": False, "as_written": None` | and `"parts_disagreed": False` |
+| M | `test_worker_stage3.py`, `test_the_note_codes_are_these_five_and_only_extract_records_notes` | five note codes | and `"parts_disagreed"`; the name says six |
+| N | `test_worker_stage3.py`, `test_windows_that_disagree_are_merged_by_confidence_and_counted` | two windows give the same name at 0.7 and at 0.95: the kept field is `("applicant_name", "JANE  TESTPERSON", 0.95)`, under "the higher confidence wins" | `("applicant_name", "Jane Testperson", 0.7)`, under "the first window's value is kept"; the test's name says so. `("loan_amount", "100.00", 0.9)` and `disagreed == 1` are as they are |
+| O | The same test | a repeatable name: `[("B", 0.9), ("a", 0.95)]` | `[("A", 0.9), ("B", 0.9)]`: each value once, the first time it is given. `disagreed == 0` as it is |
+
+**Test setup extended, with no assertion changed:** the field literals of
+`portal/src/pages/Ingestion.test.tsx` (9) and `ingestionGrounding.test.tsx` (3) gained
+`parts_disagreed: false`, which the generated type requires.
+
+**Tested** (2026-12-01). Before the seven were applied: 2,903 passed and 9 failed, the
+nine above. **As committed, with the refined rule: the whole Python suite, nothing skipped,
+2,918 passed, none failed** (2,900 before; 18 new tests.** Ruff, the format check, mypy and Bandit pass. Portal: type check and lint
+pass, **247 of 247** (240 before); the rendered check 80 of 80. New tests:
+`test_worker_window_disagreements.py` (14: a test for each branch of the rule),
+`test_db_parts_disagreed.py` (4), `portal/src/pages/ingestionPartsDisagreed.test.tsx` (7).
 
 ### The Activity row for "Marked as reviewed" (owner, 2026-12-01; committed, not deployed)
 
@@ -337,14 +410,9 @@ metrics. **No billed call, and the database was not woken. The usage rows could 
    the configured prices: about 36 cents** (Haiku 32.6, the other two models 0.8, Textract
    2.1, embeddings 0.2). AI calls only: not Fargate, storage or the vector index.
 
-**Proposed, for the owner's decision; nothing built** (answers 2 and 3).
-
-- **A note of its own for a disagreement**, in its own words ("A long form was read in
-  several parts, and the parts gave different values for a field"), and a mark on that
-  field's row. The row's mark needs one more stored value a field.
-- **For a field a form has once, the first window that gives it wins**, not the higher
-  confidence: a title is at the start of a form, and a footer that repeats it is on every
-  page. The disagreement is still noted.
+**For answers 2 and 3: both proposals approved by the owner on 2026-12-01, with a
+condition, and built** ("Window disagreements", below): a note of its own for a
+disagreement, on that field's row; and the first window that gives a field wins.
 
 **Recorded, nothing to build** (owner, 2026-12-01).
 

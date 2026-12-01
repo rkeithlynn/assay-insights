@@ -152,11 +152,11 @@ describe("what was read from the PDF (stage 3b)", () => {
     ],
     low_confidence_below: 0.7,
     fields: [
-      { part: 0, field: "applicant_name", value: "Jane Testperson", masked: false, page: 1, confidence: 0.98, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false },
-      { part: 0, field: "applicant_ssn", value: "6789", masked: true, page: 1, confidence: 0.91, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false },
-      { part: 0, field: "loan_amount", value: "250000.00", masked: false, page: 2, confidence: 0.55, grounded: false, text_layer_match: "absent", as_written: false, grounded_loosely: false },
-      { part: 1, field: "reference_number: Policy number", value: "4411", masked: true, page: 3, confidence: 0.9, grounded: true, text_layer_match: "same", as_written: false, grounded_loosely: false },
-      { part: 2, field: "envelope_id", value: "3f2d2180-0000-4000-8000-000000000001", masked: false, page: 4, confidence: null, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false },
+      { part: 0, field: "applicant_name", value: "Jane Testperson", masked: false, page: 1, confidence: 0.98, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false },
+      { part: 0, field: "applicant_ssn", value: "6789", masked: true, page: 1, confidence: 0.91, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false },
+      { part: 0, field: "loan_amount", value: "250000.00", masked: false, page: 2, confidence: 0.55, grounded: false, text_layer_match: "absent", as_written: false, grounded_loosely: false, parts_disagreed: false },
+      { part: 1, field: "reference_number: Policy number", value: "4411", masked: true, page: 3, confidence: 0.9, grounded: true, text_layer_match: "same", as_written: false, grounded_loosely: false, parts_disagreed: false },
+      { part: 2, field: "envelope_id", value: "3f2d2180-0000-4000-8000-000000000001", masked: false, page: 4, confidence: null, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false },
     ],
   });
 
@@ -196,7 +196,7 @@ describe("what was read from the PDF (stage 3b)", () => {
   it("marks the field whose value is kept as the page writes it, and no other (owner, 2026-11-30)", () => {
     const fields = [
       ...content.fields,
-      { part: 0, field: "loan_term_months", value: "360 months", masked: false, page: 2, confidence: 0.92, grounded: true, text_layer_match: null, as_written: true, grounded_loosely: false },
+      { part: 0, field: "loan_term_months", value: "360 months", masked: false, page: 2, confidence: 0.92, grounded: true, text_layer_match: null, as_written: true, grounded_loosely: false, parts_disagreed: false },
     ];
     render(<FormsFound detail={{ ...content, fields }} />);
     // Exactly one mark (getByText fails on none and on two), in the row of its value.
@@ -468,9 +468,9 @@ describe("notes are shown as notes, not as things to check (owner, 2026-11-30)",
 
   it("keeps a field's notes apart from what is to check about it", () => {
     const fields = [
-      { part: 0, field: "loan_amount", value: "250000.00", masked: false, page: 2, confidence: 0.55, grounded: false, text_layer_match: "absent", as_written: false, grounded_loosely: false },
-      { part: 0, field: "loan_term_months", value: "360 months", masked: false, page: 2, confidence: 0.92, grounded: true, text_layer_match: null, as_written: true, grounded_loosely: false },
-      { part: 0, field: "applicant_name", value: "Jane Testperson", masked: false, page: 1, confidence: 0.98, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false },
+      { part: 0, field: "loan_amount", value: "250000.00", masked: false, page: 2, confidence: 0.55, grounded: false, text_layer_match: "absent", as_written: false, grounded_loosely: false, parts_disagreed: false },
+      { part: 0, field: "loan_term_months", value: "360 months", masked: false, page: 2, confidence: 0.92, grounded: true, text_layer_match: null, as_written: true, grounded_loosely: false, parts_disagreed: false },
+      { part: 0, field: "applicant_name", value: "Jane Testperson", masked: false, page: 1, confidence: 0.98, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false },
     ];
     render(
       <FormsFound

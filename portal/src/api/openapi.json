@@ -1500,6 +1500,11 @@
             "title": "Part",
             "type": "integer"
           },
+          "parts_disagreed": {
+            "default": false,
+            "title": "Parts Disagreed",
+            "type": "boolean"
+          },
           "text_layer_match": {
             "anyOf": [
               {

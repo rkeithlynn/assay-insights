@@ -619,6 +619,8 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             "masked",
             # Migration 0017 (owner, 2026-12-01): how a grounded value was found.
             "grounded_by",
+            # Migration 0018 (owner, 2026-12-01): the windows of a long form disagreed on it.
+            "parts_disagreed",
         },
         ("signing_events", "INSERT"): {
             "tenant_id",

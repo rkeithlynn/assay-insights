@@ -5,8 +5,12 @@ For each part the split step found, except the audit trail (step 7 reads that):
 1. **One call a part**, with the part's schema as the only tool (`assay_schemas.extraction`:
    `LoanApplication`, `Paystub`, `IdDocument`, or the fallback `GeneralForm`), and the part's
    text as data (`ask`). A part longer than one call is read in windows of whole pages with
-   one page of overlap; the windows' answers are merged in code, the higher confidence wins,
-   and a disagreement is counted and flagged.
+   one page of overlap; the windows' answers are merged in code (`merged`): for a field a
+   form has once, **the first window whose confidence is at or above the low-confidence
+   threshold wins, and if none reaches it, the highest confidence**; the same value from two
+   windows agrees; and **values that differ raise a note on that field**
+   (`parts_disagreed`; owner, 2026-12-01). A title is at the start of a form, and a footer
+   that repeats it is on every page.
 2. **The same class validates the answer**: unknown keys refused, names from the form's own
    set, lengths and list sizes, no name twice unless the form allows it, every page inside
    the pages the call was shown. Anything else is asked once more; then the part has no
@@ -49,8 +53,9 @@ cost cap had no room for a call: that form is skipped) and `value_dropped` (noth
 of a returned value once it was cleaned, so it was left out).
 
 **Notes, in a list of their own (`notes`), never a reason for review** (owner, 2026-11-30):
-`low_confidence` (a field below `fieldConfidenceThreshold`, or windows that disagreed: the
-model's number is not calibrated), `empty_form` (a general form from which nothing at all
+`low_confidence` (a field below `fieldConfidenceThreshold`, and nothing else: the model's
+number is not calibrated), `parts_disagreed` (the windows of a long form gave different
+values for a field), `empty_form` (a general form from which nothing at all
 was extracted), `date_order_unclear` and `value_as_written` (the stored form, point 3), and
 `grounded_loosely` (a value the looser check grounded: owner, 2026-12-01). The
 step's "to check" number (`fields_flagged`) counts the fields not found on the page, and no
@@ -120,6 +125,9 @@ PAGE_TEXT_TRUNCATED = "page_text_truncated"
 EXTRACTION_INCOMPLETE = "extraction_incomplete"
 # A note (`NOTE_CODES`): a value was grounded by the looser check, not by its quote.
 GROUNDED_LOOSELY = "grounded_loosely"
+# A note (`NOTE_CODES`): a long form was read in several windows, and they gave different
+# values for a field. The winning window's value is kept (`merged`).
+PARTS_DISAGREED = "parts_disagreed"
 # The one sensitive name the whole-value exception applies to (owner, 2026-12-01).
 REFERENCE_NUMBER = "reference_number"
 
@@ -127,9 +135,9 @@ REFERENCE_NUMBER = "reference_number"
 FIELD_ROW = sql(
     "INSERT INTO assay.extracted_fields (tenant_id, document_id, attempt, part_id, field, "
     "value, page_no, confidence, schema_version, model_version, grounded, text_layer_match, "
-    "masked, grounded_by) VALUES (:tenant, :document, :attempt, :part, :field, "
-    "CAST(:value AS jsonb), :page, :confidence, :schema, :version, :grounded, :layer, "
-    ":masked, :by)"
+    "masked, grounded_by, parts_disagreed) VALUES (:tenant, :document, :attempt, :part, "
+    ":field, CAST(:value AS jsonb), :page, :confidence, :schema, :version, :grounded, "
+    ":layer, :masked, :by, :disagreed)"
 )
 
 FORMATS = (
@@ -226,6 +234,9 @@ class Found:
     # A reference number stored whole because the document already stores the same value
     # whole (`stored_whole`).
     unmasked: bool = False
+    # The windows of a long form gave different values for this field, and this is the first
+    # window's (`merged`; migration 0018).
+    disagreed: bool = False
 
     @property
     def field(self) -> str:
@@ -295,33 +306,47 @@ def _found(
     )
 
 
-def merged(spec: FormSpec, windows: Sequence[Sequence[Found]]) -> tuple[list[Found], int]:
-    """The windows' answers as one list, and how many names the windows disagreed on. For a
-    name that appears once in a form, the higher confidence wins. A repeatable name keeps
-    each different value once."""
-    single: dict[str, Found] = {}
+def merged(
+    spec: FormSpec, windows: Sequence[Sequence[Found]], *, threshold: float
+) -> tuple[list[Found], int]:
+    """The windows' answers as one list, and how many names the windows disagreed on
+    (owner, 2026-12-01). `threshold` is the low-confidence threshold the fields are held to.
+
+    **For a name a form has once, the first window whose confidence is at or above the
+    threshold wins**: a title is at the start of a form, and a footer that repeats it is on
+    every page. **If no window reaches the threshold, the highest confidence wins** (the
+    first of equals), so a doubtful early read does not beat a confident later one. The
+    winner's value, page and confidence are kept.
+
+    Whether two values are the same is decided as a repeatable name's values are: case and
+    spacing ignored. Windows that give the same value agree, and nothing is noted. Windows
+    that give **different values** disagree: the winner is kept, and marked (`disagreed`).
+
+    A repeatable name keeps each different value once, the first time it is given."""
+    single: dict[str, list[Found]] = {}
     many: dict[tuple[str, str], Found] = {}
-    disagreed: set[str] = set()
     for window in windows:
         for found in window:
-            same_value = grounding.normalise(found.value)
             if found.name in spec.repeatable:
-                key = (found.name, same_value)
-                if key not in many or found.confidence > many[key].confidence:
-                    many[key] = found
-                continue
-            kept = single.get(found.name)
-            if kept is None:
-                single[found.name] = found
-                continue
-            if grounding.normalise(kept.value) != same_value:
-                disagreed.add(found.name)
-            if found.confidence > kept.confidence:
-                single[found.name] = found
+                many.setdefault((found.name, grounding.normalise(found.value)), found)
+            else:
+                single.setdefault(found.name, []).append(found)
+    chosen: list[Found] = []
+    disagreed = 0
+    for given in single.values():
+        winner = next((f for f in given if f.confidence >= threshold), None)
+        if winner is None:
+            # `max` keeps the first of equals.
+            winner = max(given, key=lambda f: f.confidence)
+        value = grounding.normalise(winner.value)
+        if any(grounding.normalise(f.value) != value for f in given):
+            winner = dataclasses.replace(winner, disagreed=True)
+            disagreed += 1
+        chosen.append(winner)
     order = {name: index for index, name in enumerate(spec.kinds)}
-    fields = [*single.values(), *many.values()]
+    fields = [*chosen, *many.values()]
     fields.sort(key=lambda f: (order[f.name], f.page, f.value))
-    return fields, len(disagreed)
+    return fields, disagreed
 
 
 def stored_whole(
@@ -407,6 +432,9 @@ def write_fields_object(
                         # A reference number kept whole because the document already stores
                         # the same value whole.
                         "unmasked": f.unmasked,
+                        # The windows of a long form gave different values for it; this
+                        # is the winning window's.
+                        "parts_disagreed": f.disagreed,
                         # Why it is stored as the page writes it, if it is (`normal`).
                         "as_written": f.as_written,
                     }
@@ -481,7 +509,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
     results: list[tuple[Part, list[Found]]] = []
     disagreed = 0
     for index, part in enumerate(forms):
-        fields, differing = merged(FORMS[part.form_type], per_part[index])
+        fields, differing = merged(FORMS[part.form_type], per_part[index], threshold=threshold)
         disagreed += differing
         results.append((part, fields))
         if part.form_type == GENERAL_FORM and not fields and answered[index]:
@@ -498,8 +526,13 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         review.add(GROUNDED_LOOSELY)
     # A value stored as the page writes it, because nothing may choose its form for it.
     review.update(f.as_written for f in every if f.as_written is not None)
-    if low or disagreed:
+    # Two notes, each for its own thing (owner, 2026-12-01): a field under the threshold,
+    # and a field the windows of a long form gave different values for. The step's notes
+    # and the rows' marks then agree.
+    if low:
         review.add(LOW_CONFIDENCE)
+    if disagreed:
+        review.add(PARTS_DISAGREED)
 
     with deps.engine.begin() as conn:
         current = conn.execute(
@@ -551,6 +584,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
             "layer": f.text_layer_match,
             "masked": f.sensitive,
             "by": f.grounded_by,
+            "disagreed": f.disagreed,
         }
         for part, fields in results
         for f in fields

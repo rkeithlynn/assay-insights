@@ -205,6 +205,9 @@ class FieldOut(BaseModel):
     # value (owner, 2026-12-01): grounded by the looser check. A note, never a reason for
     # review. False for a field written before this was recorded.
     grounded_loosely: bool = False
+    # A long form was read in several parts and they gave different values for this field;
+    # one part's is shown (owner, 2026-12-01). A note.
+    parts_disagreed: bool = False
 
 
 class SignerOut(BaseModel):
@@ -540,7 +543,7 @@ def _content(
     fields = conn.execute(
         text(
             "SELECT f.part_id, f.field, f.value, f.masked, f.page_no, f.confidence, "
-            "f.grounded, f.text_layer_match, f.grounded_by, p.form_type "
+            "f.grounded, f.text_layer_match, f.grounded_by, f.parts_disagreed, p.form_type "
             "FROM assay.extracted_fields f "
             "JOIN assay.document_parts p ON p.tenant_id = f.tenant_id AND p.id = f.part_id "
             "WHERE f.document_id = :id AND f.attempt = :attempt "
@@ -601,6 +604,7 @@ def _content(
                 text_layer_match=f.text_layer_match,
                 as_written=_as_written(f.form_type, f.field, f.value, f.masked),
                 grounded_loosely=f.grounded is True and f.grounded_by == GROUNDED_BY_PAGE,
+                parts_disagreed=f.parts_disagreed is True,
             )
             for f in fields
             if f.part_id in position
