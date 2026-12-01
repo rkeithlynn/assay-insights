@@ -1462,6 +1462,18 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
 - **The retention statement is accepted as a statement by exclusion, for dev, where every
   document is a synthetic test file** (owner, 2026-12-01). The account's zero-data-retention
   setting is planned and not built.
+- **Dev holds two real documents, both the owner's own** (owner, 2026-12-01). The acceptance
+  above was made for synthetic files, not for them. No value from either is written into
+  code, tests or this specification.
+- **Signers are read from an e-signature audit-trail page and from the companion file, and
+  from nothing else.** For a document with no audit-trail page the panel's Signing section
+  says so, and that signatures stamped on the pages are not read yet (owner, 2026-12-01).
+  Reading stamps as a third source, kept apart from both, is approved (owner, 2026-12-01)
+  and not built: with the signature check, on or after 2026-12-03, in the same migration.
+- **A certifying signature's time is never shown as the time a person signed** (owner,
+  2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed. The
+  signature check says only whether the PDF changed after it was signed: it stores and shows
+  no time of the signature's, and none becomes a signer's or a signing event's time.
 - **The state machine**: Fingerprint, Companion, Claim, Worker, Release (the plan's decision
   10; confirmed by the owner on 2026-12-01). The companion step therefore also runs for a
   document the task then holds or fails. **A failure of the companion step itself is never

@@ -63,6 +63,15 @@ change. Where this file and the spec differ, the spec wins.
   its document is `ready`, its attempt is the document's content attempt, and the hit's text
   matches the row's digest. A mismatch is dropped and raises a security notice. **Step 7 may
   not be built without this.**
+- **Dev holds two real documents, both the owner's own** (owner, 2026-12-01; Infinity
+  Loans). **No value from either goes into code, tests, this file or BUILD_SPEC.md.** Write
+  about them in counts, page numbers and kinds of value; reproduce with made-up text. The
+  retention acceptance of 2026-12-01 was made for synthetic files ("Two real documents in
+  dev", under "Start here").
+- **A certifying signature's time is never shown as the time a person signed** (owner,
+  2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed; that
+  time is the service's, not a signer's. It never becomes a signer's or a signing event's
+  time. Held today by `tests/unit/test_signature_time_rule.py`; it binds the `pyHanko` check.
 - Give the developer commands in PowerShell, one line each. Scripts the developer runs
   are Python (`uv run ...`), not shell scripts.
 
@@ -75,10 +84,10 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, and not deployed.** See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and was deployed by the owner's wake the same day** (the worker probe's log: 187 checks, none failed). **The owner's verification of 4b is not recorded here yet.** After it, committed and pushed and not deployed (2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Approved and not built: four fixes after the owner's two real documents, and the stamp plan. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: stage 4b is built, committed and pushed, and not deployed (state on 2026-12-01)
+## Start here: stage 4b is deployed; two real documents in dev; four fixes approved and not built (state on 2026-12-01, evening)
 
 A new session starts from this section and BUILD_SPEC.md sections 8 and 14 ("Stage 4").
 Everything below it is the record: read the part a task touches.
@@ -110,12 +119,245 @@ Everything below it is the record: read the part a task touches.
   no text ends `needs_review`; a distinct error line for a failure after the final status;
   the other build decisions accepted. **It is committed and pushed**: the whole suite passes
   (2,811 passed, none failed, none skipped).
-- **Nothing of 4b is deployed.** The stack is asleep, at 4a (commit 3a3cef2, migration
-  `0016`). The `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"` in the working tree:
-  **do not commit that line.**
-- **Next:** the owner deploys with wake ("Stage 4b: the order from here"), and decides on
-  the zero-data-retention plan ("Zero data retention: planned, not built").
+- **4b was deployed by the owner's wake on 2026-12-01** (read from the worker's log, which
+  holds counts only: the probe finished at 16:13 UTC with 187 checks and none failed, and
+  documents went through the Search index step from 16:24 UTC, the 100-page file among
+  them; no ERROR line that day). **The owner's own report of that run (the isolation
+  counts, the panels, how many documents ended Needs review and why) is not recorded here
+  yet.** Where the sections below say 4b is not deployed, this is the present state.
+- **The stack was awake when this was written** (the `sleep` line read `"false"`, as
+  committed). Asleep, that line reads `"true"` in the working tree: **do not commit it.**
+- **Dev holds two real documents, both the owner's own** ("Two real documents in dev",
+  below).
+- **Built after 4b, committed and pushed, not deployed** (2026-12-01, commit a8ad481): the
+  Signing section's words for a document with no audit-trail page, and the guard test for a
+  certifying signature's time. Only those files were committed, as the owner asked. **CI
+  passed on a8ad481, first time** (`python`, `portal`, `portal-render`). The records of this
+  section in this file and BUILD_SPEC.md were not part of that commit: the owner had them
+  committed after it, as a docs commit of their own.
+- **Next, in this order** (owner, 2026-12-01):
+  1. The owner deploys a8ad481 and looks at the Signing section. **Nothing below is built
+     before that.**
+  2. Then one change: the four approved fixes ("Approved, to be built as one change", below).
+     **For each item, every existing assertion that would change is shown to the owner before
+     it is applied.**
+  3. On or after 2026-12-03, with the signature check and in its migration: the stamp plan,
+     as approved ("Signature stamps on the pages", below).
+- **Still waiting for the owner:** the zero-data-retention plan.
 - **Branch:** `build-step-6`, pull request #5, open until stage 4 is verified.
+
+### Two real documents in dev, and what their run showed (owner, 2026-12-01)
+
+**Dev now holds two real documents, both the owner's own**, uploaded by the owner to Infinity
+Loans on 2026-12-01 (the second confirmed by the owner the same day, after the worker's log
+showed it):
+
+| Document | Processed (UTC) | What it is | What the worker's log has of it (counts only) |
+| --- | --- | --- | --- |
+| `27525e4b-587a-4429-af43-fbd8beccb9db` | 17:05 | Six pages, with an e-signature audit trail | 5 pages from the text layer, 1 by OCR; 3 parts (1 page placed by rule, 5 by the model in one call); 1 signer and 4 signing events in one call; 14 fields, none flagged; 13 passages; Ready |
+| `f832bdc0-3950-40d9-8b55-794d4665f8d5` | 17:08 | Five pages, signed through Adobe Acrobat Sign, with no audit-trail page | 4 pages from the text layer, 1 by OCR; 3 forms, all 5 pages placed by the model in one call; no signers call; 24 fields, 3 not found on the page, none of low confidence; 28 passages; Needs review |
+
+- **No value from either document goes into code, tests, this file or BUILD_SPEC.md**
+  (owner). What follows has counts, page numbers and kinds of value only. Every reproduction
+  used made-up text.
+- **The retention acceptance of 2026-12-01 was made for synthetic test files.** Each document
+  went where every processed document goes: one page's picture to Textract, its page text to
+  Claude Haiku 4.5 (4 calls each) and to the embedding model (13 and 28 calls). Both are
+  stored in the tenant's bucket, vector index and database rows, and nothing can delete them
+  (no designed deletion: "Open items and known gaps"). **The acceptance was not made for
+  these documents.** Recorded as the owner asked; nothing about retention was decided with it.
+- The questions and answers below are about the five-page document.
+
+**What nobody can read from outside the tenant's own storage.** The model's quote for a
+field is only in the fields object (the tenant's key; no route returns it), and the database
+row says only `grounded` true or false. A page's quality score is only in its `pages` row and
+the text object; no route returns it. So "why was this row flagged" and "which page went to
+OCR" could not be answered from the stored results. They were answered from the code, from
+the log's counts and from made-up reproductions, and that is said with each answer.
+
+**Built: the Signing section says when no audit-trail page was found** (2026-12-01; portal
+only; committed and pushed as a8ad481 with the guard test and nothing else; not deployed).
+
+- For a document whose Signers step ran and whose forms include no e-signature audit trail,
+  the Signing section reads: "No e-signature audit trail page was found in this document, so
+  no signers or signing events were read. Signatures stamped on the pages are not read yet."
+  (`NO_AUDIT_TRAIL_TEXT`, `noAuditTrail` in `ingestionFormat.ts`; `Signing` in
+  `Ingestion.tsx`.) The signature line shows beside it as before.
+- Not said for a document with no forms yet, for one processed before the Signers step
+  existed (no signature state), or for one that has an audit-trail page (that case has its
+  own reasons for review).
+- **No existing assertion changed.** New: `portal/src/pages/ingestionSigning.test.tsx` (11
+  tests). The rendered check's Needs review document now has no audit-trail page (test
+  setup: `e2e/fixtures.ts`), and its check gained the notice's words, no signer table, "0
+  signers, 0 signing events" and the signature line.
+- **Tested:** portal type check and lint pass, 225 of 225 unit tests (214 before); the
+  rendered check 80 of 80, and the screenshot was looked at; the whole Python suite, nothing
+  skipped, 2,814 passed (2,811 before; the three new ones are the guard below). No API,
+  database, grant or permission change. **The preview** (2026-12-01, the stack awake): 1 to
+  replace (the portal build), 367 unchanged.
+- Also new, a guard for the rule on a certifying signature's time (working rules):
+  `tests/unit/test_signature_time_rule.py` (3 tests).
+
+**The four answers** (2026-12-01).
+
+| # | The owner's question | The answer |
+| --- | --- | --- |
+| 1 | Two rows flagged "Not found on the page" whose value is printed: an address printed across two lines, and a loan number in a header box | **Which rule failed for each could not be read** (the quote is not readable). What the check requires: the quote is one unbroken run of the page's text, and the value one unbroken run of the quote, punctuation included. Reproduced on made-up text: a two-line address fails when the value or the quote joins its lines with a comma, or when another column's text lies between the lines; a number in a box fails when the quote puts the box's label beside it and the page has the labels in one row and the values in the next. In each the value is on the page: **the check is too strict.** A fix is approved, not built (below) |
+| 2 | The same loan number whole in one form and masked in another | A loan application's `loan_number` is not a sensitive field: stored whole. A general form's `reference_number` is sensitive (question A, 2026-11-29: it may be an account number): the database row holds its last four characters. The same number was read under both names. A fix is approved, not built (below) |
+| 3 | One page read by OCR although every page has a text layer | **Which page and its score could not be read.** A page with a text layer goes to Textract for three reasons only: an annotation that draws content (score 0.0), images over about a tenth of it, or text that does not read as language. **Ruled blank lines are none of them, and do not count against a page today**: an underscore is an ordinary character, and a drawn line is not looked at (a page of prose and 24 ruled lines scores 1.0). The likely cause is the certifying signature's field: a form field on one page, which scores that page 0.0. The synthetic `12-signed.pdf` does exactly that (an invisible field with no area on page 1). The owner's 6-page document also had exactly one OCR page. A change is approved, not built (below) |
+| 4 | A promissory note and a disbursement authorization both labelled "Loan application" | Recorded against the tenant-level phase ("For the tenant-level phase", in the record). Nothing built |
+
+**Approved, to be built as one change** (owner, 2026-12-01). **Not built. It is built only
+after the owner has deployed a8ad481 and looked at it. For each item, every existing
+assertion that would change is shown to the owner before it is applied.**
+
+1. **Grounding: record which rule failed.** As proposed: two booleans a field in the fields
+   object (the quote is on the page; the value is in the quote) and two counts on the
+   `extract` event. **Counts only in the event and the log.** No migration, no grant. (A
+   document already processed gets them only by "Process again", which is billed.)
+2. **Grounding: the looser check**, with the owner's limits:
+   - **Text values** (names, addresses, titles): compare words, not characters, so added
+     punctuation does not fail.
+   - **Text values of three or more words**: accepted when every word of the value is on the
+     named page as at most two unbroken runs, in order and close together. **The bound for
+     "close together" is stated in the test.**
+   - **Codes and reference numbers: never accepted from parts.** A code of six or more
+     characters is accepted when the whole value is one unbroken run of the named page, even
+     where the quote is not one unbroken run. Otherwise today's rule.
+   - **Dates, amounts and whole numbers keep today's rule.**
+   - **A value accepted by the looser check carries a note saying so**, shown in "To check /
+     Notes". A note, not a reason for review.
+3. **The loan number.** A reference number equal to a value the same document already stores
+   whole is stored whole too. **The reference number type only: never a tax ID, an identity
+   document number or a bank number.** Decided in code **after every form of the document is
+   read**, so the order of the forms does not matter, and never from the model's label.
+4. **The invisible form field.** A form field with no area, or hidden, does not send its page
+   to Textract. **A visible field still does.**
+
+Known before building: item 2 changes assertions of `tests/unit/test_worker_grounding.py`,
+item 3 assertions on masking, item 4 the expected Text line of files 12 and 13 and how stage
+2's decision 6 was built. The full lists are made by building and running, and shown first.
+
+**For the owner's own copy of a PDF** (no AWS call, numbers only, nothing written):
+`uv run python <scratchpad>\page_quality.py <file>` printed each page's score, image
+coverage and counted annotations in the session of 2026-12-01. It is not in the repository;
+if it is wanted again it is a few lines over `sandbox.jobs._page_record` and `quality.score`.
+
+### Signature stamps on the pages: the plan is approved, not built (owner, 2026-12-01)
+
+Signers are read from an e-signature audit-trail page and from the companion file, and from
+nothing else. A PDF signed through an e-signing service can carry its signatures only as
+stamps in the page text, with no audit-trail page.
+
+**The plan, with its four cases, is approved** (owner, 2026-12-01), **to be built with the
+signature check on or after 2026-12-03, in the same migration.** The owner's decisions; where
+the plan below them says otherwise, these hold:
+
+| What | The owner's decision |
+| --- | --- |
+| Times | Agree within 2 minutes |
+| Names | Agree when one name's words are all in the other's, in order, after normalising case, spacing and punctuation. **The shorter name must have at least two words.** Anything else disagrees |
+| A time that cannot be compared | A note on the row, not a reason for review |
+| A stamp that names someone the audit trail does not have as signed | **A reason for review** |
+| An audit-trail signer for whom no stamp was found | **A note only, for now** |
+| Measuring | Both directions on synthetic files, one per case and one per kind of disagreement; **the results are reported to the owner** |
+| Platforms | **The Acrobat Sign pattern only**, from the form of the stamps in the owner's document, with a synthetic test file and none of its values. **No DocuSign pattern until the owner supplies a real sample** |
+| Time zones | A typed time only for EST, EDT, CST, CDT, MST, MDT, PST, PDT, AKST, AKDT, HST, UTC and GMT, read as the United States zones. Anything else is kept as written, with a note |
+| The worker's insert on the new table | Approved, with the same probe checks as the other results tables: its own attempt allowed; another document, another tenant and another attempt refused; no read |
+| How a stamp is shown | Always as what the page says, never as a verified signer |
+
+The plan, as shown to the owner:
+
+- **A third source, kept apart**: `page_stamp`, beside `audit_trail` and `companion`. A
+  stamp says what the page shows. It is never called a verified signer.
+- **Read by rule, in code, never by a model**: a fixed pattern a platform, on each page's
+  source text, in the `signers` step. No call, no cost, and no instruction on a page can
+  steer it. A stamp no pattern knows is not read, and the panel says so.
+- **Which platforms.** Adobe Acrobat Sign: a line ending in a bracketed date, time and zone
+  after a name (the owner's description of the five-page document). **Only this pattern is
+  built**
+  (the owner's decision, above). DocuSign: the envelope ID line on every page (already
+  designed, with the signature check) and the "DocuSigned by" mark with its ID; its stamp
+  gives no name or time by itself. No pattern for it until the owner supplies a real sample.
+- **Checked against the page by construction**: a stamp is a slice of the page's text (page,
+  first and last character, the words' boxes). Its date and time must parse; the same name
+  and time on several pages is one signer with its pages. On an OCR page that kept its text
+  layer, whether the stamp is in both.
+- **What gives a stamp weight** (and what does not): text alone proves nothing, since
+  anyone can type such a line. When the signature check exists and the PDF is certified by
+  the service and not modified since, the stamps were on the pages when it was sealed. When
+  an audit trail exists too, the two are compared ("The four cases", below). Stamps with no
+  audit trail are ordinary, and no reason.
+- **The time.** A stamp's zone is an abbreviation. A time is stored typed only when its zone
+  is in the owner's table (above); otherwise as the page writes it, with a note.
+- **Database** (one migration, shared with the signature check and the envelope stamp):
+  `page_stamp` among `signers.source`; a `signature_stamps` table (document, attempt, page,
+  platform, name, the time as written and typed, the slice), by attempt, read at the content
+  pointer. Grants to list then: `app_worker` INSERT by column bound to its attempt, and its
+  signer policy admitting `page_stamp`; `app_tenant` SELECT; one more count in the master
+  step view. No master role sees a name.
+- **Portal**: a third table in Signing, "Signature stamps on the pages" (name, time as the
+  page writes it, pages, platform), under words that say what a stamp is. The notice built
+  on 2026-12-01 is replaced by the list of sources ("The four cases", below). The Signers
+  line gains the stamps' count.
+- **Cost**: nothing billed.
+
+**The four cases** (the owner's requirement, 2026-12-01: a signed PDF may or may not include
+its audit trail, and the plan covers every case. Still a plan; nothing built).
+
+**The Signing section says which sources were found in this PDF and which were not**, always,
+as a short list above the tables. Each source has three states, never two: found, not found,
+or not read for this attempt (a document processed before stamps were read says "not read
+when this document was processed", never "none found"). The digital signature keeps its own
+line. The companion file's signers stay in their own section: they are not from the PDF.
+
+| Case | The Signing section says | Tables | Reason for review |
+| --- | --- | --- | --- |
+| An audit trail and stamps | "E-signature audit trail: found (page N). Signature stamps on the pages: M found (pages ...)." Then whether they agree | Both, each row marked where it disagrees | Only if they disagree (below) |
+| An audit trail only | "E-signature audit trail: found. Signature stamps on the pages: none of a kind that is read was found." | The audit trail's | None for the missing stamps. The audit trail's own reasons stay (`no_signer_read`, `no_signing_event_read`) |
+| Stamps only | "E-signature audit trail: not found. Signature stamps on the pages: M found. They could not be compared with an audit trail." | The stamps' | None. Ordinary: the owner's five-page document is this case |
+| Neither | "E-signature audit trail: not found. Signature stamps on the pages: none of a kind that is read was found." | None | None. Ordinary: an unsigned form, a wet-ink scan |
+
+- **"None of a kind that is read"**, never "none": a stamp no pattern knows is on the page
+  and not read.
+- **A mark with no name** (a platform whose stamp carries an ID and no name or time) is
+  counted and listed as found, and takes no part in the comparison of who and when.
+- **Stamps are read from the pages of forms only**, never from an audit-trail page: the trail
+  must not agree with itself.
+- A page that could not be read is said beside the stamps' count: stamps on it are not known.
+
+**When both are present: what a disagreement is** (in code, from stored values; as the owner
+decided on 2026-12-01).
+
+- **Who signed** (`signers_disagree`), **a reason for review**: a stamp names someone the
+  audit trail does not have as signed. The audit trail's side: each signer the trail says
+  signed (a signed time, or a signing event). The stamps' side: each name a stamp gives.
+- **The other direction is a note only, for now**: a signer the trail has as signed for whom
+  no stamp was found. A signer the trail lists who has not signed yet has no stamp, and that
+  agrees.
+- **When** (`signing_times_disagree`), a reason for review: for a name on both sides, the
+  stamp's time against the trail's signed time, as instants. They agree within 2 minutes.
+- **A time that cannot be compared** (the stamp's zone is not in the owner's table, or the
+  trail gives no time for that signer) is neither: a note on the row.
+- **Names** agree when one name's words are all in the other's, in order, after normalising
+  case, spacing and punctuation, and the shorter name has at least two words. Anything else
+  disagrees.
+- Several audit-trail parts in one PDF are compared as one list.
+- The envelope ID's comparison (a stamp's ID against the certificate's, already designed) is
+  the same family and a third code of its own.
+- The panel's words: "The signature stamps on the pages and the audit trail do not agree on
+  who signed", and "... on when a signer signed". Master roles see counts only.
+- **Why the second direction is only a note:** a stamp the rule misses (a page read badly
+  by OCR, a new form of stamp) reads as "signed in the trail, no stamp". **Both directions
+  are measured on the synthetic files and reported to the owner**, who decides then.
+
+**What the API hands the panel for it** (new values on the tenant's document detail, to list
+then): for each source its state; each stamp; a mark on each signer and stamp that disagrees.
+The `signers` event gains the stamps' count and the two comparison counts.
+
+**Test files, when it is built** (synthetic; one for each case and each disagreement): both
+and agreeing; both, a stamp naming someone else; both, a time an hour apart; an audit trail
+only (01 is one); stamps only; neither (15 is one).
 
 ### The owner's decisions on 4b (2026-12-01)
 
@@ -1069,6 +1311,13 @@ items and known limits" and the owner's standing rules below still hold.**
    - **The envelope ID read from the stamp** an e-signing service puts on every page: read in
      code, recorded once for the document, compared with the certificate's; a stamp that
      differs is a reason for review ("How the envelope ID is still captured", in the record).
+   - **A certifying signature's time is never shown as the time a person signed** (owner,
+     2026-12-01; working rules). The certifying signature of the owner's five-page document
+     carries the time of download. The check stores and shows no time of the signature's:
+     `tests/unit/test_signature_time_rule.py` pins that, and is shown to the owner before it
+     is changed.
+   - **Signature stamps on the pages share this migration**: their plan is approved (owner,
+     2026-12-01; "Signature stamps on the pages", under "Start here").
 
 ### Stage 4: what it is
 
@@ -1765,6 +2014,13 @@ The intended shape:
   `split.INSTRUCTIONS`; `FORMS` and `extract.FIELD_NOTES` (keyed by form type); the signers
   step's test for `audit_trail`; and the tests that pin each of these (the sensitive fields
   per form among them).
+
+**Recorded against this phase (owner, 2026-12-01; nothing to build).** On the owner's
+five-page real document the model labelled a promissory note and a disbursement authorization "Loan
+application": of the five fixed types, "an application for a loan or for credit" is the
+nearest to either, and nothing else names a loan document. A tenant's own form names, as the
+choices the model picks from, are the answer; until then such forms are read with the loan
+application's field names.
 
 **Limits proposed for hints and names** (Claude's proposal, for the owner's decision then).
 
@@ -4317,6 +4573,8 @@ Each is recorded in full further down; this is the index.
 | A usage row needs a live grant, also at the last step | An attempt superseded while it embeds cannot record its next call: the step fails by the refused row, and is not `not_eligible`. Only a supersede after the last call and before the last write ends quietly, with vectors that have no `chunks` row | `worker/embed.py` |
 | A backup taken once goes stale | A script that applies proposed test changes, keeps a copy of each file from its first run and restores from it, also undoes any edit made to those files in between (it took a new screen out of `layout.e2e.ts`, 2026-12-01). Refresh the copy, or restore by reversing the replacements | - |
 | A finished document changes what a test's setup leaves behind | Since 4b a processed document is `ready` or `needs_review`: a test that wants one at `processing` must put it there, and a hand-written "Process again" must set `status = 'processing'` as the real one does | "Stage 4b: the existing assertions that wait for the owner" |
+| A flagged field's quote cannot be read | The model's quote is only in the tenant's fields object, and a page's quality score only in `pages` and the text object: no route returns either. "Why was it flagged" is answered from the code and a made-up reproduction, and said so | "Two real documents in dev" |
+| A signed PDF's invisible signature field counts as a form field | Any form field scores its page 0.0, so a digitally signed PDF has one page read by OCR. Ruled blank lines do not count against a page | The same section |
 | `proconfig` as text | `{"search_path=pg_catalog, pg_temp"}`: quoted, because the value has a comma | `test_db_stage4a.py` |
 
 ### Open items and known gaps
@@ -5009,6 +5267,10 @@ whenever a stage sends content somewhere new.
 | The same chunks, each as a vector with its text beside it | Amazon S3 Vectors, the tenant's own vector bucket and index, `us-east-1`, under the tenant's key | Stored there: that is the index. Readable only with TSS-issued tenant credentials | From stage 4b's deploy. Since 4a the isolation run keeps three fixture vectors in the two test tenants' indexes (fixed words, no tenant's content) |
 
 - The Region that served a call is in CloudTrail (`additionalEventData.inferenceRegion`).
+- **Since 2026-12-01 dev holds two documents that are not test files**, both the owner's
+  own: their content went to Textract (one page each), Claude Haiku 4.5 and the embedding
+  model, as the table says of any document. The retention acceptance of that day was made
+  for synthetic files.
 - A model added to the catalog can change the "stored" column: Claude Fable 5.x is listed
   with 30 days of retention. Read AWS's data-retention terms for the model first (working
   rules).
