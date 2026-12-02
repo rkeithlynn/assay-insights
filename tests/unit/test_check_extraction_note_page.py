@@ -18,7 +18,7 @@ import pytest
 from assay_schemas.extraction import FORMS
 from assay_workers.worker import grounding
 from tests.unit.stage3 import Call, FakeModels
-from tests.unit.test_check_extraction_tools import PROFILE, script
+from tests.unit.test_check_extraction_tools import PROFILE, SCRIPT, script
 from tests.unit.test_check_extraction_wording import LOAN_TOOL, field, spend, texts_of
 
 MM_DD_YYYY = re.compile(r"\b(\d{2})-(\d{2})-(\d{4})\b")
@@ -172,3 +172,28 @@ def test_an_answer_that_is_not_usable_says_why_and_shows_no_value(
     # Places and kinds only: nothing an answer said is in the reason.
     for said in ("Pia Testperson", "Borrower", "TEST-N7"):
         assert said not in "\n".join(x for x in out.splitlines() if "not usable" in x)
+
+
+def test_chosen_pages_are_numbered_in_the_order_given_and_an_unknown_one_stops_the_script() -> None:
+    """The note is sent as page 1 by naming it first: sent as page 11, half its answers
+    named page 1 (the page-number finding of 2026-12-01)."""
+    m = script()
+    every = [page for build in m.PAGE_SETS.values() for page in build()]
+    chosen = m.pages_named(every, [m.NOTE_LABEL, "term in months", "loan application"])
+    assert [page.label for page in chosen] == [m.NOTE_LABEL, "term in months", "loan application"]
+    for wrong in (["no such page"], ["term in months", "term in months"]):
+        with pytest.raises(SystemExit, match="--page takes each of these once"):
+            m.pages_named(every, wrong)
+
+
+def test_a_wording_can_be_measured_against_another_file_in_place_of_the_workers(
+    tmp_path: Path,
+) -> None:
+    m = script()
+    path = tmp_path / "first.json"
+    path.write_text('{"formats": "words"}', encoding="utf-8", newline="\n")
+    assert m.wording_from(path).label == "proposed"
+    assert m.wording_from(path, m.AGAINST).label == "against"
+    source = SCRIPT.read_text(encoding="utf-8")
+    assert "first = None if args.against is None else wording_from(args.against, AGAINST)" in source
+    assert "(first, proposed), args.repeat" in source

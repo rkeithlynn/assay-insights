@@ -1516,6 +1516,14 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
     of the rules that choose which pages go to Textract, and a later attempt does not reuse
     text read under older rules. After a change to those rules, "Process again" reads a
     document's text afresh, once; a scanned page then pays Textract a second time.
+  - **Never work a value out** (owner, 2026-12-01). The forms' instructions say to record a
+    value only if a page prints it (never calculated from other values, converted into
+    another unit or put together from pieces; a value printed across consecutive lines is
+    one value), and only under a name it matches. A loan's term is recorded in months as a
+    plain number only where a page states the term; in another unit it is kept as the page
+    writes it; a loan date and a maturity date are not a stated term. Measured on made-up
+    pages before it was applied (`scripts/check_extraction_tools.py --wording`). The
+    grounding check stays the backstop.
   - **A long form read in several windows** (owner, 2026-12-01; migration `0018`): for a
     field a form has once, the first window at or above the low-confidence threshold wins,
     and if none reaches it, the highest confidence. Windows that give the same value (case

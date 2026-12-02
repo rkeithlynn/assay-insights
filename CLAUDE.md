@@ -133,25 +133,30 @@ Everything below it is the record: read the part a task touches.
   assertion.
 - **One row of the owner's five-page document still needs review, rightly**: a loan term in
   months that the page does not print. The model worked it out from two dates, and the
-  grounding check flagged it. **Two wordings for the extraction instructions were measured
-  on made-up pages (2026-12-01, $0.75 and $0.94) and none is applied: the counts, two
-  findings and the recommendation are in "A value the model worked out", below. One existing
-  assertion waits for the owner there.**
+  grounding check flagged it. **The extraction instructions now say never to work a value
+  out, and to record a value only under a name it matches** (owner, 2026-12-01; measured
+  three times on made-up pages first, $1.99 in all; "A value the model worked out", below).
+  **Committed, not deployed: the next wake carries it.** No existing assertion changed.
+- **Two findings from those measurements are approved to fix, plan first** (owner,
+  2026-12-01): a page number of 1 for a page that is not page 1, which refuses a whole
+  answer; and a number in brackets after its words, read as a negative. **For each, the plan
+  and every existing assertion it changes go to the owner before anything is built.**
 - **The stack is asleep** (owner, 2026-12-01). The `sleep` line of `infra/Pulumi.dev.yaml`
   reads `"true"` in the working tree: **do not commit that line.**
 - **Dev holds two real documents, both the owner's own** ("Two real documents in dev",
   below).
-- **CI is green on every commit since d751f66**, 92af9e3 (the retention check) and 67a763f
-  (the measurement mode) among them. 7e7c0e1 was red at the dependency audit
+- **CI is green on every commit since d751f66**, 92af9e3 (the retention check), 67a763f
+  (the measurement mode) and 4ae2e42 (the note page) among them. 7e7c0e1 was red at the dependency audit
   only, by a new advisory against `semver` and not by the change ("The advisory against
   semver", below): its dated exception holds until 2026-12-10.
 - **Next, in this order:**
-  1. The owner's decision on the extraction wording, with the measurement's numbers ("A
-     value the model worked out", below). **Nothing in the worker's instructions changes
-     until the owner has seen them.**
-  2. On or after 2026-12-03, with the signature check and in its migration: the envelope
+  1. The owner's decisions on the two plans (the page number; the bracketed number), then
+     their build.
+  2. A wake, when the owner chooses: it deploys the new wording. Then "Process again" on
+     the five-page document.
+  3. On or after 2026-12-03, with the signature check and in its migration: the envelope
      stamp and the page stamps, as approved.
-  3. **On or after 2026-12-10: bump `semver` to the fixed release, show the owner what
+  4. **On or after 2026-12-10: bump `semver` to the fixed release, show the owner what
      `tests/unit/image_packages.json` gains and loses, and remove the exception.** CI fails
      from 2026-12-11 if the exception is still there.
 - **Open in zero data retention** (owner, 2026-12-01): AWS's answer on which Region governs a
@@ -282,10 +287,10 @@ skipped: **2,992 passed, none failed** (2,926 before; 66 new tests,
 `tests/unit/test_check_data_retention.py`). Ruff, the format check, mypy, Bandit and the
 line-ending check pass. The portal is not touched. No billed call was made.
 
-### A value the model worked out: a wording measured, not applied (owner, 2026-12-01)
+### A value the model worked out: a wording measured three times, then applied (owner, 2026-12-01; not deployed)
 
-**Nothing in the worker's instructions has changed. The owner decides after seeing the
-numbers below.**
+**The wording was applied on 2026-12-01, after three measurements and the owner's approval
+("The third run, and the wording applied", at the end of this section). Not deployed.**
 
 **What was seen** (kinds of value only). After the deploy the owner's five-page document
 still ends Needs review for one row: a loan term in months that no page prints. The model
@@ -503,6 +508,51 @@ clean pages' printed values, the reason for an answer that is not usable, and th
 suite, nothing skipped, **3,018 passed and 1 failed**, the one above (3,014
 before; 5 new tests). Applied in a scratch run and put back, the replacement passes: the
 list is complete. Ruff, the format check, mypy, Bandit and the line-ending check pass.
+
+#### The third run, and the wording applied (owner's approval of 2026-12-01)
+
+**Committed before it: the note page and the reasons, as 4ae2e42; CI passed on it** (all
+three jobs; the unit tests, the dependency audit and Bandit among its steps).
+
+**The third run** (made-up pages only; the limit was 50 cents). The second wording against
+the second wording with one more sentence at the end of the term's note: "A loan date and a
+maturity date are not a stated term". Four pages, the note sent as page 1, ten answers a
+page a wording: 80 calls.
+
+| What was counted | Second | With the sentence |
+| --- | --- | --- |
+| The note: a term returned at all | 4 | 0 |
+| The three pages that print a term in months: returned as a plain number (of 30) | 30 | 30 |
+| Every printed value left out, on the four pages (21 values) | 0 | 0 |
+| Usable answers (of 40) | 40 | 40 |
+
+- Other names on the note, which nobody counts and which move by one or two between any two
+  runs: an employer (1, then 0), a bank account number that is not one (0, then 2, each
+  flagged "not found on the page"), a loan purpose (0, then 1).
+- **Cost: 139,850 tokens in and 26,087 out, $0.30. The three runs together: $1.99.**
+
+**Applied to the worker's instructions** (`extract.FORMATS`, and the note of
+`loan_term_months` in `extract.FIELD_NOTES`): the added sentences, the owner's sentence on
+names, the reworded term note, **and the new sentence, which met the owner's condition** (it
+lowered the worked-out term, 4 to 0, and changed none of the counts set for it). The source
+is the measured wording word for word (checked against the measured file).
+
+- **No existing assertion changed.** New: `tests/unit/test_worker_extract_wording.py` (4
+  tests, which hold the words), and two tests of the script's new options (`--against FILE`,
+  a first wording in place of the worker's; `--page LABEL`, chosen pages numbered in the
+  order given).
+- **Tested** (2026-12-01): the whole Python suite, nothing skipped, **3,023 passed, none
+  failed** (3,019 before); the two tests of the script's options were added after that run
+  and pass with their file (3,025 in all). Ruff, the format check, mypy, Bandit and the
+  line-ending check pass. The portal is not touched.
+- **Committed and pushed; not deployed.** The words are in the worker's image: the next wake
+  deploys them. No migration, grant or permission.
+- **What to expect on the owner's five-page document** after a wake and "Process again"
+  (about two cents): the worked-out term should be gone, and the document Ready. One answer
+  is not a rate: on the made-up note the term came back in 10 of 10 answers before, and in 0
+  of 10 with the whole wording.
+- **Known, from the measurements:** a model's answers still differ from call to call. The
+  grounding check stays the backstop: every worked-out term seen was flagged.
 
 ### The advisory against semver, and its dated exception (owner, 2026-12-01)
 

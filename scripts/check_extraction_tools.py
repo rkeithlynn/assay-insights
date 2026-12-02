@@ -211,6 +211,19 @@ def main() -> int:
         help="with --wording: this set of pages (may be given more than once; default: all)",
     )
     parser.add_argument(
+        "--against",
+        type=Path,
+        help="with --wording: a JSON file with the wording to measure it against, in place of "
+        "the worker's own",
+    )
+    parser.add_argument(
+        "--page",
+        dest="pages",
+        action="append",
+        help="with --wording: this page alone, by its label (may be given more than once; "
+        "the pages are numbered in the order given)",
+    )
+    parser.add_argument(
         "--max-cost",
         type=Decimal,
         help="with --wording: stop before a call that could take the cost over this, in US dollars",
@@ -259,11 +272,14 @@ def side_by_side(bedrock: model.BedrockModel, profile_id: str, args: argparse.Na
     """`--wording`: the chosen sets of made-up pages under the worker's wording and the
     file's, within the cost the caller allows."""
     proposed = wording_from(args.wording)
+    first = None if args.against is None else wording_from(args.against, AGAINST)
     price_in, price_out = model_prices(args.stack, profile_id)
     spend = Spend(price_in, price_out, args.max_cost)
     chosen = [page for name in args.sets or sorted(PAGE_SETS) for page in PAGE_SETS[name]()]
     if args.only is not None:
         chosen = [page for page in chosen if page.label == args.only]
+    if args.pages:
+        chosen = pages_named(chosen, args.pages)
     if not chosen:
         sys.exit(f"nothing named {args.only}")
     with tempfile.TemporaryDirectory() as work:
@@ -277,12 +293,22 @@ def side_by_side(bedrock: model.BedrockModel, profile_id: str, args: argparse.Na
         try:
             numbered = list(enumerate(chosen, 1))
             good = compare(
-                bedrock, profile_id, texts, numbered, (None, proposed), args.repeat,
+                bedrock, profile_id, texts, numbered, (first, proposed), args.repeat,
                 args.show_values, spend,
             )  # fmt: skip
         finally:
             texts.close()
     return 0 if good else 1
+
+
+def pages_named(pages: Sequence[FormPage], labels: Sequence[str]) -> list[FormPage]:
+    """The pages with these labels, in the order the labels are given: the first is page 1.
+    A label no page has, or one given twice, stops the script."""
+    by_label = {page.label: page for page in pages}
+    unknown = [label for label in labels if label not in by_label]
+    if unknown or len(set(labels)) != len(labels):
+        sys.exit(f"--page takes each of these once: {', '.join(sorted(by_label))}")
+    return [by_label[label] for label in labels]
 
 
 def cases(texts: PageTexts) -> list[Case]:
@@ -524,7 +550,7 @@ def _said(value: Any) -> str:
 # times, and the counts are printed beside each other. The second wording exists only in this
 # process: the worker's instructions are what its source says, and this changes no file.
 
-CURRENT, PROPOSED = "current", "proposed"
+CURRENT, PROPOSED, AGAINST = "current", "proposed", "against"
 NOT_FOUND = " [not found on the page]"
 
 SYNTHETIC = "SYNTHETIC TEST DOCUMENT - not a real application. Assay Insights build checks."
@@ -754,7 +780,7 @@ PAGE_SETS: Mapping[str, Callable[[], list[FormPage]]] = {
 }
 
 
-def wording_from(path: Path) -> Wording:
+def wording_from(path: Path, label: str = PROPOSED) -> Wording:
     """A wording from a JSON file: `formats` (the common part, in place of the worker's) and
     `notes` (a form's names and their notes, laid over the worker's). Anything else in the
     file, a form the pipeline does not have or a name its form does not have is refused."""
@@ -774,7 +800,7 @@ def wording_from(path: Path) -> Wording:
         form_type: {**ours, **notes.get(form_type, {})}
         for form_type, ours in extract.FIELD_NOTES.items()
     }
-    return Wording(PROPOSED, formats, merged)
+    return Wording(label, formats, merged)
 
 
 @contextlib.contextmanager

@@ -147,6 +147,18 @@ FORMATS = (
     "Every name is optional: documents differ, and most have only some of these values. "
     "Record only what the pages show. Leave out any name whose value is not on the pages. "
     "Never guess a value, and never fill a name in to make the form complete.\n"
+    # Never work a value out, and a name is not a place to put a value that does not match it
+    # (owner, 2026-12-01; measured on made-up pages before it was applied: CLAUDE.md, "A value
+    # the model worked out").
+    "Record a value only if a page prints that value itself. Never work a value out: do not "
+    "calculate one from other values (a length of time from two dates, a total from its "
+    "parts, an age from a date of birth), do not convert one into another unit (years into "
+    "months, a yearly amount into a monthly one), and do not put one together from pieces "
+    "printed in different places. A value printed across consecutive lines, such as an "
+    "address, is one printed value: record it whole. If the pages print only what a value "
+    "could be worked out from, leave that name out.\n"
+    "Record a value only under a name it matches. If no name fits what the page prints, "
+    "leave that value out: a monthly payment is not a monthly income.\n"
     "Write a date as YYYY-MM-DD. Write an amount of money or a number as a plain number, "
     "without a currency sign or thousands separators (250000.00), with the decimals the "
     "page shows. Write names, addresses and identifiers as the page writes them."
@@ -155,7 +167,13 @@ FIELD_NOTES: Mapping[str, Mapping[str, str]] = {
     "loan_application": {
         "applicant_name": "the borrower or applicant",
         "applicant_ssn": "the applicant's Social Security or tax ID number",
-        "loan_term_months": "the loan's term in months, a whole number",
+        "loan_term_months": (
+            "the loan's term in months, as a whole number (360 where the page says 360 "
+            "months), only where a page states the term itself. If the page states the term "
+            "only in another unit, write it with that unit as the page does (30 years). If no "
+            "page states a term, leave it out. A loan date and a maturity date are not a "
+            "stated term"
+        ),
         "interest_rate": "the annual interest rate in percent, a number",
         "bank_account_number": "a bank account number",
         "bank_routing_number": "a bank routing number",
