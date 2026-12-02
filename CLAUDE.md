@@ -571,6 +571,17 @@ P1 to P5 applied as approved. The whole Python suite, nothing skipped: **3,033 p
 failed**. Portal: type check and lint pass, 249 of 249. No migration, grant or permission;
 one new reason code on an existing read path (`page_not_shown`).
 
+**The bracketed number, as built** (`grounding.restated`, `confirmed_by_restatement`;
+`tests/unit/test_worker_grounding_brackets.py`, 56 tests). As planned, with the owner's
+addition: "percent" or "per cent" may stand between the number words and the brackets, so
+"six percent (6%)" confirms 6, and "five percent (6%)" does not. The count is
+`fields_restated` on the `extract` event: the fields whose quote confirms the value only
+because of the rule. **One thing that changed with it, said plainly:** a percentage in
+brackets with no number words before it ("Change (6%)") was read as 6, by an accident of
+the number pattern, and is now a negative like every other number in brackets. No existing
+assertion pinned it. The whole Python suite, nothing skipped: **3,089 passed, none
+failed** (3,033 before). No migration, grant or permission. Committed; not deployed.
+
 **The plans, as they were shown.** The lists below come from scratch runs
 of a prototype of each rule against the existing worker, pipeline and API tests (about 1,100
 tests each time); the worker's source was put back after each.
@@ -2704,6 +2715,7 @@ a line for each rule below.
 | **Only if the stack sets no default:** "03/04/2026" | Nothing is chosen: the page's own wording, `03/04/2026` | `date_order_unclear` |
 | A century is never guessed: "10/15/26" | As the page writes it | `value_as_written` |
 | A unit is never taken off or converted: "360 months", "30 years" | As written | `value_as_written` |
+| A sign is never changed (owner, 2026-12-01). A number in brackets is a negative, "(1,000.00)", unless the words just before it spell that same number, "twenty-five thousand dollars ($25,000.00)", "twelve (12) months": then the quote says the number itself | The value in the sign the model gave it. A value and a quote that disagree in sign are not confirmed | the field is flagged, not found on the page |
 | A value that cannot be read as its kind: "mid October", "October 2026", "EUR 1,000.00", "1.000,00", "about 5000", "1000.00-" | As written | `value_as_written` |
 
 - **Grounding still compares with the page's own wording.** A value in its stored form is

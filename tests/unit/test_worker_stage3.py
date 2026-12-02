@@ -296,6 +296,7 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "fields_disagreed": 0,
         "fields_empty": 0,  # approved by the owner on 2026-11-30 (decision 4)
         "fields_page_not_shown": 0,  # P3: approved by the owner on 2026-12-01
+        "fields_restated": 0,  # approved by the owner on 2026-12-01
         "model_calls": 2,
         "model_retries": 0,
         "review": [],

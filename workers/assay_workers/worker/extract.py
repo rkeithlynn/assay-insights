@@ -263,6 +263,9 @@ class Found:
     # A reference number stored whole because the document already stores the same value
     # whole (`stored_whole`).
     unmasked: bool = False
+    # The quote confirms this amount or whole number only because a number in brackets in it
+    # says again the number the words before it spell (`grounding.restated`). Counted.
+    restated: bool = False
     # The windows of a long form gave different values for this field, and this is the first
     # window's (`merged`; migration 0018).
     disagreed: bool = False
@@ -345,6 +348,10 @@ def _found(
         quote_on_page=on_page,
         value_in_quote=confirmed,
         grounded_by=by,
+        restated=confirmed
+        and grounding.confirmed_by_restatement(
+            kind, kept.value if kept.reason is None else value, quote or ""
+        ),
         as_written=kept.reason,
         text_layer_match=(
             grounding.text_layer_match(quote or "", page.text_layer) if page.source == OCR else None
@@ -660,6 +667,9 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         "fields_empty": empty,
         # Fields left out because they named a page their call was not shown.
         "fields_page_not_shown": outside,
+        # Amounts and whole numbers confirmed by a number in brackets read as a
+        # restatement of the words before it, not as a negative (owner, 2026-12-01).
+        "fields_restated": sum(1 for f in every if f.restated),
         "model_calls": sum(answer.calls for answer in answers),
         "model_retries": sum(answer.retries for answer in answers),
         # Two lists (owner, 2026-11-30): reasons for review, and notes, which never are one.

@@ -1524,6 +1524,17 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
     writes it; a loan date and a maturity date are not a stated term. Measured on made-up
     pages before it was applied (`scripts/check_extraction_tools.py --wording`). The
     grounding check stays the backstop.
+  - **A field's page** (owner, 2026-12-01). Where a call shows one page, the code sets
+    every field's page and does not take it from the model. Where a call shows several, a
+    field that names a page outside them is dropped on its own, counted and is a reason
+    for review (`page_not_shown`); the rest of the answer is kept. A whole answer is
+    refused only when it cannot be read at all.
+  - **A number in brackets** (owner, 2026-12-01) is a negative, as in a table of amounts,
+    unless the words just before it spell that same number ("twelve (12) months",
+    "twenty-five thousand dollars ($25,000.00)", "six percent (6%)"): then the grounding
+    check reads it as the number itself. No sign is ever changed: the stored value keeps
+    the sign the model gave, and a value and a quote that disagree in sign are not
+    confirmed.
   - **A long form read in several windows** (owner, 2026-12-01; migration `0018`): for a
     field a form has once, the first window at or above the low-confidence threshold wins,
     and if none reaches it, the highest confidence. Windows that give the same value (case

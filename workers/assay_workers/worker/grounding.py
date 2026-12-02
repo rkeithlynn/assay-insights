@@ -10,6 +10,12 @@ for the value to count as grounded:
    a whole number is read from the quote and equals the value; a code matches with spaces,
    hyphens, dots and brackets removed.
 
+**A number in brackets** (owner, 2026-12-01) is a negative, as in a table of amounts,
+unless the words just before it spell that same number ("twelve (12) months", "twenty-five
+thousand dollars ($25,000.00)", "six percent (6%)"): then it says the number again and is
+read as the number itself (`restated`). No sign is ever changed: the stored value keeps
+the sign the model gave, and a value and a quote that disagree in sign are not confirmed.
+
 A value that fails either is kept, marked not grounded and flagged for review: the check
 never changes or drops a value. It is plain code: nothing here calls a model, and nothing
 here is logged.
@@ -88,7 +94,9 @@ _CODE_JOIN = r"[\-.()\[\]/]*"
 # A word: letters and digits. Punctuation, spacing and line breaks are not part of one.
 _WORD = re.compile(r"[^\W_]+")
 _LETTER_OR_DIGIT = r"[^\W_]"
-_NUMBER = re.compile(r"(?<![\w.])[-(]?\$?\s?\d[\d,]*(?:\.\d+)?\)?")
+# A percent sign is part of the number only where a closing bracket follows it: "(6%)" is
+# one number in brackets, and "6.125%" is read as before.
+_NUMBER = re.compile(r"(?<![\w.])[-(]?\$?\s?\d[\d,]*(?:\.\d+)?(?:%(?=\)))?\)?")
 _ISO_DATE = re.compile(r"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)")
 _SLASH_DATE = re.compile(r"(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})(?!\d)")
 _MONTHS = {
@@ -154,9 +162,159 @@ def _decimal(text: str) -> Decimal | None:
     return -number if negative else number
 
 
-def _numbers(text: str) -> list[Decimal]:
-    found = (_decimal(match.group()) for match in _NUMBER.finditer(text))
-    return [number for number in found if number is not None]
+# --- A number in brackets: a negative, or a restatement (owner, 2026-12-01) ------------------
+#
+# "(1,000.00)" in a table of amounts is a negative. "twelve (12) months" and "twenty-five
+# thousand dollars ($25,000.00)" are not: the brackets say again, in digits, the number the
+# words just before them spell. Only then is a bracketed number read as the number itself:
+# the words must spell that same number, and nothing may stand between them and the bracket
+# but cents as a fraction of a hundred, "dollar(s)", and "percent" or "per cent".
+#
+# No sign is ever changed. This decides only what a quote says. The stored value keeps the
+# sign of the value the model gave (`normal`), and a value and a quote that disagree in sign
+# are not confirmed, so the field is flagged.
+
+_UNITS = {
+    word: value
+    for value, word in enumerate(
+        (
+            "zero",
+            "one",
+            "two",
+            "three",
+            "four",
+            "five",
+            "six",
+            "seven",
+            "eight",
+            "nine",
+            "ten",
+            "eleven",
+            "twelve",
+            "thirteen",
+            "fourteen",
+            "fifteen",
+            "sixteen",
+            "seventeen",
+            "eighteen",
+            "nineteen",
+        )
+    )
+}
+_TENS = {
+    "twenty": 20,
+    "thirty": 30,
+    "forty": 40,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "eighty": 80,
+    "ninety": 90,
+}
+_SCALES = {"thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000}
+_HUNDRED = "hundred"
+_AND = "and"
+_NUMBER_WORDS = {*_UNITS, *_TENS, *_SCALES, _HUNDRED, _AND}
+# What may stand between the words and the bracket, and nothing else.
+_AFTER_WORDS = re.compile(
+    r"(?:\s*(?:&|and)?\s*(?P<cents>\d{1,2}|no|xx)\s*/\s*100)?"
+    r"\s*(?:dollars?|percent|per\s+cent)?\s*$"
+)
+# The last word of a text, with nothing after it but spacing, a comma or a hyphen, and no
+# letter or digit just before it (so "often" is not "ten").
+_LAST_WORD = re.compile(r"(?<![^\W_])([a-z]+)[\s,-]*$")
+
+
+def _spelled_before(text: str) -> tuple[int, int | None] | None:
+    """The whole number the words at the end of `text` spell, and the cents written after
+    them as a fraction of a hundred, if any. None if the text does not end in number words."""
+    tail = _AFTER_WORDS.search(text)
+    if tail is None:
+        return None
+    cents = tail["cents"]
+    words: list[str] = []
+    end = tail.start()
+    while True:
+        last = _LAST_WORD.search(text, 0, end)
+        if last is None or last[1] not in _NUMBER_WORDS:
+            break
+        words.insert(0, last[1])
+        end = last.start(1)
+    while words and words[0] == _AND:
+        words.pop(0)
+    while words and words[-1] == _AND:
+        words.pop()
+    if not words:
+        return None
+    total = group = 0
+    for word in words:
+        if word == _AND:
+            continue
+        if word in _UNITS:
+            group += _UNITS[word]
+        elif word in _TENS:
+            group += _TENS[word]
+        elif word == _HUNDRED:
+            group = (group or 1) * 100
+        else:
+            total += (group or 1) * _SCALES[word]
+            group = 0
+    return total + group, None if cents is None else (0 if cents in ("no", "xx") else int(cents))
+
+
+def _bracketed(token: str) -> Decimal | None:
+    """The number inside a token that is a number in brackets, or None if it is not one."""
+    cleaned = token.strip().replace("$", "").replace(",", "").replace(" ", "")
+    if not (cleaned.startswith("(") and cleaned.endswith(")")):
+        return None
+    try:
+        number = Decimal(cleaned.strip("()").removesuffix("%"))
+    except InvalidOperation:
+        return None
+    return number if number.is_finite() else None
+
+
+def restated(text: str, start: int, token: str) -> bool:
+    """Whether the bracketed number `token`, which begins at `start` in `text`, says again in
+    digits the number the words just before it spell. `text` is in the form the two sides
+    are compared in (`normalise`)."""
+    number = _bracketed(token)
+    if number is None:
+        return False
+    spelled = _spelled_before(text[:start])
+    if spelled is None:
+        return False
+    whole, cents = spelled
+    units = number.to_integral_value(rounding="ROUND_DOWN")
+    part = (number - units) * 100
+    return part == part.to_integral_value() and units == whole and int(part) == (cents or 0)
+
+
+def _numbers(text: str, *, restatements: bool = True) -> list[Decimal]:
+    """Every number `text` writes. A number in brackets is a negative, unless it is a
+    restatement and `restatements` is set."""
+    found = []
+    for match in _NUMBER.finditer(text):
+        number = _decimal(match.group())
+        if number is None:
+            continue
+        if restatements and restated(text, match.start(), match.group()):
+            number = -number
+        found.append(number)
+    return found
+
+
+def confirmed_by_restatement(kind: str, value: str, quote: str) -> bool:
+    """Whether `quote` confirms an amount or a whole number only because a number in
+    brackets in it is read as a restatement: counted, so that it shows when the rule
+    decided."""
+    if kind not in (AMOUNT, INTEGER):
+        return False
+    number = _decimal(value)
+    if number is None:
+        return False
+    text = normalise(quote)
+    return number in _numbers(text) and number not in _numbers(text, restatements=False)
 
 
 def _date(year: int, month: int, day: int) -> dt.date | None:
@@ -240,8 +398,16 @@ def dates_in(text: str) -> set[dt.date]:
 
 
 def number_tokens(text: str) -> list[str]:
-    """Every number a text writes, as it writes it (for the stored form's decimals)."""
-    return [match.group() for match in _NUMBER.finditer(normalise(text))]
+    """Every number a text writes, as it writes it (for the stored form's decimals). A
+    number in brackets that restates the words before it is written without them: it
+    is that number, not a negative."""
+    plain = normalise(text)
+    return [
+        match.group().strip("()")
+        if restated(plain, match.start(), match.group())
+        else match.group()
+        for match in _NUMBER.finditer(plain)
+    ]
 
 
 def code(text: str) -> str:
