@@ -28,6 +28,10 @@ event and no object, only whether one exists.
      (`allowed_modes`). A catalog model the endpoint does not list is reported as "cannot
      be read", which is not a failure: the setting above is what refuses it. An endpoint
      that cannot be read at all fails.
+   - The verdict says only what was tested, and what was not (owner, 2026-12-02): it names
+     the Regions read and counts the models seen to allow `none`, and beside them the
+     Regions not checked and the models that could not be read. It never says that nothing
+     is stored: that is more than the check can see.
 
 1. Lambda concurrency.
    - The account's limit (a warning). It must cover the two reservations below and what
@@ -454,7 +458,12 @@ def data_retention_report(
     models: Any,
     embedding: Any,
 ) -> tuple[bool, list[str]]:
-    """Both parts, always both, so one failure never hides the other."""
+    """Both parts, always both, so one failure never hides the other.
+
+    The last line says only what was tested (owner, 2026-12-02): the Regions whose mode was
+    read, and how many catalog models were seen to allow `none`; and, beside it, what was
+    not: a Region a profile may route to that the stack does not name, and each catalog
+    model the models endpoint does not list. It does not say that nothing is stored."""
     catalog = catalog_models(bedrock_in(region), models, embedding, region)
     named, wrong = retention_regions(regions_setting, region)
     if wrong is None:
@@ -467,13 +476,48 @@ def data_retention_report(
     allowed, more = model_modes_report(listing, catalog, region)
     lines += ["", *more, ""]
     if set_to_none and allowed:
-        lines.append("Bedrock data retention: ok. No request or response is stored by Bedrock.")
+        lines.append(tested_verdict(named, catalog, more))
     else:
         lines.append(
             "Bedrock data retention: FAILED. No document content may go to Bedrock until "
             "both parts above are ok."
         )
     return set_to_none and allowed, lines
+
+
+def _listed(names: Iterable[str]) -> str:
+    """Names in a sentence: "a", "a and b", "a, b and c"."""
+    ordered = list(names)
+    if len(ordered) <= 1:
+        return "".join(ordered)
+    return f"{', '.join(ordered[:-1])} and {ordered[-1]}"
+
+
+def _models(count: int) -> str:
+    return f"{count} catalog model{'' if count == 1 else 's'}"
+
+
+def tested_verdict(
+    named: Iterable[str], catalog: Iterable[CatalogModel], model_lines: Iterable[str]
+) -> str:
+    """The passing verdict: what was tested, and what was not. Never more than that."""
+    regions = tuple(named)
+    routed = {region for model in catalog for region in model.regions}
+    unnamed = sorted(routed - set(regions))
+    lines = list(model_lines)
+    allow = sum(line.startswith("  ok: ") for line in lines)
+    unread = sum(line.startswith("  cannot be read: ") for line in lines)
+    said = (
+        f"Bedrock data retention: ok. Tested: the account's mode reads {ZERO_RETENTION} in "
+        f"{_listed(regions)}; {_models(allow)} the models endpoint lists "
+        f"{'allows' if allow == 1 else 'allow'} {ZERO_RETENTION}."
+    )
+    untested = []
+    if unnamed:
+        untested.append(f"{_listed(unnamed)}, where a catalog inference profile may route a call")
+    if unread:
+        untested.append(f"{_models(unread)} the endpoint does not list")
+    return said + (f" Not tested: {'; '.join(untested)}." if untested else "")
 
 
 def models_listing(session: Any, region: str) -> Callable[[], tuple[int, bytes]]:

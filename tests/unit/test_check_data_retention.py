@@ -440,7 +440,11 @@ def test_the_whole_report_as_dev_gave_it(script: ModuleType) -> None:  # noqa: F
         "  ok: Small: allows none (listed as example.small-4-5)",
         "  cannot be read: Embedding: the models endpoint does not list it.",
         "",
-        "Bedrock data retention: ok. No request or response is stored by Bedrock.",
+        # R1 (owner, 2026-12-02): the verdict says only what was tested.
+        f"Bedrock data retention: ok. Tested: the account's mode reads none in {HOME} and "
+        f"{OTHER}; 1 catalog model the models endpoint lists allows none. Not tested: "
+        f"{THIRD}, where a catalog inference profile may route a call; 1 catalog model the "
+        "endpoint does not list.",
     ]
     # Read-only: the two reads, and nothing that sets a mode.
     for fake in fakes.values():
@@ -554,3 +558,68 @@ def test_nothing_else_in_the_project_calls_the_models_endpoint() -> None:
             if "bedrock-mantle" in path.read_text(encoding="utf-8", errors="replace"):
                 found.append(path.relative_to(REPO_ROOT).as_posix())
     assert found == ["scripts/check_deployment.py"]
+
+
+# --- The verdict says only what was tested (owner, 2026-12-02) ---------------------------------
+#
+# It used to end "No request or response is stored by Bedrock", which is more than the check
+# sees: a Region a profile may route to is not checked, and a model the endpoint does not
+# list cannot be read.
+
+
+def test_the_passing_verdict_names_what_was_tested_and_what_was_not(
+    script: ModuleType,  # noqa: F811
+) -> None:
+    passed, text, _ = both(
+        script, modes=EVERYWHERE, listing=GOOD_LISTING, setting=f"{HOME},{OTHER}"
+    )
+    assert passed
+    assert text.splitlines()[-1] == (
+        f"Bedrock data retention: ok. Tested: the account's mode reads none in {HOME} and "
+        f"{OTHER}; 1 catalog model the models endpoint lists allows none. Not tested: "
+        f"{THIRD}, where a catalog inference profile may route a call; 1 catalog model the "
+        "endpoint does not list."
+    )
+
+
+@pytest.mark.parametrize("claim", ["is stored", "not stored", "nothing is", "No request", "retain"])
+def test_no_verdict_claims_that_nothing_is_stored(script: ModuleType, claim: str) -> None:  # noqa: F811
+    for listing, setting in ((GOOD_LISTING, f"{HOME},{OTHER}"), (BAD_LISTING, f"{HOME},{OTHER}")):
+        _, text, _ = both(script, modes=EVERYWHERE, listing=listing, setting=setting)
+        assert claim not in text.splitlines()[-1]
+
+
+def test_the_verdict_counts_and_names_exactly_what_the_report_above_it_says(
+    script: ModuleType,  # noqa: F811
+) -> None:
+    models = catalog(script)  # Small and Middle route to three Regions; the embedding to one
+    lines = [
+        "Bedrock models that allow zero data retention (the models endpoint, x):",
+        "  ok: Small: allows none (listed as example.small-4-5)",
+        "  ok: Middle: allows none (listed as example.middle-4-6)",
+        "  cannot be read: Embedding: the models endpoint does not list it.",
+    ]
+    assert script.tested_verdict((HOME, OTHER), models, lines) == (
+        f"Bedrock data retention: ok. Tested: the account's mode reads none in {HOME} and "
+        f"{OTHER}; 2 catalog models the models endpoint lists allow none. Not tested: "
+        f"{THIRD}, where a catalog inference profile may route a call; 1 catalog model the "
+        "endpoint does not list."
+    )
+    # Every Region a profile routes to is named, and every model is listed: nothing untested
+    # is left to say, and nothing more is claimed for it.
+    everything = script.tested_verdict(
+        (HOME, OTHER, THIRD),
+        models,
+        [line.replace("  cannot be read: ", "  ok: ") for line in lines],
+    )
+    assert everything == (
+        f"Bedrock data retention: ok. Tested: the account's mode reads none in {HOME}, "
+        f"{OTHER} and {THIRD}; 3 catalog models the models endpoint lists allow none."
+    )
+    # No model listed at all: said as none tested, and all of them as not tested.
+    nothing = script.tested_verdict((HOME,), models[2:], [lines[0], lines[3]])
+    assert nothing == (
+        f"Bedrock data retention: ok. Tested: the account's mode reads none in {HOME}; "
+        "0 catalog models the models endpoint lists allow none. Not tested: 1 catalog model "
+        "the endpoint does not list."
+    )
