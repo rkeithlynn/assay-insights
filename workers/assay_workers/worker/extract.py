@@ -61,6 +61,11 @@ its own, counted (`fields_page_not_shown`) and is a reason for review; the rest 
 is kept. A whole answer is refused only when it cannot be read at all. The grounding check
 still requires each quote on the page its field ends up with.
 
+**A name given twice** for a field a form has once (owner, 2026-12-01) is treated as two
+windows that disagree: `merged` picks the value kept by its one rule, and the row is marked
+(`parts_disagreed`, "Read differently elsewhere") when the values differ. The same value
+twice raises nothing.
+
 **Notes, in a list of their own (`notes`), never a reason for review** (owner, 2026-11-30):
 `low_confidence` (a field below `fieldConfidenceThreshold`, and nothing else: the model's
 number is not calibrated), `parts_disagreed` (the windows of a long form gave different
@@ -102,7 +107,6 @@ from assay_schemas.extraction import (
     NOTE_CODES,
     SCHEMA_VERSION,
     FormSpec,
-    repeated,
     strict_schema,
 )
 from assay_workers.worker import ask, grounding, normal
@@ -290,11 +294,15 @@ class Checked:
 
 def _check(spec: FormSpec, pages: Sequence[int], given: Mapping[str, Any]) -> Checked:
     """The same class that was the tool, and what a class cannot say: every field on a page
-    the call was shown, and no name twice unless the form allows it.
+    the call was shown.
 
     The page (owner, 2026-12-01): a call that shows one page has its fields on that page,
     whatever number the model wrote; in a call that shows several, a field that names a page
-    outside them is left out by itself and counted. Neither refuses the answer."""
+    outside them is left out by itself and counted. Neither refuses the answer.
+
+    A name given twice for a field a form has once does not refuse it either (owner,
+    2026-12-01): both reads go on to `merged`, which treats them as two windows that disagree.
+    A whole answer is refused only when it cannot be read at all: the class above."""
     form = spec.model.model_validate(dict(given))
     fields: list[Any] = list(form.fields)  # type: ignore[attr-defined]
     outside = 0
@@ -304,8 +312,6 @@ def _check(spec: FormSpec, pages: Sequence[int], given: Mapping[str, Any]) -> Ch
         kept = [f for f in fields if f.page in pages]
         outside = len(fields) - len(kept)
         fields = kept
-    if repeated(spec, [f.name for f in fields]):
-        raise ValueError("a name appears twice")
     return Checked(fields, outside)
 
 

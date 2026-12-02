@@ -564,7 +564,8 @@ BAD_REPLIES: dict[str, Any] = {
     # Two cases left this list on 2026-12-01 (owner; P1 and P2): a page outside the part and
     # a page that does not exist no longer refuse an answer. `test_worker_extract_page.py`
     # has what happens to each now.
-    "a name twice": lambda call: {"fields": [_field(), _field(value="Someone Else")]},
+    # T1 (owner, 2026-12-01): a name given twice left this list. It no longer refuses an
+    # answer: `test_worker_extract_twice.py` has what happens now.
     "not an object": lambda call: {"fields": "all of them"},
 }
 

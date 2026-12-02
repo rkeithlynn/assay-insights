@@ -139,9 +139,10 @@ Everything below it is the record: read the part a task touches.
   **Committed, not deployed: the next wake carries it.** No existing assertion changed.
 - **Two findings from those measurements are fixed** (owner, 2026-12-01; committed, not
   deployed): the page of a field (6743164) and a number in brackets after the words that
-  spell it (075d9c3). **A third change waits for the owner: a name given twice no longer
-  refuses an answer; its three existing assertions are listed** ("Two fixes from the
-  measurements", below).
+  spell it (075d9c3). **A third, the same way** (owner, 2026-12-02): a name given twice
+  for a field a form has once no longer refuses an answer, and is treated as two windows
+  that disagree ("Two fixes from the measurements", below). **A whole answer is now refused
+  only when it cannot be read at all.**
 - **The identity document's issuing authority has a note**, measured first (committed, not
   deployed).
 - **A background graphic for the two home pages: four candidates and their screenshots are
@@ -661,8 +662,13 @@ tests each time); the worker's source was put back after each.
   | The stored form | the model gives "(1,000.00)", the quote "Deductions: (1,000.00)" | stored -1000.00 | as today |
   | | the model gives -25000, the quote the restatement | stored -25000, not confirmed | never flipped |
 
-**A name given twice: the plan and the assertions it changes, for the owner** (2026-12-01;
-not built). The owner's rule: a name given twice for a field a form has once no longer
+**A name given twice: built** (owner's approval of T1 to T3, 2026-12-02; the note's words
+under Field extraction stay as they are; the change to a bare bracketed percentage is
+accepted). `extract._check` no longer refuses it; `tests/unit/test_worker_extract_twice.py`
+(6 tests). The whole Python suite, nothing skipped: **3,095 passed, none failed** (3,090
+before). No migration, grant or permission. Committed; not deployed.
+
+**The plan, as it was shown.** The owner's rule: a name given twice for a field a form has once no longer
 refuses the whole answer; it is treated as two windows that disagree, the same rule picks
 the value kept, and the row carries "Read differently elsewhere" when the values differ.
 
