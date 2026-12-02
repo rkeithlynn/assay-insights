@@ -145,8 +145,8 @@ Everything below it is the record: read the part a task touches.
   only when it cannot be read at all.**
 - **The identity document's issuing authority has a note**, measured first (committed, not
   deployed).
-- **A background graphic for the two home pages: four candidates and their screenshots are
-  ready, nothing is committed, and the owner chooses** ("A background graphic", below).
+- **The two home pages have a backdrop** (owner, 2026-12-02; committed, not deployed): the
+  tenant portal's Home and the admin portal's Tenants ("The home pages' backdrop", below).
 - **The stack is asleep** (owner, 2026-12-01). The `sleep` line of `infra/Pulumi.dev.yaml`
   reads `"true"` in the working tree: **do not commit that line.**
 - **Dev holds two real documents, both the owner's own** ("Two real documents in dev",
@@ -157,12 +157,12 @@ Everything below it is the record: read the part a task touches.
   only, by a new advisory against `semver` and not by the change ("The advisory against
   semver", below): its dated exception holds until 2026-12-10.
 - **Next, in this order:**
-  1. The owner's decisions: T1 to T3 for a name given twice, and which backdrop candidate.
-  2. A wake, when the owner chooses: it deploys the new wording. Then "Process again" on
-     the five-page document.
-  3. On or after 2026-12-03, with the signature check and in its migration: the envelope
+  1. A wake, when the owner chooses: it deploys everything since 83ad02b (the new wording,
+     the three extract fixes, the issuing authority's note, the backdrop). Then "Process
+     again" on the five-page document.
+  2. On or after 2026-12-03, with the signature check and in its migration: the envelope
      stamp and the page stamps, as approved.
-  4. **On or after 2026-12-10: bump `semver` to the fixed release, show the owner what
+  3. **On or after 2026-12-10: bump `semver` to the fixed release, show the owner what
      `tests/unit/image_packages.json` gains and loses, and remove the exception.** CI fails
      from 2026-12-11 if the exception is still there.
 - **Open in zero data retention** (owner, 2026-12-01): AWS's answer on which Region governs a
@@ -713,43 +713,53 @@ approval of 2026-12-01; the limit was 25 cents).
   skipped: **3,090 passed, none failed** (3,089 before; 1 new test). Committed; not
   deployed.
 
-### A background graphic for the two home pages: four candidates, nothing committed (owner, 2026-12-01)
+### The home pages' backdrop: built (owner, 2026-12-01 and 2026-12-02; committed, not deployed)
 
-The owner's requirements: original SVG served from the portal itself; no third-party image,
-dependency or outside load, and no change to the content security policy; abstract, in the
-portal's own colours, with no text and nothing that reads as real data; behind or beside the
-content without competing with it; decorative, so hidden from screen readers; no animation;
-good at a narrow and a wide window; small; the two portals related but clearly different;
-home pages only. **Two steps: candidates and screenshots first, and the owner chooses; then
-the build, with any existing assertion or rendered-check expectation shown first.**
+**The owner chose Constellation for the tenant portal and Orbits for the admin portal, with
+the Tenants page as the admin portal's home** (2026-12-02; master roles land there, and the
+admin portal has no page called Home).
 
-**Step one is done; nothing is committed.**
-
-- **Where the screenshots are:** `.backdrop-candidates/A/` and `.backdrop-candidates/B/` in
-  the repository folder (ignored by Git through `.git/info/exclude`, so the tree stays
-  clean), nine pictures each: the tenant admin's home, the tenant user's home and the admin
-  portal's landing page, at 480, 1280 and 1800 px wide. The artwork itself is in
-  `.backdrop-candidates/artwork/`.
-- **The admin portal has no page called Home**: master roles land on Tenants, so that page
-  is its home page here. For the owner to correct.
-- **The candidates** (each 1200 by 460, drawn by a small generator, at the bottom right of
-  the page and fading out to the left, the top and the edges):
-
-  | Candidate | Tenant portal | Admin portal |
-  | --- | --- | --- |
-  | A | "Constellation": five fine navy lines rising to the right, with linked points along them and a few gold ones (3.3 KB; 0.9 KB compressed) | "Lattice": a field of small bronze points with six navy hubs, ringed in gold, linked across it (4.0 KB; 0.9 KB compressed) |
-  | B | "Contours": soft layered navy bands rising to the right under a faint grid of points, with four gold markers on the ridge (9.6 KB; 1.8 KB compressed) | "Orbits": bronze arcs sweeping out from the bottom right corner, with navy and gold points riding them (3.4 KB; 0.9 KB compressed) |
-
-  The tenant portal's are navy with gold accents, the admin portal's bronze and gold with
-  navy accents, so the two are told apart at a glance.
-- **How it would be built** (as the candidates were rendered, in a scratch copy): one small
-  component that wraps the landing route's page, and a CSS background image from the
-  portal's own `assets/`. A CSS background is not in the accessibility tree. The content
-  security policy already allows it (`img-src 'self' data:`). No dependency, no animation.
-  Text and controls sit in the page's own white containers, as now.
-- **Seen in the scratch render:** the existing rendered checks at 1280 and 1800 px pass with
-  either pair in place (6 of 6 for the three home screens). At 480 px the check's own
-  navigation test does not apply (the portal has no check at that width today).
+- **The drawings** are `assets/home-backdrop-tenant.svg` (3,251 bytes; 944 compressed) and
+  `assets/home-backdrop-admin.svg` (3,489 bytes; 900 compressed), drawn by
+  `uv run scripts/make_home_backdrops.py` (`--check` fails if a file differs from the
+  drawing; a test runs the same comparison). Never edited by hand. Each is 1200 by 460,
+  with no text, no image, no link, no script and no animation, in the portal's own colours:
+  navy with gold accents for the tenant portal, bronze and gold with navy accents for the
+  admin portal.
+- **Where it sits** (`portal/src/components/Backdrop.tsx`, `backdrop.css`): in a block of its
+  own under the page's content, taking the height the window has left, at the bottom right.
+  **It is never behind text or a control, and never cut off by one, whatever the length of
+  the Tenants table**: with under 160 px of room it is not drawn at all. `App.tsx` wraps the
+  two landing routes and no other.
+- **The owner's changes of 2026-12-02:** Orbits fades out over more of its top (nothing is at
+  full strength in its upper half), so nothing is strong near the page's content; a rendered
+  check at 480 px for each home page; and the tenant home page's sentence, which now says
+  only that asking questions about documents arrives in a later release (Upload and
+  Ingestion history exist).
+- **Decorative:** a CSS background on an element with `aria-hidden="true"`; no image element.
+- **No dependency, nothing from outside, and the content security policy is as it was**: a
+  bundled drawing is inlined in the style sheet as a data: URL, which `img-src 'self' data:`
+  already allowed.
+- **What it adds to the page:** the two files together are 6.7 KB, inlined in a style sheet
+  of about 1.2 MB (Cloudscape's own); about 2 KB once compressed.
+- **Rendered checks** (`portal/e2e/home.e2e.ts`, 17 at the two desktop widths and at 480 px):
+  the drawing is under the content at every width; with fifteen tenants the table ends above
+  the drawing's room and nothing is drawn behind it; hidden from assistive technology; no
+  text, no animation; the portal's own file; the two portals' drawings differ; no sideways
+  scroll, and a short page does not scroll for the backdrop; no other screen has one; the
+  home page's sentence.
+- **No existing assertion or rendered-check expectation changed.** The narrow check sets its
+  own width inside the test, so the configuration still names the two desktop widths (and
+  `test_both_desktop_widths_are_rendered` is as it was).
+- **Tested** (2026-12-02): the whole Python suite, nothing skipped, **3,108 passed, none
+  failed** (3,095 before; 13 new tests, `tests/unit/test_home_backdrops.py`). Ruff, the
+  format check, mypy, Bandit and the line-ending check pass. Portal: type check and lint
+  pass, 252 of 252 (249 before). The rendered check: **97 of 97** (80 before), 3 skipped (the
+  narrow check runs once, not once a desktop width).
+- **Screenshots** of both home pages at 480, 1280 and 1800 px are among the rendered check's
+  (`.portal-render/results/screens/`, the files named `*-home-*`; written again by every
+  `uv run scripts/check_portal_render.py`). The candidates folder is removed.
+- **A wake deploys it** (the portal build). No migration, grant or permission.
 
 ### The advisory against semver, and its dated exception (owner, 2026-12-01)
 

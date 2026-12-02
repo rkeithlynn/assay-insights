@@ -2,6 +2,7 @@
 
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
+import { Backdrop } from "./components/Backdrop";
 import { canSee, landingFor } from "./navigation";
 import { AdminIngestion } from "./pages/AdminIngestion";
 import { Audit } from "./pages/Audit";
@@ -26,12 +27,32 @@ export function App() {
     <BrowserRouter>
       <Shell>
         <Routes>
-          {canSee(role, "/") && <Route path="/" element={<Home />} />}
+          {/* The two home pages have a backdrop (owner, 2026-12-01): the tenant portal's
+              Home, and Tenants, where the admin portal's roles land. No other screen. */}
+          {canSee(role, "/") && (
+            <Route
+              path="/"
+              element={
+                <Backdrop kind="tenant">
+                  <Home />
+                </Backdrop>
+              }
+            />
+          )}
           {canSee(role, "/upload") && <Route path="/upload" element={<Upload />} />}
           {canSee(role, "/ingestion") && (
             <Route path="/ingestion" element={pool.kind === "platform" ? <AdminIngestion /> : <Ingestion />} />
           )}
-          {canSee(role, "/tenants") && <Route path="/tenants" element={<Tenants />} />}
+          {canSee(role, "/tenants") && (
+            <Route
+              path="/tenants"
+              element={
+                <Backdrop kind="admin">
+                  <Tenants />
+                </Backdrop>
+              }
+            />
+          )}
           {canSee(role, "/users") && <Route path="/users" element={<Users />} />}
           {canSee(role, "/settings") && <Route path="/settings" element={<Settings />} />}
           {canSee(role, "/audit") && <Route path="/audit" element={<Audit />} />}
