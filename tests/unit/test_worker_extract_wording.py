@@ -94,3 +94,21 @@ def test_the_other_steps_instructions_and_the_fixed_rules_are_as_they_were() -> 
         assert "Never work a value out" not in other
         assert "a name it matches" not in other
     assert "never guess or invent one" in ask.DATA_RULES
+
+
+def test_the_issuing_authority_has_a_note_that_says_what_it_is() -> None:
+    """Measured before it was applied (owner, 2026-12-01): on a made-up identity document
+    that prints the authority as a bare line, it was returned in 1 answer of 10 without the
+    note and in 10 of 10 with it; with a label on the page, 10 of 10 either way. No other
+    printed value was left out."""
+    note = "the state, country or agency that issued the document"
+    assert extract.FIELD_NOTES["id_document"]["issuing_authority"] == note
+    said = extract.instructions(FORMS["id_document"]).splitlines()
+    assert f"- issuing_authority: {note}" in said
+    # The other two notes of the form are as they were.
+    assert extract.FIELD_NOTES["id_document"]["document_type"] == (
+        "what kind of identity document it is"
+    )
+    assert extract.FIELD_NOTES["id_document"]["document_number"] == (
+        "the licence, passport or ID number"
+    )

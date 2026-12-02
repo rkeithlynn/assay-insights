@@ -199,6 +199,9 @@ FIELD_NOTES: Mapping[str, Mapping[str, str]] = {
     "id_document": {
         "document_type": "what kind of identity document it is",
         "document_number": "the licence, passport or ID number",
+        # Measured on 2026-12-01 (owner): a page that prints the authority as a bare line,
+        # with no label, gave it in 1 answer of 10 without this note and in 10 of 10 with it.
+        "issuing_authority": "the state, country or agency that issued the document",
     },
     "general_form": {
         "title": "the form's title (once)",

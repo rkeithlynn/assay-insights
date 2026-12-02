@@ -137,10 +137,15 @@ Everything below it is the record: read the part a task touches.
   out, and to record a value only under a name it matches** (owner, 2026-12-01; measured
   three times on made-up pages first, $1.99 in all; "A value the model worked out", below).
   **Committed, not deployed: the next wake carries it.** No existing assertion changed.
-- **Two findings from those measurements are approved to fix, plan first** (owner,
-  2026-12-01): a page number of 1 for a page that is not page 1, which refuses a whole
-  answer; and a number in brackets after its words, read as a negative. **For each, the plan
-  and every existing assertion it changes go to the owner before anything is built.**
+- **Two findings from those measurements are fixed** (owner, 2026-12-01; committed, not
+  deployed): the page of a field (6743164) and a number in brackets after the words that
+  spell it (075d9c3). **A third change waits for the owner: a name given twice no longer
+  refuses an answer; its three existing assertions are listed** ("Two fixes from the
+  measurements", below).
+- **The identity document's issuing authority has a note**, measured first (committed, not
+  deployed).
+- **A background graphic for the two home pages: four candidates and their screenshots are
+  ready, nothing is committed, and the owner chooses** ("A background graphic", below).
 - **The stack is asleep** (owner, 2026-12-01). The `sleep` line of `infra/Pulumi.dev.yaml`
   reads `"true"` in the working tree: **do not commit that line.**
 - **Dev holds two real documents, both the owner's own** ("Two real documents in dev",
@@ -151,8 +156,7 @@ Everything below it is the record: read the part a task touches.
   only, by a new advisory against `semver` and not by the change ("The advisory against
   semver", below): its dated exception holds until 2026-12-10.
 - **Next, in this order:**
-  1. The owner's decisions on the two plans ("Two fixes approved, plans shown to the owner",
-     below), then their build.
+  1. The owner's decisions: T1 to T3 for a name given twice, and which backdrop candidate.
   2. A wake, when the owner chooses: it deploys the new wording. Then "Process again" on
      the five-page document.
   3. On or after 2026-12-03, with the signature check and in its migration: the envelope
@@ -657,11 +661,89 @@ tests each time); the worker's source was put back after each.
   | The stored form | the model gives "(1,000.00)", the quote "Deductions: (1,000.00)" | stored -1000.00 | as today |
   | | the model gives -25000, the quote the restatement | stored -25000, not confirmed | never flipped |
 
-**The identity document's issuing authority** (the owner's question, 2026-12-01). The tool has
-the name (`issuing_authority`). It was returned in 1 answer of 40 over the first two runs.
-The name has no note (only the document's type and number have one), and the made-up page
-prints the authority as a bare line with no label. Why the model leaves it out cannot be
-read; a note and a labelled page could be measured (about 6 cents). Nothing built.
+**A name given twice: the plan and the assertions it changes, for the owner** (2026-12-01;
+not built). The owner's rule: a name given twice for a field a form has once no longer
+refuses the whole answer; it is treated as two windows that disagree, the same rule picks
+the value kept, and the row carries "Read differently elsewhere" when the values differ.
+
+- As planned: `extract._check` no longer refuses it. The two fields go on to `extract.merged`
+  as they are, which already treats every read of a name alike, whichever window it came
+  from: the first at or above the low-confidence threshold wins, and if none reaches it the
+  highest confidence; values that differ (case and spacing ignored) mark the kept row
+  (`parts_disagreed`) and raise the note; the same value twice raises nothing.
+- The note under Field extraction keeps its words ("A long form was read in several parts,
+  and the parts gave different values for a field"), which fit two answers better than one
+  answer that gave a name twice. Other words would change the portal's assertions on that
+  note: the owner's to say.
+- `repeated` (which names a form has once) stays in the schemas with its own test; the
+  check no longer uses it.
+- No migration, grant, permission or new key on the event.
+- **Existing assertions it changes** (scratch run against about 1,200 worker, pipeline and
+  API tests; the source was put back):
+
+  | # | Where | Was | Is |
+  | --- | --- | --- | --- |
+  | T1 | `test_worker_stage3.py`, `test_anything_but_one_valid_tool_call_is_asked_once_more_then_flagged`, the case "a name twice" (the applicant's name given as two different values, each at 0.9) | asked twice; no field rows; `review == ["validation_failed"]`; `model_retries == 1` | the case leaves `BAD_REPLIES`; in a new test: asked once; one row, the first value (the first read at or above 0.7), marked `parts_disagreed`; `notes == ["parts_disagreed"]`; `review == []`; `model_retries == 0` |
+  | T2 | `test_check_extraction_wording.py`, `test_an_answer_that_is_not_usable_left_everything_out` | its unusable answer is a name given twice (since P4) | its unusable answer becomes one the tool's class refuses; its assertions as they are |
+  | T3 | `test_check_extraction_note_page.py`, `test_an_answer_that_is_not_usable_says_why_and_shows_no_value` | `"not usable, current: 3 x a name appears twice"` and `3 x refused by the tool's class` | the first line goes; `6 x refused by the tool's class` |
+
+**The identity document's issuing authority: measured, and the note applied** (owner's
+approval of 2026-12-01; the limit was 25 cents).
+
+- Two made-up pages, the same identity document: one prints the authority as a bare line,
+  one with a label ("Issued by:"). The worker's wording against the same wording with a note
+  on the name, "the state, country or agency that issued the document". Ten answers a page a
+  wording: 40 calls, **58,500 tokens in and 17,184 out, $0.16**.
+
+  | Page | The authority returned | Without the note | With the note |
+  | --- | --- | --- | --- |
+  | A bare line | of 10 | 1 | 10 |
+  | With a label | of 10 | 10 | 10 |
+  | Every other printed value on both pages (14) | left out | 0 | 0 |
+
+- So the page's label was the difference, and the note makes up for a page that has none.
+- **The note is applied** (`extract.FIELD_NOTES`): it raised the count and left no other
+  printed value out. **No existing assertion changed.** The whole Python suite, nothing
+  skipped: **3,090 passed, none failed** (3,089 before; 1 new test). Committed; not
+  deployed.
+
+### A background graphic for the two home pages: four candidates, nothing committed (owner, 2026-12-01)
+
+The owner's requirements: original SVG served from the portal itself; no third-party image,
+dependency or outside load, and no change to the content security policy; abstract, in the
+portal's own colours, with no text and nothing that reads as real data; behind or beside the
+content without competing with it; decorative, so hidden from screen readers; no animation;
+good at a narrow and a wide window; small; the two portals related but clearly different;
+home pages only. **Two steps: candidates and screenshots first, and the owner chooses; then
+the build, with any existing assertion or rendered-check expectation shown first.**
+
+**Step one is done; nothing is committed.**
+
+- **Where the screenshots are:** `.backdrop-candidates/A/` and `.backdrop-candidates/B/` in
+  the repository folder (ignored by Git through `.git/info/exclude`, so the tree stays
+  clean), nine pictures each: the tenant admin's home, the tenant user's home and the admin
+  portal's landing page, at 480, 1280 and 1800 px wide. The artwork itself is in
+  `.backdrop-candidates/artwork/`.
+- **The admin portal has no page called Home**: master roles land on Tenants, so that page
+  is its home page here. For the owner to correct.
+- **The candidates** (each 1200 by 460, drawn by a small generator, at the bottom right of
+  the page and fading out to the left, the top and the edges):
+
+  | Candidate | Tenant portal | Admin portal |
+  | --- | --- | --- |
+  | A | "Constellation": five fine navy lines rising to the right, with linked points along them and a few gold ones (3.3 KB; 0.9 KB compressed) | "Lattice": a field of small bronze points with six navy hubs, ringed in gold, linked across it (4.0 KB; 0.9 KB compressed) |
+  | B | "Contours": soft layered navy bands rising to the right under a faint grid of points, with four gold markers on the ridge (9.6 KB; 1.8 KB compressed) | "Orbits": bronze arcs sweeping out from the bottom right corner, with navy and gold points riding them (3.4 KB; 0.9 KB compressed) |
+
+  The tenant portal's are navy with gold accents, the admin portal's bronze and gold with
+  navy accents, so the two are told apart at a glance.
+- **How it would be built** (as the candidates were rendered, in a scratch copy): one small
+  component that wraps the landing route's page, and a CSS background image from the
+  portal's own `assets/`. A CSS background is not in the accessibility tree. The content
+  security policy already allows it (`img-src 'self' data:`). No dependency, no animation.
+  Text and controls sit in the page's own white containers, as now.
+- **Seen in the scratch render:** the existing rendered checks at 1280 and 1800 px pass with
+  either pair in place (6 of 6 for the three home screens). At 480 px the check's own
+  navigation test does not apply (the portal has no check at that width today).
 
 ### The advisory against semver, and its dated exception (owner, 2026-12-01)
 
