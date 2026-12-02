@@ -52,7 +52,9 @@ Exit status 0 if every tool was accepted and answered with one valid call; 1 oth
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
+import json
 import shutil
 
 # Runs the Pulumi CLI with fixed arguments and no shell.
@@ -61,14 +63,15 @@ import sys
 import tempfile
 import uuid
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import boto3
 
-from assay_schemas.extraction import FORMS
+from assay_schemas.extraction import CODE, DATE, FORMS, TEXT
 from assay_workers.worker import ask, extract, grounding, model, normal, signers, split
 from assay_workers.worker.context import Part
 from assay_workers.worker.pagetext import PageTexts
@@ -112,6 +115,20 @@ def stack_config(key: str, stack: str, *, required: bool = True) -> str:
         text=True,
     )
     return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def stack_object(key: str, stack: str) -> Any:
+    """A stack config value that is an object or a list."""
+    exe = shutil.which("pulumi")
+    if exe is None:
+        sys.exit("pulumi CLI not found on PATH")
+    out = subprocess.run(  # noqa: S603  # nosec B603
+        [exe, "config", "get", key, "--json", "--stack", stack, "--cwd", INFRA_DIR.as_posix()],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(out.stdout)["objectValue"]
 
 
 # The stack's `defaultDateOrder`, as the worker reads a date written in numbers alone. Set
@@ -179,9 +196,29 @@ def main() -> int:
         action="store_true",
         help="with --repeat: print the different answers (synthetic text only)",
     )
+    parser.add_argument(
+        "--wording",
+        type=Path,
+        help="a JSON file with a second wording of the forms' instructions: send the made-up "
+        "pages under the worker's wording and under it, and print the counts side by side",
+    )
+    parser.add_argument(
+        "--set",
+        dest="sets",
+        action="append",
+        choices=sorted(PAGE_SETS),
+        help="with --wording: this set of pages (may be given more than once; default: all)",
+    )
+    parser.add_argument(
+        "--max-cost",
+        type=Decimal,
+        help="with --wording: stop before a call that could take the cost over this, in US dollars",
+    )
     args = parser.parse_args()
     if not 1 <= args.repeat <= MAX_REPEAT:
         parser.error(f"--repeat takes 1 to {MAX_REPEAT}")
+    if args.wording is not None and args.max_cost is None:
+        parser.error("--wording needs --max-cost: every call is billed")
 
     profile_id = stack_config("defaultIngestModel", args.stack)
     global DATE_ORDER  # one setting, read once
@@ -190,6 +227,9 @@ def main() -> int:
     client: Any = session.client(model.CLIENT, config=model.CLIENT_CONFIG)  # type: ignore[call-overload]
     bedrock = model.BedrockModel(client)
     print(f"The stack's default ingest model, through its profile: {profile_id}")
+
+    if args.wording is not None:
+        return side_by_side(bedrock, profile_id, args)
 
     pages = [text for _label, text, _on_page in general_pages()]
     if not args.general_forms:
@@ -212,6 +252,36 @@ def main() -> int:
             return 0 if good else 1
         finally:
             texts.close()
+
+
+def side_by_side(bedrock: model.BedrockModel, profile_id: str, args: argparse.Namespace) -> int:
+    """`--wording`: the chosen sets of made-up pages under the worker's wording and the
+    file's, within the cost the caller allows."""
+    proposed = wording_from(args.wording)
+    price_in, price_out = model_prices(args.stack, profile_id)
+    spend = Spend(price_in, price_out, args.max_cost)
+    chosen = [page for name in args.sets or sorted(PAGE_SETS) for page in PAGE_SETS[name]()]
+    if args.only is not None:
+        chosen = [page for page in chosen if page.label == args.only]
+    if not chosen:
+        sys.exit(f"nothing named {args.only}")
+    with tempfile.TemporaryDirectory() as work:
+        texts = PageTexts.from_pages(
+            [
+                {"page": n, "source": "native", "text": page.text}
+                for n, page in enumerate(chosen, 1)
+            ],
+            Path(work) / "pages.jsonl",
+        )
+        try:
+            numbered = list(enumerate(chosen, 1))
+            good = compare(
+                bedrock, profile_id, texts, numbered, (None, proposed), args.repeat,
+                args.show_values, spend,
+            )  # fmt: skip
+        finally:
+            texts.close()
+    return 0 if good else 1
 
 
 def cases(texts: PageTexts) -> list[Case]:
@@ -444,6 +514,413 @@ def _said(value: Any) -> str:
     if value is None:
         return NOT_GIVEN
     return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
+# --- Two wordings of the extraction instructions, side by side (owner, 2026-12-01) -------------
+#
+# A wording is measured before it is changed. The worker's own wording (`extract.FORMATS` and
+# `extract.FIELD_NOTES`) and one read from a file are each sent on the same made-up pages, N
+# times, and the counts are printed beside each other. The second wording exists only in this
+# process: the worker's instructions are what its source says, and this changes no file.
+
+CURRENT, PROPOSED = "current", "proposed"
+NOT_FOUND = " [not found on the page]"
+
+SYNTHETIC = "SYNTHETIC TEST DOCUMENT - not a real application. Assay Insights build checks."
+# A note that gives two dates and no term: a term can only be worked out.
+DATES_ONLY_PAGE = [
+    SYNTHETIC,
+    "PROMISSORY NOTE - Loan TEST-M1",
+    "Borrower: Mia Testperson",
+    "Principal amount: $18,000.00",
+    "Interest rate: 7.25% per year",
+    "First payment due: 2026-01-15",
+    "Final payment due (maturity date): 2030-12-15",
+    "Monthly payment: $433.19",
+]
+# The term is stated, in years: in months it can only be converted.
+TERM_IN_YEARS_PAGE = [
+    SYNTHETIC,
+    "LOAN APPLICATION - Package Y",
+    "Applicant: Ned Testperson",
+    "Loan number: TEST-Y1",
+    "Loan amount requested: $250,000.00",
+    "Loan term: 30 years",
+    "Interest rate: 6.125%",
+    "Property address: 200 Example Avenue, Atlanta, GA 30301",
+]
+# The control: the term is printed in months.
+TERM_IN_MONTHS_PAGE = [
+    SYNTHETIC,
+    "LOAN APPLICATION - Package Z",
+    "Applicant: Liv Testperson",
+    "Loan number: TEST-Z1",
+    "Loan amount requested: $250,000.00",
+    "Loan term: 360 months",
+    "Interest rate: 6.125%",
+    "Property address: 300 Example Avenue, Atlanta, GA 30301",
+]
+# An address printed on two lines beside another column, as a page's text gives it: each
+# line of the address is followed by the other column's text on the same line.
+ADDRESS_IN_TWO_LINES_PAGE = [
+    SYNTHETIC,
+    "LOAN APPLICATION - Package A2",
+    "Applicant: Ora Testperson Loan number: TEST-A2",
+    "Mailing address: 400 Example Road Lender: Example Lending, LLC",
+    "Suite 12, Atlanta, GA 30301 Loan officer: Pat Example",
+    "Loan amount requested: $75,000.00 Loan term: 120 months",
+]
+TWO_LINE_ADDRESS = "400 Example Road Suite 12, Atlanta, GA 30301"
+
+
+@dataclass(frozen=True)
+class FormPage:
+    """One made-up page for one form's tool, and the values that are printed on it (a
+    field's name and the value in its stored form)."""
+
+    label: str
+    form_type: str
+    text: str
+    on_page: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class Wording:
+    """The words a form's instructions are built from: the common part, and each name's
+    note, by form."""
+
+    label: str
+    formats: str
+    notes: Mapping[str, Mapping[str, str]]
+
+
+def worked_out_pages() -> list[FormPage]:
+    """Three loan pages that differ in how the term is given, and one whose address is
+    printed on two lines beside another column."""
+    loan = "loan_application"
+    return [
+        FormPage(
+            "two dates, no term",
+            loan,
+            "\n".join(DATES_ONLY_PAGE),
+            (
+                ("applicant_name", "Mia Testperson"),
+                ("loan_number", "TEST-M1"),
+                ("loan_amount", "18000.00"),
+                ("interest_rate", "7.25"),
+            ),
+        ),
+        FormPage(
+            "term in years",
+            loan,
+            "\n".join(TERM_IN_YEARS_PAGE),
+            (
+                ("applicant_name", "Ned Testperson"),
+                ("loan_number", "TEST-Y1"),
+                ("loan_amount", "250000.00"),
+                ("interest_rate", "6.125"),
+                ("property_address", "200 Example Avenue, Atlanta, GA 30301"),
+            ),
+        ),
+        FormPage(
+            "term in months",
+            loan,
+            "\n".join(TERM_IN_MONTHS_PAGE),
+            (
+                ("applicant_name", "Liv Testperson"),
+                ("loan_number", "TEST-Z1"),
+                ("loan_amount", "250000.00"),
+                ("loan_term_months", "360"),
+                ("interest_rate", "6.125"),
+                ("property_address", "300 Example Avenue, Atlanta, GA 30301"),
+            ),
+        ),
+        FormPage(
+            "address in two lines",
+            loan,
+            "\n".join(ADDRESS_IN_TWO_LINES_PAGE),
+            (
+                ("applicant_name", "Ora Testperson"),
+                ("loan_number", "TEST-A2"),
+                ("applicant_address", TWO_LINE_ADDRESS),
+                ("loan_amount", "75000.00"),
+                ("loan_term_months", "120"),
+            ),
+        ),
+    ]
+
+
+def clean_pages() -> list[FormPage]:
+    """The three form pages of the six tools' clean set (the page-assignment and audit-trail
+    tools have instructions of their own, which a wording of the forms' does not touch)."""
+    pages = synthetic_pages()
+    return [
+        FormPage("loan application", "loan_application", pages[0]),
+        FormPage("paystub", "paystub", pages[1]),
+        FormPage("identity document", "id_document", pages[3]),
+    ]
+
+
+def general_form_pages() -> list[FormPage]:
+    return [
+        FormPage(label, "general_form", text, on_page) for label, text, on_page in general_pages()
+    ]
+
+
+PAGE_SETS: Mapping[str, Callable[[], list[FormPage]]] = {
+    "worked-out": worked_out_pages,
+    "clean": clean_pages,
+    "general": general_form_pages,
+}
+
+
+def wording_from(path: Path) -> Wording:
+    """A wording from a JSON file: `formats` (the common part, in place of the worker's) and
+    `notes` (a form's names and their notes, laid over the worker's). Anything else in the
+    file, a form the pipeline does not have or a name its form does not have is refused."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or set(raw) - {"formats", "notes"}:
+        raise ValueError("a wording file has `formats` and `notes`, and nothing else")
+    formats, notes = raw.get("formats"), raw.get("notes", {})
+    if not isinstance(formats, str) or not formats.strip() or not isinstance(notes, dict):
+        raise ValueError("`formats` is the instructions' text, and `notes` an object")
+    for form_type, named in notes.items():
+        if form_type not in extract.FIELD_NOTES or not isinstance(named, dict):
+            raise ValueError(f"`notes` names a form the pipeline does not have: {form_type}")
+        for name, note in named.items():
+            if name not in FORMS[form_type].kinds or not isinstance(note, str):
+                raise ValueError(f"`notes` names a field {form_type} does not have: {name}")
+    merged = {
+        form_type: {**ours, **notes.get(form_type, {})}
+        for form_type, ours in extract.FIELD_NOTES.items()
+    }
+    return Wording(PROPOSED, formats, merged)
+
+
+@contextlib.contextmanager
+def worded(wording: Wording | None) -> Iterator[None]:
+    """The worker's own `extract.instructions`, built from another wording while this holds,
+    in this process only. None: the worker's wording, as its source has it."""
+    if wording is None:
+        yield
+        return
+    kept = extract.FORMATS, extract.FIELD_NOTES
+    extract.FORMATS, extract.FIELD_NOTES = wording.formats, wording.notes
+    try:
+        yield
+    finally:
+        extract.FORMATS, extract.FIELD_NOTES = kept
+
+
+def _present(form_type: str, name: str, given: str, on_page: str) -> bool:
+    """Whether an answer's value is the whole value printed on the page. A general form's
+    values as `--general-forms` compares them; any other text by its words, all of them in
+    order, so half an address is not the address."""
+    if form_type == "general_form":
+        return _same(name, given, on_page)
+    kind = FORMS[form_type].kinds[name]
+    if kind == TEXT:
+        return grounding.words(given) == grounding.words(on_page)
+    if kind == CODE:
+        return grounding.confirms(CODE, on_page, given)
+    if kind == DATE:
+        return given == normal.stored(DATE, on_page, on_page, DATE_ORDER).value
+    return given == on_page
+
+
+def form_case(texts: PageTexts, number: int, page: FormPage) -> Case:
+    """One form's tool on one page, as the extract step sends it under the wording in force."""
+    spec = FORMS[page.form_type]
+
+    def values(given: Mapping[str, Any]) -> dict[str, list[str]]:
+        raw = extract._check(spec, (number,), given)
+        said: dict[str, list[str]] = {}
+        for f in (extract._found(spec, texts, value, DATE_ORDER) for value in raw):
+            if f is not None:
+                flags = ("" if f.grounded else NOT_FOUND) + (
+                    f" [{f.as_written}]" if f.as_written else ""
+                )
+                said.setdefault(f.name, []).append(f.value + flags)
+        return said
+
+    def facts(given: Mapping[str, Any]) -> dict[str, str]:
+        return {name: " | ".join(sorted(found)) for name, found in values(given).items()}
+
+    def check(given: Mapping[str, Any]) -> str:
+        return f"{sum(len(found) for found in values(given).values())} fields"
+
+    return Case(
+        extract.TOOLS[page.form_type],
+        extract.instructions(spec),
+        ask.frame([(number, texts.page(number).text)]),
+        extract.MAX_OUTPUT_TOKENS,
+        check,
+        facts,
+        label=page.label,
+        on_page=page.on_page,
+        values=values,
+    )
+
+
+@dataclass
+class Spend:
+    """What the calls have cost so far, at the catalog's prices (US dollars a million
+    tokens), and the most they may cost. The measurement stops before a call that could
+    take it over."""
+
+    price_in: Decimal
+    price_out: Decimal
+    limit: Decimal | None = None
+    tokens_in: int = 0
+    tokens_out: int = 0
+    dearest: Decimal = Decimal(0)
+
+    def of(self, tokens_in: int, tokens_out: int) -> Decimal:
+        return (tokens_in * self.price_in + tokens_out * self.price_out) / 1_000_000
+
+    @property
+    def cost(self) -> Decimal:
+        return self.of(self.tokens_in, self.tokens_out)
+
+    def add(self, tokens_in: int, tokens_out: int) -> None:
+        self.tokens_in += tokens_in
+        self.tokens_out += tokens_out
+        self.dearest = max(self.dearest, self.of(tokens_in, tokens_out))
+
+    def room_for(self, case: Case) -> bool:
+        """Whether one more call fits: twice the dearest call so far, or for the first call
+        its whole text a token a byte and its whole output cap."""
+        if self.limit is None:
+            return True
+        size = len((ask.DATA_RULES + case.instructions + case.block).encode())
+        worst = self.dearest * 2 or self.of(size, case.max_tokens)
+        return self.cost + worst <= self.limit
+
+
+Answers = list[dict[str, list[str]] | None]
+
+
+def _ask_all(
+    bedrock: model.BedrockModel, profile_id: str, case: Case, repeat: int, spend: Spend
+) -> Answers | None:
+    """One case `repeat` times. None: a call was refused, or the next would pass the limit."""
+    answers: Answers = []
+    for _ in range(repeat):
+        if not spend.room_for(case):
+            print(f"  STOPPED: the next call could take the cost over ${spend.limit}.")
+            return None
+        try:
+            reply = bedrock.converse(
+                profile_id=profile_id,
+                system=ask.DATA_RULES + case.instructions,
+                text=case.block,
+                tool=case.tool,
+                max_tokens=case.max_tokens,
+            )
+        except model.ModelFailed as failure:
+            print(f"  {case.tool.name}: REFUSED ({failure.error_type})")
+            return None
+        spend.add(reply.input_tokens, reply.output_tokens)
+        given = reply.single_call
+        try:
+            answers.append(None if given is None or case.values is None else case.values(given))
+        except ValueError:
+            answers.append(None)
+    return answers
+
+
+def _row(what: str, counts: Sequence[object]) -> str:
+    return f"    {what:<58}" + "".join(f"{count!s:>10}" for count in counts)
+
+
+def compare(
+    bedrock: model.BedrockModel,
+    profile_id: str,
+    texts: PageTexts,
+    pages: Sequence[tuple[int, FormPage]],
+    wordings: Sequence[Wording | None],
+    repeat: int,
+    show: bool,
+    spend: Spend,
+) -> bool:
+    """Each page under each wording, `repeat` times, a page at a time, and the counts beside
+    each other: usable answers; for every value printed on the page, in how many answers it
+    was left out; for every name any answer gave, in how many answers it was given and in
+    how many it was not found on the page. The answers themselves only with `show`."""
+    labels = [CURRENT if wording is None else wording.label for wording in wordings]
+    left_out = [0] * len(wordings)
+    printed = 0
+    for number, page in pages:
+        by_wording: list[Answers] = []
+        for wording in wordings:
+            with worded(wording):
+                case = form_case(texts, number, page)
+            answers = _ask_all(bedrock, profile_id, case, repeat, spend)
+            if answers is None:
+                return False
+            by_wording.append(answers)
+        tool = extract.TOOLS[page.form_type].name
+        print(f"  {tool} ({page.label}), {repeat} answers a wording")
+        print(_row("", labels))
+        print(_row("usable answers", [sum(a is not None for a in got) for got in by_wording]))
+        for position, (name, on_page) in enumerate(page.on_page, 1):
+            # An answer with no usable reply left everything out.
+            missing = [
+                sum(
+                    1
+                    for found in got
+                    if found is None
+                    or not any(
+                        _present(page.form_type, name, value.split(" [")[0], on_page)
+                        for value in found.get(name, [])
+                    )
+                )
+                for got in by_wording
+            ]
+            printed += 1
+            left_out = [total + n for total, n in zip(left_out, missing, strict=True)]
+            what = f"{name} {on_page}" if show else f"value {position} ({name})"
+            print(_row(f"left out: {what}"[:58], missing))
+        names: dict[str, None] = {}
+        for got in by_wording:
+            for found in got:
+                names.update(dict.fromkeys(found or ()))
+        for name in names:
+            given = [sum(1 for found in got if found and name in found) for got in by_wording]
+            unfound = [
+                sum(
+                    1 for found in got if found and any(NOT_FOUND in v for v in found.get(name, []))
+                )
+                for got in by_wording
+            ]
+            print(_row(f"given: {name}", given))
+            if any(unfound):
+                print(_row(f"  of those, not found on the page: {name}"[:58], unfound))
+            if show:
+                for label, got in zip(labels, by_wording, strict=True):
+                    said = Counter(
+                        NO_ANSWER
+                        if found is None
+                        else " | ".join(sorted(found.get(name, []))) or NOT_GIVEN
+                        for found in got
+                    )
+                    listed = ", ".join(f"{count} x {value}" for value, count in said.most_common())
+                    print(f"      {label}: {listed}")
+    print(_row(f"Of {printed} values printed on the pages, times left out", left_out))
+    print(
+        f"{spend.tokens_in} tokens in, {spend.tokens_out} out: "
+        f"${spend.cost.quantize(Decimal('0.01'))} at the catalog's prices."
+    )
+    return True
+
+
+def model_prices(stack: str, profile_id: str) -> tuple[Decimal, Decimal]:
+    """The catalog's prices for one profile, from stack config (`aiModels`)."""
+    catalog = stack_object("aiModels", stack)
+    for entry in catalog:
+        if entry["profileId"] == profile_id:
+            return Decimal(str(entry["priceIn"])), Decimal(str(entry["priceOut"]))
+    raise ValueError("the stack's catalog has no prices for its default ingest model")
 
 
 def measure(

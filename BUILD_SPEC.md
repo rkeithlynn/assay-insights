@@ -1475,7 +1475,12 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
   script sets nothing. **Open:** which Region governs a call a `us.` profile routes (a
   call served in `us-west-2`, whose setting this account can neither read nor set); the
   foundation stack's rule that refuses any other mode; and the models endpoint's own
-  setting, which reads `inherit` and governs no call of this build.
+  setting, which reads `inherit` and governs no call of this build. **The owner's decision
+  (2026-12-01):** that setting is not set here and the check does not require it; the
+  foundation stack's rule must also cover the models endpoint, by refusing its use for model
+  calls in this account or by requiring `none` there, decided when the rule is written.
+  Whether AWS means the two settings to be one is a question for AWS. A test holds that
+  nothing in the project calls the models endpoint but the check's one read.
 - **Dev holds two real documents, both the owner's own** (owner, 2026-12-01). The acceptance
   above was made for synthetic files, not for them. No value from either is written into
   code, tests or this specification.

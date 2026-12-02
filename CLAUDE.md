@@ -133,9 +133,9 @@ Everything below it is the record: read the part a task touches.
   assertion.
 - **One row of the owner's five-page document still needs review, rightly**: a loan term in
   months that the page does not print. The model worked it out from two dates, and the
-  grounding check flagged it. **A wording for the extraction instructions is proposed, with
-  how its effect would be measured first; nothing is built** ("A value the model worked
-  out", below).
+  grounding check flagged it. **A wording for the extraction instructions was measured on
+  made-up pages (2026-12-01, $0.75) and is not applied: the counts and the recommendation
+  are in "A value the model worked out", below.**
 - **The stack is asleep** (owner, 2026-12-01). The `sleep` line of `infra/Pulumi.dev.yaml`
   reads `"true"` in the working tree: **do not commit that line.**
 - **Dev holds two real documents, both the owner's own** ("Two real documents in dev",
@@ -144,17 +144,18 @@ Everything below it is the record: read the part a task touches.
   only, by a new advisory against `semver` and not by the change ("The advisory against
   semver", below): its dated exception holds until 2026-12-10.
 - **Next, in this order:**
-  1. The owner's decisions: the extraction wording and its measurement (about a dollar of
-     billed calls, told before they run); and whether the models endpoint's own setting
-     should also read `none` ("Zero data retention", below, has what was found).
+  1. The owner's decision on the extraction wording, with the measurement's numbers ("A
+     value the model worked out", below). **Nothing in the worker's instructions changes
+     until the owner has seen them.**
   2. On or after 2026-12-03, with the signature check and in its migration: the envelope
      stamp and the page stamps, as approved.
   3. **On or after 2026-12-10: bump `semver` to the fixed release, show the owner what
      `tests/unit/image_packages.json` gains and loses, and remove the exception.** CI fails
      from 2026-12-11 if the exception is still there.
 - **Open in zero data retention** (owner, 2026-12-01): AWS's answer on which Region governs a
-  call that a `us.` profile routes; and the rule in the foundation stack that refuses any
-  other mode.
+  call that a `us.` profile routes; AWS's answer on whether the account's two settings are
+  meant to be one; and the rule in the foundation stack, which must also cover the models
+  endpoint.
 - **Deploy order for pilot** is recorded as designed; the owner decides on it when it is
   built.
 - **Branch:** `build-step-6`. **Step 6 and pull request #5 stay open until the signature
@@ -202,7 +203,8 @@ that script, so also in every wake). Read-only: it sets nothing.
 **As it ran in dev on 2026-12-01** (read-only, free): both Regions `ok`, `us-west-2` "not
 checked", Haiku `ok`, the other three "cannot be read", exit 0.
 
-**Decisions made while building, for the owner to correct.**
+**Decisions made while building: accepted by the owner as listed (2026-12-01). The check
+is accepted as built.**
 
 1. **A new stack config key, `zeroDataRetentionRegions`.** Regions belong in stack config,
    not in code. The script reads it; the Pulumi program does not. A stack without it fails
@@ -228,8 +230,12 @@ or policy in the stack changes): `bedrock:GetAccountDataRetention` once in each 
 `bedrock:GetInferenceProfile` once for each catalog profile; one `GET /v1/models` on the
 models endpoint (`bedrock-mantle:ListModels`).
 
-**Found while building, for the owner's decision** (2026-12-01, read-only). **The models
-endpoint keeps an account setting of its own, and it reads `inherit` in both Regions.**
+**Found while building** (2026-12-01, read-only). **The models endpoint keeps an account
+setting of its own, and it reads `inherit` in both Regions.**
+
+**The owner's decision (2026-12-01): do not set it, and do not make the check require it.**
+It is recorded against the foundation stack's rule ("Open", below). **The test that nothing
+in the project calls that endpoint stays.**
 
 - AWS's page gives two ways in: `PUT /v1/data_retention` on the models endpoint, and the
   Bedrock control plane "to check your current configuration on a bedrock-runtime endpoint".
@@ -251,8 +257,13 @@ endpoint keeps an account setting of its own, and it reads `inherit` in both Reg
   the Region that served it. AWS's pages do not say; AWS's answer is owed. Both Regions the
   account can set read `none`, so it matters only for a call served in `us-west-2`.
 - **The rule in the foundation stack that refuses any mode but `none`** (AWS's page gives an
-  SCP with the condition key `bedrock:DataRetentionMode`). Not in this project.
-- The models endpoint's own setting, above.
+  SCP with the condition key `bedrock:DataRetentionMode`). Not in this project. **It must
+  also cover the models endpoint** (owner, 2026-12-01): either by refusing that endpoint's
+  use for model calls in this account, or by requiring `none` there (AWS's page gives the
+  condition key `bedrock-mantle:DataRetentionMode` for its own setting). **The owner decides
+  which when the rule is written.**
+- **A question for AWS: whether the two account settings are meant to be one** (the control
+  plane's, which reads `none`, and the models endpoint's own, which reads `inherit`).
 
 **The commands** (PowerShell, one line each; each Region is set by itself):
 
@@ -269,7 +280,10 @@ skipped: **2,992 passed, none failed** (2,926 before; 66 new tests,
 `tests/unit/test_check_data_retention.py`). Ruff, the format check, mypy, Bandit and the
 line-ending check pass. The portal is not touched. No billed call was made.
 
-### A value the model worked out: a wording proposed, not built (owner's question, 2026-12-01)
+### A value the model worked out: a wording measured, not applied (owner, 2026-12-01)
+
+**Nothing in the worker's instructions has changed. The owner decides after seeing the
+numbers below.**
 
 **What was seen** (kinds of value only). After the deploy the owner's five-page document
 still ends Needs review for one row: a loan term in months that no page prints. The model
@@ -285,44 +299,97 @@ worked it out from two dates. The grounding check flagged it, and was right to.
 - **Nothing says "never work a value out".** A value calculated from two printed dates is
   neither guessed nor invented, so a model can read it as allowed.
 - **Two things pull the other way.** The same instructions tell the model to rewrite what it
-  finds (a date as `YYYY-MM-DD`, an amount as a plain number), so changing a value's form is
-  expected. And the field's own note asks for a unit: `loan_term_months` is "the loan's term
-  in months, a whole number", which a page that gives years, or only dates, can satisfy only
-  by arithmetic.
+  finds (a date as `YYYY-MM-DD`, an amount as a plain number). And the field's own note asks
+  for a unit: `loan_term_months` is "the loan's term in months, a whole number".
 
-**The wording proposed** (not applied).
+**The wording that was measured** (the owner's approval of 2026-12-01: to measure, not to
+change; with the owner's sentence on a value printed across consecutive lines).
 
 - Added to `extract.FORMATS`, after "Never guess a value ...":
   "Record a value only if a page prints that value itself. Never work a value out: do not
   calculate one from other values (a length of time from two dates, a total from its parts,
   an age from a date of birth), do not convert one into another unit (years into months, a
   yearly amount into a monthly one), and do not put one together from pieces printed in
-  different places. If the pages print only what a value could be worked out from, leave
-  that name out."
-- The note of `loan_term_months` becomes: "the loan's term in months, only where a page
-  states the term itself. If the page states it in another unit, record it as the page writes
-  it; if no page states a term, leave it out."
-- "As the page writes it" is the stored form's existing rule: a term in years is stored as
-  written, with the note "Kept as the page writes it". No stored form changes.
-- The grounding check stays the backstop either way.
+  different places. A value printed across consecutive lines, such as an address, is one
+  printed value: record it whole. If the pages print only what a value could be worked out
+  from, leave that name out."
+- The note of `loan_term_months`: "the loan's term in months, only where a page states the
+  term itself. If the page states it in another unit, record it as the page writes it; if no
+  page states a term, leave it out".
 
-**How its effect would be measured before it is changed** (not run; each call is billed, and
-the owner is told the cost before it runs).
+**How it was measured** (`scripts/check_extraction_tools.py --wording FILE --repeat 10
+--show-values --max-cost 2`; built for this, not committed yet).
 
-- `scripts/check_extraction_tools.py` gains a way to send the same pages under a second
-  wording read from a file, without touching what the worker sends. The worker's
-  instructions change only after the owner has seen the numbers.
-- **Three made-up loan pages**, ten answers each, under each wording: one that prints two
-  dates and no term; one that states the term in years; one that prints the term in months
-  (the control). Counted: how often a term in months is returned that the page does not
-  print (the aim: from some to none), and whether the printed term is still returned every
-  time.
-- **That the new words do not make the model leave out what is printed**: the six tools'
-  clean pages and the three general forms, ten answers each, under each wording, counting
-  every value on the page that was left out (`--repeat 10`, `--general-forms`).
-- About 240 calls to Claude Haiku 4.5, **about a dollar**. Then, once deployed, "Process
-  again" on the five-page document (about two cents): one answer, so it shows the row, not a
-  rate.
+- Ten made-up pages, each sent to the stack's default ingest model ten times under the
+  worker's wording and ten times under the other: 200 calls. The second wording exists only
+  in the script's process (`worded`); the worker's source is untouched, and a test holds it.
+- The pages: four new ones (two dates and no term; the term in years; the term in months;
+  an address on two lines, each line followed by another column's text), the three form
+  pages of the clean set, and the three general forms. The page-assignment and audit-trail
+  tools were left out: their instructions are their own, and this wording does not touch
+  them.
+- **Cost: 297,000 tokens in and 76,963 out, $0.75 at the catalog's prices** (the limit was
+  two dollars). Billed to the owner's credentials.
+
+**The counts** (answers of 10; current wording, then the measured one).
+
+| Page | What was counted | Current | Measured |
+| --- | --- | --- | --- |
+| Two dates, no term | A term in months returned | 0 | 0 |
+| Term in years | The term converted to months (360), not found on the page | 10 | 0 |
+| | The term as the page writes it ("30 years", a note) | 0 | 9 |
+| | The term left out | 0 | 1 |
+| Term in months (the control) | The term as a number (360) | 10 | 10 |
+| Address in two lines | The address, whole | 10 | 10 |
+| | The printed term (120) as a number | 10 | 2 |
+| | The printed term with its unit ("120 months", kept as written) | 0 | 8 |
+| Clean loan application | The printed term (360) as a number | 10 | 6 |
+| | The printed term with its unit ("360 months", kept as written) | 0 | 4 |
+| Letter | A title that is not on the page | 2 | 0 |
+| | One of its three dates left out | 0 | 1 |
+| Identity document | The issuing authority given (it is printed) | 1 | 0 |
+| Every other printed value (paystub, identity document, storage agreement, invoice, and the rest of the pages above) | Left out | 0 | 0 |
+
+- Every answer was usable under both wordings (200 of 200).
+- **The made-up page with two dates did not reproduce what the owner's document showed**: the
+  model worked out no term on it under either wording. So the measurement says nothing about
+  that case. It does show the same kind of working out, a conversion, on the page that
+  gives the term in years.
+- **Also seen, under both wordings, and not caused by either**: on the two-dates page the
+  monthly payment was returned as `monthly_income` (6 of 10, then 10 of 10). The value is on
+  the page, so the grounding check passes it: a value under the wrong name is not something
+  grounding can catch.
+
+**What the numbers say.**
+
+- The added sentences do what they were written for, where it could be seen: a term in years
+  is no longer converted (10 to 0), and two titles that were not on a page are gone. The
+  two-line address was never left out.
+- **The term's note has a side effect: a term printed in months is now often written with
+  its unit** (12 of 30 answers on the three pages that print one), which the stored form
+  keeps as written with a note, where it was a plain number every time. "Record it as the
+  page writes it" is read for months too.
+- One date of thirty on the letter and one issuing authority were left out: one answer
+  each, too few to tell from chance.
+
+**Recommendation (Claude's, for the owner's decision): do not apply it as measured.** Keep
+the added sentences; reword the term's note so that months stay a number, and measure that
+note before it is applied:
+
+- "the loan's term in months, as a whole number (360 where the page says 360 months), only
+  where a page states the term itself. If the page states the term only in another unit,
+  write it with that unit as the page does (30 years). If no page states a term, leave it
+  out".
+- A second run: the five loan pages, ten answers under each wording, 100 calls, **about 35
+  cents** (about $1.10 in all). Not run: the owner has not seen this note.
+- **To measure the owner's own case**, the page must be like the real one in kind. What is
+  needed from the owner, in kinds and not values: which two dates the page prints and how it
+  labels them, and whether it prints a count of payments.
+
+**Tested** (2026-12-01; the script's new mode and its tests, in the working tree). The whole
+Python suite, nothing skipped: **3,014 passed, none failed** (2,992 before; 22 new
+tests, `tests/unit/test_check_extraction_wording.py`). **No existing assertion changed.**
+Ruff, the format check, mypy and the line-ending check pass.
 
 ### The advisory against semver, and its dated exception (owner, 2026-12-01)
 
