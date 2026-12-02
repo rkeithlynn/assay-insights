@@ -96,13 +96,286 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). Approved and not built: the stamp plan. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). Committed and not deployed: a percentage in brackets (c6382b5). Approved and not built: the signature check with the envelope stamp and the page stamps. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: everything through the backdrop deployed and verified; two small changes committed and not deployed; the signature check is next, on or after 2026-12-03 (state on 2026-12-02)
+## Start here: the signature check, with the envelope-stamp capture and the page stamps (state on 2026-12-02, night)
 
-A new session starts from this section and BUILD_SPEC.md sections 8 and 14 ("Stage 4").
-Everything below it is the record: read the part a task touches.
+A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
+**The next piece of work is one piece: the signature check, the envelope-stamp capture and
+the page stamps, sharing one migration, on or after 2026-12-03.** Everything below this
+section is the record: read the part a task touches.
+
+### Deployed and verified in dev (owner, 2026-12-02)
+
+- **Everything up to and including c00b0c7**, and the stack is asleep. Wake of 2026-12-02: 9
+  updated, 4 replaced, 355 unchanged; no migration; isolation 87, 28, 187 and 28; the
+  retention check passed; "Awake and verified". The database is at migration `0018`.
+- What that is, in the order it was built: stages 1 to 4b of step 6's second half (the
+  worker task, text and Textract, the split, signers and field extraction, the search
+  index and the final statuses); the four fixes after the owner's two real documents; the
+  Activity row; window disagreements; text reuse under the rules that choose OCR pages;
+  the extraction wording ("never work a value out", "a value only under a name it
+  matches"); a field's page set by the code; a number in brackets after the words that
+  spell it; a name given twice as two reads; the issuing authority's note; the two home
+  pages' backdrop.
+- **Zero data retention is set by the owner** in `us-east-1` and `us-east-2` (2026-12-01),
+  and `check_deployment.py --ai-services` requires it on every run.
+- **Seen by the owner on 2026-12-02:** a fresh `01-normal.pdf` Ready with 14 fields; a fresh
+  `14-id-document.pdf` with its issuing authority; the tenant Home with its backdrop and
+  corrected sentence; on the owner's five-page document, no loan term row and the loan
+  number whole. `check_deployment.py` passed, and the worker's log has no unrecorded billed
+  call.
+
+### Committed, pushed, and not yet deployed
+
+| Commit | What | What a deploy changes |
+| --- | --- | --- |
+| c6382b5 | Brackets around a percentage do not make it a negative (the false flag of 2026-12-02: a rate printed in brackets after a label was "Not found on the page") | The worker's image. **A wake carries it.** Then "Process again" on the owner's five-page document should clear the interest rate's flag on page 5 |
+| 34f47b0 | The retention check's verdict says only what was tested | Nothing: a script the owner runs |
+
+- CI passed on both. No migration, grant or permission in either.
+- **The stack is asleep.** The `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"` in the
+  working tree: **do not commit that line.** Wake is the deploy command
+  (`uv run scripts/dev_sleep.py wake`); never `pulumi up`.
+- **Branch:** `build-step-6`, pull request #5. **Step 6 and the pull request stay open until
+  the signature check, the envelope-stamp capture and the page stamps are verified** (owner,
+  2026-12-01). `main` is not fast-forwarded before then.
+
+### The signature check: what is there, and what is to build
+
+**Already built and tested around the missing check** ("The signature check is left out,
+cleanly", in the record).
+
+- `Deps.signature` (`workers/assay_workers/worker/context.py`) is the check: a function from
+  the PDF's path to a `SignatureResult`. **It is `None` today**: `worker/__main__.py` hands
+  the task no checker.
+- With a checker (tested with a stand-in): one `signature_check` row an attempt; the result
+  is `none`, `not_modified`, `modified` (a reason for review, `signature_modified`) or
+  `unchecked` (a check that could not finish or answered something else: a reason for
+  review, `signature_unchecked`, never a failure); a checker that could not be started
+  fails the step, not the document.
+- Without one: no row, the event says `signature_check: not_available`, the API answers
+  `signature.state: not_checked`, and the panel says "Digital signatures are not checked
+  yet."
+- **The panel's lines, exactly:** "No digital signature in this PDF.", "Digital signature:
+  not modified since signing.", "Digital signature: modified after signing.", "Digital
+  signature: could not be checked." **Never "valid", "trusted" or "verified"** (a portal
+  test fails on those words). The check says whether the PDF changed after it was signed,
+  not who signed it.
+- The signed test pair: `12-signed.pdf` (should read "not modified since signing") and
+  `13-signed-then-changed.pdf` ("modified after signing"). Every other file: "No digital
+  signature in this PDF."
+
+**To build.**
+
+1. The sandbox job that runs `pyHanko` on the PDF and answers a `SignatureResult` (numbers
+   and a code from a fixed set, like every sandbox job), handed in as `Deps.signature` in
+   `__main__`.
+2. The envelope ID read from the stamp an e-signing service puts on every page ("How the
+   envelope ID is still captured", in the record): read in code in the `signers` step, by a
+   fixed pattern on each page's heading; recorded once for the document with the pages it
+   is on; compared with the certificate's. A stamp that differs from the certificate's
+   envelope ID, or two different stamps in one document, is a reason for review.
+3. The page stamps, by the approved plan below.
+4. One migration for all three: **`0019`**.
+
+### The condition on `pyHanko` (owner, 2026-11-29 and 2026-12-01)
+
+- **Version 0.38.2 or later, and only if no advisory is open against it on the day it is
+  added.** 0.38.1 has GHSA-639c-rx63-qgmx ("Signature coverage ENTIRE_FILE derived from
+  decoded /Contents length"), which is about exactly what the check does.
+- **Check first, before anything is built:** the release's date and its advisories (the
+  project's own advisory list, and `pyhanko-certvalidator`'s), then the lock, then
+  `uv run scripts/audit_dependencies.py`.
+- **If an advisory is open, stop and tell the owner.** `pyHanko` reads the PDF, which is
+  untrusted input, so the dependency rule's dated exception does not apply to it: an
+  advisory that untrusted input can reach is fixed at once or the package is not added.
+- **In a sandbox child only.** PDFs are opened nowhere else (decision B). A source test and
+  an image test must hold that the task's main process has neither `pyHanko` nor `aiohttp`
+  loaded.
+- **Try leaving `aiohttp` out of the image** (owner, 2026-11-29). `pyHanko` requires
+  `aiohttp`, `lxml`, `cryptography` and `pyhanko-certvalidator`; each native dependency
+  needs a Python 3.14 Linux x86-64 wheel (they had them on 2026-11-23: check again).
+- **A lock change rebuilds all eight images.** Run
+  `uv run scripts/image_packages.py --write` and show the owner what
+  `tests/unit/image_packages.json` gains and loses before it is committed.
+- The parser has a history of loops and memory exhaustion on crafted files (nine advisories
+  since July 2026): the sandbox's limits are what bound it, and an ending at a limit is an
+  `unchecked` result with its ERROR line, never a failed document.
+
+### A certifying signature's time is never shown as a signing time (owner, 2026-12-01)
+
+- An e-signing service certifies a PDF when it is downloaded or sealed. That time is the
+  service's, not a signer's. The certifying signature of the owner's five-page document
+  carries the time of download.
+- **The check stores and shows no time of the signature's at all**, and nothing may copy one
+  into a signer or a signing event. `SignatureOut` is a state and a count; the stored check
+  has one time, the check's own.
+- **Held by `tests/unit/test_signature_time_rule.py`** (3 tests). It binds the `pyHanko`
+  check: whoever wants a time there changes that test, and it is shown to the owner first.
+
+### Signature stamps on the pages: the plan is approved, not built (owner, 2026-12-01)
+
+Signers are read from an e-signature audit-trail page and from the companion file, and from
+nothing else. A PDF signed through an e-signing service can carry its signatures only as
+stamps in the page text, with no audit-trail page.
+
+**The plan, with its four cases, is approved** (owner, 2026-12-01), **to be built with the
+signature check on or after 2026-12-03, in the same migration.** The owner's decisions; where
+the plan below them says otherwise, these hold:
+
+| What | The owner's decision |
+| --- | --- |
+| Times | Agree within 2 minutes |
+| Names | Agree when one name's words are all in the other's, in order, after normalising case, spacing and punctuation. **The shorter name must have at least two words.** Anything else disagrees |
+| A time that cannot be compared | A note on the row, not a reason for review |
+| A stamp that names someone the audit trail does not have as signed | **A reason for review** |
+| An audit-trail signer for whom no stamp was found | **A note only, for now** |
+| Measuring | Both directions on synthetic files, one per case and one per kind of disagreement; **the results are reported to the owner** |
+| Platforms | **The Acrobat Sign pattern only**, from the form of the stamps in the owner's document, with a synthetic test file and none of its values. **No DocuSign pattern until the owner supplies a real sample** |
+| Time zones | A typed time only for EST, EDT, CST, CDT, MST, MDT, PST, PDT, AKST, AKDT, HST, UTC and GMT, read as the United States zones. Anything else is kept as written, with a note |
+| The worker's insert on the new table | Approved, with the same probe checks as the other results tables: its own attempt allowed; another document, another tenant and another attempt refused; no read |
+| How a stamp is shown | Always as what the page says, never as a verified signer |
+
+The plan, as shown to the owner:
+
+- **A third source, kept apart**: `page_stamp`, beside `audit_trail` and `companion`. A
+  stamp says what the page shows. It is never called a verified signer.
+- **Read by rule, in code, never by a model**: a fixed pattern a platform, on each page's
+  source text, in the `signers` step. No call, no cost, and no instruction on a page can
+  steer it. A stamp no pattern knows is not read, and the panel says so.
+- **Which platforms.** Adobe Acrobat Sign: a line ending in a bracketed date, time and zone
+  after a name (the owner's description of the five-page document). **Only this pattern is
+  built**
+  (the owner's decision, above). DocuSign: the envelope ID line on every page (already
+  designed, with the signature check) and the "DocuSigned by" mark with its ID; its stamp
+  gives no name or time by itself. No pattern for it until the owner supplies a real sample.
+- **Checked against the page by construction**: a stamp is a slice of the page's text (page,
+  first and last character, the words' boxes). Its date and time must parse; the same name
+  and time on several pages is one signer with its pages. On an OCR page that kept its text
+  layer, whether the stamp is in both.
+- **What gives a stamp weight** (and what does not): text alone proves nothing, since
+  anyone can type such a line. When the signature check exists and the PDF is certified by
+  the service and not modified since, the stamps were on the pages when it was sealed. When
+  an audit trail exists too, the two are compared ("The four cases", below). Stamps with no
+  audit trail are ordinary, and no reason.
+- **The time.** A stamp's zone is an abbreviation. A time is stored typed only when its zone
+  is in the owner's table (above); otherwise as the page writes it, with a note.
+- **Database** (one migration, shared with the signature check and the envelope stamp):
+  `page_stamp` among `signers.source`; a `signature_stamps` table (document, attempt, page,
+  platform, name, the time as written and typed, the slice), by attempt, read at the content
+  pointer. Grants to list then: `app_worker` INSERT by column bound to its attempt, and its
+  signer policy admitting `page_stamp`; `app_tenant` SELECT; one more count in the master
+  step view. No master role sees a name.
+- **Portal**: a third table in Signing, "Signature stamps on the pages" (name, time as the
+  page writes it, pages, platform), under words that say what a stamp is. The notice built
+  on 2026-12-01 is replaced by the list of sources ("The four cases", below). The Signers
+  line gains the stamps' count.
+- **Cost**: nothing billed.
+
+**The four cases** (the owner's requirement, 2026-12-01: a signed PDF may or may not include
+its audit trail, and the plan covers every case. Still a plan; nothing built).
+
+**The Signing section says which sources were found in this PDF and which were not**, always,
+as a short list above the tables. Each source has three states, never two: found, not found,
+or not read for this attempt (a document processed before stamps were read says "not read
+when this document was processed", never "none found"). The digital signature keeps its own
+line. The companion file's signers stay in their own section: they are not from the PDF.
+
+| Case | The Signing section says | Tables | Reason for review |
+| --- | --- | --- | --- |
+| An audit trail and stamps | "E-signature audit trail: found (page N). Signature stamps on the pages: M found (pages ...)." Then whether they agree | Both, each row marked where it disagrees | Only if they disagree (below) |
+| An audit trail only | "E-signature audit trail: found. Signature stamps on the pages: none of a kind that is read was found." | The audit trail's | None for the missing stamps. The audit trail's own reasons stay (`no_signer_read`, `no_signing_event_read`) |
+| Stamps only | "E-signature audit trail: not found. Signature stamps on the pages: M found. They could not be compared with an audit trail." | The stamps' | None. Ordinary: the owner's five-page document is this case |
+| Neither | "E-signature audit trail: not found. Signature stamps on the pages: none of a kind that is read was found." | None | None. Ordinary: an unsigned form, a wet-ink scan |
+
+- **"None of a kind that is read"**, never "none": a stamp no pattern knows is on the page
+  and not read.
+- **A mark with no name** (a platform whose stamp carries an ID and no name or time) is
+  counted and listed as found, and takes no part in the comparison of who and when.
+- **Stamps are read from the pages of forms only**, never from an audit-trail page: the trail
+  must not agree with itself.
+- A page that could not be read is said beside the stamps' count: stamps on it are not known.
+
+**When both are present: what a disagreement is** (in code, from stored values; as the owner
+decided on 2026-12-01).
+
+- **Who signed** (`signers_disagree`), **a reason for review**: a stamp names someone the
+  audit trail does not have as signed. The audit trail's side: each signer the trail says
+  signed (a signed time, or a signing event). The stamps' side: each name a stamp gives.
+- **The other direction is a note only, for now**: a signer the trail has as signed for whom
+  no stamp was found. A signer the trail lists who has not signed yet has no stamp, and that
+  agrees.
+- **When** (`signing_times_disagree`), a reason for review: for a name on both sides, the
+  stamp's time against the trail's signed time, as instants. They agree within 2 minutes.
+- **A time that cannot be compared** (the stamp's zone is not in the owner's table, or the
+  trail gives no time for that signer) is neither: a note on the row.
+- **Names** agree when one name's words are all in the other's, in order, after normalising
+  case, spacing and punctuation, and the shorter name has at least two words. Anything else
+  disagrees.
+- Several audit-trail parts in one PDF are compared as one list.
+- The envelope ID's comparison (a stamp's ID against the certificate's, already designed) is
+  the same family and a third code of its own.
+- The panel's words: "The signature stamps on the pages and the audit trail do not agree on
+  who signed", and "... on when a signer signed". Master roles see counts only.
+- **Why the second direction is only a note:** a stamp the rule misses (a page read badly
+  by OCR, a new form of stamp) reads as "signed in the trail, no stamp". **Both directions
+  are measured on the synthetic files and reported to the owner**, who decides then.
+
+**What the API hands the panel for it** (new values on the tenant's document detail, to list
+then): for each source its state; each stamp; a mark on each signer and stamp that disagrees.
+The `signers` event gains the stamps' count and the two comparison counts.
+
+**Test files, when it is built** (synthetic; one for each case and each disagreement): both
+and agreeing; both, a stamp naming someone else; both, a time an hour apart; an audit trail
+only (01 is one); stamps only; neither (15 is one).
+
+### How this work is done (the owner's process, every round)
+
+- **One build step at a time; stop and report.** Commit or push only when the owner asks.
+- **An existing assertion is shown to the owner before it is changed**: build, run the whole
+  suite, leave the failing existing assertions untouched, and list each with its exact
+  replacement. (One standing approval: the file-set assertion in `test_make_test_files.py`
+  for a test file the owner asked for.)
+- **Every new grant, permission and read path is listed for decision.** For this work that
+  is at least: the worker's INSERT on the new stamps table, by column, bound to its attempt
+  (approved, with the same probe checks as the other results tables: its own attempt
+  allowed; another document, another tenant and another attempt refused; no read); the
+  signer policy admitting `page_stamp`; `app_tenant` SELECT; one more count in the master
+  step view; and the new values on the tenant's document detail. Master roles see counts
+  only, never a name.
+- **Every billed call made with the owner's credentials is told, with its cost; "none" when
+  none.** The stamps are read by rule, so this work should bill nothing.
+- **No value from the owner's two real documents goes into code, tests, this file or
+  BUILD_SPEC.md.** The Acrobat Sign pattern is written from the form of a stamp, with a
+  synthetic test file.
+- **Never `pulumi up`.** `pulumi preview`, or the wake's own preview, and the owner deploys.
+- One pytest session at a time. The whole Python suite with the test PostgreSQL and the
+  image tests required, nothing skipped: **3,129 passed** on 2026-12-02. Portal: 252 unit
+  tests; the rendered check 97.
+- The isolation suite's counts today: **87, 28, 187 and 28.** The probe's new checks add to
+  the third.
+
+### Also open, and not part of this work
+
+- **On or after 2026-12-10: bump `semver` to the fixed release, show the owner what
+  `tests/unit/image_packages.json` gains and loses, and remove the exception.** CI fails
+  from 2026-12-11 if the exception is still there ("The advisory against semver", in the
+  record).
+- **Zero data retention:** AWS's answer on which Region governs a call that a `us.` profile
+  routes; AWS's answer on whether the account's two settings are meant to be one; and the
+  rule in the foundation stack, which must also cover the models endpoint (the owner
+  decides how when the rule is written).
+- **The sign-in pages and the hosted sign-in pages stay as they are; the owner may restyle
+  them later** (2026-12-02).
+- **Deploy order for pilot** is recorded as designed; the owner decides on it when it is
+  built. The pilot list and the tenant-level phase are in the record.
+
+## The record of 2026-12-01 and 2026-12-02 (this was "Start here" until the signature check)
+
+Where a section here says "Start here", it means the section above or this one; where it
+says something is not deployed, the section above has the present state.
 
 ### Where the build stands
 
@@ -1367,122 +1640,6 @@ four fixes", above, has the six that would change).
 `uv run python <scratchpad>\page_quality.py <file>` printed each page's score, image
 coverage and counted annotations in the session of 2026-12-01. It is not in the repository;
 if it is wanted again it is a few lines over `sandbox.jobs._page_record` and `quality.score`.
-
-### Signature stamps on the pages: the plan is approved, not built (owner, 2026-12-01)
-
-Signers are read from an e-signature audit-trail page and from the companion file, and from
-nothing else. A PDF signed through an e-signing service can carry its signatures only as
-stamps in the page text, with no audit-trail page.
-
-**The plan, with its four cases, is approved** (owner, 2026-12-01), **to be built with the
-signature check on or after 2026-12-03, in the same migration.** The owner's decisions; where
-the plan below them says otherwise, these hold:
-
-| What | The owner's decision |
-| --- | --- |
-| Times | Agree within 2 minutes |
-| Names | Agree when one name's words are all in the other's, in order, after normalising case, spacing and punctuation. **The shorter name must have at least two words.** Anything else disagrees |
-| A time that cannot be compared | A note on the row, not a reason for review |
-| A stamp that names someone the audit trail does not have as signed | **A reason for review** |
-| An audit-trail signer for whom no stamp was found | **A note only, for now** |
-| Measuring | Both directions on synthetic files, one per case and one per kind of disagreement; **the results are reported to the owner** |
-| Platforms | **The Acrobat Sign pattern only**, from the form of the stamps in the owner's document, with a synthetic test file and none of its values. **No DocuSign pattern until the owner supplies a real sample** |
-| Time zones | A typed time only for EST, EDT, CST, CDT, MST, MDT, PST, PDT, AKST, AKDT, HST, UTC and GMT, read as the United States zones. Anything else is kept as written, with a note |
-| The worker's insert on the new table | Approved, with the same probe checks as the other results tables: its own attempt allowed; another document, another tenant and another attempt refused; no read |
-| How a stamp is shown | Always as what the page says, never as a verified signer |
-
-The plan, as shown to the owner:
-
-- **A third source, kept apart**: `page_stamp`, beside `audit_trail` and `companion`. A
-  stamp says what the page shows. It is never called a verified signer.
-- **Read by rule, in code, never by a model**: a fixed pattern a platform, on each page's
-  source text, in the `signers` step. No call, no cost, and no instruction on a page can
-  steer it. A stamp no pattern knows is not read, and the panel says so.
-- **Which platforms.** Adobe Acrobat Sign: a line ending in a bracketed date, time and zone
-  after a name (the owner's description of the five-page document). **Only this pattern is
-  built**
-  (the owner's decision, above). DocuSign: the envelope ID line on every page (already
-  designed, with the signature check) and the "DocuSigned by" mark with its ID; its stamp
-  gives no name or time by itself. No pattern for it until the owner supplies a real sample.
-- **Checked against the page by construction**: a stamp is a slice of the page's text (page,
-  first and last character, the words' boxes). Its date and time must parse; the same name
-  and time on several pages is one signer with its pages. On an OCR page that kept its text
-  layer, whether the stamp is in both.
-- **What gives a stamp weight** (and what does not): text alone proves nothing, since
-  anyone can type such a line. When the signature check exists and the PDF is certified by
-  the service and not modified since, the stamps were on the pages when it was sealed. When
-  an audit trail exists too, the two are compared ("The four cases", below). Stamps with no
-  audit trail are ordinary, and no reason.
-- **The time.** A stamp's zone is an abbreviation. A time is stored typed only when its zone
-  is in the owner's table (above); otherwise as the page writes it, with a note.
-- **Database** (one migration, shared with the signature check and the envelope stamp):
-  `page_stamp` among `signers.source`; a `signature_stamps` table (document, attempt, page,
-  platform, name, the time as written and typed, the slice), by attempt, read at the content
-  pointer. Grants to list then: `app_worker` INSERT by column bound to its attempt, and its
-  signer policy admitting `page_stamp`; `app_tenant` SELECT; one more count in the master
-  step view. No master role sees a name.
-- **Portal**: a third table in Signing, "Signature stamps on the pages" (name, time as the
-  page writes it, pages, platform), under words that say what a stamp is. The notice built
-  on 2026-12-01 is replaced by the list of sources ("The four cases", below). The Signers
-  line gains the stamps' count.
-- **Cost**: nothing billed.
-
-**The four cases** (the owner's requirement, 2026-12-01: a signed PDF may or may not include
-its audit trail, and the plan covers every case. Still a plan; nothing built).
-
-**The Signing section says which sources were found in this PDF and which were not**, always,
-as a short list above the tables. Each source has three states, never two: found, not found,
-or not read for this attempt (a document processed before stamps were read says "not read
-when this document was processed", never "none found"). The digital signature keeps its own
-line. The companion file's signers stay in their own section: they are not from the PDF.
-
-| Case | The Signing section says | Tables | Reason for review |
-| --- | --- | --- | --- |
-| An audit trail and stamps | "E-signature audit trail: found (page N). Signature stamps on the pages: M found (pages ...)." Then whether they agree | Both, each row marked where it disagrees | Only if they disagree (below) |
-| An audit trail only | "E-signature audit trail: found. Signature stamps on the pages: none of a kind that is read was found." | The audit trail's | None for the missing stamps. The audit trail's own reasons stay (`no_signer_read`, `no_signing_event_read`) |
-| Stamps only | "E-signature audit trail: not found. Signature stamps on the pages: M found. They could not be compared with an audit trail." | The stamps' | None. Ordinary: the owner's five-page document is this case |
-| Neither | "E-signature audit trail: not found. Signature stamps on the pages: none of a kind that is read was found." | None | None. Ordinary: an unsigned form, a wet-ink scan |
-
-- **"None of a kind that is read"**, never "none": a stamp no pattern knows is on the page
-  and not read.
-- **A mark with no name** (a platform whose stamp carries an ID and no name or time) is
-  counted and listed as found, and takes no part in the comparison of who and when.
-- **Stamps are read from the pages of forms only**, never from an audit-trail page: the trail
-  must not agree with itself.
-- A page that could not be read is said beside the stamps' count: stamps on it are not known.
-
-**When both are present: what a disagreement is** (in code, from stored values; as the owner
-decided on 2026-12-01).
-
-- **Who signed** (`signers_disagree`), **a reason for review**: a stamp names someone the
-  audit trail does not have as signed. The audit trail's side: each signer the trail says
-  signed (a signed time, or a signing event). The stamps' side: each name a stamp gives.
-- **The other direction is a note only, for now**: a signer the trail has as signed for whom
-  no stamp was found. A signer the trail lists who has not signed yet has no stamp, and that
-  agrees.
-- **When** (`signing_times_disagree`), a reason for review: for a name on both sides, the
-  stamp's time against the trail's signed time, as instants. They agree within 2 minutes.
-- **A time that cannot be compared** (the stamp's zone is not in the owner's table, or the
-  trail gives no time for that signer) is neither: a note on the row.
-- **Names** agree when one name's words are all in the other's, in order, after normalising
-  case, spacing and punctuation, and the shorter name has at least two words. Anything else
-  disagrees.
-- Several audit-trail parts in one PDF are compared as one list.
-- The envelope ID's comparison (a stamp's ID against the certificate's, already designed) is
-  the same family and a third code of its own.
-- The panel's words: "The signature stamps on the pages and the audit trail do not agree on
-  who signed", and "... on when a signer signed". Master roles see counts only.
-- **Why the second direction is only a note:** a stamp the rule misses (a page read badly
-  by OCR, a new form of stamp) reads as "signed in the trail, no stamp". **Both directions
-  are measured on the synthetic files and reported to the owner**, who decides then.
-
-**What the API hands the panel for it** (new values on the tenant's document detail, to list
-then): for each source its state; each stamp; a mark on each signer and stamp that disagrees.
-The `signers` event gains the stamps' count and the two comparison counts.
-
-**Test files, when it is built** (synthetic; one for each case and each disagreement): both
-and agreeing; both, a stamp naming someone else; both, a time an hour apart; an audit trail
-only (01 is one); stamps only; neither (15 is one).
 
 ### The owner's decisions on 4b (2026-12-01)
 
