@@ -133,14 +133,16 @@ Everything below it is the record: read the part a task touches.
   assertion.
 - **One row of the owner's five-page document still needs review, rightly**: a loan term in
   months that the page does not print. The model worked it out from two dates, and the
-  grounding check flagged it. **A wording for the extraction instructions was measured on
-  made-up pages (2026-12-01, $0.75) and is not applied: the counts and the recommendation
-  are in "A value the model worked out", below.**
+  grounding check flagged it. **Two wordings for the extraction instructions were measured
+  on made-up pages (2026-12-01, $0.75 and $0.94) and none is applied: the counts, two
+  findings and the recommendation are in "A value the model worked out", below. One existing
+  assertion waits for the owner there.**
 - **The stack is asleep** (owner, 2026-12-01). The `sleep` line of `infra/Pulumi.dev.yaml`
   reads `"true"` in the working tree: **do not commit that line.**
 - **Dev holds two real documents, both the owner's own** ("Two real documents in dev",
   below).
-- **CI is green on every commit since d751f66.** 7e7c0e1 was red at the dependency audit
+- **CI is green on every commit since d751f66**, 92af9e3 (the retention check) and 67a763f
+  (the measurement mode) among them. 7e7c0e1 was red at the dependency audit
   only, by a new advisory against `semver` and not by the change ("The advisory against
   semver", below): its dated exception holds until 2026-12-10.
 - **Next, in this order:**
@@ -390,6 +392,117 @@ note before it is applied:
 Python suite, nothing skipped: **3,014 passed, none failed** (2,992 before; 22 new
 tests, `tests/unit/test_check_extraction_wording.py`). **No existing assertion changed.**
 Ruff, the format check, mypy and the line-ending check pass.
+
+#### The second run (owner's approval of 2026-12-01; made-up pages only)
+
+**Committed before it: the measurement mode, as 67a763f; CI passed on it** (`python`,
+`portal`, `portal-render`; the unit tests, the dependency audit and Bandit among its steps).
+
+**The wording measured against the worker's.**
+
+- The added sentences, as in the first run.
+- One more, on names (the owner's): "Record a value only under a name it matches. If no name
+  fits what the page prints, leave that value out: a monthly payment is not a monthly
+  income."
+- The term's note, reworded: "the loan's term in months, as a whole number (360 where the
+  page says 360 months), only where a page states the term itself. If the page states the
+  term only in another unit, write it with that unit as the page does (30 years). If no page
+  states a term, leave it out".
+
+**A page like the owner's real one, in kind** (`NOTE_PAGE`; the owner gave kinds, and every
+value is made up): a header box as one row of labels and one row of values, with a loan date
+and a maturity written MM-DD-YYYY a year apart; the date of the note in words; a payment
+paragraph with no term and no count of payments; a default clause whose "twelve (12) months"
+is not the term and equals the months between the two dates. The term's quote is shown
+beside each value, because the calculated number and the clause's are the same number.
+
+**The counts** (answers of 10; the worker's wording, then the second).
+
+| Page | What was counted | Current | Second |
+| --- | --- | --- | --- |
+| The note (sent alone, as page 1) | A term returned at all | 10 | 5 |
+| | Its value the calculated one (12, quoted from the two dates or their labels) | 10 | 5 |
+| | Its value the clause's number (quoted from the default clause) | 0 | 0 |
+| | Something else | 0 | 0 |
+| | Of those returned, flagged "not found on the page" | 10 | 5 |
+| Clean loan application, term in months, address in two lines | The printed term as a plain number (of 30) | 30 | 30 |
+| | The printed term with its unit (of 30) | 0 | 0 |
+| Term in years | Converted to months, not found on the page | 10 | 0 |
+| | Kept as the page writes it ("30 years", a note) | 0 | 10 |
+| Two dates, no term | The monthly payment returned as monthly income | 9 | 0 |
+| | A term worked out (59, not found on the page) | 1 | 0 |
+| Identity document | The issuing authority left out (it is printed) | 10 | 10 |
+| Letter | A printed value left out | 1 (one date, once) | 8 (one answer was not usable, so all eight values once) |
+| Every other printed value, on every page but the note as page 11 | Left out | 0 | 0 |
+
+- **The same note sent as page 11** (as it was in the full run, and again on purpose):
+  **about half the answers name page 1 for every field** (2 of 4 looked at), and the step's
+  check refuses such an answer whole ("a page that was not shown"). Usable answers: 2 of 15
+  under the worker's wording, 7 of 15 under the second. In the usable ones a term came back
+  in 2 of 2 and in 2 of 7. Sent as page 1 it was usable 20 times of 20.
+- **Cost of the second run: 396,848 tokens in and 92,264 out, $0.94 at the catalog's
+  prices** (254 calls; the limit was $1.50). Both runs together: $1.69.
+
+**What the numbers say.**
+
+- **The sentence on names works where it was aimed**: the monthly payment as a monthly
+  income, 9 of 10 to none.
+- **The reworded note works**: a printed term stays a plain number (30 of 30), and a term in
+  years is kept as written every time.
+- **Working a term out from two dates is halved, not stopped** (10 of 10 to 5 of 10). Every
+  one that remains is flagged by the grounding check, so such a document still ends Needs
+  review about half the time.
+- **Nobody took the clause's number.** Every term was quoted from the dates.
+- One answer of 110 under the second wording was not usable for a reason that was not kept
+  (the letter; the script records the reason since). None of 110 under the worker's.
+
+**Two things the note page showed that are not the wording's** (reported to the owner;
+nothing built).
+
+1. **A page number of 1 for a page that is not page 1.** On the note sent as page 11, about
+   half the answers put page 1 on every field. The extract step refuses the whole answer,
+   asks once more, and then the form has no fields and the document needs review
+   (`validation_failed`). When a call shows one page, the code already knows which page it
+   is.
+2. **A number in brackets after its words is read as a negative.** The grounding check
+   takes "($25,000.00)" and "(12)" as accounting negatives, so "twenty-five thousand dollars
+   ($25,000.00)" does not confirm 25000.00 and "twelve (12) months" does not confirm 12. On
+   the note the amount was flagged "not found on the page" in about half the answers (6 and 5
+   of 10). Which quote each of those used was not printed; the paragraph's bracketed form is
+   the one the rule refuses, and the header box's plain form is confirmed (both checked on
+   the rule itself). Legal documents write amounts and periods this way.
+
+**The log read for the owner's five-page document, attempt 2** (2026-12-01, read-only,
+counts only): 26 fields, 1 flagged; `fields_quote_not_on_page` 0, `fields_value_not_in_quote`
+2, `fields_grounded_loosely` 1. No field's quote is missing from its page. Two fields'
+values were not in their quotes: one was then found by the looser check, and the other is
+the flagged one. **So the flagged field failed "the value is not in the quote", and its
+quote is on the page**: what a worked-out number looks like, and what every worked-out term
+on the made-up note looked like.
+
+**Recommendation (Claude's, for the owner's decision).**
+
+- Apply the second wording: it was better or equal on every count taken, and it is the
+  first that keeps a printed term a plain number.
+- It will not by itself clear the owner's document: expect the worked-out term about half
+  the time. One more sentence in the term's note could be measured on the note page first
+  (20 calls, about 7 cents): "A loan date and a maturity date are not a stated term."
+- Decide separately on the two findings above. Either would change existing assertions,
+  which are shown first.
+
+**One existing assertion changed, approved by the owner on 2026-12-01 and then applied** (the
+page added to the made-up set).
+
+| Where | Was | Is |
+| --- | --- | --- |
+| `test_check_extraction_wording.py`, `test_every_value_said_to_be_printed_is_on_its_page_and_the_term_is_where_it_should_be` | `list(pages) == ["two dates, no term", "term in years", "term in months", "address in two lines"]` | the same list, and `"a note with two dates and a clause"` |
+
+**Committed with that approval**: the note page, the quote beside a watched name, the
+clean pages' printed values, the reason for an answer that is not usable, and their tests
+(`tests/unit/test_check_extraction_note_page.py`). **Tested** (2026-12-01): the whole Python
+suite, nothing skipped, **3,018 passed and 1 failed**, the one above (3,014
+before; 5 new tests). Applied in a scratch run and put back, the replacement passes: the
+list is complete. Ruff, the format check, mypy, Bandit and the line-ending check pass.
 
 ### The advisory against semver, and its dated exception (owner, 2026-12-01)
 

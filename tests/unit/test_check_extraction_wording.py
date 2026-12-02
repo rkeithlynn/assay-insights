@@ -150,6 +150,7 @@ def test_every_value_said_to_be_printed_is_on_its_page_and_the_term_is_where_it_
         "term in years",
         "term in months",
         "address in two lines",
+        "a note with two dates and a clause",
     ]
     for page in pages.values():
         assert page.form_type == "loan_application"

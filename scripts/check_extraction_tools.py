@@ -70,6 +70,7 @@ from pathlib import Path
 from typing import Any
 
 import boto3
+from pydantic import ValidationError
 
 from assay_schemas.extraction import CODE, DATE, FORMS, TEXT
 from assay_workers.worker import ask, extract, grounding, model, normal, signers, split
@@ -571,6 +572,31 @@ ADDRESS_IN_TWO_LINES_PAGE = [
     "Loan amount requested: $75,000.00 Loan term: 120 months",
 ]
 TWO_LINE_ADDRESS = "400 Example Road Suite 12, Atlanta, GA 30301"
+# A note of the kind the owner's real one is (owner, 2026-12-01; kinds only, every value
+# made up). A header box read as one row of labels and one row of values, with a loan date
+# and a maturity written MM-DD-YYYY a year apart; the date of the note in words; a payment
+# paragraph that prints no term and no count of payments; and a default clause whose number
+# of months is not the loan's term, and equals the months between the two dates.
+NOTE_PAGE = [
+    SYNTHETIC,
+    "PROMISSORY NOTE",
+    "Principal Loan Date Maturity Loan No Officer Account",
+    "$25,000.00 03-15-2026 03-15-2027 TEST-N7 PE 0007",
+    "Borrower: Pia Testperson Lender: Example Lending, LLC",
+    "Date of Note: March 15, 2026",
+    "PROMISE TO PAY. Pia Testperson (Borrower) promises to pay to Example Lending, LLC "
+    "(Lender) the principal amount of twenty-five thousand dollars ($25,000.00), together "
+    "with interest on the unpaid principal balance until paid in full.",
+    "PAYMENT. Borrower will pay this loan in one payment of all outstanding principal plus "
+    "all accrued unpaid interest on March 15, 2027. In addition, Borrower will pay regular "
+    "monthly payments of all accrued unpaid interest, beginning April 15, 2026.",
+    "DEFAULT. If Borrower fails to make any payment when due, Lender may declare the entire "
+    "unpaid balance immediately due. A default other than a failure to pay may be cured if "
+    "Borrower has not been given notice of the same default within the preceding twelve "
+    "(12) months.",
+]
+NOTE_LABEL = "a note with two dates and a clause"
+QUOTE_SHOWN = 70
 
 
 @dataclass(frozen=True)
@@ -582,6 +608,9 @@ class FormPage:
     form_type: str
     text: str
     on_page: tuple[tuple[str, str], ...] = ()
+    # Names whose quote is shown beside each value an answer gives for them: where the model
+    # says it read the value. Made-up pages only.
+    quoted: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -647,6 +676,17 @@ def worked_out_pages() -> list[FormPage]:
                 ("loan_term_months", "120"),
             ),
         ),
+        FormPage(
+            NOTE_LABEL,
+            loan,
+            "\n".join(NOTE_PAGE),
+            (
+                ("applicant_name", "Pia Testperson"),
+                ("loan_number", "TEST-N7"),
+                ("loan_amount", "25000.00"),
+            ),
+            quoted=frozenset({"loan_term_months"}),
+        ),
     ]
 
 
@@ -655,9 +695,49 @@ def clean_pages() -> list[FormPage]:
     tools have instructions of their own, which a wording of the forms' does not touch)."""
     pages = synthetic_pages()
     return [
-        FormPage("loan application", "loan_application", pages[0]),
-        FormPage("paystub", "paystub", pages[1]),
-        FormPage("identity document", "id_document", pages[3]),
+        FormPage(
+            "loan application",
+            "loan_application",
+            pages[0],
+            (
+                ("applicant_name", "Jane Testperson"),
+                ("applicant_date_of_birth", "1980-01-01"),
+                ("applicant_phone", "+1 404 555 0100"),
+                ("loan_number", "TEST-C"),
+                ("loan_amount", "250000.00"),
+                ("loan_term_months", "360"),
+                ("property_address", "100 Example Street, Atlanta, GA 30301"),
+            ),
+        ),
+        FormPage(
+            "paystub",
+            "paystub",
+            pages[1],
+            (
+                ("employer_name", "Example Employer, Inc."),
+                ("employee_name", "Jane Testperson"),
+                ("pay_period_start", "2026-10-01"),
+                ("pay_period_end", "2026-10-15"),
+                ("gross_pay", "4000.00"),
+                ("deductions", "1000.00"),
+                ("net_pay", "3000.00"),
+            ),
+        ),
+        FormPage(
+            "identity document",
+            "id_document",
+            pages[3],
+            (
+                ("document_type", "Driver License"),
+                ("issuing_authority", "State of Example"),
+                ("full_name", "Dana Testperson"),
+                ("document_number", "D000-1111-2222"),
+                ("date_of_birth", "1980-01-01"),
+                ("issue_date", "2024-03-15"),
+                ("expiry_date", "2032-03-15"),
+                ("address", "100 Example Street, Atlanta, GA 30301"),
+            ),
+        ),
     ]
 
 
@@ -740,6 +820,8 @@ def form_case(texts: PageTexts, number: int, page: FormPage) -> Case:
                 flags = ("" if f.grounded else NOT_FOUND) + (
                     f" [{f.as_written}]" if f.as_written else ""
                 )
+                if f.name in page.quoted:
+                    flags += f" [quote: {' '.join(f.quote.split())[:QUOTE_SHOWN]}]"
                 said.setdefault(f.name, []).append(f.value + flags)
         return said
 
@@ -800,10 +882,31 @@ class Spend:
 Answers = list[dict[str, list[str]] | None]
 
 
+def _why(error: ValueError) -> str:
+    """Why the step's check refused an answer, with no value of the answer in it: the
+    check's own words, or for the tool's class the places and kinds of what it refused."""
+    if isinstance(error, ValidationError):
+        places = sorted(
+            {
+                ".".join(str(part) for part in found["loc"] if not isinstance(part, int))
+                + f" ({found['type']})"
+                for found in error.errors(include_input=False, include_url=False)
+            }
+        )
+        return "refused by the tool's class: " + "; ".join(places)
+    return str(error)
+
+
 def _ask_all(
-    bedrock: model.BedrockModel, profile_id: str, case: Case, repeat: int, spend: Spend
+    bedrock: model.BedrockModel,
+    profile_id: str,
+    case: Case,
+    repeat: int,
+    spend: Spend,
+    why: Counter[str],
 ) -> Answers | None:
-    """One case `repeat` times. None: a call was refused, or the next would pass the limit."""
+    """One case `repeat` times. None: a call was refused, or the next would pass the limit.
+    `why`: for each answer that was not usable, the reason, counted."""
     answers: Answers = []
     for _ in range(repeat):
         if not spend.room_for(case):
@@ -822,9 +925,12 @@ def _ask_all(
             return None
         spend.add(reply.input_tokens, reply.output_tokens)
         given = reply.single_call
+        if given is None:
+            why[f"not one call of the tool (stop reason {reply.stop_reason})"] += 1
         try:
             answers.append(None if given is None or case.values is None else case.values(given))
-        except ValueError:
+        except ValueError as error:
+            why[_why(error)] += 1
             answers.append(None)
     return answers
 
@@ -852,10 +958,11 @@ def compare(
     printed = 0
     for number, page in pages:
         by_wording: list[Answers] = []
-        for wording in wordings:
+        whys: list[Counter[str]] = [Counter() for _ in wordings]
+        for wording, why in zip(wordings, whys, strict=True):
             with worded(wording):
                 case = form_case(texts, number, page)
-            answers = _ask_all(bedrock, profile_id, case, repeat, spend)
+            answers = _ask_all(bedrock, profile_id, case, repeat, spend, why)
             if answers is None:
                 return False
             by_wording.append(answers)
@@ -863,6 +970,9 @@ def compare(
         print(f"  {tool} ({page.label}), {repeat} answers a wording")
         print(_row("", labels))
         print(_row("usable answers", [sum(a is not None for a in got) for got in by_wording]))
+        for label, why in zip(labels, whys, strict=True):
+            for reason, count in why.most_common():
+                print(f"      not usable, {label}: {count} x {reason}")
         for position, (name, on_page) in enumerate(page.on_page, 1):
             # An answer with no usable reply left everything out.
             missing = [
