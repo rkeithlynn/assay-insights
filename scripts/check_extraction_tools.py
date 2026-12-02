@@ -316,7 +316,7 @@ def cases(texts: PageTexts) -> list[Case]:
 
     def found(form_type: str, page: int, given: Mapping[str, Any]) -> list[extract.Found]:
         spec = FORMS[form_type]
-        raw = extract._check(spec, (page,), given)
+        raw = extract._check(spec, (page,), given).fields
         made = (extract._found(spec, texts, value, DATE_ORDER) for value in raw)
         return [f for f in made if f]
 
@@ -499,7 +499,7 @@ def general_cases(texts: PageTexts) -> list[Case]:
     for page, (label, _text, on_page) in enumerate(general_pages(), 1):
 
         def values(given: Mapping[str, Any], page: int = page) -> dict[str, list[str]]:
-            raw = extract._check(spec, (page,), given)
+            raw = extract._check(spec, (page,), given).fields
             said: dict[str, list[str]] = {}
             for f in (extract._found(spec, texts, value, DATE_ORDER) for value in raw):
                 if f is not None:
@@ -839,7 +839,7 @@ def form_case(texts: PageTexts, number: int, page: FormPage) -> Case:
     spec = FORMS[page.form_type]
 
     def values(given: Mapping[str, Any]) -> dict[str, list[str]]:
-        raw = extract._check(spec, (number,), given)
+        raw = extract._check(spec, (number,), given).fields
         said: dict[str, list[str]] = {}
         for f in (extract._found(spec, texts, value, DATE_ORDER) for value in raw):
             if f is not None:

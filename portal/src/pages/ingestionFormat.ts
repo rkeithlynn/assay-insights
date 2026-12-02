@@ -498,6 +498,9 @@ const REVIEW_TEXT: Record<string, string> = {
   no_signer_read: "An e-signature audit trail was found, but no signer could be read from it",
   no_signing_event_read: "An e-signature audit trail was found, but no signing event could be read from it",
   value_dropped: "A value was not in a form that could be stored, and was left out",
+  // A field that named a page its call was not shown (owner, 2026-12-01): left out by
+  // itself, and said.
+  page_not_shown: "A value named a page it could not have come from, and was left out",
   // The stored form of a value (owner, 2026-11-30): a date whose day and month read either
   // way is never guessed, and a value that is not its kind is never forced into its form.
   date_order_unclear: "A date could be day first or month first, so it is kept as the page writes it",

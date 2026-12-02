@@ -49,8 +49,17 @@ For each part the split step found, except the audit trail (step 7 reads that):
 Reasons for review recorded here, in the event's `review` list, and handed to `embed`, which
 makes the final status from them:
 `validation_failed`, `ungrounded_value`, `page_text_truncated`, `extraction_incomplete` (the
-cost cap had no room for a call: that form is skipped) and `value_dropped` (nothing was left
-of a returned value once it was cleaned, so it was left out).
+cost cap had no room for a call: that form is skipped), `value_dropped` (nothing was left
+of a returned value once it was cleaned, so it was left out) and `page_not_shown` (a field
+named a page its call was not shown, and was left out by itself).
+
+**A field's page** (owner, 2026-12-01). Where a call shows one page, the code sets every
+field's page to it and does not take it from the model (a model was seen to name page 1 for a
+page that was not page 1, in about half its answers, and the whole answer was refused for
+it). Where a call shows several pages, a field that names a page outside them is dropped on
+its own, counted (`fields_page_not_shown`) and is a reason for review; the rest of the answer
+is kept. A whole answer is refused only when it cannot be read at all. The grounding check
+still requires each quote on the page its field ends up with.
 
 **Notes, in a list of their own (`notes`), never a reason for review** (owner, 2026-11-30):
 `low_confidence` (a field below `fieldConfidenceThreshold`, and nothing else: the model's
@@ -123,6 +132,8 @@ UNGROUNDED_VALUE = "ungrounded_value"
 EMPTY_FORM = "empty_form"
 PAGE_TEXT_TRUNCATED = "page_text_truncated"
 EXTRACTION_INCOMPLETE = "extraction_incomplete"
+# A field named a page its call was not shown, and was left out by itself (owner, 2026-12-01).
+PAGE_NOT_SHOWN = "page_not_shown"
 # A note (`NOTE_CODES`): a value was grounded by the looser check, not by its quote.
 GROUNDED_LOOSELY = "grounded_loosely"
 # A note (`NOTE_CODES`): a long form was read in several windows, and they gave different
@@ -262,16 +273,34 @@ class Found:
         return self.name if self.label is None else f"{self.name}: {self.label}"
 
 
-def _check(spec: FormSpec, pages: Sequence[int], given: Mapping[str, Any]) -> list[Any]:
-    """The same class that was the tool, and what a class cannot say: no name twice unless
-    the form allows it, and every page one the call was shown."""
+@dataclass(frozen=True)
+class Checked:
+    """An answer the step can use: its fields, each on a page the call was shown, and how
+    many fields were left out because they named a page it was not shown."""
+
+    fields: list[Any]
+    page_not_shown: int = 0
+
+
+def _check(spec: FormSpec, pages: Sequence[int], given: Mapping[str, Any]) -> Checked:
+    """The same class that was the tool, and what a class cannot say: every field on a page
+    the call was shown, and no name twice unless the form allows it.
+
+    The page (owner, 2026-12-01): a call that shows one page has its fields on that page,
+    whatever number the model wrote; in a call that shows several, a field that names a page
+    outside them is left out by itself and counted. Neither refuses the answer."""
     form = spec.model.model_validate(dict(given))
     fields: list[Any] = list(form.fields)  # type: ignore[attr-defined]
+    outside = 0
+    if len(pages) == 1:
+        fields = [f.model_copy(update={"page": pages[0]}) for f in fields]
+    else:
+        kept = [f for f in fields if f.page in pages]
+        outside = len(fields) - len(kept)
+        fields = kept
     if repeated(spec, [f.name for f in fields]):
         raise ValueError("a name appears twice")
-    if any(f.page not in pages for f in fields):
-        raise ValueError("a page that was not shown")
-    return fields
+    return Checked(fields, outside)
 
 
 def _found(
@@ -474,7 +503,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
     review: set[str] = set()
 
     # One question a window; `asked` says which part and pages each belongs to.
-    questions: list[ask.Question[list[Any]]] = []
+    questions: list[ask.Question[Checked]] = []
     asked: list[tuple[int, FormSpec]] = []
     for index, part in enumerate(forms):
         spec = FORMS[part.form_type]
@@ -487,7 +516,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
                 given: Mapping[str, Any],
                 spec: FormSpec = spec,
                 shown: tuple[int, ...] = window.pages,
-            ) -> list[Any]:
+            ) -> Checked:
                 return _check(spec, shown, given)
 
             questions.append(
@@ -510,18 +539,23 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
     # Entries returned with no value at all: a field that is not there, said the long way.
     # Left out, counted, never flagged (every field is optional).
     empty = 0
+    # Fields left out because they named a page their call was not shown.
+    outside = 0
     for (index, spec), answer in zip(asked, answers, strict=True):
         if answer.value is None:
             answered[index] = False
             review.add(EXTRACTION_INCOMPLETE if answer.skipped else VALIDATION_FAILED)
             continue
-        given = [raw for raw in answer.value if raw.value.strip()]
-        empty += len(answer.value) - len(given)
+        outside += answer.value.page_not_shown
+        given = [raw for raw in answer.value.fields if raw.value.strip()]
+        empty += len(answer.value.fields) - len(given)
         found = [_found(spec, texts, raw, deps.extract.date_order) for raw in given]
         per_part[index].append([f for f in found if f is not None])
         dropped += sum(1 for f in found if f is None)
     if dropped:
         review.add(VALUE_DROPPED)
+    if outside:
+        review.add(PAGE_NOT_SHOWN)
 
     threshold = deps.extract.field_threshold
     results: list[tuple[Part, list[Found]]] = []
@@ -624,6 +658,8 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         "fields_low_confidence": low,
         "fields_disagreed": disagreed,
         "fields_empty": empty,
+        # Fields left out because they named a page their call was not shown.
+        "fields_page_not_shown": outside,
         "model_calls": sum(answer.calls for answer in answers),
         "model_retries": sum(answer.retries for answer in answers),
         # Two lists (owner, 2026-11-30): reasons for review, and notes, which never are one.

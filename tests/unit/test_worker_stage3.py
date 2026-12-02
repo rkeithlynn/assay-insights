@@ -295,6 +295,7 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "fields_low_confidence": 0,
         "fields_disagreed": 0,
         "fields_empty": 0,  # approved by the owner on 2026-11-30 (decision 4)
+        "fields_page_not_shown": 0,  # P3: approved by the owner on 2026-12-01
         "model_calls": 2,
         "model_retries": 0,
         "review": [],
@@ -559,8 +560,9 @@ BAD_REPLIES: dict[str, Any] = {
     "an extra key in a field": lambda call: {"fields": [_field(sql="DROP TABLE x")]},
     "a wrong type": lambda call: {"fields": [_field(page="one")]},
     "a name the form does not have": lambda call: {"fields": [_field(name="tenant_id")]},
-    "a page outside the part": lambda call: {"fields": [_field(page=2)]},
-    "a page that does not exist": lambda call: {"fields": [_field(page=99)]},
+    # Two cases left this list on 2026-12-01 (owner; P1 and P2): a page outside the part and
+    # a page that does not exist no longer refuse an answer. `test_worker_extract_page.py`
+    # has what happens to each now.
     "a name twice": lambda call: {"fields": [_field(), _field(value="Someone Else")]},
     "not an object": lambda call: {"fields": "all of them"},
 }

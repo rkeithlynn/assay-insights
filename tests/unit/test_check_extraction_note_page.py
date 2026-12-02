@@ -142,8 +142,6 @@ def test_an_answer_that_is_not_usable_says_why_and_shows_no_value(
     page = note()
     texts = texts_of([page], tmp_path)
     answers = [
-        # A page the call was not shown.
-        {"fields": [field("applicant_name", "Pia Testperson", 7, "Borrower: Pia Testperson")]},
         # Refused by the tool's own class: a confidence that is no number between 0 and 1.
         {"fields": [field("applicant_name", "Pia Testperson", 1, "Borrower") | {"confidence": 7}]},
         # A name twice.
@@ -156,7 +154,7 @@ def test_an_answer_that_is_not_usable_says_why_and_shows_no_value(
     ]
 
     def answer(call: Call) -> dict[str, Any]:
-        return answers[(len(models.calls) - 1) % 3]
+        return answers[(len(models.calls) - 1) % 2]
 
     models = FakeModels(answers={LOAN_TOOL: answer})
     try:
@@ -164,10 +162,11 @@ def test_an_answer_that_is_not_usable_says_why_and_shows_no_value(
     finally:
         texts.close()
     out = capsys.readouterr().out
-    assert "      not usable, current: 2 x a page that was not shown" in out
-    assert "      not usable, current: 2 x a name appears twice" in out
+    # P5 (owner, 2026-12-01): "a page that was not shown" is no reason any more.
+    assert "a page that was not shown" not in out
+    assert "      not usable, current: 3 x a name appears twice" in out
     [refused] = [line for line in out.splitlines() if "refused by the tool's class" in line]
-    assert refused.startswith("      not usable, current: 2 x refused by the tool's class: ")
+    assert refused.startswith("      not usable, current: 3 x refused by the tool's class: ")
     assert "fields.confidence (" in refused
     # Places and kinds only: nothing an answer said is in the reason.
     for said in ("Pia Testperson", "Borrower", "TEST-N7"):

@@ -326,8 +326,11 @@ def test_an_answer_that_is_not_usable_left_everything_out(
     m = module()
     pages = [m.worked_out_pages()[2]]
     texts = texts_of(pages, tmp_path)
-    bad = {"fields": [field("applicant_name", "Liv Testperson", 9, "Applicant: Liv Testperson")]}
-    models = FakeModels(answers={LOAN_TOOL: lambda call: bad})  # a page that was not shown
+    # P4 (owner, 2026-12-01): a name given twice. A page that was not shown no longer
+    # makes an answer unusable.
+    twice = field("applicant_name", "Liv Testperson", 1, "Applicant: Liv Testperson")
+    bad = {"fields": [twice, twice]}
+    models = FakeModels(answers={LOAN_TOOL: lambda call: bad})
     try:
         assert m.compare(models, PROFILE, texts, [(1, pages[0])], (None,), 2, True, spend())
     finally:

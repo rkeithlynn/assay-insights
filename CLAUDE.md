@@ -146,12 +146,13 @@ Everything below it is the record: read the part a task touches.
 - **Dev holds two real documents, both the owner's own** ("Two real documents in dev",
   below).
 - **CI is green on every commit since d751f66**, 92af9e3 (the retention check), 67a763f
-  (the measurement mode) and 4ae2e42 (the note page) among them. 7e7c0e1 was red at the dependency audit
+  (the measurement mode), 4ae2e42 (the note page) and a5cd25c (the wording applied) among
+  them. 7e7c0e1 was red at the dependency audit
   only, by a new advisory against `semver` and not by the change ("The advisory against
   semver", below): its dated exception holds until 2026-12-10.
 - **Next, in this order:**
-  1. The owner's decisions on the two plans (the page number; the bracketed number), then
-     their build.
+  1. The owner's decisions on the two plans ("Two fixes approved, plans shown to the owner",
+     below), then their build.
   2. A wake, when the owner chooses: it deploys the new wording. Then "Process again" on
      the five-page document.
   3. On or after 2026-12-03, with the signature check and in its migration: the envelope
@@ -553,6 +554,103 @@ is the measured wording word for word (checked against the measured file).
   of 10 with the whole wording.
 - **Known, from the measurements:** a model's answers still differ from call to call. The
   grounding check stays the backstop: every worked-out term seen was flagged.
+
+### Two fixes from the measurements: the page number (built), the bracketed number, and a name given twice (2026-12-01)
+
+**The owner's decisions on the plans below (2026-12-01).** The page-number plan goes ahead as
+written, with P1 to P5, the reason code and the count, and a test of the several-pages case:
+**built and committed; not deployed.** The bracketed-number plan goes ahead with the
+`fields_restated` count, and "percent" or "per cent" may also stand between the number
+words and the brackets. **A name given twice for a field a form has once no longer refuses
+the whole answer**: it is treated as two windows that disagree; every existing assertion
+that changes is shown to the owner first. A whole answer is refused only when it cannot be
+read at all.
+
+**The page number, as built** (`extract._check`, `Checked`; `tests/unit/test_worker_extract_page.py`).
+P1 to P5 applied as approved. The whole Python suite, nothing skipped: **3,033 passed, none
+failed**. Portal: type check and lint pass, 249 of 249. No migration, grant or permission;
+one new reason code on an existing read path (`page_not_shown`).
+
+**The plans, as they were shown.** The lists below come from scratch runs
+of a prototype of each rule against the existing worker, pipeline and API tests (about 1,100
+tests each time); the worker's source was put back after each.
+
+**1. The page number** (the owner's rule).
+
+- Where a call shows one page, the code sets every field's page to that page and does not
+  take it from the model.
+- Where a call shows several pages, a field that names a page outside those shown is dropped
+  on its own, counted, and is a reason for review; the rest of the answer is kept.
+- A whole answer is refused only when it cannot be read at all: not one call of the tool, or
+  refused by the tool's own class. (A name given twice for a field a form has once is still
+  refused whole today; the owner's rule does not speak of it, and the plan leaves it.)
+- As planned: `extract._check` returns the fields kept and how many it dropped; a new reason
+  for review, `page_not_shown` ("A value named a page it could not have come from, and was
+  left out"); a new count on the `extract` event, `fields_page_not_shown`. The tool's schema
+  keeps `page`, so the request is unchanged. The split step is unchanged: a page assignment
+  must name exactly the pages shown.
+- **Claude sees no reason the whole-answer refusal must stay for a page.** The grounding check
+  still requires the quote on the page the field ends up with, so a value from elsewhere is
+  flagged.
+- No migration, grant or permission. One new code on an existing read path (a step's
+  `review` list in the tenant's document panel).
+- **Existing assertions it changes:**
+
+  | # | Where | Was | Is |
+  | --- | --- | --- | --- |
+  | P1 | `test_worker_stage3.py`, `test_anything_but_one_valid_tool_call_is_asked_once_more_then_flagged`, the case "a page outside the part" (page 2, in a call that shows page 1) | asked twice; no field rows; `review == ["validation_failed"]`; `model_retries == 1` | the case leaves `BAD_REPLIES`; in a new test: asked once, the field kept on the page shown, `review == []`, `model_retries == 0` |
+  | P2 | The same test, the case "a page that does not exist" (page 99) | the same | the same |
+  | P3 | `test_worker_stage3.py`, `test_the_package_is_split_by_rules_read_and_extracted`: `detail(w, doc_id, "extract") == {...}` | seventeen keys | and `"fields_page_not_shown": 0` |
+  | P4 | `test_check_extraction_wording.py`, `test_an_answer_that_is_not_usable_left_everything_out` | an answer naming page 9 in a one-page call is not usable: `left out` is 2 of 2 | the test's unusable answer becomes a name given twice; its assertions as they are |
+  | P5 | `test_check_extraction_note_page.py`, `test_an_answer_that_is_not_usable_says_why_and_shows_no_value` | `"not usable, current: 2 x a page that was not shown"` among three reasons, 2 each | that line goes; the two other reasons, 3 each |
+
+**2. The bracketed number** (the owner's rule).
+
+- A number in brackets is a restatement, not a negative, only where the words just before it
+  spell a number. As planned: **the same number** (so "twelve (13)" stays a negative, and is
+  flagged). Between the words and the bracket only cents as a fraction of a hundred ("and
+  50/100", "& 00/100", "no/100") and "dollar(s)" may stand.
+- A bracketed number with no number words just before it stays a negative, as in a table of
+  amounts.
+- **No sign is changed.** The stored value's sign is always that of the value the model gave
+  (`normal._plain`, unchanged). The rule decides only what the quote says: a value and a
+  quote that disagree in sign are not confirmed, and the field is flagged, as today.
+- As planned: `grounding.restated`, used where a quote's numbers are read (`_numbers`) and
+  where the page's own decimals are read for the stored form (`number_tokens`); a count on
+  the `extract` event, `fields_restated`, so that it shows when the rule decided.
+- English number words up to billions, with hyphens, commas and "and". A number word inside
+  another word ("often") is none.
+- No migration, grant or permission. No stored form changes.
+- **Existing assertions it changes: none by the rule itself** (scratch run: 1,130 passed).
+  With the count, P3's dict also gains `"fields_restated": 0`.
+- **The cases to be tested** (42 written; 14 of them fail under today's rule and all pass
+  under the prototype), one of each kind:
+
+  | Kind | The quote | The value | Confirmed |
+  | --- | --- | --- | --- |
+  | A restatement, a period | "within the preceding twelve (12) months" | 12 | yes |
+  | | the same | -12 | no |
+  | | "one hundred and twenty (120) monthly payments" | 120 | yes |
+  | A restatement, an amount | "twenty-five thousand dollars ($25,000.00)" | 25000.00 | yes |
+  | | "Twenty-five Thousand & 00/100 Dollars ($25,000.00)" | 25000.00 | yes |
+  | | "one thousand two hundred fifty and 50/100 dollars ($1,250.50)" | 1250.50 | yes |
+  | A negative, in a table | "Deductions: (1,000.00)" | -1000.00 | yes |
+  | | the same | 1000.00 | no |
+  | | "Net loss ($2,500.00)" | 2500.00 | no |
+  | | "(12)" by itself | 12 | no |
+  | Words that spell another number | "within the preceding twelve (13) months" | 13 | no |
+  | | "twenty-five thousand dollars ($25,000.50)" | 25000.50 | no |
+  | Number words not just before | "twelve payments were missed (12)" | 12 | no |
+  | | "thirty calendar (30) days" | 30 | no |
+  | A number word inside another word | "often (10)" | 10 | no |
+  | The stored form | the model gives "(1,000.00)", the quote "Deductions: (1,000.00)" | stored -1000.00 | as today |
+  | | the model gives -25000, the quote the restatement | stored -25000, not confirmed | never flipped |
+
+**The identity document's issuing authority** (the owner's question, 2026-12-01). The tool has
+the name (`issuing_authority`). It was returned in 1 answer of 40 over the first two runs.
+The name has no note (only the document's type and number have one), and the made-up page
+prints the authority as a bare line with no label. Why the model leaves it out cannot be
+read; a note and a labelled page could be measured (about 6 cents). Nothing built.
 
 ### The advisory against semver, and its dated exception (owner, 2026-12-01)
 
