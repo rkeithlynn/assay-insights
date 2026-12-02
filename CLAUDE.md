@@ -99,14 +99,40 @@ change. Where this file and the spec differ, the spec wins.
 | 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). Approved and not built: the stamp plan. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: everything through text reuse deployed and verified; zero data retention set and checked; the signature check is next, on or after 2026-12-03 (state on 2026-12-01, night)
+## Start here: everything through the backdrop deployed and verified; two small changes committed and not deployed; the signature check is next, on or after 2026-12-03 (state on 2026-12-02)
 
 A new session starts from this section and BUILD_SPEC.md sections 8 and 14 ("Stage 4").
 Everything below it is the record: read the part a task touches.
 
 ### Where the build stands
 
-- **Everything built so far is deployed and verified in dev** (owner, 2026-12-01, night).
+- **The deploy of 2026-12-02 is verified, and the stack is asleep** (owner, 2026-12-02). Wake:
+  9 updated, 4 replaced, 355 unchanged; no migration; isolation 87, 28, 187 and 28; the
+  retention check passed; "Awake and verified". It deployed everything from a5cd25c to
+  c00b0c7: the new wording, the three extract fixes, the issuing authority's note and the
+  backdrop. **Where a section below says "committed, not deployed" of any of these, this is
+  the present state.** What the owner saw:
+
+  | What | Seen |
+  | --- | --- |
+  | A fresh `01-normal.pdf` | Ready, with its 14 fields |
+  | A fresh `14-id-document.pdf` | The issuing authority returned |
+  | The tenant Home | Constellation, and the corrected sentence |
+  | The owner's five-page document, attempt 3 | No loan term row; the loan number in the general form is whole |
+  | Afterwards | `check_deployment.py` passed; the search of the worker's log for an unrecorded billed call returned 0 |
+
+- **A false flag from the bracket rule, found by that deploy** (owner, 2026-12-02): on the
+  five-page document's page 5 the interest rate is now "Not found on the page". The page
+  prints the rate as a percentage in brackets after a label, with no number words before
+  it, and since 075d9c3 that reads as a negative. **The owner: accepting that was wrong.
+  Brackets around a percentage do not make it a negative.** Fixed, with the owner's
+  approval of B1 to B5; committed, not deployed ("Two changes after the deploy of
+  2026-12-02", below).
+- **The retention check's verdict claimed more than it tests** (owner, 2026-12-02). It
+  now says only what was tested and what was not; committed (the same section).
+- **The sign-in pages and the hosted sign-in pages stay as they are** (owner, 2026-12-02): no
+  backdrop and no restyling now. **The owner may restyle them later.**
+- **The deploy before it** (owner, 2026-12-01, night).
   Wake: 15 updated, 12 replaced, 341 unchanged, with no role, policy or endpoint in the list;
   the database at migration `0018` (the owner's report names migrations 0016 to 0018; `0016`
   came with 4a earlier the same day); isolation 87, 28, 187 and 28, every test passed; "Awake
@@ -147,7 +173,7 @@ Everything below it is the record: read the part a task touches.
   deployed).
 - **The two home pages have a backdrop** (owner, 2026-12-02; committed, not deployed): the
   tenant portal's Home and the admin portal's Tenants ("The home pages' backdrop", below).
-- **The stack is asleep** (owner, 2026-12-01). The `sleep` line of `infra/Pulumi.dev.yaml`
+- **The stack is asleep** (owner, 2026-12-02). The `sleep` line of `infra/Pulumi.dev.yaml`
   reads `"true"` in the working tree: **do not commit that line.**
 - **Dev holds two real documents, both the owner's own** ("Two real documents in dev",
   below).
@@ -157,9 +183,8 @@ Everything below it is the record: read the part a task touches.
   only, by a new advisory against `semver` and not by the change ("The advisory against
   semver", below): its dated exception holds until 2026-12-10.
 - **Next, in this order:**
-  1. A wake, when the owner chooses: it deploys everything since 83ad02b (the new wording,
-     the three extract fixes, the issuing authority's note, the backdrop). Then "Process
-     again" on the five-page document.
+  1. A wake, when the owner chooses: it deploys the percentage fix. "Process again" on the
+     five-page document should then clear its last flagged row.
   2. On or after 2026-12-03, with the signature check and in its migration: the envelope
      stamp and the page stamps, as approved.
   3. **On or after 2026-12-10: bump `semver` to the fixed release, show the owner what
@@ -760,6 +785,64 @@ admin portal has no page called Home).
   (`.portal-render/results/screens/`, the files named `*-home-*`; written again by every
   `uv run scripts/check_portal_render.py`). The candidates folder is removed.
 - **A wake deploys it** (the portal build). No migration, grant or permission.
+
+### Two changes after the deploy of 2026-12-02: a percentage in brackets, and the retention check's verdict (committed, not deployed)
+
+**The owner approved B1 to B5, the stored form among them, and R1 with the verdict as
+worded (2026-12-02). Each is its own commit; neither is deployed.** As it stood before the
+approval: each was built in the working tree with every existing
+assertion it touched left as it was. The whole Python suite, nothing skipped: **3,128 passed
+and 6 failed**, the six below (3,108 before). **With the six applied as approved: 3,129 passed, none failed,
+nothing skipped.** Ruff, the format check, mypy, Bandit and the line-ending check pass.
+
+**1. A percentage in brackets is not a negative** (`grounding._decimal`, `_numbers`;
+`normal._plain`).
+
+- "Interest Rate (6.000%)" and "Change (6%)" say 6. Number words just before the brackets
+  that spell another number still fail, as before ("five percent (6%)" does not confirm 6).
+  Brackets around an amount or a plain number are a negative, as before.
+- A percentage in brackets no longer needs the restatement rule, so `fields_restated` does
+  not count it.
+- **The stored form changes with it, for one case, and that needs the owner's word** (a
+  kind's stored form does not change without a decision): a value the model itself gives
+  as "(6%)" was stored `-6` and is stored `6`. Without it the value and its quote would
+  disagree in sign, and the same field would be flagged again.
+- New tests: 19, in `test_worker_grounding_brackets.py`, the step among them (a rate in
+  brackets after a label is grounded, not flagged, and the document is Ready).
+- **The existing assertions it changes**, all in `test_worker_grounding_brackets.py` and all
+  added on 2026-12-01:
+
+  | # | Test and case | Was | Is |
+  | --- | --- | --- | --- |
+  | B1 | `test_a_number_in_brackets_after_the_words_that_spell_it_is_that_number`, "interest at six percent (6%) per year" | confirms 6; does not confirm -6; `confirmed_by_restatement` is true | the case moves to `test_brackets_around_a_percentage_do_not_make_it_a_negative`: confirms 6; does not confirm -6; `confirmed_by_restatement` is false |
+  | B2 | the same test, "interest at six per cent (6%) per year" | the same | the same |
+  | B3 | the same test, "twelve percent (12.00%)" | the same, for 12 | the same, for 12 |
+  | B4 | `test_any_other_number_in_brackets_stays_a_negative`, "Change (6%)" | does not confirm 6; confirms -6 | the case moves to the same new test: confirms 6; does not confirm -6 |
+  | B5 | `test_the_stored_value_keeps_the_sign_the_model_gave`, the value "(6%)" with the quote "Change (6%)" | stored `-6` | the case moves to `test_a_percentage_in_brackets_is_stored_as_the_number_it_shows`: stored `6` |
+
+  The new tests exist already and pass; approving B1 to B5 removes the five cases from the
+  old lists.
+
+**2. The retention check's verdict says only what was tested** (`check_deployment.py`,
+`tested_verdict`).
+
+- Was: "Bedrock data retention: ok. No request or response is stored by Bedrock."
+- Is, as it ran in dev on 2026-12-02 (read-only): "Bedrock data retention: ok. Tested: the
+  account's mode reads none in us-east-1 and us-east-2; 1 catalog model the models endpoint
+  lists allows none. Not tested: us-west-2, where a catalog inference profile may route a
+  call; 3 catalog models the endpoint does not list."
+- The Regions and the counts are the report's own. With nothing untested, the second
+  sentence is left out. The failing verdict is as it was.
+- New tests: 7, in `test_check_data_retention.py`, one of them that no verdict says anything
+  is or is not stored.
+- **The existing assertion it changes:**
+
+  | # | Where | Was | Is |
+  | --- | --- | --- | --- |
+  | R1 | `test_check_data_retention.py`, `test_the_whole_report_as_dev_gave_it`, the report's last line | `"Bedrock data retention: ok. No request or response is stored by Bedrock."` | the new verdict for that test's made-up Regions: "... Tested: the account's mode reads none in aa-north-1 and aa-north-2; 1 catalog model the models endpoint lists allows none. Not tested: bb-south-1, where a catalog inference profile may route a call; 1 catalog model the endpoint does not list." |
+
+  `test_both_parts_must_hold_and_both_are_always_reported` still holds as it is: the passing
+  verdict still begins "Bedrock data retention: ok."
 
 ### The advisory against semver, and its dated exception (owner, 2026-12-01)
 
@@ -2813,7 +2896,8 @@ a line for each rule below.
 | **Only if the stack sets no default:** "03/04/2026" | Nothing is chosen: the page's own wording, `03/04/2026` | `date_order_unclear` |
 | A century is never guessed: "10/15/26" | As the page writes it | `value_as_written` |
 | A unit is never taken off or converted: "360 months", "30 years" | As written | `value_as_written` |
-| A sign is never changed (owner, 2026-12-01). A number in brackets is a negative, "(1,000.00)", unless the words just before it spell that same number, "twenty-five thousand dollars ($25,000.00)", "twelve (12) months": then the quote says the number itself | The value in the sign the model gave it. A value and a quote that disagree in sign are not confirmed | the field is flagged, not found on the page |
+| A percentage in brackets is not a negative (owner, 2026-12-02): "(6.000%)" | `6.000`, also where the model gives the value itself in brackets | none |
+| A sign is never changed (owner, 2026-12-01). An amount or a plain number in brackets is a negative, "(1,000.00)", unless the words just before it spell that same number, "twenty-five thousand dollars ($25,000.00)", "twelve (12) months": then the quote says the number itself | The value in the sign the model gave it. A value and a quote that disagree in sign are not confirmed | the field is flagged, not found on the page |
 | A value that cannot be read as its kind: "mid October", "October 2026", "EUR 1,000.00", "1.000,00", "about 5000", "1000.00-" | As written | `value_as_written` |
 
 - **Grounding still compares with the page's own wording.** A value in its stored form is

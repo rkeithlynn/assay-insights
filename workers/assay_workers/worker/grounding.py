@@ -149,9 +149,10 @@ def quote_on_page(quote: str, page_text: str) -> bool:
 
 def _decimal(text: str) -> Decimal | None:
     cleaned = text.strip().replace("$", "").replace(",", "").replace(" ", "")
-    negative = cleaned.startswith("(") and cleaned.endswith(")")
+    bracketed = cleaned.startswith("(") and cleaned.endswith(")")
     cleaned = cleaned.strip("()")
-    if cleaned.endswith("%"):
+    percent = cleaned.endswith("%")
+    if percent:
         cleaned = cleaned[:-1]
     try:
         number = Decimal(cleaned)
@@ -159,7 +160,9 @@ def _decimal(text: str) -> Decimal | None:
         return None
     if not number.is_finite():
         return None
-    return -number if negative else number
+    # Brackets make an amount or a plain number a negative. They do not make a percentage
+    # one (owner, 2026-12-02): "Rate (6.000%)" is a rate of 6.
+    return -number if bracketed and not percent else number
 
 
 # --- A number in brackets: a negative, or a restatement (owner, 2026-12-01) ------------------
@@ -291,17 +294,29 @@ def restated(text: str, start: int, token: str) -> bool:
 
 
 def _numbers(text: str, *, restatements: bool = True) -> list[Decimal]:
-    """Every number `text` writes. A number in brackets is a negative, unless it is a
-    restatement and `restatements` is set."""
+    """Every number `text` writes. An amount or a plain number in brackets is a negative,
+    unless it is a restatement and `restatements` is set. A percentage in brackets is not a
+    negative (owner, 2026-12-02), unless the words just before it spell another number:
+    then it does not say the number it shows, and is read as a negative, as it always was."""
     found = []
     for match in _NUMBER.finditer(text):
-        number = _decimal(match.group())
+        token = match.group()
+        number = _decimal(token)
         if number is None:
             continue
-        if restatements and restated(text, match.start(), match.group()):
+        said_again = restated(text, match.start(), token)
+        if _percentage_in_brackets(token):
+            if not said_again and _spelled_before(text[: match.start()]) is not None:
+                number = -number
+        elif restatements and said_again:
             number = -number
         found.append(number)
     return found
+
+
+def _percentage_in_brackets(token: str) -> bool:
+    cleaned = token.strip().replace(" ", "")
+    return cleaned.startswith("(") and cleaned.endswith("%)")
 
 
 def confirmed_by_restatement(kind: str, value: str, quote: str) -> bool:

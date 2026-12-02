@@ -57,10 +57,8 @@ RESTATED = [
     (AMOUNT, "1250.50", "one thousand two hundred fifty and 50/100 dollars ($1,250.50)"),
     (AMOUNT, "2500000", "two million five hundred thousand dollars ($2,500,000)"),
     (AMOUNT, "1000", "one thousand dollars (1,000)"),
-    # A rate: "percent" or "per cent" may stand between the words and the bracket.
-    (AMOUNT, "6", "interest at six percent (6%) per year"),
-    (AMOUNT, "6", "interest at six per cent (6%) per year"),
-    (AMOUNT, "12", "twelve percent (12.00%)"),
+    # B1 to B3 (owner, 2026-12-02): the three percentages left this list. A percentage in
+    # brackets is that number without this rule: `PERCENTAGES`, below, has them.
 ]
 
 
@@ -80,7 +78,8 @@ NEGATIVE = [
     (AMOUNT, "1000.00", "Deductions: (1,000.00)"),
     (AMOUNT, "2500.00", "Net loss ($2,500.00)"),
     (AMOUNT, "75.00", "Less discount (75.00)"),
-    (AMOUNT, "6", "Change (6%)"),
+    # B4 (owner, 2026-12-02): "Change (6%)" left this list. Brackets around a percentage do
+    # not make it a negative: `PERCENTAGES`, below.
     (INTEGER, "12", "(12)"),
     (INTEGER, "40", "Variance (40) units"),
     # Words that spell another number: not a restatement.
@@ -151,7 +150,8 @@ def test_only_an_amount_or_a_whole_number_can_be_a_restatement() -> None:
         # A negative: as today.
         (AMOUNT, "(1,000.00)", "Deductions: (1,000.00)", "-1000.00"),
         (AMOUNT, "-1000", "Deductions: (1,000.00)", "-1000.00"),
-        (AMOUNT, "(6%)", "Change (6%)", "-6"),
+        # B5 (owner, 2026-12-02): the value "(6%)" left this list. It is stored as 6:
+        # `test_a_percentage_in_brackets_is_stored_as_the_number_it_shows`.
         # The model's sign and the quote's disagree: the model's own value is stored, in its
         # own sign, and the quote does not confirm it. Nothing is flipped to make them agree.
         (AMOUNT, "1000", "Deductions: (1,000.00)", "1000"),
@@ -241,3 +241,107 @@ def test_the_count_is_of_fields_the_rule_decided() -> None:
     both = "Principal $25,000.00: twenty-five thousand dollars ($25,000.00)"
     assert grounding.confirms(AMOUNT, "25000.00", both)
     assert not grounding.confirmed_by_restatement(AMOUNT, "25000.00", both)
+
+
+# --- A percentage in brackets is not a negative (owner, 2026-12-02) ----------------------------
+#
+# Seen on the owner's own document after the deploy of 2026-12-02: a rate printed as a
+# percentage in brackets after a label, with no number words before it, was flagged "Not
+# found on the page". Reading "(6%)" as a negative was accepted on 2026-12-01 and was wrong.
+
+PERCENTAGES = [
+    # After a label, with no number words: the case that was flagged.
+    (AMOUNT, "6.000", "Interest Rate (6.000%)"),
+    (AMOUNT, "6", "Change (6%)"),
+    (AMOUNT, "12.5", "Annual percentage rate: (12.5%)"),
+    # After the words that spell it: the same number, as before.
+    (AMOUNT, "6", "interest at six percent (6%) per year"),
+    (AMOUNT, "6", "interest at six per cent (6%) per year"),
+    (AMOUNT, "12", "twelve percent (12.00%)"),
+]
+
+
+@pytest.mark.parametrize(("kind", "value", "quote"), PERCENTAGES)
+def test_brackets_around_a_percentage_do_not_make_it_a_negative(
+    kind: str, value: str, quote: str
+) -> None:
+    assert grounding.confirms(kind, value, quote)
+    assert not grounding.confirms(kind, f"-{value}", quote)
+    # It is that number by itself, so the restatement rule did not decide and is not counted.
+    assert not grounding.confirmed_by_restatement(kind, value, quote)
+
+
+@pytest.mark.parametrize(
+    ("value", "quote"),
+    [
+        ("6", "interest at five percent (6%) per year"),
+        ("6.5", "six percent (6.5%)"),
+        ("6", "sixty per cent (6%)"),
+    ],
+)
+def test_number_words_that_spell_another_number_still_fail_a_percentage(
+    value: str, quote: str
+) -> None:
+    """The words say one number and the brackets another: the brackets do not confirm theirs."""
+    assert not grounding.confirms(AMOUNT, value, quote)
+    assert not grounding.confirmed_by_restatement(AMOUNT, value, quote)
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "quote"),
+    [
+        (AMOUNT, "1000.00", "Deductions: (1,000.00)"),
+        (AMOUNT, "2500.00", "Net loss ($2,500.00)"),
+        (INTEGER, "12", "(12)"),
+        (INTEGER, "40", "Variance (40) units"),
+    ],
+)
+def test_brackets_around_an_amount_or_a_plain_number_are_a_negative_as_before(
+    kind: str, value: str, quote: str
+) -> None:
+    assert not grounding.confirms(kind, value, quote)
+    assert grounding.confirms(kind, f"-{value}", quote)
+
+
+@pytest.mark.parametrize(
+    ("value", "quote", "stored"),
+    [
+        ("(6%)", "Change (6%)", "6"),
+        ("(6.000%)", "Interest Rate (6.000%)", "6.000"),
+        ("6", "Interest Rate (6.000%)", "6.000"),
+        # A minus sign is still a minus sign, and brackets around an amount still a negative.
+        ("-6%", "Change -6%", "-6"),
+        ("(1,000.00)", "Deductions: (1,000.00)", "-1000.00"),
+    ],
+)
+def test_a_percentage_in_brackets_is_stored_as_the_number_it_shows(
+    value: str, quote: str, stored: str
+) -> None:
+    kept = normal.stored(AMOUNT, value, quote, None)
+    assert (kept.value, kept.reason) == (stored, None)
+
+
+@requires_db
+def test_a_rate_printed_in_brackets_after_a_label_is_grounded_and_not_flagged(
+    w: World,  # noqa: F811
+    tmp_path: Path,
+    engines: list[Any],  # noqa: F811
+) -> None:
+    page = [*note(), "LOAN APPLICATION", "Borrower: Pia Testperson", "Interest Rate (6.000%)"]
+    doc_id, b, job = start(w, pdf([page]))
+    answer = {
+        "fields": [
+            field("applicant_name", "Pia Testperson", "Borrower: Pia Testperson"),
+            field("interest_rate", "6.000", "Interest Rate (6.000%)"),
+        ]
+    }
+    models = reads_the_package(record_loan_application=lambda call: answer)
+    deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
+    assert worker_run.run(job, deps) == "continue"
+    rows = {r[1]: (r[2], r[4]) for r in field_rows(w, doc_id)}
+    assert rows["interest_rate"] == ("6.000", True)
+    result = detail(w, doc_id, "extract")
+    assert (result["fields_flagged"], result["review"]) == (0, [])
+    # Not by the restatement rule: there are no number words here.
+    assert result["fields_restated"] == 0
+    assert doc(w, doc_id)[0] == "ready"

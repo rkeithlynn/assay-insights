@@ -166,7 +166,11 @@ def _plain(text: str) -> str | None:
     bracketed = match["open"] == "(" and match["close"] == ")"
     if (match["open"] == "(") != (match["close"] == ")"):
         return None
-    negative = bracketed or match["open"] == "-" or match["minus"] == "-"
+    # Brackets make an amount or a plain number a negative, not a percentage (owner,
+    # 2026-12-02): "(6.000%)" is 6.
+    negative = (
+        (bracketed and match["percent"] is None) or match["open"] == "-" or match["minus"] == "-"
+    )
     digits = match["whole"].replace(",", "") + (match["part"] or "")
     return ("-" if negative else "") + digits
 
