@@ -16,6 +16,11 @@ file name, a tenant's name or ID, a key or a path.
   caller's own check accepts its input. Anything else (prose, two calls, another tool, a
   reply cut off at the cap, a decline, input the check refuses) is asked once more; after
   that the question has no answer, and the caller records a reason for review.
+- **An answer the caller calls incomplete is asked once more too, and kept** (owner,
+  2026-12-02; `Question.incomplete`). It passed the check, so it is an answer: if the second
+  try is no better (incomplete again, unusable, or not sent for the cost cap), the first
+  stands, and the caller flags what is missing as it always did. A complete second answer
+  takes its place. Still at most two calls a question.
 - **Every call that returned is billed and recorded**, at once, in its own transaction,
   before its reply is looked at (owner decision C): the tenant's model, the tokens Bedrock
   counted, their cost at the catalog's prices, the step and the request ID. A retry is its
@@ -232,6 +237,9 @@ class Question[T]:
     page: int | None
     # Accepts the tool call's input or raises ValueError. Whatever it is handed is untrusted.
     check: Callable[[Mapping[str, Any]], T]
+    # Whether an answer the check accepted still lacks something the instructions ask for.
+    # Such an answer is kept, and the question is asked once more. None: never.
+    incomplete: Callable[[T], bool] | None = None
 
     @property
     def system(self) -> str:
@@ -387,11 +395,17 @@ def ask[T](
                 given = sent.reply.single_call
                 if given is not None:
                     try:
-                        answer.value = question.check(given)
-                        continue
+                        value = question.check(given)
                     except ValueError:
                         # Not what was asked for. Nothing of it is kept or logged.
                         pass
+                    else:
+                        lacking = question.incomplete is not None and question.incomplete(value)
+                        # An incomplete answer never takes the place of one already held.
+                        if answer.value is None or not lacking:
+                            answer.value = value
+                        if not lacking:
+                            continue
                 again.append(index)
             pending = again
     if failure is not None:

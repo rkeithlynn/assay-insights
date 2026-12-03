@@ -25,6 +25,13 @@ dev: a valid answer with no signer in it raised nothing). For each audit-trail p
 the reason: no signer read from it is `no_signer_read`, no signing event read from it is
 `no_signing_event_read`. A value left out in code (point 2) is `value_dropped`.
 
+**An answer that names a signer and no event at all is asked once more** (owner,
+2026-12-02, after file 33 in dev: about one answer in ten on the made-up certificates had
+its signers and an empty list of events, whatever the number of signers). The instructions
+make a signer's signed time an event, so such an answer lacks what they ask for. It is kept:
+if the second answer has no event either, the signers stand and `no_signing_event_read` is
+raised, as before.
+
 Reasons for review recorded here (applied in stage 4): `validation_failed`,
 `page_text_truncated`, `extraction_incomplete` (the cost cap had no room for the call, or the
 audit trail is longer than one call), `no_signer_read`, `no_signing_event_read`,
@@ -258,6 +265,11 @@ def _check(given: Mapping[str, Any]) -> AuditTrail:
     return AuditTrail.model_validate(dict(given))
 
 
+def _no_event(trail: AuditTrail) -> bool:
+    """An answer that names a signer and gives no event at all: asked once more, and kept."""
+    return bool(trail.signers) and not trail.events
+
+
 def check_signature(doc: Document, deps: Deps, source: Source) -> SignatureResult | None:
     """The signature check, if the task has one. None: no check was made, and nothing may
     say one was. A check that could not finish is `unchecked` (decision 9): the document
@@ -409,6 +421,7 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
                 max_tokens=MAX_OUTPUT_TOKENS,
                 page=window.first,
                 check=_check,
+                incomplete=_no_event,
             )
         )
     answers = ask.ask(deps, doc, source, questions) if questions else []

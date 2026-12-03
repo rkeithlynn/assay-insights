@@ -8,6 +8,7 @@ Usage (PowerShell, from the repository root):
     uv run scripts/check_extraction_tools.py --repeat 10 --show-values
     uv run scripts/check_extraction_tools.py --only record_signing --repeat 10
     uv run scripts/check_extraction_tools.py --general-forms --repeat 10
+    uv run scripts/check_extraction_tools.py --audit-trails --repeat 10 --max-cost 0.25
 
 What it is for. Bedrock checks a `strict` tool's schema only when a request arrives, so a
 schema it would refuse is otherwise found by the first document after a deploy. This sends
@@ -44,6 +45,16 @@ reads them.
 general forms). In place of the six tools it sends the general form's tool on three general
 forms of different shapes (a storage agreement, a letter, an invoice), and for every value
 that is on the page says in how many of the N answers it was missing. 3 x N billed calls.
+
+**`--audit-trails` measures how often an audit trail's answer has its signers and no event
+at all** (owner, 2026-12-02, after file 33 in dev). In place of the six tools it sends the
+audit-trail tool on made-up certificates of completion (one, two and three signers, and two
+signers with their events listed) and counts, for each page, the answers that have every
+signer with an event, the answers that have their signers and an empty list of events (the
+case the signers step asks once more), and the rest. 4 x N billed calls, about a third of a
+cent each on the cheapest model. **`--max-cost` is required**, as for `--wording`: the
+measurement stops before a call that could take the cost over it. `--only LABEL` sends one
+page alone. Names and numbers only: no value of an answer is printed.
 
 Exit status 0 if every tool was accepted and answered with one valid call; 1 otherwise. With
 `--repeat`: 0 if every call was accepted by Bedrock, whatever the answers were.
@@ -137,8 +148,8 @@ def stack_object(key: str, stack: str) -> Any:
 DATE_ORDER: str | None = None
 
 
-def synthetic_pages() -> list[str]:
-    """Five pages: the synthetic loan package's three, an identity document, a general form."""
+def made_up_files() -> Any:
+    """`scripts/make_test_files.py`, loaded: the made-up pages are its own."""
     spec = importlib.util.spec_from_file_location(
         "make_test_files", ROOT / "scripts" / "make_test_files.py"
     )
@@ -147,6 +158,12 @@ def synthetic_pages() -> list[str]:
     make = importlib.util.module_from_spec(spec)
     sys.modules["make_test_files"] = make
     spec.loader.exec_module(make)
+    return make
+
+
+def synthetic_pages() -> list[str]:
+    """Five pages: the synthetic loan package's three, an identity document, a general form."""
+    make = made_up_files()
     package: list[list[str]] = make.package("Package C", "Jane Testperson", "TEST-C")
     return ["\n".join(lines) for lines in [*package, IDENTITY_PAGE, GENERAL_PAGE]]
 
@@ -226,13 +243,22 @@ def main() -> int:
     parser.add_argument(
         "--max-cost",
         type=Decimal,
-        help="with --wording: stop before a call that could take the cost over this, in US dollars",
+        help="with --wording or --audit-trails: stop before a call that could take the cost "
+        "over this, in US dollars",
+    )
+    parser.add_argument(
+        "--audit-trails",
+        action="store_true",
+        help="send the audit-trail tool on made-up certificates and count the answers that "
+        "have their signers and no event at all (needs --max-cost)",
     )
     args = parser.parse_args()
     if not 1 <= args.repeat <= MAX_REPEAT:
         parser.error(f"--repeat takes 1 to {MAX_REPEAT}")
     if args.wording is not None and args.max_cost is None:
         parser.error("--wording needs --max-cost: every call is billed")
+    if args.audit_trails and args.max_cost is None:
+        parser.error("--audit-trails needs --max-cost: every call is billed")
 
     profile_id = stack_config("defaultIngestModel", args.stack)
     global DATE_ORDER  # one setting, read once
@@ -244,6 +270,15 @@ def main() -> int:
 
     if args.wording is not None:
         return side_by_side(bedrock, profile_id, args)
+    if args.audit_trails:
+        price_in, price_out = model_prices(args.stack, profile_id)
+        chosen_trails = [
+            page for page in trail_pages() if args.only is None or page.label == args.only
+        ]
+        if not chosen_trails:
+            parser.error(f"nothing named {args.only}")
+        spend = Spend(price_in, price_out, args.max_cost)
+        return 0 if measure_trails(bedrock, profile_id, chosen_trails, args.repeat, spend) else 1
 
     pages = [text for _label, text, _on_page in general_pages()]
     if not args.general_forms:
@@ -1048,6 +1083,139 @@ def compare(
         f"${spend.cost.quantize(Decimal('0.01'))} at the catalog's prices."
     )
     return True
+
+
+# --- `--audit-trails`: an answer with its signers and no event at all (owner, 2026-12-02) --------
+#
+# File 33 in dev ended Needs review because the model's one answer had both signers and an
+# empty list of events. Measured that day on these pages: about one answer in ten, whatever
+# the number of signers, and also where the page lists its events. The signers step asks such
+# an answer once more; this mode measures how often it happens.
+
+TRAIL_SIGNERS: tuple[tuple[str, str, str], ...] = (
+    ("Tad Testperson", "tad@example.test", "2026-11-02 14:05 UTC"),
+    ("Una Testperson", "una@example.test", "2026-11-02 14:20 UTC"),
+    ("Vic Testperson", "vic@example.test", "2026-11-02 14:35 UTC"),
+)
+
+# What an answer is counted as.
+TRAIL_WHOLE = "every signer, with an event for each"
+TRAIL_NO_EVENT = "its signers and no event at all"
+TRAIL_OTHER = "something else"
+TRAIL_UNUSABLE = "not usable"
+TRAIL_SHAPES = (TRAIL_WHOLE, TRAIL_NO_EVENT, TRAIL_OTHER, TRAIL_UNUSABLE)
+
+
+@dataclass(frozen=True)
+class TrailPage:
+    """A made-up certificate of completion: what to call it, its text as the worker's text
+    reader returns a typed page, and how many signers it names, each with a signed time."""
+
+    label: str
+    text: str
+    signers: int
+
+
+def _as_read(lines: Sequence[str]) -> str:
+    """A typed page's lines as the worker reads them: one space where the page has several."""
+    return "\n".join(" ".join(line.split()) for line in lines)
+
+
+def trail_pages() -> list[TrailPage]:
+    make = made_up_files()
+    one, two, three = (list(TRAIL_SIGNERS[:count]) for count in (1, 2, 3))
+    # The same facts as "two signers", with a list of events under the signers.
+    listed = make.certificate_page("TEST-TRAIL-4", two)[:4]
+    listed += [f"Signer: {name} <{email}>   Signed: {at}" for name, email, at in two]
+    listed += ["", "Event history"]
+    listed += [
+        f"{at}   Signed by {name}   IP address: 198.51.100.7   Authentication: email"
+        for name, _email, at in two
+    ]
+    return [
+        TrailPage("one signer", _as_read(make.certificate_page("TEST-TRAIL-1", one)), 1),
+        # File 33's own certificate (`33-signer-without-stamp.pdf`).
+        TrailPage("two signers", _as_read(make.without_stamp_pages()[2]), 2),
+        TrailPage("three signers", _as_read(make.certificate_page("TEST-TRAIL-3", three)), 3),
+        TrailPage("two signers, events listed", _as_read(listed), 2),
+    ]
+
+
+def trail_shape(page: TrailPage, given: Mapping[str, Any]) -> str:
+    """What an answer is counted as. Raises ValueError for one the step's check refuses."""
+    answer = signers._check(given)
+    # The step's own rule for an answer it asks once more.
+    if signers._no_event(answer):
+        return TRAIL_NO_EVENT
+    part = Part(
+        id=uuid.uuid4(),
+        start_page=1,
+        end_page=1,
+        form_type="audit_trail",
+        method="rule",
+        confidence=None,
+    )
+    typed = signers.typed(part, answer)
+    about = {entry["signer"] for entry in typed.events}
+    named = len(typed.signers) == page.signers
+    return TRAIL_WHOLE if named and all(s["id"] in about for s in typed.signers) else TRAIL_OTHER
+
+
+def trail_case(page: TrailPage) -> Case:
+    """The audit-trail tool on one page, as the signers step sends it."""
+
+    def shape(given: Mapping[str, Any]) -> dict[str, list[str]]:
+        return {"shape": [trail_shape(page, given)]}
+
+    return Case(
+        signers.TOOL,
+        signers.INSTRUCTIONS,
+        ask.frame([(1, page.text)]),
+        signers.MAX_OUTPUT_TOKENS,
+        check=lambda given: trail_shape(page, given),
+        facts=lambda given: {"shape": trail_shape(page, given)},
+        label=page.label,
+        values=shape,
+    )
+
+
+def measure_trails(
+    bedrock: model.BedrockModel,
+    profile_id: str,
+    pages: Sequence[TrailPage],
+    repeat: int,
+    spend: Spend,
+) -> bool:
+    """Each page `repeat` times: how many answers were whole, how many had their signers and
+    no event at all, and the rest. Names and numbers only. False: a call was refused, or the
+    next could pass the cost limit (what was counted so far is printed)."""
+    total = no_event = 0
+    good = True
+    for page in pages:
+        why: Counter[str] = Counter()
+        answers = _ask_all(bedrock, profile_id, trail_case(page), repeat, spend, why)
+        if answers is None:
+            good = False
+            break
+        counted = Counter(
+            TRAIL_UNUSABLE if answer is None else answer["shape"][0] for answer in answers
+        )
+        print(f"  {signers.TOOL.name} ({page.label}), {len(answers)} answers")
+        for shape in TRAIL_SHAPES:
+            print(f"    {shape:<44}{counted[shape]:>6}")
+        for reason, count in why.most_common():
+            print(f"      not usable: {count} x {reason}")
+        total += len(answers)
+        no_event += counted[TRAIL_NO_EVENT]
+    print(
+        f"Of {total} answers, {no_event} had their signers and no event at all: the signers "
+        "step asks such an answer once more."
+    )
+    print(
+        f"{spend.tokens_in} tokens in, {spend.tokens_out} out: "
+        f"${spend.cost.quantize(Decimal('0.01'))} at the catalog's prices."
+    )
+    return good
 
 
 def model_prices(stack: str, profile_id: str) -> tuple[Decimal, Decimal]:
