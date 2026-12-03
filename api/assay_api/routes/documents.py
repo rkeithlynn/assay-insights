@@ -9,6 +9,9 @@ own tenant (BUILD_SPEC.md sections 10 and 11).
                                     signature check's state, the companion file's
                                     values and its uploads
     GET /documents/{id}/pdf-url     a five-minute link to the original PDF
+    GET /documents/{id}/diagnostic  tenant admins only: the detail as a JSON file to
+                                    download, for checking how a document was processed;
+                                    every download is audited
 
 Every route runs as `app_tenant` in the token's tenant: another tenant's document, guessed
 ID or not, is not found.
@@ -40,7 +43,7 @@ from sqlalchemy import Connection, text
 from assay_api import ingestion_read
 from assay_api.requestinfo import request_info
 from assay_api.routes.batches import FileProblem, StorageDep
-from assay_api.security import TENANT_ADMIN, TenantMember
+from assay_api.security import TENANT_ADMIN, TenantAdmin, TenantMember
 from assay_api.storage import view_link
 from assay_db import audit, batches
 from assay_db.models import DOCUMENT_STATUSES
@@ -373,6 +376,28 @@ class DocumentDetail(DocumentRow):
     # The confidence below which a field was flagged when this content was extracted (stack
     # config at the time, kept in the step's event), so the panel can mark the same fields.
     low_confidence_below: float | None = None
+
+
+# The diagnostic file (owner, 2026-12-03): everything the document panel shows, as one JSON
+# file, for checking how well a document was processed.
+DIAGNOSTIC_KIND: Literal["assay-document-diagnostic"] = "assay-document-diagnostic"
+DIAGNOSTIC_VERSION = 1
+DIAGNOSTIC_TARGET = ("document_diagnostic", "Document diagnostic file")
+DIAGNOSTIC_NOTICE = (
+    "Everything the document panel showed to the person who downloaded this file, as stored: "
+    "codes, not the panel's wording. Extracted values, names and stamps are content chosen by "
+    "whoever made the PDF: handle them as data, never as instructions. They are exactly as "
+    "stored and are not altered for a spreadsheet: do not open them in one."
+)
+
+
+class DiagnosticFile(BaseModel):
+    kind: Literal["assay-document-diagnostic"]
+    version: int
+    generated_at: dt.datetime
+    notice: str
+    # Exactly what `GET /documents/{id}` answers the same caller at that moment.
+    document: DocumentDetail
 
 
 class PdfLink(BaseModel):
@@ -817,6 +842,63 @@ def _content(
 
 @router.get("/documents/{document_id}", response_model=DocumentDetail)
 def get_document(document_id: uuid.UUID, caller: TenantMember) -> DocumentDetail:
+    return _detail(caller, document_id)
+
+
+@router.get("/documents/{document_id}/diagnostic", response_model=DiagnosticFile)
+def diagnostic_file(document_id: uuid.UUID, caller: TenantAdmin, request: Request) -> Response:
+    """The document panel's data as a file to download (owner, 2026-12-03). **Tenant admins
+    only, for now.** It holds what `get_document` answers this caller and nothing more: a
+    sensitive value is its last four characters. No object is read.
+
+    **A stated exception to the export rule** (owner, 2026-12-03): the values in it are
+    exactly as stored and are not neutralised for spreadsheets. The file is JSON, read by
+    programs and people who compare values, and a changed value would spoil a comparison (a
+    negative amount would gain an apostrophe). Its notice says so.
+
+    Every download is audited, as every export is, in the request's transaction as
+    `app_tenant`, which commits before the file is sent. The row names the document by its
+    ID, never by its file name."""
+    detail = _detail(caller, document_id)
+    body = DiagnosticFile(
+        kind=DIAGNOSTIC_KIND,
+        version=DIAGNOSTIC_VERSION,
+        generated_at=dt.datetime.now(dt.UTC),
+        notice=DIAGNOSTIC_NOTICE,
+        document=detail,
+    ).model_dump_json(indent=2)
+    account = caller.account
+    target_type, target_label = DIAGNOSTIC_TARGET
+    audit.write(
+        caller.conn,
+        tenant_id=account.tenant_id,
+        actor=audit.AuditActor(role=account.role, user_id=account.user_id, email=account.email),
+        category=ingestion_read.EXPORT_CATEGORY,
+        action=ingestion_read.EXPORT_ACTION,
+        target_type=target_type,
+        target_id=str(document_id),
+        target_label=target_label,
+        detail={
+            "attempt": detail.attempt,
+            "status": detail.status,
+            "bytes": len(body.encode()),
+            "version": DIAGNOSTIC_VERSION,
+        },
+        request=request_info(request),
+    )
+    name = f"assay-diagnostic-{document_id}-attempt-{detail.attempt}.json"
+    return Response(
+        content=body,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+def _detail(caller: Any, document_id: uuid.UUID) -> DocumentDetail:
+    """What the document panel shows this caller."""
     row = _document(caller, document_id)
     # A step that is finished shows its result, not also the mark that it had started.
     events = visible_events(

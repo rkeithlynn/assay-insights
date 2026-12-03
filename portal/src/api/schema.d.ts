@@ -392,6 +392,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/{document_id}/diagnostic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Diagnostic File
+         * @description The document panel's data as a file to download (owner, 2026-12-03). **Tenant admins
+         *     only, for now.** It holds what `get_document` answers this caller and nothing more: a
+         *     sensitive value is its last four characters. No object is read.
+         *
+         *     **A stated exception to the export rule** (owner, 2026-12-03): the values in it are
+         *     exactly as stored and are not neutralised for spreadsheets. The file is JSON, read by
+         *     programs and people who compare values, and a changed value would spoil a comparison (a
+         *     negative amount would gain an apostrophe). Its notice says so.
+         *
+         *     Every download is audited, as every export is, in the request's transaction as
+         *     `app_tenant`, which commits before the file is sent. The row names the document by its
+         *     ID, never by its file name.
+         */
+        get: operations["diagnostic_file_api_documents__document_id__diagnostic_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/{document_id}/pdf-url": {
         parameters: {
             query?: never;
@@ -880,6 +911,24 @@ export interface components {
             package_created_on: string | null;
             /** Signers */
             signers: components["schemas"]["CompanionSignerOut"][];
+            /** Version */
+            version: number;
+        };
+        /** DiagnosticFile */
+        DiagnosticFile: {
+            document: components["schemas"]["DocumentDetail"];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "assay-document-diagnostic";
+            /** Notice */
+            notice: string;
             /** Version */
             version: number;
         };
@@ -2550,6 +2599,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegisteredFile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    diagnostic_file_api_documents__document_id__diagnostic_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticFile"];
                 };
             };
             /** @description Validation Error */

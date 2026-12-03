@@ -900,6 +900,40 @@
         "title": "CompanionValues",
         "type": "object"
       },
+      "DiagnosticFile": {
+        "properties": {
+          "document": {
+            "$ref": "#/components/schemas/DocumentDetail"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "kind": {
+            "const": "assay-document-diagnostic",
+            "title": "Kind",
+            "type": "string"
+          },
+          "notice": {
+            "title": "Notice",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "version",
+          "generated_at",
+          "notice",
+          "document"
+        ],
+        "title": "DiagnosticFile",
+        "type": "object"
+      },
       "DocumentDetail": {
         "properties": {
           "attempt": {
@@ -4928,6 +4962,52 @@
           }
         ],
         "summary": "Attach Companion"
+      }
+    },
+    "/api/documents/{document_id}/diagnostic": {
+      "get": {
+        "description": "The document panel's data as a file to download (owner, 2026-12-03). **Tenant admins\nonly, for now.** It holds what `get_document` answers this caller and nothing more: a\nsensitive value is its last four characters. No object is read.\n\n**A stated exception to the export rule** (owner, 2026-12-03): the values in it are\nexactly as stored and are not neutralised for spreadsheets. The file is JSON, read by\nprograms and people who compare values, and a changed value would spoil a comparison (a\nnegative amount would gain an apostrophe). Its notice says so.\n\nEvery download is audited, as every export is, in the request's transaction as\n`app_tenant`, which commits before the file is sent. The row names the document by its\nID, never by its file name.",
+        "operationId": "diagnostic_file_api_documents__document_id__diagnostic_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Diagnostic File"
       }
     },
     "/api/documents/{document_id}/pdf-url": {

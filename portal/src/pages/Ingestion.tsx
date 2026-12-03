@@ -189,9 +189,18 @@ export function useRefreshWhile(active: boolean, reload: () => Promise<void>) {
 
 /** Download a CSV answer of `fetch` (the API sets the file name). */
 export async function downloadCsv(fetch: () => Promise<{ data?: unknown; response: Response }>, fallback: string) {
+  await downloadText(fetch, fallback, "text/csv");
+}
+
+/** Download a text answer of `fetch` as a file of this type (the API sets the file name). */
+export async function downloadText(
+  fetch: () => Promise<{ data?: unknown; response: Response }>,
+  fallback: string,
+  type: string,
+) {
   const { data: text, response } = await fetch();
   if (!response.ok || typeof text !== "string") throw errorFrom(response.status, null);
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const link = document.createElement("a");
   link.href = url;
   link.download = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? fallback;
@@ -837,6 +846,7 @@ function DocumentPanel({
   const [linkError, setLinkError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -945,6 +955,25 @@ function DocumentPanel({
     }
   };
 
+  // Everything this panel shows, as one JSON file (owner, 2026-12-03): for checking how a
+  // document was processed. Tenant admins only, for now. The API builds it and audits the
+  // download.
+  const downloadDiagnostic = async () => {
+    if (!id) return;
+    setDownloading(true);
+    try {
+      await downloadText(
+        () => api.GET("/api/documents/{document_id}/diagnostic", { params: { path: { document_id: id } }, parseAs: "text" }),
+        `assay-diagnostic-${id}.json`,
+        "application/json",
+      );
+    } catch (caught) {
+      setError(messageFor(caught));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <Modal
       visible={id !== null}
@@ -991,6 +1020,11 @@ function DocumentPanel({
               {detail.pdf_available && (
                 <Button iconName="external" iconAlign="right" loading={opening} onClick={() => void openPdf()}>
                   Open PDF
+                </Button>
+              )}
+              {canAct && (
+                <Button iconName="download" loading={downloading} onClick={() => void downloadDiagnostic()}>
+                  Download diagnostic file
                 </Button>
               )}
               {canAct && canReprocess(detail.status) && (
