@@ -331,3 +331,197 @@ def test_it_stops_before_a_call_that_could_pass_the_limit(
     assert module().measure_split(models, PROFILE, [made], 3, spend("0.000001")) is False
     assert models.calls == []
     assert "STOPPED" in capsys.readouterr().out
+
+
+# --- The second run: a wider word list, and one relaxation (owner, 2026-12-03) -------------------
+
+SENTENCE = "Thank you for your loan application."
+NO_STOP = "We received your loan application"
+
+
+@pytest.mark.parametrize(
+    ("form_type", "title"),
+    [
+        (LOAN, "MORTGAGE APPLICATION"),
+        (LOAN, "REQUEST FOR A PERSONAL LOAN"),
+        (LOAN, "Request for a Small Business Loan"),
+        (LOAN, "Request for Loan"),
+        ("paystub", "STATEMENT OF EARNINGS AND DEDUCTIONS"),
+    ],
+)
+def test_the_wider_list_holds_the_three_title_forms_the_first_run_lost(
+    form_type: str, title: str
+) -> None:
+    cet = module()
+    assert cet.gated(title, form_type, title) == GENERAL  # as first measured
+    assert cet.gated(title, form_type, title, wider=True) == form_type
+    # The gate's words only: the split rules still place no such page.
+    assert split.title_of(split.heading_of(title)) is None
+    # "Mortgage Loan Application" holds the rules' own words, and passed already.
+    assert cet.gated("Mortgage Loan Application", LOAN, "Mortgage Loan Application") == LOAN
+
+
+@pytest.mark.parametrize(
+    ("form_type", "line"),
+    [
+        # A request for a loan must end its line.
+        (LOAN, "Request for Loan Payoff Statement"),
+        (LOAN, "Request for a Loan Modification"),
+        (LOAN, "Request for a very small personal loan"),  # three words between: too many
+        (LOAN, "PROMISSORY NOTE"),
+        (LOAN, "STATEMENT OF EARNINGS"),  # another type's words
+        ("paystub", "MORTGAGE APPLICATION"),
+        ("id_document", "MORTGAGE APPLICATION"),
+    ],
+)
+def test_the_wider_list_admits_nothing_else(form_type: str, line: str) -> None:
+    assert module().gated(line, form_type, line, wider=True) == GENERAL
+
+
+def test_the_wider_words_have_bounded_repeats_only() -> None:
+    """They run over document text: no star, no plus, no open-ended count."""
+    for pattern in module().WIDER_TITLES.values():
+        assert "*" not in pattern.pattern and "+" not in pattern.pattern
+        assert ",}" not in pattern.pattern
+
+
+def test_a_quote_may_be_part_of_a_short_line_written_as_a_title() -> None:
+    cet = module()
+    # The identity document's case: the model quoted part of its title line.
+    assert cet.gated(LICENSE_TITLE, "id_document", "DRIVER LICENSE") == GENERAL
+    relaxed = {"wider": True, "part_of_line": True}
+    assert cet.gated(LICENSE_TITLE, "id_document", "DRIVER LICENSE", **relaxed) == "id_document"
+    assert cet.gated(LICENSE_TITLE, "id_document", "driver  license", **relaxed) == "id_document"
+    # Whole words of the line, in a row: not a piece of a word, not words apart.
+    assert cet.gated(LICENSE_TITLE, "id_document", "RIVER LICENSE", **relaxed) == GENERAL
+    assert cet.gated(LICENSE_TITLE, "id_document", "State LICENSE", **relaxed) == GENERAL
+    # The line must hold the type's own title words, whatever the quote.
+    assert cet.gated("State of Example", "id_document", "Example", **relaxed) == GENERAL
+    assert cet.gated(LICENSE_TITLE, LOAN, "DRIVER LICENSE", **relaxed) == GENERAL
+
+
+def test_the_bound_on_a_short_line_is_sixty_characters() -> None:
+    cet = module()
+    assert cet.SHORT_TITLE_CHARS == 60
+    relaxed = {"wider": True, "part_of_line": True}
+    sixty = "Department of Example Motor Vehicles Official Driver License"
+    assert len(sixty) == 60 and cet.written_as_a_title(sixty)
+    assert cet.gated(sixty, "id_document", "Driver License", **relaxed) == "id_document"
+    longer = "Department of Example Motor Vehicles Official Drivers License"
+    assert len(longer) == 61 and not cet.written_as_a_title(longer)
+    assert cet.gated(longer, "id_document", "Drivers License", **relaxed) == GENERAL
+    # Quoted whole, a long title line still counts: the bound is the relaxation's.
+    assert cet.gated(longer, "id_document", longer, **relaxed) == "id_document"
+    # Spacing does not count towards the length.
+    assert cet.written_as_a_title("State   of   Example    DRIVER   LICENSE")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        SENTENCE,
+        NO_STOP,  # no full stop: its lower-case words say it is a sentence
+        "Thank you for your Loan Application.",
+        "Is this a Loan Application?",
+        "your loan application",
+        "Please complete the loan application",
+    ],
+)
+def test_part_of_a_sentence_about_a_loan_application_does_not_pass(line: str) -> None:
+    cet = module()
+    assert not cet.written_as_a_title(line)
+    for quote in ("loan application", "Loan Application", "your loan application"):
+        if split._folded(quote) != split._folded(line):  # quoted whole: the known limit
+            assert cet.gated(line, LOAN, quote, wider=True, part_of_line=True) == GENERAL
+
+
+def test_the_known_limit_stays_with_the_relaxation_and_goes_when_every_line_must_be_a_title() -> (
+    None
+):
+    """A sentence quoted whole still passes with the relaxation (it changes nothing for a
+    whole line). Held to a title's shape, it does not."""
+    cet = module()
+    for line in (SENTENCE, NO_STOP):
+        assert cet.gated(line, LOAN, line, wider=True, part_of_line=True) == LOAN
+        shaped = cet.gated(line, LOAN, line, wider=True, part_of_line=True, titled_only=True)
+        assert shaped == GENERAL
+    # What still passes then, and is known: a short line in a title's shape that holds the
+    # words and names something else.
+    for line in ("Re: Loan Application TEST-9", "Loan Application Status Notice"):
+        assert cet.gated(line, LOAN, line, wider=True, titled_only=True) == LOAN
+    # A true title passes every gate.
+    for options in (
+        {},
+        {"wider": True},
+        {"wider": True, "part_of_line": True, "titled_only": True},
+    ):
+        assert cet.gated(BANK_TITLE, LOAN, BANK_TITLE, **options) == LOAN
+
+
+def test_the_probe_page_is_made_up_is_no_form_and_no_rule_places_it() -> None:
+    [made] = module().split_probe_pages()
+    assert made.lines[0].startswith("SYNTHETIC TEST DOCUMENT") and made.true_type == GENERAL
+    assert split.title_of(split.heading_of(made.text)) is None
+    assert split.marker_of(made.text) is None
+    assert NO_STOP in made.lines and not any(line == SENTENCE for line in made.lines)
+    for value in made.printed:
+        assert value in made.text
+    assert made.label not in {p.label for p in module().split_pages()}
+
+
+def test_one_set_of_answers_is_judged_by_every_gate_at_no_further_call(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cet = module()
+    license_page = page("a driver license, words before its title")
+    [notice] = cet.split_probe_pages()
+
+    def split_proposed(call: Call) -> Any:
+        if "DRIVER LICENSE" in call.pages[number_of(call)]:
+            return proposed("id_document", "DRIVER LICENSE")(call)  # part of its title line
+        return proposed("loan_application", NO_STOP)(call)  # the sentence, quoted whole
+
+    models = FakeModels(
+        answers={DEPLOYED: deployed(GENERAL), PROPOSED: split_proposed} | EXTRACT_NOTHING
+    )
+    good = cet.measure_split(
+        models, PROFILE, [license_page, notice], 2, spend(), gates=cet.SPLIT_GATES
+    )
+    assert good is True
+    out = capsys.readouterr().out
+    assert [gate.label for gate in cet.SPLIT_GATES] == [
+        "no gate",
+        "first",
+        "wider",
+        "w+part",
+        "titled",
+    ]
+    for gate in cet.SPLIT_GATES:
+        assert f"  {gate.label}: {gate.what}" in out
+
+    def row(name: str) -> list[str]:
+        [line] = [line for line in out.splitlines() if line.strip().startswith(name)]
+        return line.split()[-6:]
+
+    # Deployed, then: no gate, first, wider, w+part, titled.
+    # The notice is called a loan application under every gate that lets a whole sentence
+    # pass; the license is lost wherever a part of its line does not count.
+    assert row("Of 4 answers: a wrong specific type") == ["0", "2", "2", "2", "2", "0"]
+    assert row("Of 4 answers: a true type lost") == ["2", "0", "2", "2", "0", "0"]
+    # The same split calls as with one gate: two a wording a page.
+    names = [call.tool.name for call in models.calls]
+    assert names.count(DEPLOYED) == 4 and names.count(PROPOSED) == 4
+
+
+def test_the_command_measures_the_twelve_pages_and_the_probe_under_every_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cet = module()
+    source = SCRIPT.read_text(encoding="utf-8")
+    assert "split_pages() + split_probe_pages()," in source
+    assert "gates=SPLIT_GATES," in source
+    # Nothing of the second run is in the worker either.
+    worker = Path(split.__file__).read_text(encoding="utf-8")
+    assert "WIDER_TITLES" not in worker and "written_as_a_title" not in worker
+    assert not hasattr(split, "WIDER_TITLES")
+    assert set(cet.WIDER_TITLES) == {LOAN, "paystub"}

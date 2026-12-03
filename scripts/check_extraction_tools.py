@@ -78,6 +78,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -295,7 +296,13 @@ def main() -> int:
         price_in, price_out = model_prices(args.stack, profile_id)
         spend = Spend(price_in, price_out, args.max_cost)
         good = measure_split(
-            bedrock, profile_id, split_pages(), args.repeat, spend, show=args.show_values
+            bedrock,
+            profile_id,
+            split_pages() + split_probe_pages(),
+            args.repeat,
+            spend,
+            show=args.show_values,
+            gates=SPLIT_GATES,
         )
         return 0 if good else 1
     if args.audit_trails:
@@ -1263,6 +1270,14 @@ def measure_trails(
 # Counted for each wording: a wrong specific type given; a true type lost to the general
 # form; and, with each page extracted under each type it was given (the worker's own
 # extraction, as deployed), the printed values left out.
+#
+# The second run (owner, 2026-12-03, after the first lost 32 true types). The gate is code,
+# so one set of the model's answers is judged by several gates at no further cost
+# (`SPLIT_GATES`): none at all (the model's own type under the proposed instructions); the
+# gate as first measured; the same with three more title forms (`WIDER_TITLES`); that with
+# one relaxation, a quote that is part of a line, where the line holds the type's title
+# words, is short and is written as a title; and that with every line held to the same
+# shape, which closes the known limit of a sentence quoted whole.
 
 GENERAL_FORM = "general_form"
 _WORDS = re.compile(r"[a-z0-9]+")
@@ -1308,20 +1323,107 @@ PROPOSED_SPLIT_INSTRUCTIONS = (
 )
 
 
-def gated(shown: str, form_type: str, evidence: str) -> str:
+# Title forms the gate accepts beyond the split rules' own (owner, 2026-12-03): the three the
+# first measurement lost. **The gate's words only**: the rules still place none of them, so
+# such a page is still asked about. Bounded repeats only: they run over document text. A
+# request for a loan must end its line: "Request for Loan Payoff Statement" is none.
+WIDER_TITLES: Mapping[str, re.Pattern[str]] = {
+    "loan_application": re.compile(
+        r"\bmortgage (?:loan )?application\b"
+        r"|\brequest for (?:an? )?(?:[a-z]{1,30} ){0,2}loan$"
+    ),
+    "paystub": re.compile(r"\bstatement of earnings\b"),
+}
+# A line is short up to this many characters (its spacing collapsed), and no longer.
+SHORT_TITLE_CHARS = 60
+# The words a title may write without a capital.
+TITLE_SMALL_WORDS = frozenset({"a", "an", "and", "for", "in", "of", "on", "or", "the", "to"})
+
+
+def written_as_a_title(line: str) -> bool:
+    """Whether a line of a page is short and written as a title and not as a sentence: at
+    most `SHORT_TITLE_CHARS` characters, no full stop, question mark or exclamation mark at
+    its end, and every word beginning with a capital letter or a digit, but for the small
+    words a title leaves in lower case. "We received your loan application" is none."""
+    words = line.split()
+    text = " ".join(words)
+    if not text or len(text) > SHORT_TITLE_CHARS or text[-1] in ".?!":
+        return False
+    return all(
+        word.casefold() in TITLE_SMALL_WORDS or not word[0].isalpha() or word[0].isupper()
+        for word in words
+    )
+
+
+def _run_of(said: str, line: str) -> bool:
+    """Whether a quote's words are whole words of a line, in a row (both case-folded)."""
+    short, long = _WORDS.findall(said), _WORDS.findall(line)
+    return bool(short) and any(
+        long[at : at + len(short)] == short for at in range(len(long) - len(short) + 1)
+    )
+
+
+def gated(
+    shown: str,
+    form_type: str,
+    evidence: str,
+    *,
+    wider: bool = False,
+    part_of_line: bool = False,
+    titled_only: bool = False,
+) -> str:
     """The type a page keeps under the proposal: a specific type only if its evidence is a
-    whole line of the text the model was shown and holds one of that type's own title words.
-    Anything else is a general form."""
+    whole line of the text the model was shown and that line holds one of that type's own
+    title words. Anything else is a general form.
+
+    `wider`: the title words also include `WIDER_TITLES`. `part_of_line`: the evidence may be
+    part of such a line (whole words of it, in a row), if the line is written as a title
+    (`written_as_a_title`). `titled_only`: a whole line counts only if it is written as a
+    title too, so a sentence quoted whole does not pass."""
     if form_type == GENERAL_FORM:
         return GENERAL_FORM
     said = split._folded(evidence)
-    lines = {split._folded(line) for line in shown.splitlines()}
-    if not said or said not in lines:
+    patterns = [pattern for kind, pattern in split.TITLES if kind == form_type]
+    if wider and form_type in WIDER_TITLES:
+        patterns.append(WIDER_TITLES[form_type])
+    if not said or not patterns:
         return GENERAL_FORM
-    patterns = dict(split.TITLES)
-    if form_type not in patterns or not patterns[form_type].search(said):
-        return GENERAL_FORM
-    return form_type
+    for line in shown.splitlines():
+        folded = split._folded(line)
+        if not any(pattern.search(folded) for pattern in patterns):
+            continue
+        titled = written_as_a_title(line)
+        if folded == said and (titled or not titled_only):
+            return form_type
+        if part_of_line and titled and _run_of(said, folded):
+            return form_type
+    return GENERAL_FORM
+
+
+@dataclass(frozen=True)
+class Gate:
+    """One way of judging the model's answers under the proposed instructions: a column."""
+
+    label: str
+    what: str
+    keep: Callable[[str, str, str], str]
+
+
+SPLIT_GATES: tuple[Gate, ...] = (
+    Gate("no gate", "the model's own type under the proposed instructions", lambda s, k, e: k),
+    Gate("first", "the gate as first measured: a whole line, the rules' title words", gated),
+    Gate("wider", "a whole line, with three more title forms", partial(gated, wider=True)),
+    Gate(
+        "w+part",
+        "wider, and a quote that is part of a short line written as a title",
+        partial(gated, wider=True, part_of_line=True),
+    ),
+    Gate(
+        "titled",
+        "w+part, and a whole line counts only if it is short and written as a title",
+        partial(gated, wider=True, part_of_line=True, titled_only=True),
+    ),
+)
 
 
 @dataclass(frozen=True)
@@ -1591,6 +1693,28 @@ def split_pages() -> list[SplitPage]:
     ]
 
 
+def split_probe_pages() -> list[SplitPage]:
+    """One more made-up page, for the gate's known limit (owner, 2026-12-03): a notice whose
+    only line with a title's words is a short sentence about a loan application, with no full
+    stop. It is no application."""
+    return [
+        SplitPage(
+            "a notice with a short sentence about a loan application",
+            GENERAL_FORM,
+            (
+                SYNTHETIC,
+                "Example Lending, LLC",
+                "Notice of Receipt",
+                "We received your loan application",
+                "Applicant: Max Testperson",
+                "Reference: TEST-S13 Date received: 2026-09-02",
+                "A loan officer will write to you within five business days.",
+            ),
+            ("Example Lending, LLC", "Max Testperson", "TEST-S13", "2026-09-02"),
+        )
+    ]
+
+
 def captured(printed: str, given: str) -> bool:
     """Whether an answer's value is this printed value, under whatever name it was given: the
     same number, or the same words. Words are compared whole (TEST-S1 is not TEST-S11): the
@@ -1619,9 +1743,9 @@ def _split_ask(
     repeat: int,
     spend: Spend,
 ) -> list[tuple[str | None, str]] | None:
-    """One page, alone in its call, `repeat` times: for each answer the type the page keeps
-    (None for an answer that is not usable) and the evidence given. None: a call was refused,
-    or the next would pass the limit."""
+    """One page, alone in its call, `repeat` times: for each answer the type the model gave
+    (None for an answer that is not usable) and, under the proposal, its evidence; no gate
+    is applied here. None: a call was refused, or the next would pass the limit."""
     shown = page.text[: split.MODEL_PAGE_CHARS]
     tool = PROPOSED_SPLIT_TOOL if proposed else split.TOOL
     instructions = PROPOSED_SPLIT_INSTRUCTIONS if proposed else split.INSTRUCTIONS
@@ -1655,7 +1779,7 @@ def _split_ask(
                 if [entry.page for entry in answer.pages] != [number]:
                     raise ValueError("not the page that was shown")
                 [entry] = answer.pages
-                kept.append((gated(shown, entry.form_type, entry.evidence), entry.evidence))
+                kept.append((entry.form_type, entry.evidence))
             else:
                 kept.append((split._check((number,), given)[number].form_type, ""))
         except ValueError:
@@ -1699,13 +1823,21 @@ def measure_split(
     spend: Spend,
     *,
     show: bool = False,
+    gates: Sequence[Gate] | None = None,
 ) -> bool:
     """Each page under the worker's split instructions and under the proposal, `repeat` times
-    each, then extracted under every type it was given. Counts only; with `show`, the
-    evidence the proposal's answers gave (made-up pages only). False if it had to stop."""
-    labels = (CURRENT, PROPOSED)
-    wrong, lost, unusable = [0, 0], [0, 0], [0, 0]
-    left = [0.0, 0.0]
+    each, then extracted under every type it was given. The proposal's answers are judged by
+    each gate (one column a gate; by default the gate as first measured). Counts only; with
+    `show`, the evidence the proposal's answers gave (made-up pages only). False if it had to
+    stop."""
+    columns = tuple(gates) if gates is not None else (Gate(PROPOSED, "", gated),)
+    labels = (CURRENT, *(gate.label for gate in columns))
+    width = len(labels)
+    wrong, lost, unusable = [0] * width, [0] * width, [0] * width
+    left = [0.0] * width
+    if gates is not None:
+        for gate in columns:
+            print(f"  {gate.label}: {gate.what}")
     with tempfile.TemporaryDirectory() as work:
         texts = PageTexts.from_pages(
             [{"page": n, "source": "native", "text": p.text} for n, p in enumerate(pages, 1)],
@@ -1713,6 +1845,7 @@ def measure_split(
         )
         try:
             for number, page in enumerate(pages, 1):
+                shown = page.text[: split.MODEL_PAGE_CHARS]
                 given: list[list[tuple[str | None, str]]] = []
                 for index in (0, 1):
                     kept = _split_ask(bedrock, profile_id, number, page, index == 1, repeat, spend)
@@ -1720,7 +1853,13 @@ def measure_split(
                         return False
                     given.append(kept)
                 # An answer that is not usable makes the page a general form, as in the step.
-                types = [[kind or GENERAL_FORM for kind, _ in kept] for kept in given]
+                types = [[kind or GENERAL_FORM for kind, _ in given[0]]] + [
+                    [
+                        gate.keep(shown, kind, said) if kind else GENERAL_FORM
+                        for kind, said in given[1]
+                    ]
+                    for gate in columns
+                ]
                 cost: dict[str, float] = {}
                 for kind in sorted({kind for kinds in types for kind in kinds}):
                     out = _left_out(bedrock, profile_id, texts, number, page, kind, spend)
@@ -1739,7 +1878,8 @@ def measure_split(
                 page_lost = [
                     sum(1 for k in kinds if specific and k == GENERAL_FORM) for kinds in types
                 ]
-                page_unusable = [sum(1 for kind, _ in kept if kind is None) for kept in given]
+                not_usable = [sum(1 for kind, _ in kept if kind is None) for kept in given]
+                page_unusable = [not_usable[0]] + [not_usable[1]] * len(columns)
                 page_left = [sum(cost[k] for k in kinds) / len(kinds) for kinds in types]
                 print(_row("a wrong specific type", page_wrong))
                 print(_row("its true type lost to the general form", page_lost))
@@ -1752,10 +1892,12 @@ def measure_split(
                     )
                 print(_row("printed values left out, an answer", [f"{n:.1f}" for n in page_left]))
                 if show:
-                    said = Counter(evidence or "(none)" for _, evidence in given[1])
-                    listed = ", ".join(f"{count} x {text}" for text, count in said.most_common())
+                    said_all = Counter(evidence or "(none)" for _, evidence in given[1])
+                    listed = ", ".join(
+                        f"{count} x {text}" for text, count in said_all.most_common()
+                    )
                     print(f"      evidence given: {listed}")
-                for index in (0, 1):
+                for index in range(width):
                     wrong[index] += page_wrong[index]
                     lost[index] += page_lost[index]
                     unusable[index] += page_unusable[index]
