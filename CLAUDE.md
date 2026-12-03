@@ -84,6 +84,11 @@ change. Where this file and the spec differ, the spec wins.
   2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed; that
   time is the service's, not a signer's. It never becomes a signer's or a signing event's
   time. Held today by `tests/unit/test_signature_time_rule.py`; it binds the `pyHanko` check.
+- **A signature stamp is what the page shows, never a signer** (owner, 2026-12-01 and
+  2026-12-02). Stamps live in `signature_stamps` only; `signers.source` stays
+  `audit_trail` or `companion`. A stamp's name is a value from the page: data like every
+  extracted value, also in any export. The stamp patterns run over text from uploaded
+  documents and must take time in proportion to its length (`tests/unit/test_worker_stamps.py`).
 - Give the developer commands in PowerShell, one line each. Scripts the developer runs
   are Python (`uv run ...`), not shell scripts.
 
@@ -96,15 +101,358 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). Committed and not deployed: a percentage in brackets (c6382b5). Approved and not built: the signature check with the envelope stamp and the page stamps. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). Committed and not deployed: a percentage in brackets (c6382b5). **Built, committed and pushed, not deployed (2026-12-02, ae9fcff): the signature stamps on the pages and the envelope stamp, with migration `0019` (deploy 1).** Approved and not built: the signature check (deploy 2, on or after 2026-12-03, no migration). See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: the signature check, with the envelope-stamp capture and the page stamps (state on 2026-12-02, night)
+## Start here: the page stamps are built and wait for a wake; then the signature check (state on 2026-12-02, late)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
-**The next piece of work is one piece: the signature check, the envelope-stamp capture and
-the page stamps, sharing one migration, on or after 2026-12-03.** Everything below this
-section is the record: read the part a task touches.
+**Two things are next, in this order:** the owner's wake, which deploys the page stamps and
+the envelope stamp with migration `0019` ("deploy 1"); then the signature check ("deploy 2"),
+on or after 2026-12-03, which needs no migration. Everything below this section is the
+record: read the part a task touches. The plan both deploys came from is the next section.
+
+### Where the build stands
+
+- **Deployed and verified in dev:** everything through c00b0c7 (owner, 2026-12-02). The
+  stack is asleep, and the database is at migration `0018`.
+- **Committed, pushed, and not deployed:**
+
+  | Commit | What | What a deploy changes |
+  | --- | --- | --- |
+  | c6382b5 | Brackets around a percentage do not make it a negative | The worker's image |
+  | 34f47b0 | The retention check's verdict says only what was tested | Nothing: a script the owner runs |
+  | ae9fcff | **Deploy 1: the signature stamps on the pages and the envelope stamp, migration `0019`** | Every image (the database package changed), the portal build, and the migration |
+
+- **The stack is asleep.** The `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"` in the
+  working tree: **do not commit that line.** Wake is the deploy command
+  (`uv run scripts/dev_sleep.py wake`); never `pulumi up`.
+- **No preview of deploy 1 was made**: the AWS sign-in Pulumi uses had expired on 2026-12-02.
+  The wake shows its own before it applies anything ("What the wake's preview should
+  contain", below).
+- **Branch:** `build-step-6`, pull request #5. Step 6 and the pull request stay open until
+  the signature check, the envelope-stamp capture and the page stamps are verified (owner,
+  2026-12-01).
+- **Billed calls made while building deploy 1: none.**
+
+### The owner's decisions on this work (2026-12-02)
+
+| What | Decision |
+| --- | --- |
+| Two deploys, one migration | Deploy 1 now: the stamps, the envelope stamp, migration `0019`. Deploy 2 on or after 2026-12-03: the signature check, no migration |
+| D1 | **Stamps live in `signature_stamps` only. `signers.source` is unchanged** (`audit_trail`, `companion`): no stamp becomes a signer row, and a stamp's time is no signer's |
+| G1 to G6 | Approved as listed ("New grants and read paths", below) |
+| D2 | The envelope line shows only when a stamp was found or the document has an audit trail |
+| The stamp's form (Q1), in kinds | The name in mixed case, a space, then brackets holding the date and time; the month as a short word, the day, a comma, a four-digit year; the time in 24-hour form with a leading zero, hours and minutes only; the zone as an abbreviation. On some pages the form's own "X" mark stands before the name on the same line, and other text follows the stamp on that line (a date, a seal mark). The pattern finds the stamp inside such a line and never takes the "X" as part of the name |
+| Time in proportion to the text | The pattern runs over text from uploaded documents: it takes time in proportion to the text's length, a name's length is bounded, and a test has a long hostile line |
+| A stamp's name | A value from the page: handled as data like every extracted value, also in any export |
+| **A trail that names no signer** | **The stamps are not compared.** No stamp is then a disagreement on who signed; the rows say the name and time could not be compared; the reason already raised for the trail (`no_signer_read`) stands on its own. (As first built, every stamp was then a "who signed" disagreement: the owner's correction, before the commit) |
+| The other build decisions | Accepted as built ("Decisions made while building", below) |
+| A certifying signature | That a signature is a certifying one is not stored |
+| `aiohttp` (deploy 2) | Option A: it stays in the worker's image, loads only in the sandbox child, and tests hold that the parent never loads it |
+| `lxml` (deploy 2) | Held below 6.2 until 6.2.1 is two weeks old, **which is 2026-12-14**, provided the release the lock then gets has no open advisory |
+| D3 (deploy 2) | The audit script reads `pyHanko`'s own advisory list and fails on an advisory whose range covers the locked version. If the list cannot be read, the audit fails. Only the token CI already has for GitHub; no AWS credentials in CI |
+
+### Deploy 1: what was built
+
+| Where | What |
+| --- | --- |
+| `workers/assay_workers/worker/stamps.py` | Reading the stamps by rule, and the comparison with the audit trail. Pure code. Its docstring is the authority |
+| `schemas/assay_schemas/signing.py` | The codes the worker and the API share: the stamp kinds, the comparisons, the three reasons, `is_signing` |
+| `workers/assay_workers/worker/signers.py` | The `signers` step reads stamps on the pages of forms, compares, writes the rows, counts them in its event and puts them whole into the fields object |
+| `db/assay_db/migrations/versions/0019_...py`, `models.py` | `assay.signature_stamps`; the master step view's `stamps` count. Its docstring is the authority |
+| `api/assay_api/routes/documents.py`, `ingestion_read.py`, `routes/ingestion.py` | `stamps`, `signing_sources` and each signer's marks on the tenant's document detail; `stamps` in a step's summary and the master's counts |
+| `portal/src/pages/Ingestion.tsx`, `ingestionFormat.ts` | The list of sources, the stamps table, the marks |
+| `workers/assay_workers/worker/probe.py`, `tests/isolation/test_rows.py` | Five probe checks and one isolation test |
+| `scripts/make_test_files.py` | Files 28 to 34 |
+
+**How a stamp is read** (`stamps.py`).
+
+- **Never by a model, and never on an audit-trail page**: on the source text of the pages of
+  forms only. No call, no cost.
+- **A signature stamp**: brackets that hold a date and a time with its zone
+  (`(Nov 2, 2026 09:05 EST)`), and a name just before them on the same line. Platform
+  `acrobat_sign`. **No DocuSign pattern until the owner supplies a real sample.**
+- **An envelope stamp**: the words "Envelope ID" and an identifier of at least 8 characters
+  with a digit, where it begins in a page's first 600 characters.
+- **Bounds**: every pattern has bounded repeats only; a name is looked for in the last 160
+  characters before the brackets, on the same line; a name has at most 6 words, 80
+  characters and 40 characters a word; a document has at most 500 stamps (what is over is
+  counted, `stamps_over_limit`, and not read).
+- **A name ends** at a comma, a digit, a colon or an underscore. Leading lowercase words and
+  a lone "X" or "x" are dropped.
+- **The time**: typed only for a zone in the owner's table (EST, EDT, CST, CDT, MST, MDT,
+  PST, PDT, AKST, AKDT, HST, UTC, GMT, read as the United States zones); otherwise kept as
+  the page writes it, with a note on the row.
+- A stamp is a slice of its page's text (page, first and last character, the page's words
+  it covers). On a page read by OCR that kept its text layer, the row says whether the
+  stamp is in both (`text_layer_match`).
+
+**The comparison** (only when an audit trail was read and names at least one signer).
+
+| What | Code on the stamp's row | Effect |
+| --- | --- | --- |
+| The name is a signer the trail has as signed, and the times are within 2 minutes | `agrees` | None |
+| The stamp names someone the trail does not have as signed | `who` | Reason for review `signers_disagree` |
+| The times differ by more than 2 minutes | `when` | Reason for review `signing_times_disagree` |
+| The name agrees and a time cannot be compared | `not_comparable` | A note |
+| An envelope stamp that is not the trail's envelope ID, or one of several on the pages | `envelope` | Reason for review `envelope_ids_disagree` |
+| No trail, a trail that could not be read, or a trail that names no signer | empty | None: not compared |
+
+- **"Signed" in the trail** means a signed time, or a signing event whose text says
+  "signed" or "e-signed".
+- **A signer the trail has as signed for whom no stamp was found** is a note and a count
+  (`signers_without_stamp`), counted only when the document has at least one signature
+  stamp. The owner decides on this direction after the measurement (files 33 and 34).
+- **A trail that names a signer who has not signed** is something to compare with: a stamp
+  for that name is `who`. Unchanged by the owner's correction, which is about a trail that
+  names nobody.
+- Names agree when one name's words are all in the other's, in order, after normalising
+  case, spacing and punctuation, and the shorter has at least two words.
+
+**The `signers` event's new counts** (numbers only; no name, time or ID): `stamps`,
+`stamp_pages`, `stamps_compared`, `stamps_who_disagree`, `stamps_when_disagree`,
+`stamps_not_comparable`, `signers_without_stamp`, `envelope_stamps`, `stamps_over_limit`,
+`stamp_pages_unread`.
+
+**Migration `0019`.** One table, `assay.signature_stamps`: one row for each stamp on a page,
+by attempt, with forced row-level security. No change to `signers`, `signing_events` or
+`signature_check`. `platform.ingestion_events_v` gains `stamps` as its last column, for a
+`signers` event only. **Until `0019` is in, the signers step fails for a document with
+stamps and the tenant's document panel fails** (its query names the new table). Wake runs
+the migration straight after the update: upload nothing in between.
+
+**The panel's Signing section.** A list of sources above the tables, always:
+
+| Case | Lines |
+| --- | --- |
+| An audit trail and stamps that agree | "E-signature audit trail: found (page 3)." "Signature stamps on the pages: 2 found (pages 1 and 2)." "The signature stamps on the pages and the audit trail agree on who signed and when." "Envelope ID stamped on the pages: none found." |
+| They disagree | In place of the third line: "... do not agree on who signed." or "... do not agree on when a signer signed." |
+| A time could not be compared | "The signature stamps on the pages and the audit trail agree on who signed. A time could not be compared." |
+| The trail could not be read, or names no signer | "The signature stamps on the pages could not be compared with the audit trail.", and each stamp's row carries the note "Name and time could not be compared with the audit trail" |
+| An audit trail only | "E-signature audit trail: found (page 3)." "Signature stamps on the pages: none of a kind that is read was found." "Envelope ID stamped on the pages: none found." |
+| Stamps only | "E-signature audit trail: not found." "Signature stamps on the pages: 2 found (pages 1 and 5). They could not be compared with an audit trail." |
+| Neither | "E-signature audit trail: not found." "Signature stamps on the pages: none of a kind that is read was found." |
+| Processed before deploy 1 | "Signature stamps on the pages: not read when this document was processed." No envelope line |
+
+- **The envelope line**: "Envelope ID stamped on the pages: found on 2 pages (pages 1 and
+  2)." then "It matches the audit trail's.", "It does not match the audit trail's envelope
+  ID." or "The pages carry more than one envelope ID." With an audit trail and no envelope
+  stamp: "Envelope ID stamped on the pages: none found." With neither, and for a document
+  processed before deploy 1: no line.
+- An unread page of a form, after the stamps' count: "1 page could not be read, so stamps
+  on it are not known."
+- **The stamps table**, "Signature stamps on the pages", under "What the pages show. A stamp
+  is text on a page: it does not show who signed." Columns: Name, Time as the page writes
+  it, Pages, Platform, To check / Notes. The same name and time on several pages is one
+  row with its pages.
+- **Row marks.** To check: "Not among the audit trail's signers", "Time differs from the
+  audit trail's"; on a signer, "A stamp on the pages gives another time". Notes: "Time
+  could not be compared", "Name and time could not be compared with the audit trail", "Time
+  zone not read: kept as the page writes it", "Not in the page's text layer"; on a signer,
+  "No stamp found on the pages".
+- **The step line**: "Signers: Passed · 1 signer, 1 signing event, 2 signature stamps". The
+  master view has the count only.
+- **The notice of 2026-12-01** ("No e-signature audit trail page was found ...") is gone,
+  with its constant and function: the list of sources replaced it.
+- No line says "valid", "trusted" or "verified", and a test holds every new line to that.
+
+### New grants and read paths (G1 to G6, approved 2026-12-02)
+
+| # | What | Who |
+| --- | --- | --- |
+| G1 | INSERT on 17 columns of `signature_stamps` (every column but `id`), bound to its tenant, document and attempt; no read | `app_worker` |
+| G2 | SELECT on `signature_stamps`, own tenant; no write | `app_tenant` |
+| G3 | One more integer column of `platform.ingestion_events_v`, `stamps`, for a `signers` event only | `platform_reader` |
+| G4 | On `GET /documents/{id}`: `stamps`, `signing_sources`, and `stamp` and `stamp_time_differs` on each signer | Tenant admins and users, own tenant |
+| G5 | `stamps` in the `signers` step's summary (tenant) and counts (master) | Tenant members; both master roles, as a number |
+| G6 | The stamps written whole into the fields object | The worker's session, on its existing write path |
+
+No IAM, endpoint, bucket, key, queue or tenant stack change. No master role sees a name, a
+time or an ID. **The API does not return the envelope ID itself**, only its state and pages.
+No export contains a stamp.
+
+### Decisions made while building (accepted by the owner, 2026-12-02)
+
+- The bounds and what ends a name, as under "How a stamp is read".
+- Months are read whatever their case; up to 3 spaces may stand between the name and the
+  brackets, and inside the brackets.
+- An envelope stamp is read on the pages of forms only, and a space before its colon is
+  tolerated.
+- New wordings: "... agree on who signed. A time could not be compared.", "The signature
+  stamps on the pages could not be compared with the audit trail.", "Envelope ID stamped on
+  the pages: none found."
+- The envelope line is also not shown for a document processed before stamps were read.
+- The probe's row is an envelope stamp of fixed words; it holds no name.
+- The worker has no grant on a stamp row's `id`: the database makes it.
+
+### Known limits of the stamp pattern (owner, 2026-12-02)
+
+- **A stamp written "Last, First" reads only the part after the comma.** A name of one word
+  agrees with nobody, so with an audit trail such a stamp is a disagreement on who signed.
+- **A label word with no punctuation before a name becomes part of the name shown**
+  ("Borrower Jane Testperson"). The comparison still finds the trail's name inside it.
+- A stamp no pattern knows is on the page and not read; the panel says "none of a kind that
+  is read".
+- Text alone proves nothing: anyone can type such a line. The signature check (deploy 2)
+  is what will say whether the PDF changed after it was sealed.
+
+### The existing assertions that changed (approved by the owner on 2026-12-02, then applied)
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| A1 | `tests/unit/pgtest.py` | `HEAD_REVISION = "0018"` | `"0019"` |
+| A2 | `test_db_security.py`, the forced-RLS test | `len(TENANT_TABLES) == 26` | `== 27` |
+| A3 | `test_db_security.py`, the privilege matrix | - | `signature_stamps` joins the tables `app_tenant` reads and does not write |
+| A4 | `test_db_worker.py`, the worker's column grants | - | and `("signature_stamps", "INSERT")`, 17 columns |
+| A5 | `test_db_step6.py`, the master step view's columns | ends `"chunks"` | and `"stamps"` |
+| A6 | `test_db_stage3b.py` | `names[-9:-1]`, `names[-1] == "chunks"` | `names[-10:-2]`, `names[-2:] == ["chunks", "stamps"]` |
+| A7 | `test_db_stage4a.py` | `columns[-1] == "chunks"` | `columns[-2:] == ["chunks", "stamps"]` |
+| A8 | `test_worker_probe.py`, `_stage4a.py`, `_stage4b.py` | 187 | 192 |
+| A9 | `test_worker_stage3.py`, two `signers` event dicts | - | each gains the ten counts, all zero or `False` |
+| A10 | `test_api_stage3b.py` | - | a signer gains `"stamp": None, "stamp_time_differs": False`; the split's `summary` and `counts` gain `"stamps": None` |
+| A11 | `test_api_stage4b.py`, the embed event's `counts` | - | and `"stamps": None` |
+| A12 | `test_make_test_files.py`, the file set | - | and files 28 to 34 (the standing approval) |
+| P1, P2 | `ingestionSigning.test.tsx`, "the words" (2) and "when it is said" (5) | Tests of the old notice's constant and function | Removed with them |
+| P3 | The same file, the Signing section with no audit trail | The old notice's text | The list of sources' two lines |
+| E1 | `portal/e2e/layout.e2e.ts`, `checkNeedsReview` | The old notice's text | The list of sources' two lines, exactly |
+
+- **Two more tests of that file asserted that the old notice was absent, and held nothing
+  once it was gone. Both were replaced** (owner, 2026-12-02): one now asserts the three
+  source lines of a document with an audit trail; the other asserts the lines and the row
+  note for a trail that gave no signer, and that nothing says the stamps disagree.
+- `tests/unit/test_signature_time_rule.py` is unchanged.
+
+### Tested (2026-12-02)
+
+- **As committed (ae9fcff):** the whole Python suite, with the test PostgreSQL and the image
+  tests required, nothing skipped: **3,391 passed, none failed** (3,129 before; 262 new
+  tests). Ruff, the format check, mypy, Bandit and the line-ending check pass.
+- Before the approved replacements were applied the tree stood at 3,365 passed and 23
+  failed, the assertions A1 to A12; a scratch run with the replacements passed, so the list
+  was complete.
+- **Portal:** type check and lint pass; **272 of 272** unit tests (252 before: 27 new, 7
+  removed with the old notice's constant and function). The rendered check: **99 of 99**, 3
+  skipped (97 before; the two new ones are the stamps screen at both widths).
+- New tests: `test_worker_stamps.py` (the rules, the bounds, the hostile lines, the names,
+  the comparison), `test_worker_stamps_step.py` (the step, files 28 to 33),
+  `test_db_signature_stamps.py`, `test_api_stamps.py`, `test_worker_probe_stamps.py`,
+  `test_make_test_files_stamps.py`, `portal/src/pages/ingestionStamps.test.tsx`.
+- **One of the new tests was wrong at first and failed once in a whole-suite run**: it took
+  the order Textract's answers arrive in for the pages' order (two pictures are read at
+  once; the lesson of stage 2 again). It now gives the refusal to page 3 and finds the
+  stamp's page from the stored text.
+- **Not run in AWS.** Not made: a preview. Not measured: what Textract returns for a stamp
+  (file 34).
+
+### The test files and what each panel should show
+
+`uv run scripts/make_test_files.py --fresh` writes them. The stamps are read by rule, so
+their lines and rows are certain for the typed files; the signers are the model's answer.
+Every signature line still reads "Digital signatures are not checked yet."
+
+| File | Status | Signing lines | Rows |
+| --- | --- | --- | --- |
+| `28-stamps-and-trail.pdf` | Ready | Audit trail found (page 3). 2 stamps found (pages 1 and 2). They agree on who signed and when. Envelope ID: none found | Stamp: Mia Testperson, Nov 2, 2026 09:05 EST, pages 1 and 2, Adobe Acrobat Sign, no mark. One signer, Mia Testperson, signed 14:06 UTC |
+| `29-stamp-other-name.pdf` | **Needs review**: "... do not agree on who signed" | Found (page 3). 2 found (pages 1 and 2). Do not agree on who signed. Envelope ID: none found | Ned Testperson, no mark. **Rex Otherperson, Nov 2, 2026 09:07 EST, page 2: "Not among the audit trail's signers"** |
+| `30-stamp-hour-apart.pdf` | **Needs review**: "... do not agree on when a signer signed" | Found (page 3). 1 found (page 1). Do not agree on when a signer signed. Envelope ID: none found | Peg Testperson, Nov 2, 2026 10:05 EST: "Time differs from the audit trail's". The signer's row: "A stamp on the pages gives another time" |
+| `31-stamps-only.pdf` | Ready | Audit trail not found. 3 found (pages 1 and 2). They could not be compared with an audit trail. No envelope line | Roy Testperson, pages 1 and 2, no mark (the "X" is not in the name). Kit Example, Nov 2, 2026 15:05 CET, page 2: "Time zone not read: kept as the page writes it". No signers |
+| `32-envelope-differs.pdf` | **Needs review**: the envelope IDs disagree | Found (page 3). Stamps: none of a kind that is read was found. Envelope ID: found on 2 pages (pages 1 and 2). It does not match the audit trail's envelope ID | No stamps table. One signer, Sue Testperson |
+| `33-signer-without-stamp.pdf` | Ready | Found (page 3). 1 found (page 1). They agree on who signed and when. Envelope ID: none found | Tad Testperson, no mark. Signers: Tad Testperson, no mark; **Una Testperson: "No stamp found on the pages"** |
+| `34-stamps-scanned.pdf` | Ready, if OCR returns the stamps | Three pages read by OCR (**three billed Textract pages**). Then as 28, with Wes Testperson | **The measurement**: whether Textract returns each stamp whole. A stamp it misreads shows as a missing row, and then as "No stamp found on the pages" on the signer |
+| `22-stamped.pdf` | Ready | Found (page 3). Stamps: none of a kind that is read. **Envelope ID: found on 2 pages (pages 1 and 2). It matches the audit trail's** | No stamps table |
+| `01-normal.pdf` | Ready | The audit-trail-only case | - |
+| `15-general-form.pdf` | As before | The "neither" case: two lines, no envelope line | - |
+| A document processed before the deploy | Unchanged | "Signature stamps on the pages: not read when this document was processed." | Until "Process again" |
+
+- **The owner's five-page document, after "Process again"** (about two cents, no Textract
+  page): the stamps-only case. "E-signature audit trail: not found." "Signature stamps on
+  the pages: M found (pages ...). They could not be compared with an audit trail." A row
+  for each name and time, with its pages. The c6382b5 fix should also clear the interest
+  rate's flag on page 5, and the document should then be Ready. **To report: whether every
+  stamp on its pages was read, and any name read wrongly** (the two known limits).
+- **The owner's six-page document, after "Process again"**: the case with both, if its
+  pages carry stamps of this form.
+- **Both directions are measured on these files and reported to the owner** (2026-12-01):
+  a stamp that names someone else (29), and a signed signer with no stamp (33, and 34 if
+  OCR misses one).
+
+### The owner's session for deploy 1 (PowerShell, one line each)
+
+1. `aws sso login --profile pilar-dev`
+2. `uv run scripts/check_deployment.py --ai-services`
+3. `uv run scripts/dev_sleep.py wake`: the update, migration `0019`, the isolation suite,
+   the deployment check. **Expect 88, 28, 192 and 28**, and "Awake and verified". **Upload
+   nothing until it has finished.**
+4. `uv run scripts/make_test_files.py --fresh --tenant-id cfd08356-aac4-4dfe-a3f5-32a2f3294c4e`
+5. As Isolation Test A's admin: one batch with files 28 to 33 and 22; read each panel
+   against the table above. Then 34 alone (three Textract pages, under half a cent).
+6. As a master admin: Ingestion history (all tenants), one of those documents: the Signers
+   line shows a count of stamps, and no name, time or ID.
+7. As Infinity Loans' admin: "Process again" on the five-page document.
+8. `uv run scripts/check_deployment.py`, then `uv run scripts/dev_sleep.py sleep`.
+
+### What the wake's preview should contain
+
+**Not made here** (the AWS sign-in had expired). By the earlier deploys that changed the
+database package and the portal (4b; the four fixes): **15 to update, 12 to replace, 341
+unchanged.**
+
+- Replace: the eight image builds, the API, worker and provisioning task definitions, and
+  the portal build.
+- Update: nine functions for their images, the two state machines, the API service, and
+  the three every wake changes (the two schedules and the `api-5xx` alarm's actions).
+- **No role, policy, endpoint, queue, topic, key, alarm threshold or tenant stack change,
+  and no new environment variable on any task. Anything else: stop and ask.**
+- The migration is the only database change.
+
+### Deploy 2: the signature check (not before 2026-12-03; not built)
+
+What is there and what is to build is in the next section ("The signature check: what is
+there, and what is to build", "The condition on `pyHanko`", "A certifying signature's time
+is never shown as a signing time"). Found while planning (2026-12-02, read-only; `pyHanko`
+was never imported or run):
+
+- **`pyHanko` 0.38.2** was released on 2026-11-19 and is two weeks old on 2026-12-03. No
+  advisory was open against it on 2026-12-02; `pyhanko-certvalidator` 0.33.0 had none.
+  **Check again on the day it is added, before anything is built.**
+- **CI's audit cannot see `pyHanko`'s advisories**: they are published only on the
+  project's own repository (PyPI, OSV and GitHub's global database list none, 0.38.1's
+  included). Hence D3.
+- **What it brings into the lock**: 15 packages (`pyhanko`, `pyhanko-certvalidator`,
+  `asn1crypto`, `oscrypto`, `uritools`, `tzlocal`, `lxml`, `aiohttp` and aiohttp's seven).
+  The worker's image goes from 22 packages to 42; the other seven images gain and lose
+  nothing, and all eight rebuild. Every native one had a Python 3.14 Linux x86-64 wheel.
+- **`lxml` is held below 6.2** (6.2.1 is from 2026-11-30; the cap gives 6.1.3). **The cap
+  can be lifted on 2026-12-14**, if the release the lock then gets has no open advisory.
+- **`aiohttp` cannot be left out**: everything under `pyhanko.sign` imports it when loaded.
+  Option A (owner): it stays in the image and loads only in the sandbox child.
+- **The sandbox refuses `socketpair`**, and `pyHanko`'s usual entry point runs an event
+  loop that opens one. The job must use the synchronous functions
+  (`compute_integrity_info`, `validate_sig_integrity`), which validate no certificate and
+  fetch nothing. Read from the source, not run: the image tests settle it.
+- No migration: everything the check writes has existed since `0014`. That a signature is a
+  certifying one is not stored.
+- Expected to change, each shown first: the source test that no `pyHanko` is imported
+  anywhere, `tests/unit/image_packages.json` (`uv run scripts/image_packages.py --write`,
+  shown to the owner), and the probe's count (about 196).
+
+### Also open
+
+"Also open, and not part of this work", in the next section, still holds: the `semver`
+bump on or after 2026-12-10, the three zero-data-retention questions, the sign-in pages,
+and the deploy order for pilot.
+
+## The plan for the signature check, the envelope stamp and the page stamps (this was "Start here" until deploy 1 was built, 2026-12-02)
+
+This section was where a session started until the page stamps and the envelope stamp
+were built. **Where it says they are approved and not built, or that the work is one piece
+with one deploy, the section above is the present state:** they are built as deploy 1
+with migration `0019`, and the signature check follows as deploy 2 with no migration.
+**What it says of the signature check, of `pyHanko` and of a certifying signature's time
+still holds for deploy 2.** In the stamps' plan, where it adds `page_stamp` to
+`signers.source`, the owner's D1 of 2026-12-02 holds instead: stamps live in
+`signature_stamps` only.
 
 ### Deployed and verified in dev (owner, 2026-12-02)
 

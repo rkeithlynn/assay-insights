@@ -382,6 +382,16 @@ and grants; section 14 says why):
   guard on `documents` lets the worker set `ready` or `needs_review` only with the content
   pointer at its bound attempt. The master step view gains `chunks`, a count.
   **`pages.search_tsv` stays empty** (section 14).
+- Migration `0019` (built 2026-12-02): **`signature_stamps`**, one row for each stamp an
+  e-signing service printed on a page of a form, by attempt: `document_id`, `attempt`,
+  `page_no`, `kind` (`signature`: a name with a date and a time; `envelope_id`: the
+  envelope ID in a page's heading), `platform`, `name`, `time_written`, `stamp_time` (typed
+  only when the zone is known), `envelope_id`, where it lies in its page's source text
+  (`char_start`, `char_end`, `word_start`, `word_end`), `text_layer_match`, `signer_id` (the
+  audit trail's signer it was matched to) and `comparison`. Only the worker task writes a
+  row, bound to its one document and attempt, and cannot read it; `app_tenant` reads its
+  own tenant's and writes none. **`signers` is unchanged: a stamp is never a signer row.**
+  The master step view gains `stamps`, a count.
 - Also: `documents.queued_at`, `users.sessions_revoked_at`, and views in schema `platform`
   for the admin routes (among them `platform_users_v`, `ai_models_v`, `tenant_models_v`
   and `ingestion_events_v`).
@@ -536,6 +546,11 @@ Trigger: a PDF starts only when its batch is closed **and** its malware scan is 
      made yet**: `pyHanko` and its sandbox job arrive on or after 2026-12-03. Until then no
      `signature_check` row is written, nothing is flagged for it, and the panel reads
      "Digital signatures are not checked yet."
+   - **Stamps on the pages** (built 2026-12-02; section 14). In the same step, by rule and
+     never by a model, on the pages of forms only: a signature stamp (a name, then brackets
+     that hold a date and a time with its zone) and the envelope ID stamped in a page's
+     heading. Each is a `signature_stamps` row. When an audit trail was read and names a
+     signer, the two are compared.
    - **Extract fields.** One call a part (windows of whole pages with a page of overlap for
      a part longer than 120,000 characters). A form's answer is a list of fields, each with
      its name (one of the form's own), value, page, confidence and a quote from the page. A
@@ -607,7 +622,7 @@ Stages of steps 5 to 10 (each a deploy and the owner's checks):
 | --- | --- | --- | --- |
 | 1 | The worker task, the attempt grant, the sandbox, `app_worker`; attempts and "Process again"; step 9; companion attach and replace; the quarantine notice; "Mark as reviewed" (migrations `0010`, `0011`) | None | Complete, verified 2026-11-27 |
 | 2 | Step 5: text layer, Textract for pages that fail the quality score (migration `0012`) | Textract | Complete, verified in dev 2026-11-27 |
-| 3 | Steps 6, 7, 8: split, signer details, `pyHanko`, field extraction (migrations `0014`, `0015`) | Bedrock (Claude) | 3a (the Bedrock plumbing) and 3b (the three steps, the panel, the cost cap, text reuse), with the change after 3b's first run, deployed and **verified in dev on Isolation Test A** (2026-11-29 and 2026-11-30). Still open: a short repeat on Infinity Loans, and the signature check's sandbox job with the envelope-stamp capture, on or after 2026-12-03 |
+| 3 | Steps 6, 7, 8: split, signer details, `pyHanko`, field extraction (migrations `0014`, `0015`) | Bedrock (Claude) | 3a (the Bedrock plumbing) and 3b (the three steps, the panel, the cost cap, text reuse), with the change after 3b's first run, deployed and **verified in dev on Isolation Test A** (2026-11-29 and 2026-11-30). Still open: a short repeat on Infinity Loans, and the signature check's sandbox job, on or after 2026-12-03. **The envelope-stamp capture and the signature stamps on the pages are built (2026-12-02, migration `0019`) and not yet deployed** |
 | 4 | Step 10: chunk, embed, index; final statuses; the Titan catalog row (migration `0016`) | Bedrock (Titan) | The plan is approved (2026-11-30; section 14). Two deploys. **4a, the plumbing, is deployed and verified in dev (2026-12-01)**: no tenant content goes to the embedding model in it. **4b, the step itself, is built (2026-12-01) and not deployed** |
 
 Until stage 4b is deployed, a document that passes its steps stays `processing`. From 4b the
@@ -1321,11 +1336,11 @@ to be seen in AWS.
   on the page. Events written before this keep their one list until the document is
   processed again.
   `no_signing_event_read` is to be revisited if it fires often on real documents.
-- **Designed, not built: the envelope ID read from the stamp** an e-signing service puts on
-  every page: read in code, recorded once for the document, and compared with the
-  certificate's (a stamp that differs is a reason for review). To be built with the
-  signature check, on or after 2026-12-03, where it can share the migration (owner,
-  2026-11-30).
+- **The envelope ID read from the stamp** an e-signing service puts on every page: read in
+  code, on the pages of forms, as `signature_stamps` rows of kind `envelope_id`, and compared
+  with the certificate's. A stamp that differs, or two different stamps in one document, is
+  a reason for review (`envelope_ids_disagree`). Designed on 2026-11-30; **built on
+  2026-12-02 with the signature stamps (migration `0019`), ahead of the signature check.**
 - **How a tenant will define form types** (owner, 2026-11-30; the intended shape, nothing
   built). A definition is a form name and a few hints, such as phrases usually found in the
   title; required fields can be added later. Hints act first, as rules: a page that matches
@@ -1485,10 +1500,43 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
   above was made for synthetic files, not for them. No value from either is written into
   code, tests or this specification.
 - **Signers are read from an e-signature audit-trail page and from the companion file, and
-  from nothing else.** For a document with no audit-trail page the panel's Signing section
-  says so, and that signatures stamped on the pages are not read yet (owner, 2026-12-01).
-  Reading stamps as a third source, kept apart from both, is approved (owner, 2026-12-01)
-  and not built: with the signature check, on or after 2026-12-03, in the same migration.
+  from nothing else.** A signature stamped on a page is a third source, kept apart from
+  both (owner, 2026-12-01 and 2026-12-02; built 2026-12-02, migration `0019`):
+  - **A stamp is what the page shows, never a signer.** Stamps live in `signature_stamps`
+    only; `signers.source` is unchanged, and a stamp's time is no signer's. Anyone can type
+    such a line.
+  - **Read by rule, in code, never by a model**, on the pages of forms only and never on an
+    audit-trail page. One platform's form is read (Adobe Acrobat Sign: a name, then
+    brackets that hold the date as a short month, a day and a four-digit year, a 24-hour
+    time and a zone's abbreviation). A stamp no pattern knows is on the page and not read,
+    and the panel says "none of a kind that is read".
+  - **The patterns take time in proportion to the text's length**: bounded repeats only, a
+    name of at most 6 words and 80 characters looked for on the stamp's own line, at most
+    500 stamps a document.
+  - **A stamp's name is a value from the page**: data like every extracted value, also in
+    any export. No master role sees a name, a time or an ID; the master view has a count.
+  - **A time** is typed only for EST, EDT, CST, CDT, MST, MDT, PST, PDT, AKST, AKDT, HST,
+    UTC and GMT, read as the United States zones; otherwise kept as written, with a note.
+  - **Compared with the audit trail when one was read and names a signer.** A stamp that
+    names someone the trail does not have as signed is a reason for review
+    (`signers_disagree`); a time more than 2 minutes from the trail's is one
+    (`signing_times_disagree`); a time that cannot be compared is a note; a signed signer
+    with no stamp is a note, for now. Names agree when one name's words are all in the
+    other's, in order, and the shorter has at least two words.
+  - **A trail that could not be read, or that names no signer, is nothing to compare
+    with** (owner, 2026-12-02): the stamps are then not compared, none is a disagreement,
+    and the reason raised for the trail stands on its own.
+  - **The panel's Signing section says which sources were found and which were not**,
+    always, each as found, not found, or not read when the document was processed. The
+    envelope ID's line shows only when a stamp was found or the document has an audit
+    trail.
+  - **Known limits:** a stamp written "Last, First" reads only the part after the comma;
+    a label word with no punctuation before a name becomes part of the name shown.
+  - The worker probe makes 192 checks (five for a stamp row); the isolation Lambda 88.
+  - **The signature check is a second deploy, with no migration**, on or after 2026-12-03.
+    `pyHanko`'s advisories are published only on its own repository, so the dependency
+    audit will also read that list and fail on an advisory that covers the locked version,
+    or if the list cannot be read. That a signature is a certifying one is not stored.
 - **A certifying signature's time is never shown as the time a person signed** (owner,
   2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed. The
   signature check says only whether the PDF changed after it was signed: it stores and shows
