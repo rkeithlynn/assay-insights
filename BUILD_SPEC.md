@@ -622,7 +622,7 @@ Stages of steps 5 to 10 (each a deploy and the owner's checks):
 | --- | --- | --- | --- |
 | 1 | The worker task, the attempt grant, the sandbox, `app_worker`; attempts and "Process again"; step 9; companion attach and replace; the quarantine notice; "Mark as reviewed" (migrations `0010`, `0011`) | None | Complete, verified 2026-11-27 |
 | 2 | Step 5: text layer, Textract for pages that fail the quality score (migration `0012`) | Textract | Complete, verified in dev 2026-11-27 |
-| 3 | Steps 6, 7, 8: split, signer details, `pyHanko`, field extraction (migrations `0014`, `0015`) | Bedrock (Claude) | 3a (the Bedrock plumbing) and 3b (the three steps, the panel, the cost cap, text reuse), with the change after 3b's first run, deployed and **verified in dev on Isolation Test A** (2026-11-29 and 2026-11-30). Still open: a short repeat on Infinity Loans, and the signature check's sandbox job, on or after 2026-12-03. **The envelope-stamp capture and the signature stamps on the pages are built (2026-12-02, migration `0019`) and not yet deployed** |
+| 3 | Steps 6, 7, 8: split, signer details, `pyHanko`, field extraction (migrations `0014`, `0015`) | Bedrock (Claude) | 3a (the Bedrock plumbing) and 3b (the three steps, the panel, the cost cap, text reuse), with the change after 3b's first run, deployed and **verified in dev on Isolation Test A** (2026-11-29 and 2026-11-30). Still open: a short repeat on Infinity Loans, and the signature check's sandbox job, on or after 2026-12-03. **The envelope-stamp capture and the signature stamps on the pages are deployed and verified in dev (2026-12-02, migration `0019`)** |
 | 4 | Step 10: chunk, embed, index; final statuses; the Titan catalog row (migration `0016`) | Bedrock (Titan) | The plan is approved (2026-11-30; section 14). Two deploys. **4a, the plumbing, is deployed and verified in dev (2026-12-01)**: no tenant content goes to the embedding model in it. **4b, the step itself, is built (2026-12-01) and not deployed** |
 
 Until stage 4b is deployed, a document that passes its steps stays `processing`. From 4b the
@@ -1533,6 +1533,11 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
   - **Known limits:** a stamp written "Last, First" reads only the part after the comma;
     a label word with no punctuation before a name becomes part of the name shown.
   - The worker probe makes 192 checks (five for a stamp row); the isolation Lambda 88.
+  - **Deployed and verified in dev on 2026-12-02.**
+- **An audit trail's answer that names a signer and no event at all is asked once more**
+  (owner, 2026-12-03; about one answer in ten on made-up certificates). The first answer
+  stands if the second is no better: its signers are kept, and the missing event is
+  flagged as before. Still at most two calls a question.
   - **The signature check is a second deploy, with no migration**, on or after 2026-12-03.
     `pyHanko`'s advisories are published only on its own repository, so the dependency
     audit will also read that list and fail on an advisory that covers the locked version,

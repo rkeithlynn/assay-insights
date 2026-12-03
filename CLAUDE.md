@@ -101,39 +101,107 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). Committed and not deployed: a percentage in brackets (c6382b5). **Built, committed and pushed, not deployed (2026-12-02, ae9fcff): the signature stamps on the pages and the envelope stamp, with migration `0019` (deploy 1).** Approved and not built: the signature check (deploy 2, on or after 2026-12-03, no migration). See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b). Approved and not built: the signature check (deploy 2, no migration). See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: the page stamps are built and wait for a wake; then the signature check (state on 2026-12-02, late)
+## Start here: the page stamps are verified in dev; the signature check is next (state on 2026-12-03)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
-**Two things are next, in this order:** the owner's wake, which deploys the page stamps and
-the envelope stamp with migration `0019` ("deploy 1"); then the signature check ("deploy 2"),
-on or after 2026-12-03, which needs no migration. Everything below this section is the
-record: read the part a task touches. The plan both deploys came from is the next section.
+**The page stamps and the envelope stamp ("deploy 1", migration `0019`) are deployed and
+verified in dev. Next is the signature check ("deploy 2"), which needs no migration.**
+Everything below this section is the record: read the part a task touches. The plan both
+deploys came from is the next section.
 
 ### Where the build stands
 
-- **Deployed and verified in dev:** everything through c00b0c7 (owner, 2026-12-02). The
-  stack is asleep, and the database is at migration `0018`.
-- **Committed, pushed, and not deployed:**
+- **Deploy 1 is deployed and verified in dev, and the stack is asleep** (owner, 2026-12-02;
+  "Deploy 1 in dev", below). Everything through ae9fcff is deployed: the stamps and the
+  envelope stamp, and the percentage fix (c6382b5) with them. The database is at migration
+  `0019`. Isolation: **88, 28, 192 and 28**.
+- **Committed, pushed, and not deployed** (2026-12-03; no migration, grant or permission in
+  either; a wake carries both):
 
   | Commit | What | What a deploy changes |
   | --- | --- | --- |
-  | c6382b5 | Brackets around a percentage do not make it a negative | The worker's image |
-  | 34f47b0 | The retention check's verdict says only what was tested | Nothing: a script the owner runs |
-  | ae9fcff | **Deploy 1: the signature stamps on the pages and the envelope stamp, migration `0019`** | Every image (the database package changed), the portal build, and the migration |
+  | 01c005b | An audit trail's answer that names a signer and no event at all is asked once more; the measurement as `check_extraction_tools.py --audit-trails` | The worker's image |
+  | 0ddd41b | A row's mark wraps only between words | The portal build |
 
 - **The stack is asleep.** The `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"` in the
   working tree: **do not commit that line.** Wake is the deploy command
   (`uv run scripts/dev_sleep.py wake`); never `pulumi up`.
-- **No preview of deploy 1 was made**: the AWS sign-in Pulumi uses had expired on 2026-12-02.
-  The wake shows its own before it applies anything ("What the wake's preview should
-  contain", below).
 - **Branch:** `build-step-6`, pull request #5. Step 6 and the pull request stay open until
   the signature check, the envelope-stamp capture and the page stamps are verified (owner,
   2026-12-01).
-- **Billed calls made while building deploy 1: none.**
+- **Next: deploy 2, the signature check** (owner's go-ahead, 2026-12-03).
+
+### Deploy 1 in dev, and the two changes after it (owner, 2026-12-02 and 2026-12-03)
+
+**The run** (owner, 2026-12-02). Wake: 15 updated, 12 replaced, 341 unchanged, with no role
+or policy in the list. Migration `0018` to `0019`. Isolation 88, 28, 192 and 28, every test
+passed. "Awake and verified".
+
+| Where | Document | What the owner saw |
+| --- | --- | --- |
+| Isolation Test A | 28 | Ready; 2 stamps on pages 1 and 2; the stamps and the trail agree |
+| | 29 | Needs review, the signers do not agree; the other name is marked "Not among the audit trail's signers" |
+| | 30, 32 | Needs review |
+| | 31 | Ready; no trail; 3 stamps, not compared; one name on two pages with no "X"; the stamp in a zone that is not read kept as written, with its note |
+| | 34 | Ready; three pages by OCR; **both stamps found and matched** |
+| | 22 | Ready; the envelope ID on pages 1 and 2 matches the trail's |
+| | **33** | **Needs review, not Ready**: 2 signers and 0 signing events (below). The stamps' side was right: they agree, and the second signer has "No stamp found on the pages" |
+| Both master roles | Two documents | The count of stamps, and no name, time or ID |
+| Infinity Loans | The owner's five-page document, attempt 4 | **Ready, with no flagged row**; 5 stamps on three pages, two names, each with the right pages: it matches the PDF |
+
+- **Both directions, as measured on these files:** a stamp that names someone else was
+  found (29); a signed signer with no stamp was noted (33); Textract returned both stamps of
+  the scanned file whole (34). On the owner's own document every stamp was read.
+
+**File 33: the model, not the page and not the second signer** (2026-12-02 and 2026-12-03).
+
+- The worker's count line for it: one call, no retry, 2 signers, 0 signing events, nothing
+  left out in code. A valid answer with both signers and an empty list of events.
+- **Measured** (the audit-trail tool as the step sends it, made-up certificates; 48 calls
+  with the owner's credentials, 73,393 tokens in and 13,642 out, **$0.16**):
+
+  | Page | Answers | With every event | With signers and no event at all |
+  | --- | --- | --- | --- |
+  | File 33's certificate (two signers) | 29 | 26 | 3 |
+  | The same with one signer | 10 | 9 | 1 |
+  | Two signers, with an event history listed | 9 | 8 | 1 |
+
+- About one answer in ten, whatever the number of signers, and also where the page lists
+  its events. Always all or nothing. Every one was a usable tool call, so the retry for an
+  unusable reply never fired.
+- **The fix** (owner's approval, 2026-12-03; 01c005b): **an answer that names a signer and no
+  event at all is asked once more, and the first answer stands if the second is no better**
+  (`ask.Question.incomplete`, `signers._no_event`). A second answer with events takes its
+  place. If the second has no event either, is unusable, or the cost cap has no room for
+  it, the signers are kept and `no_signing_event_read` is raised as before; never
+  `validation_failed`. Still at most two calls a question. An answer with no signer at all
+  is not asked again.
+- **Not measured:** how often two answers in a row lack their events (about one in a
+  hundred, if they are independent).
+- **Rejected:** making the "Signed" event in code from a signer's signed time. It would
+  have no IP address and no authentication, and the flag that says so would go quiet.
+- **No existing assertion changed.** New: `tests/unit/test_worker_signers_events.py` (8).
+- **The measurement is kept** (owner, 2026-12-03):
+  `uv run scripts/check_extraction_tools.py --audit-trails --repeat 10 --max-cost 0.25`.
+  Four made-up certificates (one, two and three signers; two signers with their events
+  listed), N calls each, about a third of a cent a call. `--max-cost` is required, as for
+  `--wording`. It prints counts only. `tests/unit/test_check_extraction_trails.py` (8).
+
+**A mark that broke inside a word** (owner, 2026-12-02; 0ddd41b). In the stamps table "Time
+zone not read: kept as the page writes it" split "page" over two lines: a status indicator's
+own text may break anywhere. A mark's words are now set apart from the indicator and wrap
+only between words (`WRAP_BETWEEN_WORDS` in `Ingestion.tsx`). **No rendered-check
+expectation changed.** One check was added to the stamps screen: no word of any mark of the
+stamps' and the signers' tables is on two lines. It failed on the build as deployed. The
+flaw was in the rendered check's own fixture all along: the screenshot was cut off above
+that row, and now scrolls to the table's last row.
+
+**Tested** (2026-12-03, with both): the whole Python suite, nothing skipped, **3,407 passed,
+none failed** (3,391 before; 16 new tests). Portal: type check and lint pass, 272 of 272.
+The rendered check: 99 of 99, 3 skipped.
 
 ### The owner's decisions on this work (2026-12-02)
 
@@ -377,7 +445,10 @@ Every signature line still reads "Digital signatures are not checked yet."
   a stamp that names someone else (29), and a signed signer with no stamp (33, and 34 if
   OCR misses one).
 
-### The owner's session for deploy 1 (PowerShell, one line each)
+### The owner's session for deploy 1 (PowerShell, one line each; done on 2026-12-02)
+
+**Done by the owner on 2026-12-02** ("Deploy 1 in dev", above). Kept as the order for a later
+deploy.
 
 1. `aws sso login --profile pilar-dev`
 2. `uv run scripts/check_deployment.py --ai-services`
@@ -393,6 +464,8 @@ Every signature line still reads "Digital signatures are not checked yet."
 8. `uv run scripts/check_deployment.py`, then `uv run scripts/dev_sleep.py sleep`.
 
 ### What the wake's preview should contain
+
+**As it ran on 2026-12-02: 15 updated, 12 replaced, 341 unchanged, as expected.**
 
 **Not made here** (the AWS sign-in had expired). By the earlier deploys that changed the
 database package and the portal (4b; the four fixes): **15 to update, 12 to replace, 341
