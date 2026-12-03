@@ -75,6 +75,10 @@ change. Where this file and the spec differ, the spec wins.
   from. Exceptions are entries of `audit-exceptions.toml`; CI's audit
   (`uv run scripts/audit_dependencies.py`) fails on an advisory with no exception, on an
   exception past its expiry, and on an exception for an advisory the audit no longer reports.
+  **It also reads the advisory lists named in `audit-sources.toml`** (`pyHanko`'s own,
+  since 2026-12-03), which no public database carries: an advisory there that covers the
+  locked version fails the audit with no exception path, and so does a list that cannot be
+  read.
 - **Dev holds two real documents, both the owner's own** (owner, 2026-12-01; Infinity
   Loans). **No value from either goes into code, tests, this file or BUILD_SPEC.md.** Write
   about them in counts, page numbers and kinds of value; reproduce with made-up text. The
@@ -83,7 +87,8 @@ change. Where this file and the spec differ, the spec wins.
 - **A certifying signature's time is never shown as the time a person signed** (owner,
   2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed; that
   time is the service's, not a signer's. It never becomes a signer's or a signing event's
-  time. Held today by `tests/unit/test_signature_time_rule.py`; it binds the `pyHanko` check.
+  time. Held by `tests/unit/test_signature_time_rule.py`. The signature check (built
+  2026-12-03) reads no time of a signature at all.
 - **A signature stamp is what the page shows, never a signer** (owner, 2026-12-01 and
   2026-12-02). Stamps live in `signature_stamps` only; `signers.source` stays
   `audit_trail` or `companion`. A stamp's name is a value from the page: data like every
@@ -101,16 +106,276 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b). Approved and not built: the signature check (deploy 2, no migration). See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration; isolation to expect 88, 28, 197 and 28)**. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: the page stamps are verified in dev; the signature check is next (state on 2026-12-03)
+## Start here: the signature check is built and pushed; the owner deploys it (state on 2026-12-03)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
-**The page stamps and the envelope stamp ("deploy 1", migration `0019`) are deployed and
-verified in dev. Next is the signature check ("deploy 2"), which needs no migration.**
-Everything below this section is the record: read the part a task touches. The plan both
-deploys came from is the next section.
+**The signature check ("deploy 2") is built, committed and pushed. Nothing of it is
+deployed. It has no migration, no grant and no permission.** Everything below this section
+is the record: read the part a task touches.
+
+### Where the build stands
+
+- **Deployed and verified in dev:** everything through ae9fcff (deploy 1: the stamps and the
+  envelope stamp). The database is at migration `0019`. Isolation: 88, 28, 192 and 28.
+- **Committed, pushed, and not deployed** (one wake carries all three; no migration):
+
+  | Commit | What | What a deploy changes |
+  | --- | --- | --- |
+  | 01c005b | An audit trail's answer with a signer and no event is asked once more | The worker's image |
+  | 0ddd41b | A row's mark wraps only between words | The portal build |
+  | 1bb9626 | **The signature check** (below) | The lock, so all eight images; the portal build |
+
+- **Next: the owner's session** ("The owner's session for deploy 2", below). **Expect
+  isolation 88, 28, 197 and 28.**
+- **The stack is asleep.** The `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"` in the
+  working tree: **do not commit that line.** Wake is the deploy command
+  (`uv run scripts/dev_sleep.py wake`); never `pulumi up`.
+- **Branch:** `build-step-6`, pull request #5. Step 6 and the pull request stay open until
+  the signature check is verified in dev (owner, 2026-12-01).
+- **Waiting for the owner's decision:** showing the check's reason code in the master step
+  view. It needs a migration ("The reason code", below). Not built.
+- **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
+  cap can be lifted on 2026-12-14.
+
+### `pyHanko` on the day it was added (2026-12-03, read before anything was built)
+
+- 0.38.2 (2026-11-19) is still the latest release, and two weeks old that day.
+- The project's own advisory list has nine advisories, each fixed at or before 0.38.2: none
+  is open against it. `pyhanko-certvalidator` 0.33.0: none open.
+- So the owner's condition held, and the check was built.
+
+### The owner's decisions on deploy 2 (2026-12-03)
+
+| What | Decision |
+| --- | --- |
+| S1 to S7 | Approved, then applied ("The existing assertions that changed", below) |
+| `AWS_CA_BUNDLE` | Kept: the task's AWS calls check TLS against botocore's own file, as before |
+| `lxml<6.2` | Accepted as a bound in the worker's extra |
+| The other building decisions | Accepted |
+| **A signed PDF that is permission-restricted with no password** | A made-up file of that kind (35), run through the real child and reported before the commit. It read "could not be checked" as first built. **The check opens such a file with the empty password, and with no other** |
+| **The reason code** | Kept in the Signers step's event, from the fixed set of twelve. The master view may show it; no panel wording for it yet |
+| **The old line** | Reworded: "Digital signatures were not checked when this document was processed." |
+
+### The signature check: what was built
+
+| Where | What |
+| --- | --- |
+| `workers/assay_workers/sandbox/jobs.py` | The job `signature`. Its docstrings are the authority |
+| `workers/assay_workers/sandbox/runner.py` | `SignatureCheck` (the child's answer, validated), `signature()`, `CHILD_ONLY_MODULES`, `child_only_loaded()` |
+| `workers/assay_workers/worker/__main__.py`, `context.py` | The task hands the step the job (`Deps.signature`); `SignatureResult.why` |
+| `workers/assay_workers/worker/signers.py` | `signature_why`, the event's key, the INFO line |
+| `workers/assay_workers/worker/probe.py`, `probe_files.py` | Five probe checks; the signed pair as made once |
+| `workers/pyproject.toml`, `uv.lock`, `workers/worker.Dockerfile` | `pyhanko` and the `lxml` bound in the `worker` extra; `AWS_CA_BUNDLE` |
+| `scripts/audit_dependencies.py`, `audit-sources.toml`, `.github/workflows/ci.yml` | The audit reads `pyHanko`'s own advisory list |
+| `scripts/make_test_files.py` | `35-signed-restricted.pdf` |
+| `portal/src/pages/ingestionFormat.ts` | The reworded line |
+
+**How a PDF is judged** (`jobs.signature`, in a sandbox child only).
+
+- **PDFium decides whether there is a signature** (`FPDF_GetSignatureCount`). None: the
+  answer is `none`, and `pyHanko` is not loaded at all. A file PDFium cannot open is not
+  judged. More than 1,000 signatures: not judged.
+- **`pyHanko` is imported inside one function of the child's jobs (`_judged`) and nowhere
+  else**, with its strict reader. Only `compute_integrity_info`, `summarise_integrity_info`
+  and `validate_sig_integrity` are used: no event loop, no certificate validated, nothing
+  fetched, and **no time read**.
+- **An encrypted PDF is opened with the empty password, and with no other** (owner,
+  2026-12-03). That is how PDFium already opens the same file for its text. A PDF that
+  needs a real password never gets here: inspection holds it.
+- PDFium and `pyHanko` must count the same number of signatures, or nothing is judged.
+- A signature whose digest is SHA-1, MD5 or MD2 is not judged: two files can be made to
+  share such a digest.
+- Every signature must hold for `not_modified`. The first that does not decides the answer.
+- **The check says whether the PDF changed after it was signed, never who signed it.** That
+  a signature is a certifying one is not stored. Never "valid", "trusted" or "verified".
+
+**The four answers and the twelve reasons** (`runner.SIGNATURE_WHYS`).
+
+| Answer | Panel line | Reason codes | Effect |
+| --- | --- | --- | --- |
+| `none` | "No digital signature in this PDF." | - | None |
+| `not_modified` | "Digital signature: not modified since signing." | - | None |
+| `modified` | "Digital signature: modified after signing." | `covered_bytes_changed`, `signature_does_not_hold`, `less_than_a_revision`, `later_changes` | Reason for review `signature_modified` ("The PDF was changed after it was digitally signed") |
+| `unchecked` | "Digital signature: could not be checked." | `not_opened`, `too_many_signatures`, `readers_disagree`, `weak_digest`, `unknown_kind`, `pdf_refused`, `signature_refused`, `error` | Reason for review `signature_unchecked` ("The digital signature could not be checked"); never a failure |
+| (no check made) | "Digital signatures were not checked when this document was processed." | - | None; "Process again" makes the check |
+
+- A child that did not end well (a limit, a crash) is `unchecked` with no code: its ending
+  is in the worker's ERROR line, which raises `worker-errors`. The document goes on, flagged.
+- A checker that could not be started fails the step, not the document (as built in 3b).
+
+**The reason code** (owner, 2026-12-03).
+
+- **Kept in the `signers` event's detail as `signature_why`**, only when the answer has a
+  reason and the code goes with that answer (`signers.signature_why`). **No migration**: an
+  event's detail is JSON. Also in the worker's INFO line "the signature check gave its
+  reason", as a code.
+- **No read path shows it yet.** The tenant's panel has no wording for it (owner), and the
+  master step view shows fixed columns only.
+- **Showing it in the master view needs a migration** (it would be `0020`): one more column
+  of `platform.ingestion_events_v`, for a `signers` event only, shown only when the stored
+  value is one of the twelve codes; and so one more column `platform_reader` reads. **Not
+  built: the owner said to stop and show it if a migration is needed.**
+  `test_no_master_view_has_the_reason_yet` holds today's state.
+
+**File 35, and what the real child said** (owner, 2026-12-03).
+
+- `35-signed-restricted.pdf`: the three-page package (Fay Testperson, TEST-035), encrypted
+  (RC4, 128 bits) with an empty password to open it and an owner's password of its own, no
+  printing, changing, copying or filling in, and one certifying signature. A new key on
+  every run, like 12 and 13. Its signature field has no area: no page goes to Textract.
+- **Through the real child, in the worker's image:**
+
+  | File | As first built | With the empty password |
+  | --- | --- | --- |
+  | Restricted, certifying (35) | `unchecked`, 1 (`pdf_refused`) | `not_modified`, 1 |
+  | Restricted, not certifying | `unchecked`, 1 | `not_modified`, 1 |
+  | Restricted, one covered byte changed | `unchecked`, 1 | `modified`, 1 |
+  | Certifying, not restricted | not run then | `not_modified`, 1 |
+  | A PDF that needs a real password | not run then | `unchecked`, 0 |
+
+- **What the empty password changes:** `pyHanko`'s decryption code also runs on such files,
+  in the sandbox child only. No other password is ever tried (tested).
+
+**Known limits** (each held by a test in `tests/unit/test_sandbox_signature.py`).
+
+- A damaged certificate inside a signature is not judged: the check validates no
+  certificate, by design.
+- Bytes appended after the file's end that are no revision (a comment) are not counted as a
+  change: no reader shows them.
+- A signature with a weak digest reads "could not be checked", so a document signed with
+  SHA-1 needs review every time.
+
+**The dependencies.**
+
+- **15 packages into the lock**; the worker's image goes from 22 to 42 (five were locked
+  already for other images: `certifi`, `cffi`, `cryptography`, `idna`, `pycparser`). The
+  other seven images gain and lose nothing. All eight rebuild.
+- **`lxml<6.2` is a bound in the worker's extra**, not a `[tool.uv]` constraint: every
+  Dockerfile installs with `uv pip install --require-hashes`, which refuses a constraint
+  line with no hash. **The cap can be lifted on 2026-12-14**, if the release the lock then
+  gets has no open advisory.
+- **`certifi` came with `pyHanko`'s certificate library, and botocore prefers it when it is
+  installed.** `AWS_CA_BUNDLE` in `workers/worker.Dockerfile` pins the task's AWS calls to
+  botocore's own file, as before (owner: kept). An image test holds it.
+- **`runner.CHILD_ONLY_MODULES`: 21 module names the task's main process must never load**
+  (nineteen of the twenty new packages; `certifi` is left out because the main process
+  loads it). Held by a source test, an image test, and a probe check on Fargate.
+
+**The audit reads `pyHanko`'s own advisory list** (D3).
+
+- `audit-sources.toml` names the repository and the two packages. On every run
+  `scripts/audit_dependencies.py` reads that list through GitHub's API and fails on an
+  advisory whose range covers the locked version, **with no exception path**, and fails if
+  the list cannot be read or an entry cannot be judged. Versions are compared by plain
+  order (a release candidate of a fix is before the fix).
+- CI's step gets the job's own token (`GITHUB_TOKEN: ${{ github.token }}`): no secret, no
+  AWS credential, no sign-in.
+- As it ran locally on 2026-12-03: 126 locked packages audited; nine advisories read; none
+  covers `pyhanko` 0.38.2 or `pyhanko-certvalidator` 0.33.0.
+
+**The probe: five new checks, 197 in all.**
+
+| Check | Expect |
+| --- | --- |
+| `signature: a PDF with no digital signature` | `none:0` |
+| `signature: a signed PDF that was not changed` | `not_modified:1` |
+| `signature: a signed PDF with one byte changed` | `modified:1` |
+| `signature: a file that cannot be opened is not judged` | `unchecked:0` |
+| `signature: the main process has loaded none of the check's libraries` | `none` |
+
+### The existing assertions that changed (approved by the owner on 2026-12-03, then applied)
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| S1 | `test_sandbox.py`, `CHILD_MAY_IMPORT` | the standard library, PDFium | and `"hashlib"`, `"pyhanko"` |
+| S2 | `test_worker_stage3.py`, `test_the_task_as_it_is_built_today_has_no_signature_checker` | The task hands the step no checker | Removed. Held now by `test_the_task_hands_the_step_the_sandbox_job_and_passes_its_answer_on` and `test_pyhanko_is_imported_inside_one_function_of_the_childs_jobs_and_nowhere_else` |
+| S3 | `test_worker_probe.py` | `CHECKS = 192` | `197` |
+| S4, S5 | `test_worker_probe_stage4a.py`, `_stage4b.py` | 192 | 197 |
+| S6 | `test_worker_probe_stamps.py` | 192 | 197 |
+| S7 | `tests/unit/image_packages.json` | The worker's image: 22 packages | 42, none lost (`uv run scripts/image_packages.py --write`) |
+| - | `test_make_test_files.py`, the file set | - | and `35-signed-restricted.pdf` (the standing approval) |
+
+**The nine portal expectations that held the old sentence** (owner, 2026-12-03: each now
+holds "Digital signatures were not checked when this document was processed."):
+
+| File | Lines |
+| --- | --- |
+| `portal/src/pages/Ingestion.test.tsx` | 241, 250 |
+| `portal/src/pages/ingestionSigning.test.tsx` | 57 |
+| `portal/src/pages/ingestionStage3.test.ts` | 56, 68 |
+| `portal/src/pages/ingestionStamps.test.tsx` | 320 |
+| `portal/e2e/layout.e2e.ts` | 413, 491, 544 |
+
+`tests/unit/test_signature_time_rule.py` is unchanged.
+
+### Tested (2026-12-03)
+
+- The whole Python suite, with the test PostgreSQL and the image tests required, nothing
+  skipped: **3,585 passed, none failed**
+  (3,407 before; 179 new tests, and one removed with S2).
+- Ruff, the format check, mypy, Bandit and the line-ending check pass.
+- **Portal:** type check and lint pass; **272 of 272** unit tests. The rendered check: **99
+  of 99**, 3 skipped. The reworded line was looked at in its screenshot.
+- New test files: `test_sandbox_signature.py`, `test_worker_signature_step.py`,
+  `test_restricted_signed_file.py`, `test_worker_probe_signature.py`,
+  `test_audit_advisory_list.py`, `test_signature_dependencies.py`; additions to
+  `test_worker_image.py` (the real child on the signed files, file 35 among them; the CA
+  bundle).
+- **Not run in AWS. No preview was made** (the AWS sign-in had expired). No billed call.
+
+### The owner's session for deploy 2 (PowerShell, one line each)
+
+1. `aws sso login --profile pilar-dev`
+2. `uv run scripts/check_deployment.py --ai-services`
+3. `uv run scripts/dev_sleep.py wake`. **Expect 88, 28, 197 and 28**, and "Awake and
+   verified". No migration.
+4. `uv run scripts/make_test_files.py --fresh --tenant-id cfd08356-aac4-4dfe-a3f5-32a2f3294c4e`
+5. As Isolation Test A's admin, one batch, and each panel's Digital signature line:
+
+   | File | Status | The line |
+   | --- | --- | --- |
+   | `12-signed.pdf` | Ready | "Digital signature: not modified since signing." |
+   | `13-signed-then-changed.pdf` | **Needs review**: "The PDF was changed after it was digitally signed" | "Digital signature: modified after signing." |
+   | `35-signed-restricted.pdf` | Ready | "Digital signature: not modified since signing." |
+   | `01-normal.pdf`, `28-stamps-and-trail.pdf` | Ready | "No digital signature in this PDF." |
+   | A document processed before this deploy | Unchanged | "Digital signatures were not checked when this document was processed." Then "Process again" |
+
+6. As Infinity Loans' admin: "Process again" on the five-page document and on the six-page
+   document (about two cents each, no Textract page). **To report: each one's Digital
+   signature line.** The five-page one is permission-restricted with a certifying
+   signature, as file 35 is in kind: "not modified since signing" is what 35 reads. If it
+   reads "could not be checked", the reason's code is in the worker's log line "the
+   signature check gave its reason".
+7. `uv run scripts/check_deployment.py`, then `uv run scripts/dev_sleep.py sleep`.
+
+**What the wake's preview should contain: 15 to update, 12 to replace, 341 unchanged.**
+
+- Replace: the eight image builds (the lock changed), the API, worker and provisioning task
+  definitions, and the portal build.
+- Update: nine functions for their images, the two state machines, the API service, and
+  the three every wake changes (the two schedules and the `api-5xx` alarm's actions).
+- **No role, policy, endpoint, queue, topic, key, alarm threshold or tenant stack change,
+  and no new environment variable on any task** (`AWS_CA_BUNDLE` is in the image, not the
+  task definition). **Anything else: stop and ask.**
+
+### Not verified, and what settles each
+
+| What | Settled by |
+| --- | --- |
+| The check on Fargate: `pyHanko` under the sandbox's limits and seccomp filter | The probe's four `signature:` checks in the wake's isolation run |
+| That the main process loads none of the check's libraries, on Fargate | The probe's fifth check |
+| The owner's two real documents | "Process again" on each |
+| Time and memory of the check on a large signed PDF | Not measured. The sandbox's limits bound it; an ending at a limit is `unchecked` |
+| AES-encrypted restricted PDFs | Not tried: file 35 is RC4. `pyHanko` handles both by the same call |
+
+## Deploy 1, the page stamps: the record (this was "Start here" until the signature check was built, 2026-12-03)
+
+Where this section says the signature check is next or not built, the section above is the
+present state. **The page stamps and the envelope stamp ("deploy 1", migration `0019`) are
+deployed and verified in dev.** The plan both deploys came from is the next section.
 
 ### Where the build stands
 
@@ -479,7 +744,9 @@ unchanged.**
   and no new environment variable on any task. Anything else: stop and ask.**
 - The migration is the only database change.
 
-### Deploy 2: the signature check (not before 2026-12-03; not built)
+### Deploy 2: the signature check (as planned on 2026-12-02; built on 2026-12-03)
+
+**Built on 2026-12-03: "Start here" has what was built.** As it was planned:
 
 What is there and what is to build is in the next section ("The signature check: what is
 there, and what is to build", "The condition on `pyHanko`", "A certifying signature's time

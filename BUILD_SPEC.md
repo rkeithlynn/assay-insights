@@ -542,10 +542,12 @@ Trigger: a PDF starts only when its batch is closed **and** its malware scan is 
      `id_document`, `audit_trail`, `general_form`). A titled page starts a new part.
    - **Signer details.** One call for the audit-trail part. Every value is checked and typed
      in code before it goes to the database: a time must carry its zone, an address must be
-     an IP address; a value that is not is left out and counted. **The signature check is not
-     made yet**: `pyHanko` and its sandbox job arrive on or after 2026-12-03. Until then no
-     `signature_check` row is written, nothing is flagged for it, and the panel reads
-     "Digital signatures are not checked yet."
+     an IP address; a value that is not is left out and counted. **The signature check**
+     (built 2026-12-03; section 14) runs in a sandbox child: one `signature_check` row an
+     attempt, `none`, `not_modified`, `modified` (a reason for review) or `unchecked` (a
+     reason for review, never a failure). A document processed before it has no row, and
+     its panel reads "Digital signatures were not checked when this document was
+     processed."
    - **Stamps on the pages** (built 2026-12-02; section 14). In the same step, by rule and
      never by a model, on the pages of forms only: a signature stamp (a name, then brackets
      that hold a date and a time with its zone) and the envelope ID stamped in a page's
@@ -1252,7 +1254,9 @@ to be seen in AWS.
   claims a check was made. The four lines of a check that was made ("No digital signature in
   this PDF.", "Digital signature: not modified since signing.", "Digital signature: modified
   after signing.", "Digital signature: could not be checked.") are in place for when the
-  sandbox job is handed to the step.
+  sandbox job is handed to the step. **The job was built on 2026-12-03** (the entry "The
+  signature check", below), and the line for a document with no check now reads "Digital
+  signatures were not checked when this document was processed."
 - **The content pointer's guard requires the fields version** (owner, 2026-11-29), as it
   has required the text version since stage 2: `extract` moves the attempt, the text version
   and the fields version together, and the worker may set none of them alone. A worker image
@@ -1542,6 +1546,40 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
     `pyHanko`'s advisories are published only on its own repository, so the dependency
     audit will also read that list and fail on an advisory that covers the locked version,
     or if the list cannot be read. That a signature is a certifying one is not stored.
+- **The signature check** (owner, 2026-12-03; built that day; no migration, grant or
+  permission).
+  - **Where it runs.** A sandbox child only (`sandbox.jobs.signature`). PDFium decides
+    whether the PDF has a signature; `pyHanko` (0.38.2) is loaded only when it has one,
+    inside one function of the child's jobs, with its strict reader and its synchronous
+    integrity functions. No certificate is validated, nothing is fetched and no time is
+    read. The task's main process never loads `pyHanko` or what came with it (a source
+    test, an image test and a probe check).
+  - **What it answers.** `none`, `not_modified`, `modified` or `unchecked`, with a count
+    of signatures. It says whether the PDF changed after it was signed, never who signed
+    it; no line says "valid", "trusted" or "verified".
+  - **A reason code from a fixed set of twelve** goes with `modified`
+    (`covered_bytes_changed`, `signature_does_not_hold`, `less_than_a_revision`,
+    `later_changes`) and with `unchecked` (`not_opened`, `too_many_signatures`,
+    `readers_disagree`, `weak_digest`, `unknown_kind`, `pdf_refused`,
+    `signature_refused`, `error`). It is kept in the `signers` event's detail
+    (`signature_why`). No panel wording for it yet. **Showing it in the master step
+    view needs a migration (one more column of `platform.ingestion_events_v`): not
+    built, the owner decides.**
+  - **An encrypted PDF is opened with the empty password, and with no other.** A signed
+    PDF that is permission-restricted with no password (an e-signing service's sealed
+    download can be one) is judged like any other. A PDF that needs a real password is
+    held at inspection and never reaches the check.
+  - **Not judged** (`unchecked`): a signature whose digest is SHA-1, MD5 or MD2; a file
+    on whose signature count PDFium and `pyHanko` disagree; more than 1,000 signatures;
+    a check that ended at a sandbox limit.
+  - **Known limits:** a damaged certificate inside a signature is not judged (no
+    certificate is validated); bytes appended after the file's end that are no revision
+    are not counted as a change.
+  - **Dependencies.** `lxml` is held below 6.2 until 2026-12-14, as a bound in the
+    worker's extra. The worker image sets `AWS_CA_BUNDLE` to botocore's own file,
+    because `certifi` came in with `pyHanko` and botocore would otherwise prefer it.
+    The dependency audit reads `pyHanko`'s own advisory list (`audit-sources.toml`)
+    with the CI job's own token, and has no exception path for it.
 - **A certifying signature's time is never shown as the time a person signed** (owner,
   2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed. The
   signature check says only whether the PDF changed after it was signed: it stores and shows
