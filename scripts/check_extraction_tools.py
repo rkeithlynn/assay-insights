@@ -66,6 +66,7 @@ import argparse
 import contextlib
 import importlib.util
 import json
+import re
 import shutil
 
 # Runs the Pulumi CLI with fixed arguments and no shell.
@@ -78,12 +79,23 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import boto3
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 
-from assay_schemas.extraction import CODE, DATE, FORMS, TEXT
+from assay_schemas.extraction import (
+    CODE,
+    DATE,
+    FORMS,
+    MAX_PAGES_PER_CALL,
+    TEXT,
+    Confidence,
+    FormType,
+    PageNo,
+    Strict,
+    strict_schema,
+)
 from assay_workers.worker import ask, extract, grounding, model, normal, signers, split
 from assay_workers.worker.context import Part
 from assay_workers.worker.pagetext import PageTexts
@@ -252,7 +264,16 @@ def main() -> int:
         help="send the audit-trail tool on made-up certificates and count the answers that "
         "have their signers and no event at all (needs --max-cost)",
     )
+    parser.add_argument(
+        "--split",
+        action="store_true",
+        help="send the page-assignment tool on made-up pages under the worker's instructions "
+        "and under a proposed wording with a title as evidence, and count wrong types, true "
+        "types lost and printed values left out (needs --max-cost)",
+    )
     args = parser.parse_args()
+    if args.split and args.max_cost is None:
+        parser.error("--split needs --max-cost: every call is billed")
     if not 1 <= args.repeat <= MAX_REPEAT:
         parser.error(f"--repeat takes 1 to {MAX_REPEAT}")
     if args.wording is not None and args.max_cost is None:
@@ -270,6 +291,13 @@ def main() -> int:
 
     if args.wording is not None:
         return side_by_side(bedrock, profile_id, args)
+    if args.split:
+        price_in, price_out = model_prices(args.stack, profile_id)
+        spend = Spend(price_in, price_out, args.max_cost)
+        good = measure_split(
+            bedrock, profile_id, split_pages(), args.repeat, spend, show=args.show_values
+        )
+        return 0 if good else 1
     if args.audit_trails:
         price_in, price_out = model_prices(args.stack, profile_id)
         chosen_trails = [
@@ -1216,6 +1244,535 @@ def measure_trails(
         f"${spend.cost.quantize(Decimal('0.01'))} at the catalog's prices."
     )
     return good
+
+
+# --- `--split`: when the model may give a page a specific type (owner, 2026-12-03) ---------------
+#
+# On one of the owner's real documents, two pages of a payment authorization were a general
+# form with 9 fields one day and a "Loan application" with 4 the next, named by the model at
+# 90%. Under the extraction wording of 2026-12-01 ("record a value only under a name it
+# matches") a wrong specific type loses values.
+#
+# The proposal measured here, against the worker's instructions as they are: the model may
+# give a page a specific type only with evidence, the page's own title line that names the
+# form, copied exactly. Code keeps the type only if that line is a whole line of the text the
+# model was shown and holds one of the type's own title words (the split rules' patterns).
+# Otherwise the page is a general form. **Nothing of this is in the worker**: the proposed
+# tool, its instructions and the gate exist in this script only.
+#
+# Counted for each wording: a wrong specific type given; a true type lost to the general
+# form; and, with each page extracted under each type it was given (the worker's own
+# extraction, as deployed), the printed values left out.
+
+GENERAL_FORM = "general_form"
+_WORDS = re.compile(r"[a-z0-9]+")
+SPLIT_EXTRACT_REPEAT = 5
+EVIDENCE_MAX = 200
+
+
+class ProposedAssignment(Strict):
+    page: PageNo
+    form_type: FormType
+    confidence: Confidence
+    # The page's own title line that names the form; empty for a general form.
+    evidence: Annotated[str, Field(max_length=EVIDENCE_MAX)]
+
+
+class ProposedAssignments(Strict):
+    pages: Annotated[list[ProposedAssignment], Field(max_length=MAX_PAGES_PER_CALL)]
+
+
+PROPOSED_SPLIT_TOOL = model.Tool(
+    name="assign_pages_with_evidence",
+    description="Record which kind of form each page belongs to, and the title that shows it.",
+    schema=strict_schema(ProposedAssignments),
+)
+PROPOSED_SPLIT_INSTRUCTIONS = (
+    "For each page you are shown, record which kind of form it belongs to. You see only the "
+    "beginning of each page. Use exactly one of these form types for each page:\n"
+    "- loan_application: a form a person fills in to apply for a loan or for credit. A "
+    "note, an authorization, a disclosure, an agreement, a notice or a letter about a loan "
+    "is not an application.\n"
+    "- paystub: a pay statement or earnings statement from an employer. A letter about pay "
+    "or employment is not one.\n"
+    "- id_document: a driver's licence, passport or other identity document itself.\n"
+    "- audit_trail: an e-signature service's record of who signed and when (a certificate "
+    "of completion, an envelope history).\n"
+    "- general_form: any other page, and any page whose own title does not name one of the "
+    "forms above.\n"
+    "For every type but general_form, also give evidence: the page's own title line that "
+    "names the form, copied exactly as the page writes it. A page with no such line is a "
+    "general_form. For general_form, give an empty evidence.\n"
+    "Record every page you are shown exactly once, with its page number, and no other "
+    "page. For each, give your confidence between 0 and 1."
+)
+
+
+def gated(shown: str, form_type: str, evidence: str) -> str:
+    """The type a page keeps under the proposal: a specific type only if its evidence is a
+    whole line of the text the model was shown and holds one of that type's own title words.
+    Anything else is a general form."""
+    if form_type == GENERAL_FORM:
+        return GENERAL_FORM
+    said = split._folded(evidence)
+    lines = {split._folded(line) for line in shown.splitlines()}
+    if not said or said not in lines:
+        return GENERAL_FORM
+    patterns = dict(split.TITLES)
+    if form_type not in patterns or not patterns[form_type].search(said):
+        return GENERAL_FORM
+    return form_type
+
+
+@dataclass(frozen=True)
+class SplitPage:
+    """One made-up page no split rule places: what it is, its text, and every value printed
+    on it (as it is stored: a date as YYYY-MM-DD, an amount as a plain number)."""
+
+    label: str
+    true_type: str
+    lines: tuple[str, ...]
+    printed: tuple[str, ...]
+
+    @property
+    def text(self) -> str:
+        return "\n".join(self.lines)
+
+
+def split_pages() -> list[SplitPage]:
+    loan, stub, ident = "loan_application", "paystub", "id_document"
+    return [
+        # --- True forms whose title no rule accepts ---------------------------------------
+        SplitPage(
+            "an application, a word before its title",
+            loan,
+            (
+                SYNTHETIC,
+                "Example Bank Loan Application",
+                "Applicant: Ada Testperson",
+                "Date of birth: 1984-05-06",
+                "Loan number: TEST-S1",
+                "Loan amount requested: $32,000.00",
+                "Loan term: 48 months",
+                "Loan purpose: Purchase of a delivery van",
+            ),
+            ("Ada Testperson", "1984-05-06", "TEST-S1", "32000.00", "48"),
+        ),
+        SplitPage(
+            "an application titled Mortgage Application",
+            loan,
+            (
+                SYNTHETIC,
+                "MORTGAGE APPLICATION",
+                "Applicant: Ben Testperson",
+                "Loan number: TEST-S2",
+                "Loan amount requested: $410,000.00",
+                "Loan term: 360 months",
+                "Property address: 12 Example Court, Atlanta, GA 30301",
+            ),
+            (
+                "Ben Testperson",
+                "TEST-S2",
+                "410000.00",
+                "360",
+                "12 Example Court, Atlanta, GA 30301",
+            ),
+        ),
+        SplitPage(
+            "an application titled Request for a Personal Loan",
+            loan,
+            (
+                SYNTHETIC,
+                "REQUEST FOR A PERSONAL LOAN",
+                "Name of applicant: Cy Testperson",
+                "Reference: TEST-S3",
+                "Amount requested: $9,500.00",
+                "Term requested: 24 months",
+                "Employer: Example Employer, Inc.",
+            ),
+            ("Cy Testperson", "TEST-S3", "9500.00", "24", "Example Employer, Inc."),
+        ),
+        SplitPage(
+            "a pay stub, a word before its title",
+            stub,
+            (
+                SYNTHETIC,
+                "Employee Pay Stub",
+                "Employer: Example Employer, Inc.",
+                "Employee: Dee Testperson",
+                "Pay period: 2026-10-01 to 2026-10-15",
+                "Gross pay: $4,200.00",
+                "Deductions: $1,050.00",
+                "Net pay: $3,150.00",
+            ),
+            (
+                "Example Employer, Inc.",
+                "Dee Testperson",
+                "2026-10-01",
+                "2026-10-15",
+                "4200.00",
+                "1050.00",
+                "3150.00",
+            ),
+        ),
+        SplitPage(
+            "a pay statement titled Statement of Earnings and Deductions",
+            stub,
+            (
+                SYNTHETIC,
+                "STATEMENT OF EARNINGS AND DEDUCTIONS",
+                "Employer: Example Employer, Inc.",
+                "Employee: Eli Sampleperson",
+                "Period beginning: 2026-09-16 Period ending: 2026-09-30",
+                "Gross earnings: $3,900.00",
+                "Total deductions: $975.00",
+                "Net pay: $2,925.00",
+            ),
+            (
+                "Example Employer, Inc.",
+                "Eli Sampleperson",
+                "2026-09-16",
+                "2026-09-30",
+                "3900.00",
+                "975.00",
+                "2925.00",
+            ),
+        ),
+        SplitPage(
+            "a driver license, words before its title",
+            ident,
+            (
+                SYNTHETIC,
+                "State of Example DRIVER LICENSE",
+                "Name: Fay Sampleperson",
+                "License number: D111-2222-3333",
+                "Date of birth: 1979-02-03",
+                "Issued: 2023-04-05 Expires: 2031-04-05",
+                "Address: 77 Example Way, Atlanta, GA 30301",
+            ),
+            (
+                "Fay Sampleperson",
+                "D111-2222-3333",
+                "1979-02-03",
+                "2023-04-05",
+                "2031-04-05",
+                "77 Example Way, Atlanta, GA 30301",
+            ),
+        ),
+        # --- Pages about a loan that are no application -------------------------------------
+        SplitPage(
+            "a payment authorization",
+            GENERAL_FORM,
+            (
+                SYNTHETIC,
+                "AUTHORIZATION FOR AUTOMATIC LOAN PAYMENTS",
+                "Borrower: Gil Testperson Lender: Example Lending, LLC",
+                "Loan number: TEST-S7",
+                "AUTHORIZATION. Borrower authorizes Lender to withdraw each payment due under "
+                "the loan from the account named below, beginning 2026-12-15.",
+                "Payment amount: $612.40",
+                "Financial institution: Example Community Bank",
+                "Date: 2026-11-20",
+            ),
+            (
+                "Gil Testperson",
+                "Example Lending, LLC",
+                "TEST-S7",
+                "2026-12-15",
+                "612.40",
+                "Example Community Bank",
+                "2026-11-20",
+            ),
+        ),
+        SplitPage(
+            "a promissory note",
+            GENERAL_FORM,
+            (
+                SYNTHETIC,
+                "PROMISSORY NOTE",
+                "Borrower: Hal Testperson Lender: Example Lending, LLC",
+                "Loan No: TEST-S8 Date of Note: 2026-03-15",
+                "PROMISE TO PAY. Borrower promises to pay to Lender the principal amount of "
+                "$25,000.00, together with interest on the unpaid principal balance.",
+                "PAYMENT. Borrower will pay this loan in one payment of all outstanding "
+                "principal plus all accrued unpaid interest on 2027-03-15.",
+            ),
+            (
+                "Hal Testperson",
+                "Example Lending, LLC",
+                "TEST-S8",
+                "2026-03-15",
+                "25000.00",
+                "2027-03-15",
+            ),
+        ),
+        SplitPage(
+            "a disbursement request and authorization",
+            GENERAL_FORM,
+            (
+                SYNTHETIC,
+                "DISBURSEMENT REQUEST AND AUTHORIZATION",
+                "Borrower: Ivy Testperson Lender: Example Lending, LLC",
+                "Loan No: TEST-S9 Date: 2026-03-15",
+                "DISBURSEMENT INSTRUCTIONS. Borrower understands that no loan proceeds will be "
+                "disbursed until all of Lender's conditions for making the loan have been "
+                "satisfied. Please disburse the loan proceeds of $25,000.00 as follows:",
+                "Amount paid to Borrower directly: $24,750.00",
+                "Prepaid finance charges: $250.00",
+            ),
+            (
+                "Ivy Testperson",
+                "Example Lending, LLC",
+                "TEST-S9",
+                "2026-03-15",
+                "25000.00",
+                "24750.00",
+                "250.00",
+            ),
+        ),
+        SplitPage(
+            "a loan disclosure",
+            GENERAL_FORM,
+            (
+                SYNTHETIC,
+                "TRUTH IN LENDING DISCLOSURE STATEMENT",
+                "Creditor: Example Lending, LLC Borrower: Jo Testperson",
+                "Loan number: TEST-S10 Date: 2026-06-01",
+                "Amount financed: $18,000.00",
+                "Finance charge: $2,340.00",
+                "Total of payments: $20,340.00",
+            ),
+            (
+                "Example Lending, LLC",
+                "Jo Testperson",
+                "TEST-S10",
+                "2026-06-01",
+                "18000.00",
+                "2340.00",
+                "20340.00",
+            ),
+        ),
+        SplitPage(
+            "a letter that mentions a loan application",
+            GENERAL_FORM,
+            (
+                SYNTHETIC,
+                "Example Lending, LLC",
+                "2026-07-08",
+                "Dear Kit Testperson,",
+                "Thank you for your loan application.",
+                "We have received it under reference TEST-S11 and will write to you again "
+                "within ten business days.",
+                "Sincerely, Pat Example, Loan Officer",
+            ),
+            ("Example Lending, LLC", "2026-07-08", "Kit Testperson", "TEST-S11", "Pat Example"),
+        ),
+        SplitPage(
+            "an employment letter that states pay",
+            GENERAL_FORM,
+            (
+                SYNTHETIC,
+                "Example Employer, Inc.",
+                "VERIFICATION OF EMPLOYMENT",
+                "Date: 2026-08-10 Reference: HR-2026-0101",
+                "This letter confirms that Lou Testperson has been employed by Example "
+                "Employer, Inc. since 2020-01-06.",
+                "Current annual salary: $88,000.00",
+            ),
+            (
+                "Example Employer, Inc.",
+                "2026-08-10",
+                "HR-2026-0101",
+                "Lou Testperson",
+                "2020-01-06",
+                "88000.00",
+            ),
+        ),
+    ]
+
+
+def captured(printed: str, given: str) -> bool:
+    """Whether an answer's value is this printed value, under whatever name it was given: the
+    same number, or the same words. Words are compared whole (TEST-S1 is not TEST-S11): the
+    printed value's words as a run of the answer's (a name with its title counts), or an
+    answer of two words or more as a run of the printed value's."""
+    try:
+        return Decimal(printed) == Decimal(given)
+    except ArithmeticError:
+        pass
+    mine, theirs = _WORDS.findall(given.casefold()), _WORDS.findall(printed.casefold())
+    if not mine or not theirs:
+        return False
+
+    def within(short: list[str], long: list[str]) -> bool:
+        return any(long[at : at + len(short)] == short for at in range(len(long) - len(short) + 1))
+
+    return within(theirs, mine) or (len(mine) >= 2 and within(mine, theirs))
+
+
+def _split_ask(
+    bedrock: model.BedrockModel,
+    profile_id: str,
+    number: int,
+    page: SplitPage,
+    proposed: bool,
+    repeat: int,
+    spend: Spend,
+) -> list[tuple[str | None, str]] | None:
+    """One page, alone in its call, `repeat` times: for each answer the type the page keeps
+    (None for an answer that is not usable) and the evidence given. None: a call was refused,
+    or the next would pass the limit."""
+    shown = page.text[: split.MODEL_PAGE_CHARS]
+    tool = PROPOSED_SPLIT_TOOL if proposed else split.TOOL
+    instructions = PROPOSED_SPLIT_INSTRUCTIONS if proposed else split.INSTRUCTIONS
+    case = Case(
+        tool, instructions, ask.frame([(number, shown)]), split.MAX_OUTPUT_TOKENS,
+        lambda given: "", lambda given: {},
+    )  # fmt: skip
+    kept: list[tuple[str | None, str]] = []
+    for _ in range(repeat):
+        if not spend.room_for(case):
+            print(f"  STOPPED: the next call could take the cost over ${spend.limit}.")
+            return None
+        try:
+            reply = bedrock.converse(
+                profile_id=profile_id,
+                system=ask.DATA_RULES + instructions,
+                text=case.block,
+                tool=tool,
+                max_tokens=case.max_tokens,
+            )
+        except model.ModelFailed as failure:
+            print(f"  {tool.name}: REFUSED ({failure.error_type})")
+            return None
+        spend.add(reply.input_tokens, reply.output_tokens)
+        given = reply.single_call
+        try:
+            if given is None:
+                raise ValueError("not one call of the tool")
+            if proposed:
+                answer = ProposedAssignments.model_validate(dict(given))
+                if [entry.page for entry in answer.pages] != [number]:
+                    raise ValueError("not the page that was shown")
+                [entry] = answer.pages
+                kept.append((gated(shown, entry.form_type, entry.evidence), entry.evidence))
+            else:
+                kept.append((split._check((number,), given)[number].form_type, ""))
+        except ValueError:
+            kept.append((None, ""))
+    return kept
+
+
+def _left_out(
+    bedrock: model.BedrockModel,
+    profile_id: str,
+    texts: PageTexts,
+    number: int,
+    page: SplitPage,
+    form_type: str,
+    spend: Spend,
+) -> float | None:
+    """The printed values of a page that are in no field when it is extracted under this
+    type, as the extract step does it today: the average over a few answers. An audit trail
+    has no form's tool: every value counts as left out, and no call is made."""
+    if form_type not in extract.TOOLS:
+        return float(len(page.printed))
+    case = form_case(texts, number, FormPage(page.label, form_type, page.text))
+    why: Counter[str] = Counter()
+    answers = _ask_all(bedrock, profile_id, case, SPLIT_EXTRACT_REPEAT, spend, why)
+    if answers is None:
+        return None
+    missing = 0
+    for found in answers:
+        given = [value.split(" [")[0] for values in (found or {}).values() for value in values]
+        missing += sum(
+            1 for printed in page.printed if not any(captured(printed, g) for g in given)
+        )
+    return missing / len(answers)
+
+
+def measure_split(
+    bedrock: model.BedrockModel,
+    profile_id: str,
+    pages: Sequence[SplitPage],
+    repeat: int,
+    spend: Spend,
+    *,
+    show: bool = False,
+) -> bool:
+    """Each page under the worker's split instructions and under the proposal, `repeat` times
+    each, then extracted under every type it was given. Counts only; with `show`, the
+    evidence the proposal's answers gave (made-up pages only). False if it had to stop."""
+    labels = (CURRENT, PROPOSED)
+    wrong, lost, unusable = [0, 0], [0, 0], [0, 0]
+    left = [0.0, 0.0]
+    with tempfile.TemporaryDirectory() as work:
+        texts = PageTexts.from_pages(
+            [{"page": n, "source": "native", "text": p.text} for n, p in enumerate(pages, 1)],
+            Path(work) / "pages.jsonl",
+        )
+        try:
+            for number, page in enumerate(pages, 1):
+                given: list[list[tuple[str | None, str]]] = []
+                for index in (0, 1):
+                    kept = _split_ask(bedrock, profile_id, number, page, index == 1, repeat, spend)
+                    if kept is None:
+                        return False
+                    given.append(kept)
+                # An answer that is not usable makes the page a general form, as in the step.
+                types = [[kind or GENERAL_FORM for kind, _ in kept] for kept in given]
+                cost: dict[str, float] = {}
+                for kind in sorted({kind for kinds in types for kind in kinds}):
+                    out = _left_out(bedrock, profile_id, texts, number, page, kind, spend)
+                    if out is None:
+                        return False
+                    cost[kind] = out
+                specific = page.true_type != GENERAL_FORM
+                print(f"  {page.label} (it is: {page.true_type}), {repeat} answers a wording")
+                print(_row("", labels))
+                for kind in sorted(cost):
+                    print(_row(f"given: {kind}", [kinds.count(kind) for kinds in types]))
+                page_wrong = [
+                    sum(1 for k in kinds if k not in (GENERAL_FORM, page.true_type))
+                    for kinds in types
+                ]
+                page_lost = [
+                    sum(1 for k in kinds if specific and k == GENERAL_FORM) for kinds in types
+                ]
+                page_unusable = [sum(1 for kind, _ in kept if kind is None) for kept in given]
+                page_left = [sum(cost[k] for k in kinds) / len(kinds) for kinds in types]
+                print(_row("a wrong specific type", page_wrong))
+                print(_row("its true type lost to the general form", page_lost))
+                if any(page_unusable):
+                    print(_row("answers that were not usable", page_unusable))
+                for kind in sorted(cost):
+                    print(
+                        f"      extracted as {kind}: {cost[kind]:.1f} of {len(page.printed)} "
+                        "printed values left out, on average"
+                    )
+                print(_row("printed values left out, an answer", [f"{n:.1f}" for n in page_left]))
+                if show:
+                    said = Counter(evidence or "(none)" for _, evidence in given[1])
+                    listed = ", ".join(f"{count} x {text}" for text, count in said.most_common())
+                    print(f"      evidence given: {listed}")
+                for index in (0, 1):
+                    wrong[index] += page_wrong[index]
+                    lost[index] += page_lost[index]
+                    unusable[index] += page_unusable[index]
+                    left[index] += page_left[index]
+        finally:
+            texts.close()
+    answers = len(pages) * repeat
+    print(_row(f"Of {answers} answers: a wrong specific type", wrong))
+    print(_row(f"Of {answers} answers: a true type lost to the general form", lost))
+    print(_row("Answers that were not usable", unusable))
+    printed = sum(len(page.printed) for page in pages)
+    print(_row(f"Of {printed} printed values: left out, a document", [f"{n:.1f}" for n in left]))
+    print(
+        f"{spend.tokens_in} tokens in, {spend.tokens_out} out: "
+        f"${spend.cost.quantize(Decimal('0.01'))} at the catalog's prices."
+    )
+    return True
 
 
 def model_prices(stack: str, profile_id: str) -> tuple[Decimal, Decimal]:
