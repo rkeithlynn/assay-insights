@@ -110,10 +110,10 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Measured and with the owner: when the model may give a page a specific form type. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: the signature check is verified in dev; its tolerance is committed; the form type is measured twice and built in a scratch copy only (state on 2026-12-03, late night)
+## Start here: the signature check is verified in dev; its tolerance is committed; the form type is committed; all of it waits for one wake (state on 2026-12-03, late night)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
@@ -134,10 +134,10 @@ section is the record: read the part a task touches.
   | 3dd3773 | A test fixture's folder made readable (CI's Linux runner) | Nothing: a test |
 
 - **All three were deployed and verified by the owner on 2026-12-03** (stack update 63).
-- **Next:** the owner's session for the tolerance ("The owner's session for the
-  tolerance", under "After deploy 2"), and the owner's decision on the form type: the
-  second run's numbers and the list F1 to F5 (item 6 there). **Nothing in the worker's
-  split step changes before that decision: the build is a patch outside the repository.**
+- **Next:** the owner's session ("The owner's session", under "After deploy 2"): one
+  wake carries the tolerance, the diagnostic download, the banner fix and the form
+  type. Then the owner's decision on a general form's reference numbers (item 7 there:
+  a plan, nothing built).
 - **The stack is awake, and has been since the wake of the morning of 2026-12-03** (owner).
   The `sleep` line of `infra/Pulumi.dev.yaml` reads `"false"`, as committed. When the
   owner puts it to sleep the line reads `"true"` in the working tree: **never commit
@@ -177,30 +177,58 @@ permission):
 | 4add2d4 | The signature check's one tolerance, and its thirteenth reason code | The worker's image |
 | 57486d8 | `check_extraction_tools.py --split`, the form-type measurement | Nothing: a script and tests |
 | cfb7b6b | `--split` judges one set of answers by several gates (the second run) | Nothing: a script and tests |
+| 6e8458d | **A specific form type needs evidence that is on the page as a title** | The worker's, the pipeline's and the API's images |
 
-**The owner's session for the tolerance** (PowerShell, one line each; the stack is awake).
+**The owner's session: one wake carries everything committed since the morning of
+2026-12-03** (the tolerance, the diagnostic download, the banner fix, test file 36 and the
+form type). PowerShell, one line each; the stack is awake.
 
 1. `aws sso login --profile pilar-dev`
 2. `uv run scripts/check_deployment.py --ai-services`
-3. `uv run scripts/dev_sleep.py wake`. Its preview: the worker's and the API's images and
-   what depends on them, and the portal build; no role, policy or migration. Expect
-   isolation **88, 28, 197 and 28** (the tolerance adds no probe check) and "Awake and
-   verified".
-4. As Infinity Loans' admin: "Process again" on the six-page document. **Expect "Digital
-   signature: not modified since signing."**, and in the worker's log the line "the
-   signature check gave its reason" with `not_modified` and `tolerated_free_entry`. If it
-   still reads "could not be checked", the same line names the reason: the file then has
-   a second fault.
-5. `uv run scripts/make_test_files.py --fresh --tenant-id cfd08356-aac4-4dfe-a3f5-32a2f3294c4e`,
-   then as Isolation Test A's admin upload `36-signed-restricted-aes.pdf` (Ready, "not
-   modified since signing") and `12-signed.pdf` (the same line, as before).
-6. In a document's panel as a tenant admin: "Download diagnostic file" saves
+3. `uv run scripts/dev_sleep.py wake`. **The preview (2026-12-03, read-only, at 6e8458d): 6
+   to update, 6 to replace, 356 unchanged.** Replace: the `api`, `pipeline` and
+   `pipeline-worker` images, the API and worker task definitions, the portal build. Update:
+   the pipeline's four functions, the API service, the pipeline's state machine. No role,
+   policy, endpoint or migration: **anything else, stop and ask.** Expect isolation **88,
+   28, 197 and 28** (nothing here adds a check) and "Awake and verified".
+4. `uv run scripts/make_test_files.py --fresh --tenant-id cfd08356-aac4-4dfe-a3f5-32a2f3294c4e`,
+   then as Isolation Test A's admin, one batch:
+
+   | File | Expect |
+   | --- | --- |
+   | `36-signed-restricted-aes.pdf` | Ready; "Digital signature: not modified since signing." |
+   | `12-signed.pdf` | The same line, as before |
+   | `15-general-form.pdf`, `20-letter.pdf` | A general form "By the model", as before. **The model's answer under the new instructions: not measured on these files**, so say if either reads otherwise |
+   | `24-footer-title.pdf` | Page 2 a general form "By the model", as before (the same caution) |
+   | `01-normal.pdf` | Three forms "By rule", 14 fields: the rules are untouched |
+
+5. As Infinity Loans' admin, "Process again" on **the six-page document** (about two cents,
+   no Textract page):
+   - **"Digital signature: not modified since signing."** The worker's log line "the
+     signature check gave its reason" has `not_modified` and `tolerated_free_entry`. If it
+     reads "could not be checked", that line names the reason: a second fault.
+   - **Pages 1 and 2: a general form, "By the model"**, not a "Loan application". Its
+     values under a general form's names (parties, dates, amounts, reference numbers), as
+     on 2026-12-01, when it had 9 fields; no count is promised.
+   - **Its loan number shows as its last four characters**: a general form's reference
+     number is masked, and no page of the document is typed a loan application.
+6. "Process again" on **the five-page document** (about two cents):
+   - The signature line and the 5 stamps, as before.
+   - **The promissory note and the disbursement authorization: general forms**, not "Loan
+     application". Their values under a general form's names. A loan purpose is no field
+     of a general form, so the flag of attempt 5 has nothing to stand on; what the model
+     gives in its place is not known.
+   - **Every loan number shows as its last four characters**, the page 3 one too: the
+     exception of 2026-12-01 needs the same number stored whole somewhere in the document,
+     and nothing is any more.
+   - **To report:** each document's forms found, its status, and any flagged row.
+7. In either document's panel: "Download diagnostic file" saves
    `assay-diagnostic-<document ID>-attempt-<n>.json`, with `kind`, `version`,
    `generated_at`, `notice` and `document`; Audit history then has an `exported` row with
    target `document_diagnostic`. As a tenant user the panel has no such button.
-7. "Process again" on one document, close its panel, open another: no "Queued to be
+8. "Process again" on one document, close its panel, open another: no "Queued to be
    processed again" on the second.
-8. `uv run scripts/check_deployment.py`. Sleep when done: `uv run scripts/dev_sleep.py sleep`.
+9. `uv run scripts/check_deployment.py`. Sleep when done: `uv run scripts/dev_sleep.py sleep`.
 
 **1. The diagnostic download** (owner, 2026-12-03; 0fed20f).
 
@@ -314,6 +342,7 @@ flagged, rightly, for a loan purpose in the model's own words that no page print
   skipped, 3,626 passed, none failed. With the split mode's tests (57486d8): 3,655
   passed, none failed, nothing skipped. Ruff, the format check, mypy and Bandit pass.
   With the second run's gates (cfb7b6b): 3,680 passed, none failed, nothing skipped.
+  With the form type applied (6e8458d): 3,705 passed, none failed, nothing skipped.
 - **CI passed on the tolerance, 4add2d4** (`python` 3,626, `portal` 279, `portal-render`
   103; the audit read 124 packages and `pyHanko`'s nine advisories, none covering the
   lock).
@@ -405,16 +434,17 @@ worker changed.**
     in sentence case, "Application for a loan"); and a short line in a title's shape that
     holds the words and names something else ("Loan Application Status Notice") passes
     every gate. In 250 measured answers under the proposal the model gave neither.
-- **The build** (owner, 2026-12-03: "from a build and not from reading. Apply nothing until
-  I have seen both"). Built in a scratch worktree and kept as a patch outside the
-  repository; **nothing of it is in the working tree, on the branch or deployed.** It may
-  have to be built again: the scratch folder is not kept for good.
+- **The build: approved by the owner as built on 2026-12-03, then applied (6e8458d;
+  committed, not deployed).** The gate with the wider list and part of a short line,
+  with the condition that the line is written as a title; the tool named as measured;
+  evidence up to 1,500 characters. It was first built in a scratch worktree, and the
+  list below was shown before anything was applied.
   - **What it is:** `PageAssignment.evidence`; the split step's tool, description and
     instructions as measured, word for word (checked against the measured script);
     `split.kept_type` (the wider words, and part of a short line written as a title);
     `pages_made_general` in the `split` event, a count and no reason for review; the
     measurement script keeps the former tool and words as its baseline.
-  - **Decisions in it, for the owner:** the tool is named `assign_pages_with_evidence`, as
+  - **Decisions in it, approved:** the tool is named `assign_pages_with_evidence`, as
     measured (the name is sent to the model; keeping `assign_pages` would touch 19 lines
     fewer and was not measured); evidence may be as long as the page text a model is shown
     (1,500 characters; 200 as measured), so a long quote makes a page a general form and
@@ -422,13 +452,17 @@ worker changed.**
   - **No migration, grant, permission or read path.** The new count is a key of the event
     and no view shows it. A deploy would change the images that hold the worker and the
     schemas.
-  - **As built, with every existing assertion left as it was:** 3,672 passed and 8 failed.
+  - **As committed: the whole Python suite, nothing skipped, 3,705 passed, none failed.**
+    Ruff, the format check, mypy, Bandit and line endings pass. Portal (not touched):
+    type check and lint pass, 279 of 279; the rendered check 103 of 103, 3 skipped.
+  - **As first built, with every existing assertion left as it was:** 3,672 passed and 8 failed.
     **With the list below applied in the scratch copy: 3,705 passed, none failed, nothing
     skipped** (3,680 and 25 new tests, `test_worker_split_evidence.py`), so the list is
     complete. Ruff, the format check and mypy pass there.
-  - **The existing assertions it changes, shown to the owner and not applied:**
+  - **The existing assertions it changed, approved by the owner on 2026-12-03 and then
+    applied:**
 
-    | # | Where | Was | Would be |
+    | # | Where | Was | Is |
     | --- | --- | --- | --- |
     | F1 | `test_worker_stage3.py`, `test_the_package_is_split_by_rules_read_and_extracted`, the `split` event | six keys | and `"pages_made_general": 0` |
     | F2 | `test_worker_stage3.py`, `test_the_model_assigns_the_pages_no_rule_places`, the `split` event | six keys | and `"pages_made_general": 0` |
@@ -436,12 +470,55 @@ worker changed.**
     | F4 | `test_extraction_schemas.py`, `test_page_assignments_and_the_audit_trail` | a valid answer of three keys; `form_type == "paystub"` | the answer with `"evidence": "PAY STUB"`; also `evidence == "PAY STUB"`; and an answer with no evidence is refused. Its two refused answers gain `"evidence": ""`, so each is still refused for its own reason |
     | F5 | `test_check_extraction_split.py`, three tests of the measurement mode | the worker's tool is `assign_pages`, with no evidence anywhere in the worker; the deployed call's tool and words are the worker's; nothing of the second run is in the worker | the proposal's tool and words are the worker's own, and the former ones are the script's; the former call's tool and words are the script's; the worker's gate equals the measured one |
 
-  - **Test setup it extends, with no assertion changed:** the stand-in's default answer and
+  - **Test setup it extended, with no assertion changed (approved with the list):** the stand-in's default answer and
     the model's answers in two tests gain `"evidence": ""`; **the four refused answers of
     `test_a_split_answer_that_is_not_exactly_the_pages_shown_is_refused` gain it too:
     unchanged, each would still be refused, for the missing key and not for its own
     reason**; the six-tool check's stand-in gives each page's own title line; the
     measurement tests' fixture gives the former tool its default.
+
+**7. A general form's reference numbers: a plan, nothing built** (owner's question,
+2026-12-03).
+
+- **What the two real documents will show once their pages are general forms:** every
+  loan number as its last four characters. A general form's `reference_number` is
+  sensitive, and the exception of 2026-12-01 (`extract.stored_whole`) stores one whole
+  only where the same number is stored whole elsewhere in the document, which today
+  means on a page typed a loan application.
+- **The proposal: the page's own printed label decides, in code.** For a grounded
+  reference number, code finds the value in the page's text and reads the words the page
+  prints just before it on its line. Two fixed word lists:
+  - a number that identifies the deal: loan, application, policy, case, file, claim,
+    invoice, order, agreement, contract or reference number;
+  - a secret: account, routing, ABA, social security, SSN, tax ID, TIN, EIN, card,
+    IBAN, licence, passport.
+- **Stored whole only if every one of these holds;** anything else stays masked:
+  1. the value is grounded, and found on the named page;
+  2. the page's label names a deal identifier and no secret word ("Loan account number"
+     stays masked);
+  3. the model's own label names no secret word: it can veto, never unmask;
+  4. the value does not have a secret's shape, whatever its label: a routing number (nine
+     digits with a valid check digit), a Social Security number's form, a card number
+     (13 to 19 digits with a valid check digit).
+- **Then the rule of 2026-12-01 carries it:** a reference number equal to one stored
+  whole is stored whole too, so one printed "Loan No:" unmasks the same number in a
+  header box elsewhere in the document.
+- **What it would change, for the owner's decision:** more values whole in the database
+  (the platform's key) and in the tenant's panel, where question A of 2026-11-29 kept
+  every reference number of a general form to its last four. No migration, grant or
+  new read path: the `unmasked` path exists. A count on the `extract` event.
+- **Known in advance:** a label in a row of its own above the value (a header box) is
+  not on the value's line, so that occurrence stays masked unless the number is printed
+  with its label elsewhere. Reading the label above a value needs the words' positions:
+  a second step, measured apart. And whoever makes a PDF chooses its labels: a secret
+  printed under "Loan number" is stored whole unless its shape gives it away.
+- **How it would be measured** (about 30 cents; made-up general forms only): pages that
+  print both kinds of number under varied labels (before the value, in a header row,
+  two numbers on a line, no label, a secret under a deal's label, a combined label);
+  ten answers a page. Counted for every printed number: a deal identifier stored whole
+  (the gain); **a secret stored whole, which must be none**; and for each masked deal
+  identifier, why. The rule is code, so several word lists can be judged on one set of
+  answers.
 
 ### `pyHanko` on the day it was added (2026-12-03, read before anything was built)
 

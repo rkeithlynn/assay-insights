@@ -540,6 +540,9 @@ Trigger: a PDF starts only when its batch is closed **and** its malware scan is 
      page before it. The pages no rule placed go to the model, the first 1,500 characters of
      each, 40 pages a call, one of five form types a page (`loan_application`, `paystub`,
      `id_document`, `audit_trail`, `general_form`). A titled page starts a new part.
+     **A specific type from the model needs evidence** (owner, 2026-12-03; section 14):
+     the page's own title line, which code must find on the page as a title; otherwise
+     the page is a general form.
    - **Signer details.** One call for the audit-trail part. Every value is checked and typed
      in code before it goes to the database: a time must carry its zone, an address must be
      an IP address; a value that is not is left out and counted. **The signature check**
@@ -1589,6 +1592,25 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
     because `certifi` came in with `pyHanko` and botocore would otherwise prefer it.
     The dependency audit reads `pyHanko`'s own advisory list (`audit-sources.toml`)
     with the CI job's own token, and has no exception path for it.
+- **A specific form type needs evidence** (owner, 2026-12-03; measured twice on made-up
+  pages, then applied). As it was, the model called nearly every page about a loan a
+  loan application (54 of 130 measured answers), and such a page lost about a third of
+  its values.
+  - The page-assignment tool takes `evidence`: the page's own title line that names the
+    form. The instructions say what is not an application (a note, an authorization, a
+    disclosure, an agreement, a notice, a letter about a loan).
+  - **Code keeps a specific type only if the evidence is on the page as a title**: a
+    whole line of the text the model was shown that holds one of the type's title words
+    (the rules', and for evidence only "mortgage application", "request for a ... loan"
+    and "statement of earnings"), or part of such a line that is at most 60 characters
+    and written as a title (no full stop at its end; every word capitalised but for a
+    title's small words). Otherwise the page is a general form: counted in the `split`
+    event (`pages_made_general`), and no reason for review.
+  - The split rules are unchanged: they place no page by the three added forms.
+  - **Known limits:** a sentence about a form, quoted whole, passes; so does a short
+    line in a title's shape that holds the words and names something else. In 250
+    measured answers the model gave neither.
+  - No migration, grant, permission or read path.
 - **The document panel's diagnostic file** (owner, 2026-12-03).
   `GET /documents/{id}/diagnostic`, tenant admins only for now: a JSON download of exactly
   what the document panel shows that admin (stored codes, not the panel's wording; a
