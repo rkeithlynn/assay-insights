@@ -119,3 +119,76 @@ def test_the_files_made_before_it_are_the_same_bytes(script: ModuleType) -> None
             document.close()
         with pytest.raises(pypdfium2.PdfiumError):
             pypdfium2.PdfDocument(made[name])
+
+
+# --- File 36: the same kind of file, encrypted with AES (owner, 2026-12-03) -----------------------
+
+
+@pytest.fixture(scope="module")
+def aes_body(script: ModuleType) -> bytes:
+    made: bytes = script.restricted_files()[script.RESTRICTED_AES_NAME]
+    return made
+
+
+def test_the_aes_file_opens_with_no_password_and_is_restricted(
+    aes_body: bytes, tmp_path: Path
+) -> None:
+    path = tmp_path / "document.pdf"
+    path.write_bytes(aes_body)
+    assert jobs.inspect(path) == {"problem": None, "pages": 3}
+    document = pypdfium2.PdfDocument(path)
+    try:
+        # The standard handler's revision 4: a crypt filter, which here is AES.
+        assert pdfium.FPDF_GetSecurityHandlerRevision(document.raw) == 4
+        allowed = pdfium.FPDF_GetDocPermissions(document.raw)
+        for bit in (3, 4, 5, 6, 9, 11, 12):
+            assert not allowed & (1 << (bit - 1)), bit
+        assert int(pdfium.FPDF_GetSignatureCount(document.raw)) == 1
+    finally:
+        document.close()
+    assert b"/CFM /AESV2" in aes_body and b"/StmF /StdCF /StrF /StdCF" in aes_body
+
+
+def test_the_aes_files_pages_are_the_packages_and_its_text_is_not_readable_in_the_file(
+    script: ModuleType, aes_body: bytes
+) -> None:
+    plain = script.pdf(script.package("Package 036", "Gus Testperson", "TEST-036"))
+    assert page_texts(aes_body) == page_texts(plain)
+    for text in (b"Gus Testperson", b"TEST-036", b"Eli Testperson)", b"Synthetic test signature"):
+        assert text not in aes_body
+
+
+def test_the_aes_files_signature_is_a_certifying_one_and_verifies(
+    script: ModuleType, aes_body: bytes
+) -> None:
+    first, _before, after, rest = script.byte_range(aes_body)
+    assert first == 0 and after + rest == len(aes_body)
+    verify(script, aes_body)
+    assert b"/Perms << /DocMDP " in aes_body and b"/TransformMethod /DocMDP" in aes_body
+
+
+def test_no_page_of_the_aes_file_goes_to_textract(aes_body: bytes) -> None:
+    records = pages(aes_body)
+    assert len(records) == 3
+    assert [to_textract(record) for record in records] == [False, False, False]
+
+
+def test_the_signature_check_judges_the_aes_file(script: ModuleType, tmp_path: Path) -> None:
+    """Opened with the empty password, as 35 is: not modified; and with one covered byte
+    changed, modified."""
+    body = script.restricted_files()[script.RESTRICTED_AES_NAME]
+    path = tmp_path / "document.pdf"
+    path.write_bytes(body)
+    assert jobs.signature(path) == {"result": "not_modified", "signatures": 1, "why": None}
+    at = script.byte_range(body)[1] // 2
+    path.write_bytes(body[:at] + bytes([body[at] ^ 1]) + body[at + 1 :])
+    assert jobs.signature(path) == {
+        "result": "modified",
+        "signatures": 1,
+        "why": "covered_bytes_changed",
+    }
+
+
+def test_aes_is_refused_at_40_bits(script: ModuleType) -> None:
+    with pytest.raises(ValueError, match="AES needs 128 bits"):
+        script.Encryption("", bytes(16), bits=40, aes=True)

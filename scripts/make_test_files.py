@@ -104,12 +104,14 @@ only thing taken from a real one.
                                      (as 19 is made): whether the stamps are still read from
                                      what OCR returns. No text layer: three Textract pages
 
-35 is for the signature check (owner, 2026-12-03):
+35 and 36 are for the signature check (owner, 2026-12-03):
 
     35-signed-restricted.pdf         the package as a signed PDF that is permission-restricted
                                      with no password: it opens for anyone, is encrypted, and
                                      its one signature is a certifying signature. The check
                                      opens it with the empty password: not modified
+    36-signed-restricted-aes.pdf     the same kind of file, encrypted with AES in place of
+                                     RC4: not modified
 
 19 and 34 are drawn with PDFium (`pypdfium2`, which the worker's own tests already use), so
 their bytes can differ from one machine to another: nothing pins them. It is a harder picture than
@@ -214,7 +216,8 @@ def _rc4_rounds(key: bytes, data: bytes) -> bytes:
 
 class Encryption:
     """The standard security handler's O and U entries and per-object keys (ISO 32000-1,
-    7.6.3): revision 2 with a 40-bit key, or revision 3 with a 128-bit key. Both RC4."""
+    7.6.3): revision 2 with a 40-bit key, or revision 3 with a 128-bit key, both RC4; or,
+    with `aes`, revision 4 with a 128-bit key and AES (the AESV2 crypt filter)."""
 
     def __init__(
         self,
@@ -224,13 +227,19 @@ class Encryption:
         bits: int = 40,
         owner_password: str | None = None,
         permissions: int = PERMISSIONS,
+        aes: bool = False,
     ) -> None:
         """`owner_password`: the password that lifts the restrictions, where it is not the
         one that opens the file. With an empty `user_password` and an owner's password the
-        file opens for anyone and is restricted in what may be done with it."""
+        file opens for anyone and is restricted in what may be done with it. `aes`: streams
+        and strings are encrypted with AES in place of RC4 (128 bits only). The passwords'
+        entries and the file's key are made as for revision 3."""
         if bits not in (40, 128):
             raise ValueError("40 or 128 bits")
+        if aes and bits != 128:
+            raise ValueError("AES needs 128 bits")
         self.bits = bits
+        self.aes = aes
         self.revision = 2 if bits == 40 else 3
         self.permissions = permissions
         size = bits // 8
@@ -256,6 +265,12 @@ class Encryption:
     def dictionary(self) -> str:
         """The encryption dictionary, as the trailer's /Encrypt entry points at it."""
         version = "/V 1 /R 2" if self.revision == 2 else f"/V 2 /R 3 /Length {self.bits}"
+        if self.aes:
+            version = (
+                "/V 4 /R 4 /Length 128 "
+                "/CF << /StdCF << /Type /CryptFilter /CFM /AESV2 /AuthEvent /DocOpen "
+                "/Length 16 >> >> /StmF /StdCF /StrF /StdCF"
+            )
         return (
             f"<< /Filter /Standard {version} /O <{self.owner.hex()}> "
             f"/U <{self.user.hex()}> /P {self.permissions} >>"
@@ -263,10 +278,28 @@ class Encryption:
 
     def object_key(self, number: int, generation: int = 0) -> bytes:
         material = self.key + number.to_bytes(3, "little") + generation.to_bytes(2, "little")
+        if self.aes:
+            material += b"sAlT"
         return _md5(material)[: min(len(self.key) + 5, 16)]
 
     def encrypt(self, number: int, data: bytes) -> bytes:
+        if self.aes:
+            return self._aes(number, data)
         return rc4(self.object_key(number), data)
+
+    def _aes(self, number: int, data: bytes) -> bytes:
+        """AES in CBC mode: sixteen bytes that start the chain, then the data, padded to
+        whole blocks. The first sixteen are made from the data, so the same pages give the
+        same bytes."""
+        from cryptography.hazmat.primitives import padding
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+        key = self.object_key(number)
+        first = hashlib.sha256(key + data).digest()[:16]
+        padder = padding.PKCS7(128).padder()
+        padded = padder.update(data) + padder.finalize()
+        encryptor = Cipher(algorithms.AES(key), modes.CBC(first)).encryptor()
+        return first + encryptor.update(padded) + encryptor.finalize()
 
     def string(self, number: int, text: str) -> str:
         """A text string of object `number`, encrypted, as a hexadecimal string."""
@@ -1419,6 +1452,8 @@ RESTRICTED_NAME = "35-signed-restricted.pdf"
 # Bits 3 to 6 and 9 to 12 clear: no printing, no changing, no copying, no filling in.
 RESTRICTED_PERMISSIONS = -3904
 RESTRICTED_OWNER_PASSWORD = "made-up-owner-password"  # noqa: S105  # nosec B105
+# The same kind of file, encrypted with AES (owner, 2026-12-03).
+RESTRICTED_AES_NAME = "36-signed-restricted-aes.pdf"
 
 
 def new_signer() -> tuple[rsa.RSAPrivateKey, x509.Certificate]:
@@ -1481,15 +1516,17 @@ def signed_pdf(
     certificate: x509.Certificate,
     restricted: bool = False,
     certifying: bool = False,
+    aes: bool = False,
 ) -> bytes:
     """The pages as `pdf` writes them, with one digital signature: a signature field on the
     first page (it draws nothing), whose value is a detached PKCS#7 signature over the whole
     file except the signature's own hex string.
 
-    `restricted`: the file is encrypted (RC4, 128 bits) with an empty password to open it and
-    an owner's password of its own. Every stream and every text string is encrypted but the
-    signature's own bytes, which the format leaves as they are. `certifying`: the signature
-    is the document's certifying signature, which allows no change after it."""
+    `restricted`: the file is encrypted (128 bits: RC4, or AES with `aes`) with an empty
+    password to open it and an owner's password of its own. Every stream and every text
+    string is encrypted but the signature's own bytes, which the format leaves as they are.
+    `certifying`: the signature is the document's certifying signature, which allows no
+    change after it."""
     file_id = hashlib.sha256(f"assay-test:{seed}".encode()).digest()[:16]
     encryption = (
         Encryption(
@@ -1498,6 +1535,7 @@ def signed_pdf(
             bits=128,
             owner_password=RESTRICTED_OWNER_PASSWORD,
             permissions=RESTRICTED_PERMISSIONS,
+            aes=aes,
         )
         if restricted
         else None
@@ -1610,8 +1648,9 @@ def signed_files(run: str | None = None) -> dict[str, bytes]:
 
 
 def restricted_files(run: str | None = None) -> dict[str, bytes]:
-    """File 35 (owner, 2026-12-03): the package, permission-restricted with no password, with
-    a certifying signature. A new key on every call, like 12 and 13."""
+    """Files 35 and 36 (owner, 2026-12-03): the package, permission-restricted with no
+    password, with a certifying signature; 35 encrypted with RC4, 36 with AES. A new key on
+    every call, like 12 and 13."""
     key, certificate = new_signer()
     return {
         RESTRICTED_NAME: signed_pdf(
@@ -1621,7 +1660,16 @@ def restricted_files(run: str | None = None) -> dict[str, bytes]:
             certificate=certificate,
             restricted=True,
             certifying=True,
-        )
+        ),
+        RESTRICTED_AES_NAME: signed_pdf(
+            package("Package 036", "Gus Testperson", "TEST-036", run),
+            seed=f"restricted-aes:{run}",
+            key=key,
+            certificate=certificate,
+            restricted=True,
+            certifying=True,
+            aes=True,
+        ),
     }
 
 

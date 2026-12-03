@@ -625,7 +625,10 @@ def signature_results(image: str, tmp_path_factory: pytest.TempPathFactory) -> d
     plain = made["01-normal.pdf"]
     signed = pair[make.SIGNED_NAME]
     tools = Tools(make)
-    restricted = make.restricted_files()[make.RESTRICTED_NAME]
+    both = make.restricted_files()
+    restricted = both[make.RESTRICTED_NAME]
+    restricted_aes = both[make.RESTRICTED_AES_NAME]
+    middle_aes = make.byte_range(restricted_aes)[1] // 2
     middle = make.byte_range(restricted)[1] // 2
     once = tools.sign(plain, "Signature1")
     twice = tools.sign(once, "Signature2")
@@ -647,6 +650,11 @@ def signature_results(image: str, tmp_path_factory: pytest.TempPathFactory) -> d
         "restricted_changed": restricted[:middle]
         + bytes([restricted[middle] ^ 1])
         + restricted[middle + 1 :],
+        # The same kind of file encrypted with AES (file 36), and with one covered byte changed.
+        "restricted_aes": restricted_aes,
+        "restricted_aes_changed": restricted_aes[:middle_aes]
+        + bytes([restricted_aes[middle_aes] ^ 1])
+        + restricted_aes[middle_aes + 1 :],
         # Malformed in ways a parser has to survive: the signed file cut off half way; its
         # cross-reference table overwritten; its signature's bytes replaced by others.
         "truncated": signed[: len(signed) // 2],
@@ -759,3 +767,12 @@ def test_the_image_has_what_the_check_needs_and_the_child_can_load_it(image: str
     )
     found = as_the_task(image, code)
     assert found == dict.fromkeys(runner.CHILD_ONLY_MODULES, True)
+
+
+def test_the_real_child_opens_an_aes_restricted_signed_pdf_with_the_empty_password(
+    signature_results: dict[str, Any],
+) -> None:
+    """File 36 (owner, 2026-12-03): restricted with no password, encrypted with AES."""
+    results = signature_results["results"]
+    assert results["restricted_aes"] == ["not_modified", 1]
+    assert results["restricted_aes_changed"] == ["modified", 1]
