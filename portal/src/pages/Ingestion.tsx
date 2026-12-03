@@ -843,8 +843,18 @@ function DocumentPanel({
   // What was loaded, and for which document: a panel opened on another document shows nothing
   // until its own detail arrives.
   const [loaded, setLoaded] = useState<{ id: string; detail?: DocumentDetail; error?: string } | null>(null);
-  const [linkError, setLinkError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // A confirmation, or an action's error, belongs to the document it was raised for (owner,
+  // 2026-12-03): the panel stays mounted from one document to the next, and "Queued to be
+  // processed again" for one document showed on the next one opened. Each is kept with its
+  // document's ID and shown on that document only. The setters below take the ID from the
+  // render the action started in, so an answer that arrives after the panel has moved on
+  // is still filed under the document it is about.
+  const [raisedError, setRaisedError] = useState<{ id: string; text: string } | null>(null);
+  const [raisedNotice, setRaisedNotice] = useState<{ id: string; text: string } | null>(null);
+  const linkError = raisedError && raisedError.id === id ? raisedError.text : null;
+  const notice = raisedNotice && raisedNotice.id === id ? raisedNotice.text : null;
+  const setLinkError = (text: string | null) => setRaisedError(text === null || !id ? null : { id, text });
+  const setNotice = (text: string | null) => setRaisedNotice(text === null || !id ? null : { id, text });
   const [opening, setOpening] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -979,6 +989,7 @@ function DocumentPanel({
       visible={id !== null}
       onDismiss={() => {
         setLinkError(null);
+        setNotice(null);
         onDismiss();
       }}
       header={detail?.file_name ?? "Document"}
