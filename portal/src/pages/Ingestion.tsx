@@ -115,6 +115,10 @@ const ONE_LINE = { whiteSpace: "nowrap" } as const;
 // column; other names break between words, and inside one only if it cannot fit.
 const WRAP_NAME = { overflowWrap: "anywhere" } as const;
 const WRAP_WORDS = { overflowWrap: "break-word" } as const;
+// A row's mark is a short sentence: it wraps between its words and never inside one (owner,
+// 2026-12-02). A status indicator's own text may break anywhere, so the mark's words are set
+// apart from it.
+const WRAP_BETWEEN_WORDS = { overflowWrap: "normal", wordBreak: "normal" } as const;
 // The history's File name column (owner, 2026-11-25): at least this wide, one line, and a
 // long name cut with an ellipsis. The full name is the cell's tooltip and the panel's title.
 // The width grows a little with the window. It cannot grow far: the page's content stops at
@@ -676,20 +680,25 @@ function signerName(signers: DetailSigner[], index: number | null | undefined): 
 }
 
 /** A row's marks, as the fields' table draws them: what to check as a warning, first, then
- * its notes as information. Their column is wide enough that a mark breaks between words,
- * never inside one (`STAMP_MARK_MIN_WIDTH`). */
+ * its notes as information. A mark wraps between words, never inside one
+ * (`WRAP_BETWEEN_WORDS`), and its column has room for a few words a line
+ * (`STAMP_MARK_MIN_WIDTH`). */
 function Marks({ checks, notes }: { checks: string[]; notes: string[] }) {
   if (checks.length === 0 && notes.length === 0) return <>-</>;
   return (
     <>
       {checks.map((mark) => (
-        <div key={mark}>
-          <StatusIndicator type="warning">{mark}</StatusIndicator>
+        <div key={mark} data-testid="row-mark">
+          <StatusIndicator type="warning">
+            <span style={WRAP_BETWEEN_WORDS}>{mark}</span>
+          </StatusIndicator>
         </div>
       ))}
       {notes.map((mark) => (
-        <div key={mark}>
-          <StatusIndicator type="info">{mark}</StatusIndicator>
+        <div key={mark} data-testid="row-mark">
+          <StatusIndicator type="info">
+            <span style={WRAP_BETWEEN_WORDS}>{mark}</span>
+          </StatusIndicator>
         </div>
       ))}
     </>

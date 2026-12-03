@@ -166,6 +166,8 @@ const SCREENS: Screen[] = [
       await dialog.getByTestId("signing-sources").waitFor();
       await dialog.getByText("Signature stamps on the pages", { exact: true }).scrollIntoViewIfNeeded();
       await checkStamps(dialog);
+      // For the screenshot: the stamps' rows with their marks, down to the last.
+      await dialog.getByRole("row").filter({ hasText: "Nov 2, 2026 15:05 CET" }).scrollIntoViewIfNeeded();
     },
   },
   { id: "tenant-user-home", persona: "tenant-user", path: "/", ready: "Welcome, Ada Lovelace" },
@@ -452,6 +454,32 @@ async function checkStamps(dialog: Locator): Promise<void> {
   // The audit trail's signers: one whose stamp gives another time, one with no stamp (a note).
   await expect(row("alexandra.richardson-whitfield@infinityloans.example").getByText("A stamp on the pages gives another time", { exact: true })).toBeVisible();
   await expect(row("cosigner@example.test").getByText("No stamp found on the pages", { exact: true })).toBeVisible();
+  // A mark wraps between words, never inside one (owner, 2026-12-02: "Time zone not read:
+  // kept as the page writes it" broke in the middle of a word). Every word of every mark of
+  // the stamps' and the signers' tables is on one line.
+  const marks = await dialog.getByTestId("row-mark").evaluateAll((items) =>
+    items.map((item) => {
+      const broken: string[] = [];
+      const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent ?? "";
+        for (const word of text.matchAll(/\S+/g)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          const tops = new Set<number>();
+          for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
+          if (tops.size > 1) broken.push(word[0]);
+        }
+      }
+      return { text: item.textContent.trim(), broken };
+    }),
+  );
+  expect(marks.length, "the fixtures' marks are on the screen").toBeGreaterThan(6);
+  expect(
+    marks.filter((mark) => mark.broken.length > 0),
+    "no mark breaks inside a word",
+  ).toEqual([]);
   // The step's line counts the stamps, and the notice has the three reasons in words.
   await expect(dialog.getByText("Passed \u00b7 2 signers, 4 signing events, 7 signature stamps")).toBeVisible();
   const notice = dialog.getByTestId("needs-review");
