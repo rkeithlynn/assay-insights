@@ -113,7 +113,7 @@ change. Where this file and the spec differ, the spec wins.
 | 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Measured and with the owner: when the model may give a page a specific form type. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: the signature check is verified in dev; its tolerance is committed; the form-type numbers are with the owner (state on 2026-12-03, night)
+## Start here: the signature check is verified in dev; its tolerance is committed; the form type is measured twice and built in a scratch copy only (state on 2026-12-03, late night)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
@@ -135,8 +135,9 @@ section is the record: read the part a task touches.
 
 - **All three were deployed and verified by the owner on 2026-12-03** (stack update 63).
 - **Next:** the owner's session for the tolerance ("The owner's session for the
-  tolerance", under "After deploy 2"), and the owner's decision on the form-type numbers
-  (item 6 there). **Nothing in the worker's split step changes before that decision.**
+  tolerance", under "After deploy 2"), and the owner's decision on the form type: the
+  second run's numbers and the list F1 to F5 (item 6 there). **Nothing in the worker's
+  split step changes before that decision: the build is a patch outside the repository.**
 - **The stack is awake, and has been since the wake of the morning of 2026-12-03** (owner).
   The `sleep` line of `infra/Pulumi.dev.yaml` reads `"false"`, as committed. When the
   owner puts it to sleep the line reads `"true"` in the working tree: **never commit
@@ -175,6 +176,7 @@ permission):
 | f3d478b | Test file `36-signed-restricted-aes.pdf` | Nothing: a script and tests |
 | 4add2d4 | The signature check's one tolerance, and its thirteenth reason code | The worker's image |
 | 57486d8 | `check_extraction_tools.py --split`, the form-type measurement | Nothing: a script and tests |
+| cfb7b6b | `--split` judges one set of answers by several gates (the second run) | Nothing: a script and tests |
 
 **The owner's session for the tolerance** (PowerShell, one line each; the stack is awake).
 
@@ -311,11 +313,12 @@ flagged, rightly, for a loan purpose in the model's own words that no page print
 - **With the tolerance and T1 to T3 applied (4add2d4):** the whole Python suite, nothing
   skipped, 3,626 passed, none failed. With the split mode's tests (57486d8): 3,655
   passed, none failed, nothing skipped. Ruff, the format check, mypy and Bandit pass.
+  With the second run's gates (cfb7b6b): 3,680 passed, none failed, nothing skipped.
 - **CI passed on the tolerance, 4add2d4** (`python` 3,626, `portal` 279, `portal-render`
   103; the audit read 124 packages and `pyHanko`'s nine advisories, none covering the
   lock).
 - **Billed calls with the owner's credentials:** the two wording measurements, 180 calls,
-  $0.71; the form-type measurement, 340 calls, $0.82.
+  $0.71; the form-type measurement, 340 calls, $0.82; its second run, 375 calls, $0.89.
   Read-only and free: the worker's log, the stack's history and state.
 
 **6. The form type on the six-page real document** (owner, 2026-12-03): pages 1 and 2 were a
@@ -365,18 +368,80 @@ worker changed.**
 - **A known limit of the gate**, held by a test: a whole line that is a sentence about a
   loan application passes it, if the model gives the type and quotes the line. In the
   measurement the model never did.
-- **The existing assertions a change to the worker would touch** (from reading the tests;
-  a build would give the exact list, each shown first):
-  - `test_extraction_schemas.py`: three `PageAssignments.model_validate` answers, which
-    would need `evidence` (a strict tool requires every property);
-  - `test_worker_stage3.py`: the split's answers in the low-confidence and the refused
-    answers' tests, and its answers that give `paystub`, which would become a general
-    form without a title line as evidence;
-  - `test_worker_stage3.py`, the two exact comparisons of the `split` event, if a count of
-    pages the gate made general is added;
-  - `test_check_extraction_tools.py`: the stand-in's page assignments for the six-tool
-    check.
-  No migration: a new count would be a key of the event.
+- **The second run** (owner, 2026-12-03: widen the word list with the three title forms,
+  and try one relaxation; cfb7b6b). The gate is code, so one set of the model's answers
+  under the proposed instructions was judged by five gates at no further call. The twelve
+  pages and one more: a notice whose only line with a title's words is a short sentence
+  about a loan application, with no full stop. 375 calls, 504,715 tokens in and 60,186 out,
+  **$0.89** (the limit was one dollar).
+
+  | What was counted | As deployed | No gate | The first gate | Wider list | Wider, and part of a short line | And every line a title |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Of 130 answers: a wrong specific type | 54 | 0 | 0 | 0 | 0 | 0 |
+  | Of 130 answers: a true type lost to the general form | 0 | 0 | 31 | 1 | 0 | 0 |
+  | Of 77 printed values: left out, a set of the pages | 15.1 | 1.0 | 2.9 | 1.1 | 1.0 | 1.0 |
+
+  - **The reworded instructions do the work.** With no gate at all the model's own type was
+    right in all 130 answers. In these answers a gate changed a type only to lose a true
+    one; with the wider list and the relaxation it changed none. **The gate is a backstop
+    in code**, for an answer the instructions do not prevent.
+  - **The three title forms** (the gate's words only; the rules place no page by them):
+    "mortgage application", "request for a ... loan" (the line must end there: "Request for
+    Loan Payoff Statement" is none) and "statement of earnings". Bounded repeats only.
+  - **The relaxation:** the quote may be part of a line (whole words of it, in a row) if
+    the line holds one of the type's title words and is short: **at most 60 characters**
+    (`SHORT_TITLE_CHARS`, stated in the test). **A length alone cannot keep a short sentence
+    out** ("Thank you for your loan application." is 36 characters), so the line must also
+    be written as a title: no full stop, question mark or exclamation mark at its end, and
+    every word beginning with a capital or a digit but for a title's small words (a, an,
+    and, for, in, of, on, or, the, to). Claude's addition, to hold the owner's condition.
+  - **The identity document:** quoted in part once in ten; lost under a whole-line gate,
+    kept with the relaxation.
+  - **The sentence:** on the probe page the deployed wording gave "Loan application" in 7 of
+    10. Under the proposal the model gave a general form in 10 of 10 and never quoted the
+    sentence. Part of a sentence does not pass (tests, with and without its full stop).
+  - **Known limits, each held by a test:** a sentence about a form, quoted whole, still
+    passes the gate as built (the last column closes that, and would lose a title written
+    in sentence case, "Application for a loan"); and a short line in a title's shape that
+    holds the words and names something else ("Loan Application Status Notice") passes
+    every gate. In 250 measured answers under the proposal the model gave neither.
+- **The build** (owner, 2026-12-03: "from a build and not from reading. Apply nothing until
+  I have seen both"). Built in a scratch worktree and kept as a patch outside the
+  repository; **nothing of it is in the working tree, on the branch or deployed.** It may
+  have to be built again: the scratch folder is not kept for good.
+  - **What it is:** `PageAssignment.evidence`; the split step's tool, description and
+    instructions as measured, word for word (checked against the measured script);
+    `split.kept_type` (the wider words, and part of a short line written as a title);
+    `pages_made_general` in the `split` event, a count and no reason for review; the
+    measurement script keeps the former tool and words as its baseline.
+  - **Decisions in it, for the owner:** the tool is named `assign_pages_with_evidence`, as
+    measured (the name is sent to the model; keeping `assign_pages` would touch 19 lines
+    fewer and was not measured); evidence may be as long as the page text a model is shown
+    (1,500 characters; 200 as measured), so a long quote makes a page a general form and
+    never refuses a whole answer; the title words for evidence are the gate's only.
+  - **No migration, grant, permission or read path.** The new count is a key of the event
+    and no view shows it. A deploy would change the images that hold the worker and the
+    schemas.
+  - **As built, with every existing assertion left as it was:** 3,672 passed and 8 failed.
+    **With the list below applied in the scratch copy: 3,705 passed, none failed, nothing
+    skipped** (3,680 and 25 new tests, `test_worker_split_evidence.py`), so the list is
+    complete. Ruff, the format check and mypy pass there.
+  - **The existing assertions it changes, shown to the owner and not applied:**
+
+    | # | Where | Was | Would be |
+    | --- | --- | --- | --- |
+    | F1 | `test_worker_stage3.py`, `test_the_package_is_split_by_rules_read_and_extracted`, the `split` event | six keys | and `"pages_made_general": 0` |
+    | F2 | `test_worker_stage3.py`, `test_the_model_assigns_the_pages_no_rule_places`, the `split` event | six keys | and `"pages_made_general": 0` |
+    | F3 | The tool's name, 19 lines: `test_worker_stage3.py` (12), `test_check_extraction_tools.py` (5), `test_make_test_files_stage4b.py` (1), the stand-in's default in `stage3.py` (1) | `"assign_pages"` | `"assign_pages_with_evidence"`. Three of them (`models.of("assign_pages") == []`) would still pass unchanged, and hold nothing |
+    | F4 | `test_extraction_schemas.py`, `test_page_assignments_and_the_audit_trail` | a valid answer of three keys; `form_type == "paystub"` | the answer with `"evidence": "PAY STUB"`; also `evidence == "PAY STUB"`; and an answer with no evidence is refused. Its two refused answers gain `"evidence": ""`, so each is still refused for its own reason |
+    | F5 | `test_check_extraction_split.py`, three tests of the measurement mode | the worker's tool is `assign_pages`, with no evidence anywhere in the worker; the deployed call's tool and words are the worker's; nothing of the second run is in the worker | the proposal's tool and words are the worker's own, and the former ones are the script's; the former call's tool and words are the script's; the worker's gate equals the measured one |
+
+  - **Test setup it extends, with no assertion changed:** the stand-in's default answer and
+    the model's answers in two tests gain `"evidence": ""`; **the four refused answers of
+    `test_a_split_answer_that_is_not_exactly_the_pages_shown_is_refused` gain it too:
+    unchanged, each would still be refused, for the missing key and not for its own
+    reason**; the six-tool check's stand-in gives each page's own title line; the
+    measurement tests' fixture gives the former tool its default.
 
 ### `pyHanko` on the day it was added (2026-12-03, read before anything was built)
 
