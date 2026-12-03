@@ -105,8 +105,16 @@ jobs:
       # required), judged against the dated exceptions in audit-exceptions.toml. It fails on
       # an advisory no exception covers, on an exception past its expiry, and on an exception
       # for an advisory the audit no longer reports.
+      #
+      # It also reads the advisory lists named in audit-sources.toml (pyHanko publishes its
+      # advisories only on its own repository), and fails on an advisory there that covers a
+      # locked version, and if a list cannot be read. For that one request it is given the
+      # token this job already has for GitHub (read-only: `permissions` above), so that the
+      # runner's shared address is not what limits it. No other credential, and none for AWS.
       - name: Dependency audit
         run: uv run scripts/audit_dependencies.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       # Runs whether or not the audit passed (owner, 2026-12-01): on 2026-12-01 a new advisory
       # failed the audit, and this scan did not run at all.

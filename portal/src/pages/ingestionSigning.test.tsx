@@ -54,7 +54,7 @@ describe("the Signing section", () => {
     const said = screen.getByTestId("signing-sources");
     expect(said).toHaveTextContent("E-signature audit trail: not found.");
     expect(said).toHaveTextContent("Signature stamps on the pages: none of a kind that is read was found.");
-    expect(screen.getByTestId("signature-line")).toHaveTextContent("Digital signatures are not checked yet.");
+    expect(screen.getByTestId("signature-line")).toHaveTextContent("Digital signatures were not checked when this document was processed.");
     expect(screen.queryByText("Signers in the audit trail")).toBeNull();
     expect(screen.queryByText("Signing events")).toBeNull();
   });

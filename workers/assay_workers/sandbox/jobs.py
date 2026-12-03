@@ -7,6 +7,9 @@ the result against the job's model (`runner.RESULTS`) and uses nothing else.
 - `inspect` (build step 6, second half, part 1): is this a PDF that opens, how many pages
   has it, does it need a password? It moved here from the fingerprint Lambda, which has one
   user and its credentials in its environment, and so must never open a PDF.
+- `signature` (owner, 2026-12-02): whether the PDF changed after it was digitally signed, as
+  one of four codes and a count. `pyHanko` is loaded here and nowhere else, and only for a
+  file PDFium says has a signature.
 - `selftest`: reports what the child can see and do, and can misbehave on request. The image
   tests and the isolation run in AWS use it to show the confinement holds where it runs.
 
@@ -71,6 +74,186 @@ def inspect(path: Path) -> dict[str, Any]:
         return {"problem": None, "pages": len(pdf)}
     finally:
         pdf.close()
+
+
+# --- signature ----------------------------------------------------------------------------
+#
+# Whether the PDF changed after it was digitally signed (owner, 2026-11-29 and 2026-12-02).
+# It says nothing about who signed: no certificate is validated, no chain is built, nothing
+# is fetched, and so nothing here needs a network or an event loop. **No time is read**: not
+# the signature's, not a timestamp's, not a certificate's (a certifying signature's time is
+# the e-signing service's, never a signer's; owner, 2026-12-01).
+#
+# `pyHanko` is imported inside the function that uses it, and so only ever in this child.
+# Loading it loads `aiohttp` and `asyncio` with it; the task's main process loads neither.
+
+SIGNATURE_NONE = "none"
+SIGNATURE_NOT_MODIFIED = "not_modified"
+SIGNATURE_MODIFIED = "modified"
+SIGNATURE_UNCHECKED = "unchecked"
+# More signatures than this are not checked one by one: the answer is `unchecked`.
+MAX_SIGNATURES = 1000
+
+
+def _signature_count(path: Path) -> int | None:
+    """How many signatures PDFium finds in the file. None: it could not be opened or asked."""
+    import pypdfium2
+    import pypdfium2.raw as pdfium
+
+    try:
+        pdf = pypdfium2.PdfDocument(path)
+    except pypdfium2.PdfiumError:
+        return None
+    try:
+        count = int(pdfium.FPDF_GetSignatureCount(pdf.raw))
+    finally:
+        pdf.close()
+    return count if count >= 0 else None
+
+
+# Why an answer is `modified` or `unchecked`: a code from a fixed set, for the task's log. It
+# is never shown as a line of its own; it is what lets a result be explained without the file.
+WHY_COVERED_BYTES_CHANGED = "covered_bytes_changed"  # the digest is not that of what it covers
+WHY_SIGNATURE_DOES_NOT_HOLD = "signature_does_not_hold"  # its mathematics fails
+WHY_LESS_THAN_A_REVISION = "less_than_a_revision"  # it leaves bytes of its own revision unsigned
+WHY_LATER_CHANGES = "later_changes"  # added afterwards, and not a change a signed PDF allows
+WHY_NOT_OPENED = "not_opened"  # PDFium could not open the file or count its signatures
+WHY_TOO_MANY_SIGNATURES = "too_many_signatures"
+WHY_READERS_DISAGREE = "readers_disagree"  # PDFium and pyHanko count differently
+WHY_WEAK_DIGEST = "weak_digest"  # SHA-1, MD5 or MD2
+WHY_UNKNOWN_KIND = "unknown_kind"  # neither a signature over the bytes nor a timestamp
+WHY_PDF_REFUSED = "pdf_refused"  # pyHanko's strict reader refused the file
+WHY_SIGNATURE_REFUSED = "signature_refused"  # pyHanko refused the signature's structure
+WHY_ERROR = "error"  # anything else the parser raised
+# When several signatures fail differently, the first of these that applies is the one said.
+MODIFIED_WHYS = (
+    WHY_COVERED_BYTES_CHANGED,
+    WHY_SIGNATURE_DOES_NOT_HOLD,
+    WHY_LESS_THAN_A_REVISION,
+    WHY_LATER_CHANGES,
+)
+UNCHECKED_WHYS = (
+    WHY_NOT_OPENED,
+    WHY_TOO_MANY_SIGNATURES,
+    WHY_READERS_DISAGREE,
+    WHY_WEAK_DIGEST,
+    WHY_UNKNOWN_KIND,
+    WHY_PDF_REFUSED,
+    WHY_SIGNATURE_REFUSED,
+    WHY_ERROR,
+)
+
+
+def _judged(path: Path, expected: int) -> tuple[str, str | None]:
+    """(`not_modified`, None) when every signature covers a whole revision of the file, its
+    digest is the digest of what it covers, its mathematics holds, and whatever was added to
+    the file afterwards is the kind of change a signed PDF allows. (`modified`, why) when one
+    of those is not so. (`unchecked`, why) when it cannot be said: the two readers disagree on
+    how many signatures there are, a digest of a kind that is too weak to say anything, a
+    signature of a kind that is not known.
+
+    Only `pyHanko`'s synchronous integrity functions: `compute_integrity_info` (the digest,
+    the coverage, the difference analysis) and `validate_sig_integrity` (the mathematics).
+    """
+    import hashlib
+
+    from pyhanko.pdf_utils.crypt import AuthStatus
+    from pyhanko.pdf_utils.reader import PdfFileReader
+    from pyhanko.sign.validation.generic_cms import validate_sig_integrity
+    from pyhanko.sign.validation.status import SignatureCoverageLevel
+    from pyhanko.sign.validation.utils import DEFAULT_WEAK_HASH_ALGORITHMS
+
+    whole = (SignatureCoverageLevel.ENTIRE_FILE, SignatureCoverageLevel.ENTIRE_REVISION)
+    failings: set[str] = set()
+    with path.open("rb") as handle:
+        # Strict, the library's own default: a file it has to guess at is not judged.
+        reader = PdfFileReader(handle, strict=True)
+        # A file that is restricted in what may be done with it and opens for anyone (owner,
+        # 2026-12-03): it is opened with the empty password, as PDFium opens it to read its
+        # text, and with no other. A file that needs a real password never comes this far:
+        # the inspection holds it.
+        if reader.encrypted and reader.decrypt(b"").status == AuthStatus.FAILED:
+            return SIGNATURE_UNCHECKED, WHY_PDF_REFUSED
+        found = list(reader.embedded_signatures)
+        if len(found) != expected:
+            return SIGNATURE_UNCHECKED, WHY_READERS_DISAGREE
+        for embedded in found:
+            content = embedded.signed_data["encap_content_info"]
+            kind = content["content_type"].native
+            algorithms = {embedded.md_algorithm, embedded.external_md_algorithm}
+            if algorithms & DEFAULT_WEAK_HASH_ALGORITHMS:
+                return SIGNATURE_UNCHECKED, WHY_WEAK_DIGEST
+            embedded.compute_integrity_info()
+            facts = embedded.summarise_integrity_info()
+            if kind == "data":
+                # An ordinary signature: it signs the digest of the bytes it covers.
+                covered = True
+                signed = embedded.compute_digest()
+            elif kind == "tst_info":
+                # A document timestamp: its token holds the digest of the bytes it covers,
+                # and signs the token. The token's time is not read.
+                imprint = content["content"].parsed["message_imprint"]
+                covered = imprint["hashed_message"].native == embedded.compute_digest()
+                signed = hashlib.new(embedded.md_algorithm, bytes(content["content"])).digest()
+            else:
+                return SIGNATURE_UNCHECKED, WHY_UNKNOWN_KIND
+            intact, valid = validate_sig_integrity(
+                embedded.signer_info, embedded.signer_cert, kind, signed
+            )
+            if not (covered and intact):
+                failings.add(WHY_COVERED_BYTES_CHANGED)
+            if not valid:
+                failings.add(WHY_SIGNATURE_DOES_NOT_HOLD)
+            if facts["coverage"] not in whole:
+                failings.add(WHY_LESS_THAN_A_REVISION)
+            elif facts["docmdp_ok"] is not True:
+                failings.add(WHY_LATER_CHANGES)
+    for why in MODIFIED_WHYS:
+        if why in failings:
+            return SIGNATURE_MODIFIED, why
+    return SIGNATURE_NOT_MODIFIED, None
+
+
+def _refusal(error: Exception) -> str:
+    """Which kind of refusal an exception of the parser's is: its class, never its words."""
+    try:
+        from pyhanko.pdf_utils.misc import PdfError
+        from pyhanko.sign.general import ValueErrorWithMessage
+    except Exception:
+        return WHY_ERROR
+    if isinstance(error, PdfError):
+        return WHY_PDF_REFUSED
+    if isinstance(error, ValueErrorWithMessage):
+        return WHY_SIGNATURE_REFUSED
+    return WHY_ERROR
+
+
+def signature(path: Path) -> dict[str, Any]:
+    """`result` is one of four codes, `signatures` a count, and `why` a code for a result
+    that is `modified` or `unchecked`. Nothing else: no name, no time.
+
+    PDFium says whether the file has a signature at all; `pyHanko` is loaded only for a file
+    that has one. Anything the check cannot finish is `unchecked`, never a guess."""
+    count = _signature_count(path)
+    if count is None:
+        return {"result": SIGNATURE_UNCHECKED, "signatures": 0, "why": WHY_NOT_OPENED}
+    if count == 0:
+        return {"result": SIGNATURE_NONE, "signatures": 0, "why": None}
+    if count > MAX_SIGNATURES:
+        return {
+            "result": SIGNATURE_UNCHECKED,
+            "signatures": MAX_SIGNATURES,
+            "why": WHY_TOO_MANY_SIGNATURES,
+        }
+    try:
+        result, why = _judged(path, count)
+    except MemoryError:
+        # The address-space limit: the parent names it (`memory_limit`).
+        raise
+    except Exception as error:
+        # Whatever a parser makes of an untrusted file: it is not judged.
+        result, why = SIGNATURE_UNCHECKED, _refusal(error)
+    return {"result": result, "signatures": count, "why": why}
 
 
 # --- selftest -----------------------------------------------------------------------------
@@ -212,7 +395,7 @@ def selftest(path: Path) -> dict[str, Any]:
     return SELFTESTS[path.name]()
 
 
-JOBS = {"inspect": inspect, "selftest": selftest}
+JOBS = {"inspect": inspect, "selftest": selftest, "signature": signature}
 
 
 # --- The page channel: `text` and `render` ---------------------------------------------------

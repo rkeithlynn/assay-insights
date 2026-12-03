@@ -246,7 +246,7 @@ class SigningEventOut(BaseModel):
 
 
 # What the panel's signature line says. `not_checked`: no check was made for this content
-# (the check does not exist yet), and nothing may say one was. The other four are the
+# (it was processed before the check existed), and nothing may say one was. The other four are the
 # check's own results: whether the PDF changed after it was signed, never who signed it.
 SignatureState = Literal["not_checked", "none", "not_modified", "modified", "unchecked"]
 

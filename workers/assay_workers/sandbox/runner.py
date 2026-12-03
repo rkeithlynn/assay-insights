@@ -67,7 +67,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -82,6 +82,8 @@ MAX_OUTPUT_BYTES = 64 * 1024
 EXIT_MEMORY = 12
 # A PDF of 100 MB cannot have more pages than this; a larger number is not a page count.
 MAX_PAGES = 1_000_000
+# A PDF with more signatures than this is not checked one by one (`jobs.MAX_SIGNATURES`).
+MAX_SIGNATURES = 1000
 READ_CHUNK = 65536
 # After its output ends, how long the child gets to exit before it is killed.
 EXIT_GRACE_SECONDS = 5.0
@@ -98,6 +100,45 @@ LINUX_SIGNALS = {
     25: "SIGXFSZ",
     31: "SIGSYS",
 }
+
+
+# What only a sandbox child may load (owner, 2026-12-02): `pyHanko`, which reads the PDF for
+# the signature check, and everything that came into the task's image with it, `aiohttp` among
+# them: nineteen of the twenty packages the image gained, by the names they are imported
+# under. This process, which holds the task's credentials and its database session, loads
+# none of them: a source test, an image test and the isolation probe hold it to that.
+#
+# The twentieth is `certifi`, a file of CA certificates and a function that says where it
+# is. It is not on this list because this process does load it: botocore imports it when it
+# is installed (`botocore.httpsession`).
+CHILD_ONLY_MODULES = (
+    "_cffi_backend",
+    "aiohappyeyeballs",
+    "aiohttp",
+    "aiosignal",
+    "asn1crypto",
+    "attr",
+    "attrs",
+    "cffi",
+    "cryptography",
+    "frozenlist",
+    "idna",
+    "lxml",
+    "multidict",
+    "oscrypto",
+    "propcache",
+    "pycparser",
+    "pyhanko",
+    "pyhanko_certvalidator",
+    "tzlocal",
+    "uritools",
+    "yarl",
+)
+
+
+def child_only_loaded() -> list[str]:
+    """Which of the child's libraries this process has loaded. It must be none."""
+    return sorted(name for name in CHILD_ONLY_MODULES if name in sys.modules)
 
 
 # --- What a job may return ---------------------------------------------------------------
@@ -117,6 +158,51 @@ class InspectResult(_Result):
     def _one_or_the_other(self) -> InspectResult:
         if (self.problem is None) == (self.pages is None):
             raise ValueError("a problem or a page count, never both and never neither")
+        return self
+
+
+# Why a signature check's answer is `modified`, and why it is `unchecked` (`jobs.MODIFIED_WHYS`,
+# `jobs.UNCHECKED_WHYS`): codes for the task's log, never a line of their own.
+SignatureModifiedWhy = Literal[
+    "covered_bytes_changed", "signature_does_not_hold", "less_than_a_revision", "later_changes"
+]
+SignatureUncheckedWhy = Literal[
+    "not_opened",
+    "too_many_signatures",
+    "readers_disagree",
+    "weak_digest",
+    "unknown_kind",
+    "pdf_refused",
+    "signature_refused",
+    "error",
+]
+SIGNATURE_MODIFIED_WHYS: tuple[str, ...] = get_args(SignatureModifiedWhy)
+SIGNATURE_UNCHECKED_WHYS: tuple[str, ...] = get_args(SignatureUncheckedWhy)
+SIGNATURE_WHYS = frozenset(SIGNATURE_MODIFIED_WHYS + SIGNATURE_UNCHECKED_WHYS)
+
+
+class SignatureCheck(_Result):
+    """What `jobs.signature` answers: whether the PDF changed after it was signed, as a code
+    from a fixed set; how many signatures it has; and, for an answer that is `modified` or
+    `unchecked`, why, as another code. **No time and no name**: a certifying signature's time
+    is the e-signing service's, never a signer's (owner, 2026-12-01)."""
+
+    result: Literal["none", "not_modified", "modified", "unchecked"]
+    signatures: int = Field(ge=0, le=MAX_SIGNATURES)
+    why: SignatureModifiedWhy | SignatureUncheckedWhy | None
+
+    @model_validator(mode="after")
+    def _a_count_and_a_reason_that_fit_the_result(self) -> SignatureCheck:
+        if self.result == "none" and self.signatures != 0:
+            raise ValueError("no signature, and a count of signatures")
+        if self.result in ("not_modified", "modified") and self.signatures < 1:
+            raise ValueError("a signature was judged, and none was counted")
+        if self.result in ("none", "not_modified") and self.why is not None:
+            raise ValueError("nothing is wrong, and a reason is given")
+        if self.result == "modified" and self.why not in SIGNATURE_MODIFIED_WHYS:
+            raise ValueError("modified, with no reason of that kind")
+        if self.result == "unchecked" and self.why not in SIGNATURE_UNCHECKED_WHYS:
+            raise ValueError("unchecked, with no reason of that kind")
         return self
 
 
@@ -170,6 +256,7 @@ class PagesResult(_Result):
 RESULTS: dict[str, type[_Result]] = {
     "inspect": InspectResult,
     "selftest": SelfTestResult,
+    "signature": SignatureCheck,
     "text": PagesResult,
     "render": PagesResult,
     "pageprobe": PagesResult,
@@ -588,6 +675,16 @@ def run(job: str, source: Path, *, limits: Limits | None = None, spawn: Spawn = 
 def inspect(source: Path, *, limits: Limits | None = None, spawn: Spawn = spawn) -> InspectResult:
     result = run("inspect", source, limits=limits, spawn=spawn)
     assert isinstance(result, InspectResult)  # noqa: S101  # nosec B101
+    return result
+
+
+def signature(
+    source: Path, *, limits: Limits | None = None, spawn: Spawn = spawn
+) -> SignatureCheck:
+    """Whether the PDF changed after it was digitally signed, from one confined child. The
+    only place `pyHanko` is ever loaded is that child: this process imports nothing of it."""
+    result = run("signature", source, limits=limits, spawn=spawn)
+    assert isinstance(result, SignatureCheck)  # noqa: S101  # nosec B101
     return result
 
 

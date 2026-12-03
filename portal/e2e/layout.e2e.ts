@@ -410,7 +410,7 @@ async function checkSigning(dialog: Locator): Promise<void> {
   await expect(dialog.getByText("Envelope sent", { exact: true })).toBeVisible();
   await expect(dialog.getByText("2001:db8:85a3:8d3:1319:8a2e:370:7348", { exact: true })).toBeVisible();
   const line = dialog.getByTestId("signature-line");
-  await expect(line).toHaveText("Digital signatures are not checked yet.");
+  await expect(line).toHaveText("Digital signatures were not checked when this document was processed.");
   // Which sources were found (owner, 2026-12-01). This document was processed before the
   // stamps on the pages were read: it says so, and never "none found".
   await expect(dialog.getByTestId("signing-sources").locator(":scope > *")).toHaveText([
@@ -488,7 +488,7 @@ async function checkStamps(dialog: Locator): Promise<void> {
   await expect(
     notice.getByText("The envelope ID stamped on the pages does not match the audit trail's, or the pages carry more than one."),
   ).toBeVisible();
-  await expect(dialog.getByTestId("signature-line")).toHaveText("Digital signatures are not checked yet.");
+  await expect(dialog.getByTestId("signature-line")).toHaveText("Digital signatures were not checked when this document was processed.");
   expect(await dialog.getByText(/\b(valid|trusted|verified)\b/i).count(), 'nothing in the panel says "valid", "trusted" or "verified"').toBe(0);
   expect(await dialog.getByText(STORED_NAMES).count(), "no stored name or code shows").toBe(0);
   expect(await dialog.getByText(/acrobat_sign|not_comparable|signers_disagree|signing_times_disagree|envelope_ids_disagree/).count(), "no stored code shows").toBe(0);
@@ -541,7 +541,7 @@ async function checkNeedsReview(dialog: Locator): Promise<void> {
   ]);
   await expect(dialog.getByText("Signers in the audit trail", { exact: true })).toHaveCount(0);
   await expect(dialog.getByText("Passed \u00b7 0 signers, 0 signing events")).toBeVisible();
-  await expect(dialog.getByTestId("signature-line")).toHaveText("Digital signatures are not checked yet.");
+  await expect(dialog.getByTestId("signature-line")).toHaveText("Digital signatures were not checked when this document was processed.");
   expect(await dialog.getByText(/\b(valid|trusted|verified)\b/i).count(), 'nothing in the panel says "valid", "trusted" or "verified"').toBe(0);
   expect(await overflowing(dialog), "every value wraps inside its cell").toEqual([]);
 }

@@ -135,10 +135,12 @@ class EmbedSettings:
 class SignatureResult:
     """What the signature check's sandbox job answers: numbers and a code from a fixed set
     (`none`, `not_modified`, `modified`, `unchecked`). Whether the PDF changed after it was
-    signed; never who signed it."""
+    signed; never who signed it. `why`: for a result that is `modified` or `unchecked`, a
+    code that says which rule decided, for the task's log (`runner.SIGNATURE_WHYS`)."""
 
     result: str
     signatures: int
+    why: str | None = None
 
 
 @dataclass(frozen=True)
@@ -163,9 +165,9 @@ class Deps:
     # settings. The vectors are written with the document's storage (`storage().vectors`).
     embedder: EmbedClient
     embed: EmbedSettings
-    # The signature check, in a sandbox child. None until its job exists (`pyHanko` arrives on
-    # or after 2026-12-03; owner, 2026-11-29): the `signers` step then records that no check
-    # was made, writes no `signature_check` row and flags nothing.
+    # The signature check, in a sandbox child (`runner.signature`; owner, 2026-12-02). With
+    # None the `signers` step records that no check was made, writes no `signature_check`
+    # row and flags nothing: how every document processed before the check existed reads.
     signature: Callable[[Path], SignatureResult] | None = None
 
 

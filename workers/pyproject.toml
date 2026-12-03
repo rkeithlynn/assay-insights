@@ -15,8 +15,25 @@ dependencies = [
 [project.optional-dependencies]
 # The worker task only (workers/worker.Dockerfile). PDFium opens tenants' PDFs, and only in
 # the task's sandbox child (assay_workers.sandbox): the Lambda image does not ship it.
+#
+# pyHanko (owner, 2026-11-29 and 2026-12-03) checks whether a signed PDF changed after it was
+# signed, in the same sandbox child and nowhere else. 0.38.2 or later: 0.38.1 has
+# GHSA-639c-rx63-qgmx, which is about exactly that check. Its advisories are published only
+# on its own repository, so `scripts/audit_dependencies.py` reads that list too
+# (audit-sources.toml). It requires aiohttp, which stays in the image and is loaded only in
+# the sandbox child (the owner's option A); tests hold that the task's main process loads
+# neither.
+#
+# lxml is held back, not used: it comes in with pyHanko, and the worker's code never imports
+# it. 6.2.1 is from 2026-11-30, younger than two weeks when pyHanko was added (owner,
+# 2026-12-02). **The cap can be lifted on 2026-12-14** (remove this line), if the release the
+# lock then gets has no open advisory. It is a bound here and not a `[tool.uv]` constraint:
+# the images install with `uv pip install --require-hashes`, which reads such a constraint
+# from the workspace and refuses it.
 worker = [
     "pypdfium2>=5.15.2,<5.16",
+    "pyhanko>=0.38.2,<0.39",
+    "lxml<6.2",
 ]
 
 [tool.uv.sources]

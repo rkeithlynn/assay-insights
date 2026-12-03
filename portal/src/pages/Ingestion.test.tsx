@@ -238,7 +238,7 @@ describe("what was read from the PDF (stage 3b)", () => {
     expect(screen.getByText("Signing events")).toBeInTheDocument();
     expect(screen.getByText("198.51.100.7")).toBeInTheDocument();
     expect(screen.getByText("Envelope sent")).toBeInTheDocument();
-    expect(screen.getByTestId("signature-line")).toHaveTextContent("Digital signatures are not checked yet.");
+    expect(screen.getByTestId("signature-line")).toHaveTextContent("Digital signatures were not checked when this document was processed.");
   });
 
   it("claims no signature check that was not made, in any state", () => {
@@ -247,7 +247,7 @@ describe("what was read from the PDF (stage 3b)", () => {
       ["not_modified", "Digital signature: not modified since signing."],
       ["modified", "Digital signature: modified after signing."],
       ["unchecked", "Digital signature: could not be checked."],
-      ["not_checked", "Digital signatures are not checked yet."],
+      ["not_checked", "Digital signatures were not checked when this document was processed."],
     ] as const) {
       const { unmount } = render(<Signing detail={detail({ signature: { state, signatures: 0 } })} />);
       const shown = screen.getByTestId("signature-line");

@@ -537,3 +537,219 @@ def test_the_image_has_the_tss_client_only_and_can_read_the_ca_bundle(image: str
         "pdfium": True,
         "bundle": True,
     }
+
+
+# --- The signature check (owner, 2026-12-02): the real child, with pyHanko, under the sandbox ----
+
+SIGNATURE = """
+import json, os, sys
+from pathlib import Path
+from assay_workers.sandbox import runner
+from assay_workers.worker.__main__ import harden, signature_check
+harden()
+before = runner.child_only_loaded()
+# The task's AWS clients, as it makes them: which file of CA certificates they check TLS against.
+import boto3, botocore.httpsession, certifi
+# Made-up credentials, given here: no credential is looked for, and nothing is called.
+client = boto3.client(
+    "textract", region_name="aa-example-1",
+    aws_access_key_id="made-up", aws_secret_access_key="made-up",
+)
+bundle = botocore.httpsession.get_cert_path(client._endpoint.http_session._verify)
+results = {}
+for source in sorted(Path("/in").iterdir()):
+    directory = Path("/work") / source.stem
+    directory.mkdir(mode=0o755)
+    path = directory / "document.pdf"
+    path.write_bytes(source.read_bytes())
+    os.chmod(path, 0o444)
+    try:
+        found = signature_check(path)
+        results[source.stem] = [found.result, found.signatures]
+    except runner.SandboxError as exc:
+        results[source.stem] = {"error": type(exc).__name__, "reason": exc.reason}
+print(json.dumps({
+    "results": results,
+    "before": before,
+    "after": runner.child_only_loaded(),
+    "jobs": "assay_workers.sandbox.jobs" in sys.modules,
+    "bundle": bundle,
+    "bundle_is_a_file": os.path.isfile(bundle),
+    "botocores_own": botocore.httpsession.DEFAULT_CA_BUNDLE,
+    "certifis": certifi.where(),
+    "preferred": botocore.httpsession.where(),
+    "left": sorted(p.name for p in Path("/work").rglob("*") if p.is_file()),
+}))
+"""
+
+
+def with_files(image: str, code: str, folder: Path) -> Any:
+    """`as_the_task`, with a folder of files to read at `/in` (they are too large for a
+    command line): the same user, capabilities, read-only root and absent network."""
+    args = [
+        "run",
+        "--rm",
+        "--platform",
+        "linux/amd64",
+        "--network",
+        "none",
+        "--user",
+        "0:0",
+        "--cap-drop",
+        "ALL",
+        "--read-only",
+        "--tmpfs",
+        "/work:rw,mode=0755",
+        "-v",
+        f"{folder}:/in:ro",
+    ]
+    for capability in TASK_CAPABILITIES:
+        args += ["--cap-add", capability]
+    for key, value in SECRETS.items():
+        args += ["-e", f"{key}={value}"]
+    result = docker(*args, image, "python", "-c", code, timeout=600)
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+@pytest.fixture(scope="module")
+def signature_results(image: str, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    from tests.unit.test_sandbox_signature import Tools
+
+    script = REPO_ROOT / "scripts" / "make_test_files.py"
+    spec = importlib.util.spec_from_file_location("make_test_files_for_signature_image", script)
+    assert spec is not None and spec.loader is not None
+    make = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(make)
+    made = make.files(None)
+    pair = make.signed_files()
+    plain = made["01-normal.pdf"]
+    signed = pair[make.SIGNED_NAME]
+    tools = Tools(make)
+    restricted = make.restricted_files()[make.RESTRICTED_NAME]
+    middle = make.byte_range(restricted)[1] // 2
+    once = tools.sign(plain, "Signature1")
+    twice = tools.sign(once, "Signature2")
+    files = {
+        "plain": plain,
+        "filled_form": made["10-filled-form.pdf"],
+        "signed": signed,
+        "changed": pair[make.CHANGED_NAME],
+        "protected": made["03-password-protected.pdf"],
+        "text": made["06-not-a-pdf.pdf"],
+        "two_signatures": twice,
+        "later_revision": tools.page_replaced(twice),
+        "certified": tools.certify(plain, "Signature1", "NO_CHANGES"),
+        "timestamped": tools.timestamp(once),
+        "weak_digest": tools.sign(plain, "Signature1", md_algorithm="sha1"),
+        # A signed PDF that is permission-restricted with no password (file 35), and the same
+        # with one covered byte changed.
+        "restricted": restricted,
+        "restricted_changed": restricted[:middle]
+        + bytes([restricted[middle] ^ 1])
+        + restricted[middle + 1 :],
+        # Malformed in ways a parser has to survive: the signed file cut off half way; its
+        # cross-reference table overwritten; its signature's bytes replaced by others.
+        "truncated": signed[: len(signed) // 2],
+        "corrupted": signed.replace(b"xref", b"xxxx"),
+        "garbage_signature": signed.replace(b"/Contents <30", b"/Contents <ff"),
+    }
+    folder = tmp_path_factory.mktemp("signature-files")
+    for name, body in files.items():
+        (folder / f"{name}.pdf").write_bytes(body)
+    result: dict[str, Any] = with_files(image, SIGNATURE, folder)
+    return result
+
+
+def test_the_real_child_gives_each_of_the_four_results(signature_results: dict[str, Any]) -> None:
+    results = signature_results["results"]
+    assert results["plain"] == ["none", 0]
+    assert results["filled_form"] == ["none", 0]
+    assert results["signed"] == ["not_modified", 1]
+    assert results["changed"] == ["modified", 1]
+    assert results["protected"] == ["unchecked", 0]
+    assert results["text"] == ["unchecked", 0]
+
+
+def test_the_real_child_judges_later_revisions_timestamps_and_weak_digests(
+    signature_results: dict[str, Any],
+) -> None:
+    """`pyHanko`'s difference analysis and its handling of a timestamp, under the sandbox: no
+    network, no event loop, no file written."""
+    results = signature_results["results"]
+    assert results["two_signatures"] == ["not_modified", 2]
+    assert results["later_revision"] == ["modified", 2]
+    assert results["certified"] == ["not_modified", 1]
+    assert results["timestamped"] == ["not_modified", 2]
+    assert results["weak_digest"] == ["unchecked", 1]
+
+
+def test_the_real_child_opens_a_restricted_signed_pdf_with_the_empty_password(
+    signature_results: dict[str, Any],
+) -> None:
+    """Owner, 2026-12-03: a signed PDF that is permission-restricted with no password.
+    `pyHanko`'s decryption runs here too, under the sandbox: no network, no file written."""
+    results = signature_results["results"]
+    assert results["restricted"] == ["not_modified", 1]
+    assert results["restricted_changed"] == ["modified", 1]
+
+
+def test_a_malformed_signed_pdf_is_never_called_unchanged(
+    signature_results: dict[str, Any],
+) -> None:
+    results = signature_results["results"]
+    for name in ("truncated", "corrupted", "garbage_signature"):
+        outcome = results[name]
+        # Either the check says it cannot say, or says it changed, or the child was stopped
+        # (which the step records as a check that could not finish). Never `not_modified`,
+        # and never `none` for a file PDFium found a signature in.
+        stopped = isinstance(outcome, dict) and outcome["error"] in (
+            "SandboxKilled",
+            "SandboxLimit",
+            "SandboxFailed",
+        )
+        assert stopped or outcome[0] in ("unchecked", "modified", "none"), (name, outcome)
+        assert stopped or outcome[0] != "not_modified", (name, outcome)
+    assert results["garbage_signature"] == ["unchecked", 1]
+
+
+def test_the_tasks_main_process_never_loads_pyhanko_or_aiohttp(
+    signature_results: dict[str, Any],
+) -> None:
+    """Option A (owner, 2026-12-02): `aiohttp` is in the image because `pyHanko` needs it to
+    load, and the process that holds the credentials loads neither: not when it starts, and
+    not after sixteen signature checks, each of which loaded both in a child."""
+    assert signature_results["before"] == []
+    assert signature_results["after"] == []
+    assert signature_results["jobs"] is False
+    # No child wrote a file: only the task's own copies of the PDFs are in its directory.
+    assert set(signature_results["left"]) == {"document.pdf"}
+
+
+def test_the_tasks_aws_calls_keep_botocores_own_ca_certificates(
+    signature_results: dict[str, Any],
+) -> None:
+    """Found on 2026-12-03: `certifi` came into the image with the check (`pyHanko`'s
+    certificate library requires it), and botocore prefers certifi's file of CA certificates
+    to its own whenever that package is installed. So the main process's AWS calls would
+    have changed the list they check TLS against, as a side effect of a library for the
+    child. The image pins them to botocore's own file, as before and as in every other
+    image (`AWS_CA_BUNDLE`)."""
+    found = signature_results
+    # What botocore would have used by itself in this image: certifi's.
+    assert found["preferred"] == found["certifis"] != found["botocores_own"]
+    # What the task's clients use: botocore's own, which is a file that is there.
+    assert found["bundle"] == found["botocores_own"]
+    assert found["bundle"].endswith("/botocore/cacert.pem") and found["bundle_is_a_file"]
+    dockerfile = (REPO_ROOT / DOCKERFILE).read_text(encoding="utf-8")
+    assert f"    AWS_CA_BUNDLE={found['botocores_own']} " in dockerfile
+
+
+def test_the_image_has_what_the_check_needs_and_the_child_can_load_it(image: str) -> None:
+    code = (
+        "import importlib.util, json\n"
+        "from assay_workers.sandbox import runner\n"
+        "print(json.dumps({name: importlib.util.find_spec(name) is not None\n"
+        "    for name in runner.CHILD_ONLY_MODULES}))\n"
+    )
+    found = as_the_task(image, code)
+    assert found == dict.fromkeys(runner.CHILD_ONLY_MODULES, True)

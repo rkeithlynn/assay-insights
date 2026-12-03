@@ -40,7 +40,8 @@ def test_the_stamp_row_checks_pass_on_a_correct_system_and_each_refusal_is_named
     names = [c.name for c in checks]
     for expected in STAMP_CHECKS:
         assert names.count(expected) == 1, expected
-    assert len(names) == len(set(names)) == CHECKS_WITH_STAMPS == 192
+    # And the five of the signature check since: 197.
+    assert len(names) == len(set(names)) == CHECKS_WITH_STAMPS + 5 == 197
     by_name = {c.name: (c.expected, c.outcome) for c in checks}
     assert by_name[STAMP_CHECKS[0]] == ("allowed", "allowed")
     for refused in STAMP_CHECKS[1:4]:

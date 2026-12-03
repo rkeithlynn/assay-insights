@@ -12,13 +12,13 @@
 3. **The envelope ID** is kept as a field of the audit-trail part, marked grounded if it is
    on the part's pages.
 
-**The signature check is not made yet** (owner, 2026-11-29). `pyHanko` reads the PDF, so its
-check runs in a sandbox child, and that job arrives with `pyHanko` on or after 2026-12-03.
-Until then `Deps.signature` is None: the step writes **no** `signature_check` row, flags
-nothing, and its event says `signature_check: not_available`. Nothing claims a check was
-made. When the job exists it is handed in as `Deps.signature`, and the rest of this step is
-as it is: one row an attempt, a changed PDF flagged (`signature_modified`), a check that
-could not finish flagged (`signature_unchecked`; decision 9) and never a failure.
+**The signature check** (owner, 2026-11-29 and 2026-12-02). `pyHanko` reads the PDF, so the
+check runs in a sandbox child (`sandbox.jobs.signature`), handed in as `Deps.signature`. It
+says whether the PDF changed after it was signed, never who signed it, and it reads no time.
+One `signature_check` row an attempt; a changed PDF is flagged (`signature_modified`); a
+check that could not finish is flagged (`signature_unchecked`; decision 9) and is never a
+failure. With no checker (`Deps.signature` None) the step writes **no** row, flags nothing,
+and its event says `signature_check: not_available`: nothing claims a check was made.
 
 **An audit trail that gives nothing is flagged** (owner, 2026-11-29, after the first run in
 dev: a valid answer with no signer in it raised nothing). For each audit-trail part, whatever
@@ -75,7 +75,12 @@ from assay_schemas.extraction import (
     strict_schema,
 )
 from assay_schemas.signing import ENVELOPE, NOT_COMPARABLE, SIGNATURE, WHEN, WHO, is_signing
-from assay_workers.sandbox.runner import SandboxError, SandboxNotStarted
+from assay_workers.sandbox.runner import (
+    SIGNATURE_MODIFIED_WHYS,
+    SIGNATURE_UNCHECKED_WHYS,
+    SandboxError,
+    SandboxNotStarted,
+)
 from assay_workers.worker import ask, chunking, grounding, stamps
 from assay_workers.worker.context import (
     CONTINUE,
@@ -118,6 +123,7 @@ INTACT: Mapping[str, bool | None] = {
     UNCHECKED: None,
 }
 CHECK_ENDED_BADLY = "the signature check did not end well"
+CHECK_SAID_WHY = "the signature check gave its reason"
 
 MAX_NAME_CHARS = 200
 MAX_EMAIL_CHARS = 254
@@ -287,7 +293,30 @@ def check_signature(doc: Document, deps: Deps, source: Source) -> SignatureResul
     if result.result not in RESULTS or result.signatures < 0:
         log.error(CHECK_ENDED_BADLY, extra=doc.fields | {"ending": "bad_result"})
         return SignatureResult(result=UNCHECKED, signatures=0)
+    why = signature_why(result)
+    if why is not None:
+        # Which rule decided, as a code: what lets a `modified` or an `unchecked` be
+        # explained without the file. A handled outcome: not an error, no alarm.
+        log.info(
+            CHECK_SAID_WHY,
+            extra=doc.fields
+            | {"result": result.result, "signatures": result.signatures, "why": why},
+        )
     return result
+
+
+def signature_why(checked: SignatureResult | None) -> str | None:
+    """Why the check's answer is `modified` or `unchecked`: its code from the fixed set of
+    twelve, and only a code that goes with that answer. None for every other answer, for a
+    check that was not made, and for one whose child did not end well (that ending is in the
+    task's log, as an error). Anything else a checker gave as its reason is left out."""
+    if checked is None:
+        return None
+    if checked.result == MODIFIED and checked.why in SIGNATURE_MODIFIED_WHYS:
+        return checked.why
+    if checked.result == UNCHECKED and checked.why in SIGNATURE_UNCHECKED_WHYS:
+        return checked.why
+    return None
 
 
 def trail_signers(read: list[Typed]) -> list[stamps.TrailSigner]:
@@ -522,6 +551,12 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
         "model_retries": sum(answer.retries for answer in answers),
         "review": sorted(review),
     }
+    # Why the check's answer is `modified` or `unchecked` (owner, 2026-12-03): its code, kept
+    # with the step's result so that it can be counted without reading logs. The key is there
+    # only for an answer that has a reason.
+    why = signature_why(checked)
+    if why is not None:
+        detail["signature_why"] = why
     with deps.engine.begin() as conn:
         mine = conn.execute(
             sql(

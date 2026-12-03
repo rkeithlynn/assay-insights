@@ -27,7 +27,8 @@ COPY api/pyproject.toml api/pyproject.toml
 COPY schemas/pyproject.toml schemas/pyproject.toml
 COPY tss/pyproject.toml tss/pyproject.toml
 COPY workers/pyproject.toml workers/pyproject.toml
-# The `worker` extra is PDFium: this image has it, the Lambda image does not.
+# The `worker` extra is PDFium and pyHanko (the signature check): this image has them, the
+# Lambda image does not. Both are loaded only in the sandbox child.
 RUN uv export --locked --package assay-workers --extra worker --no-dev --no-emit-workspace \
         --no-header --format requirements-txt -o /tmp/requirements.txt \
     && uv pip install --python /usr/local/bin/python3 --target /deps \
@@ -59,9 +60,16 @@ COPY --from=rds-ca --chmod=0444 /global-bundle.pem /opt/rds-ca/global-bundle.pem
 # tests/unit/test_image_layers.py holds the installed packages to what they were.
 COPY --from=build --chmod=a+rX,go-w /deps /usr/local/lib/python3.14/site-packages
 COPY --from=build --chmod=a+rX,go-w /code /usr/local/lib/python3.14/site-packages
+# AWS_CA_BUNDLE (2026-12-03): the task's AWS calls check TLS against botocore's own file of CA
+# certificates, as they always have and as every other image's do. Without this line they
+# would switch to certifi's file, because botocore prefers certifi's when that package is
+# installed, and it is installed here since the signature check (pyHanko's certificate
+# library requires it). A library that came in for the sandbox child changes nothing in the
+# process that holds the credentials.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DB_CA_BUNDLE=/opt/rds-ca/global-bundle.pem \
+    AWS_CA_BUNDLE=/usr/local/lib/python3.14/site-packages/botocore/cacert.pem \
     WORK_DIR=/work
 # Root, and meant to be: see the header. The task definition drops every capability but three.
 USER 0:0

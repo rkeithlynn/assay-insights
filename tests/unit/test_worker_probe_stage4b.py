@@ -31,7 +31,7 @@ def test_a_worker_session_is_refused_when_it_lists_its_tenants_vectors(world: Wo
     assert (check.expected, check.outcome) == ("denied", "denied")
     # One check more than stage 4a's, and the five of migration 0019: 192, the count the
     # isolation run reports.
-    assert len(checks) == CHECKS == CHECKS_SINCE_STAGE_4A + 1 + 5 == 192
+    assert len(checks) == CHECKS == CHECKS_SINCE_STAGE_4A + 1 + 5 + 5 == 197
 
 
 def test_a_worker_session_that_may_list_vectors_fails_the_check(world: World) -> None:

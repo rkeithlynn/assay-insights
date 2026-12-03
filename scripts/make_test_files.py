@@ -104,12 +104,19 @@ only thing taken from a real one.
                                      (as 19 is made): whether the stamps are still read from
                                      what OCR returns. No text layer: three Textract pages
 
+35 is for the signature check (owner, 2026-12-03):
+
+    35-signed-restricted.pdf         the package as a signed PDF that is permission-restricted
+                                     with no password: it opens for anyone, is encrypted, and
+                                     its one signature is a certifying signature. The check
+                                     opens it with the empty password: not modified
+
 19 and 34 are drawn with PDFium (`pypdfium2`, which the worker's own tests already use), so
 their bytes can differ from one machine to another: nothing pins them. It is a harder picture than
 08's clean capitals and an easier one than a real scan: print a file and scan it for that.
 
-**The two signed files are different bytes on every run of this script, with or without
-`--fresh`.** Their signature is a real one (a detached PKCS#7 signature over the file's byte
+**The signed files (12, 13 and 35) are different bytes on every run of this script, with or
+without `--fresh`.** Their signature is a real one (a detached PKCS#7 signature over the file's byte
 range, made with the `cryptography` package), and the key and the self-signed certificate of
 its made-up signer are created in memory for the run. No key and no certificate is written
 to disk or kept in the repository. 13 has 12's bytes of the same run, with one byte changed
@@ -209,14 +216,26 @@ class Encryption:
     """The standard security handler's O and U entries and per-object keys (ISO 32000-1,
     7.6.3): revision 2 with a 40-bit key, or revision 3 with a 128-bit key. Both RC4."""
 
-    def __init__(self, user_password: str, file_id: bytes, *, bits: int = 40) -> None:
+    def __init__(
+        self,
+        user_password: str,
+        file_id: bytes,
+        *,
+        bits: int = 40,
+        owner_password: str | None = None,
+        permissions: int = PERMISSIONS,
+    ) -> None:
+        """`owner_password`: the password that lifts the restrictions, where it is not the
+        one that opens the file. With an empty `user_password` and an owner's password the
+        file opens for anyone and is restricted in what may be done with it."""
         if bits not in (40, 128):
             raise ValueError("40 or 128 bits")
         self.bits = bits
         self.revision = 2 if bits == 40 else 3
+        self.permissions = permissions
         size = bits // 8
-        p = PERMISSIONS.to_bytes(4, "little", signed=True)
-        owner_hash = _md5(_padded(user_password))
+        p = permissions.to_bytes(4, "little", signed=True)
+        owner_hash = _md5(_padded(user_password if owner_password is None else owner_password))
         key_hash = None
         if self.revision == 2:
             self.owner = rc4(owner_hash[:size], _padded(user_password))
@@ -239,7 +258,7 @@ class Encryption:
         version = "/V 1 /R 2" if self.revision == 2 else f"/V 2 /R 3 /Length {self.bits}"
         return (
             f"<< /Filter /Standard {version} /O <{self.owner.hex()}> "
-            f"/U <{self.user.hex()}> /P {PERMISSIONS} >>"
+            f"/U <{self.user.hex()}> /P {self.permissions} >>"
         )
 
     def object_key(self, number: int, generation: int = 0) -> bytes:
@@ -248,6 +267,10 @@ class Encryption:
 
     def encrypt(self, number: int, data: bytes) -> bytes:
         return rc4(self.object_key(number), data)
+
+    def string(self, number: int, text: str) -> str:
+        """A text string of object `number`, encrypted, as a hexadecimal string."""
+        return f"<{self.encrypt(number, text.encode('latin-1')).hex()}>"
 
 
 def _text(value: str) -> str:
@@ -1389,6 +1412,13 @@ BYTE_RANGE_ROOM = "[0 0000000000 0000000000 0000000000]"
 # The one byte 13 changes, and what it becomes: "Amount: $250,000.00" reads "$950,000.00".
 CHANGED_AT = b"Amount: $2"
 CHANGED_TO = b"9"
+# A signed PDF that is permission-restricted with no password (owner, 2026-12-03): what an
+# e-signing service's sealed download can be. It opens for anyone; printing, copying and
+# changing it are what its owner's password would allow.
+RESTRICTED_NAME = "35-signed-restricted.pdf"
+# Bits 3 to 6 and 9 to 12 clear: no printing, no changing, no copying, no filling in.
+RESTRICTED_PERMISSIONS = -3904
+RESTRICTED_OWNER_PASSWORD = "made-up-owner-password"  # noqa: S105  # nosec B105
 
 
 def new_signer() -> tuple[rsa.RSAPrivateKey, x509.Certificate]:
@@ -1449,17 +1479,42 @@ def signed_pdf(
     seed: str,
     key: rsa.RSAPrivateKey,
     certificate: x509.Certificate,
+    restricted: bool = False,
+    certifying: bool = False,
 ) -> bytes:
     """The pages as `pdf` writes them, with one digital signature: a signature field on the
     first page (it draws nothing), whose value is a detached PKCS#7 signature over the whole
-    file except the signature's own hex string."""
+    file except the signature's own hex string.
+
+    `restricted`: the file is encrypted (RC4, 128 bits) with an empty password to open it and
+    an owner's password of its own. Every stream and every text string is encrypted but the
+    signature's own bytes, which the format leaves as they are. `certifying`: the signature
+    is the document's certifying signature, which allows no change after it."""
     file_id = hashlib.sha256(f"assay-test:{seed}".encode()).digest()[:16]
+    encryption = (
+        Encryption(
+            "",
+            file_id,
+            bits=128,
+            owner_password=RESTRICTED_OWNER_PASSWORD,
+            permissions=RESTRICTED_PERMISSIONS,
+        )
+        if restricted
+        else None
+    )
+
+    def text(number: int, value: str) -> str:
+        """A text string of object `number`: encrypted in a restricted file."""
+        return f"({value})" if encryption is None else encryption.string(number, value)
+
     objects: dict[int, bytes] = {}
     kids = []
     for index, lines in enumerate(pages):
         page_number = 4 + 2 * index
         kids.append(f"{page_number} 0 R")
         stream = _typed(lines).encode("latin-1")
+        if encryption is not None:
+            stream = encryption.encrypt(page_number + 1, stream)
         objects[page_number + 1] = (
             f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream"
         )
@@ -1472,22 +1527,37 @@ def signed_pdf(
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
             f"/Resources << /Font << /F1 3 0 R >> >> /Contents {page_number + 1} 0 R{annots} >>"
         ).encode()
+    perms = f" /Perms << /DocMDP {value} 0 R >>" if certifying else ""
     objects[1] = (
-        f"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{field} 0 R] /SigFlags 3 >> >>"
+        f"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{field} 0 R] /SigFlags 3 >>"
+        f"{perms} >>"
     ).encode()
     objects[2] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(pages)} >>".encode()
     objects[3] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
     objects[field] = (
-        f"<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature1) /Rect [0 0 0 0] /F 132 "
-        f"/P 4 0 R /V {value} 0 R >>"
+        f"<< /Type /Annot /Subtype /Widget /FT /Sig /T {text(field, 'Signature1')} "
+        f"/Rect [0 0 0 0] /F 132 /P 4 0 R /V {value} 0 R >>"
     ).encode()
     signed_at = datetime.datetime.now(datetime.UTC).strftime("D:%Y%m%d%H%M%SZ")
+    # A certifying signature: nothing may be changed after it (permission 1).
+    reference = (
+        " /Reference [<< /Type /SigRef /TransformMethod /DocMDP "
+        "/TransformParams << /Type /TransformParams /P 1 /V /1.2 >> >>]"
+        if certifying
+        else ""
+    )
     objects[value] = (
         "<< /Type /Sig /Filter /Adobe.PKCS7 /SubFilter /adbe.pkcs7.detached "
-        f"/Name (Eli Testperson) /Reason (Synthetic test signature) /M ({signed_at}) "
+        f"/Name {text(value, 'Eli Testperson')} "
+        f"/Reason {text(value, 'Synthetic test signature')} /M {text(value, signed_at)}"
+        f"{reference} "
         f"/ByteRange {BYTE_RANGE_ROOM} /Contents <{'0' * (2 * SIGNATURE_ROOM)}> >>"
     ).encode()
-    body = bytearray(assemble(objects, file_id))
+    trailer_extra = ""
+    if encryption is not None:
+        objects[value + 1] = encryption.dictionary().encode()
+        trailer_extra = f" /Encrypt {value + 1} 0 R"
+    body = bytearray(assemble(objects, file_id, trailer_extra))
 
     # Where the signature's hex string is, `<` and `>` included: everything else is signed.
     before = body.index(b"/Contents <") + len(b"/Contents ")
@@ -1539,6 +1609,22 @@ def signed_files(run: str | None = None) -> dict[str, bytes]:
     return {SIGNED_NAME: signed, CHANGED_NAME: changed_after_signing(signed)}
 
 
+def restricted_files(run: str | None = None) -> dict[str, bytes]:
+    """File 35 (owner, 2026-12-03): the package, permission-restricted with no password, with
+    a certifying signature. A new key on every call, like 12 and 13."""
+    key, certificate = new_signer()
+    return {
+        RESTRICTED_NAME: signed_pdf(
+            package("Package 035", "Fay Testperson", "TEST-035", run),
+            seed=f"restricted:{run}",
+            key=key,
+            certificate=certificate,
+            restricted=True,
+            certifying=True,
+        )
+    }
+
+
 def new_run_id() -> str:
     """The time to the second and a few random characters: short enough to read back."""
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d-%H%M%S")
@@ -1575,6 +1661,7 @@ def main() -> int:
     written = (
         files(args.tenant_id, run)
         | signed_files(run)
+        | restricted_files(run)
         | extraction_files(run)
         | printed_files(run)
         | general_files(run)

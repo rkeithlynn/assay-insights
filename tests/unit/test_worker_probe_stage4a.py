@@ -119,7 +119,8 @@ def test_the_stage_4a_checks_pass_on_a_correct_system_and_each_refusal_is_named(
     # No check is made twice, and the count is the one the isolation run reports.
     # And one since stage 4b: the worker's refusal when it lists its tenant's vectors. And
     # five since migration 0019: a `signature_stamps` row for its own attempt and no other.
-    assert len(names) == len(set(names)) == CHECKS_SINCE_STAGE_4A + 1 + 5 == 192
+    # And five since the signature check: its four results, and the main process.
+    assert len(names) == len(set(names)) == CHECKS_SINCE_STAGE_4A + 1 + 5 + 5 == 197
     by_name = {c.name: c.expected for c in checks}
     # Each refusal is the mechanism's own, by name.
     assert by_name["database: a chunks row for its tenant's other document"] == (

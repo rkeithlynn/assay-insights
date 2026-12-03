@@ -354,7 +354,8 @@ def test_seccomp_is_refused_off_linux_instead_of_being_skipped(
 # --- Which modules may open a PDF, and what the child may load -----------------------------------
 
 PDF_LIBRARIES = ("pypdfium2", "pyhanko", "pdfplumber", "pdfminer")
-# The child's modules: the standard library, PDFium, and each other.
+# The child's modules: the standard library, PDFium, pyHanko (the signature check), and
+# each other.
 CHILD_MODULES = ("child.py", "jobs.py", "confine.py", "__init__.py")
 CHILD_MAY_IMPORT = (
     "__future__",
@@ -367,9 +368,14 @@ CHILD_MAY_IMPORT = (
     "ctypes",
     "dataclasses",
     "errno",
+    # The signature check (owner, 2026-12-02): a timestamp token's digest is made with
+    # `hashlib`, and `pyHanko` is imported inside the one function that judges a signed
+    # file. Nothing else came in: still no AWS client and nothing of the parent's.
+    "hashlib",
     "json",
     "os",
     "pathlib",
+    "pyhanko",
     "pypdfium2",
     "resource",
     "signal",

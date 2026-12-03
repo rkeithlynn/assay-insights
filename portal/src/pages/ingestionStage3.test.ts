@@ -53,7 +53,7 @@ describe("the signature line (owner, 2026-11-29)", () => {
       not_modified: "Digital signature: not modified since signing.",
       modified: "Digital signature: modified after signing.",
       unchecked: "Digital signature: could not be checked.",
-      not_checked: "Digital signatures are not checked yet.",
+      not_checked: "Digital signatures were not checked when this document was processed.",
     });
   });
 
@@ -65,7 +65,7 @@ describe("the signature line (owner, 2026-11-29)", () => {
 
   it("does not claim a check was made when none was", () => {
     const line = signatureText({ state: "not_checked" });
-    expect(line).toBe("Digital signatures are not checked yet.");
+    expect(line).toBe("Digital signatures were not checked when this document was processed.");
     for (const claim of ["not modified", "modified after", "could not be checked"]) {
       expect(line?.toLowerCase()).not.toContain(claim);
     }

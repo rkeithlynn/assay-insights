@@ -205,6 +205,15 @@ class GoodSandbox:
         """The real job, in this process (the child cannot run on the development machine)."""
         return runner.InspectResult.model_validate(jobs.inspect(path))
 
+    def signature(self, path: Path) -> runner.SignatureCheck:
+        """The real job, likewise, through the runner's own model (the signature check)."""
+        return runner.SignatureCheck.model_validate(jobs.signature(path))
+
+    def child_only_loaded(self) -> list[str]:
+        """A main process that loaded nothing of the signature check's libraries. (This test
+        process has: it runs the job itself, where the task runs it in a child.)"""
+        return []
+
     # How each child that misbehaves on the page channel ends (stage 2).
     page_stopped: dict[str, runner.SandboxError] = {  # noqa: RUF012
         "flood": runner.SandboxLimit("output_limit"),
@@ -587,7 +596,7 @@ STAGE_3_TABLES = (
     "signature_check",
 )
 # How many checks a run of the probe makes: what `scripts/run_isolation.py` reports.
-CHECKS = 192
+CHECKS = 197
 
 
 def failed(checks: list[worker_probe.Check]) -> list[str]:

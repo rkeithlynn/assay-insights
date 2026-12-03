@@ -434,6 +434,9 @@ def test_the_command_writes_every_file_and_no_key(
         # 28 to 34, the stamp files (approved with the stamps' plan, 2026-12-02; joined under
         # the standing approval above).
         *script.STAMP_NAMES,
+        # 35, the signed PDF that is permission-restricted with no password (asked for by the
+        # owner on 2026-12-03; joined under the standing approval above).
+        script.RESTRICTED_NAME,
     }
     assert set(written) == expected
     assert all(name.endswith((".pdf", ".json")) for name in written)

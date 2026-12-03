@@ -23,7 +23,13 @@ from pathlib import Path
 
 from assay_workers.worker import logs
 from assay_workers.worker.chunking import Sizes
-from assay_workers.worker.context import DATE_ORDERS, EmbedSettings, ExtractSettings, TextSettings
+from assay_workers.worker.context import (
+    DATE_ORDERS,
+    EmbedSettings,
+    ExtractSettings,
+    SignatureResult,
+    TextSettings,
+)
 from assay_workers.worker.db import GrantRefused, Job
 
 log = logging.getLogger("assay.worker")
@@ -100,6 +106,15 @@ def embed_settings(env: Mapping[str, str]) -> EmbedSettings:
     )
 
 
+def signature_check(path: Path) -> SignatureResult:
+    """The signature check (owner, 2026-12-02): one sandbox child, which is the only process
+    that ever loads `pyHanko`. This process gets two codes and a count back, and nothing else."""
+    from assay_workers.sandbox import runner
+
+    found = runner.signature(path)
+    return SignatureResult(result=found.result, signatures=found.signatures, why=found.why)
+
+
 def harden() -> None:
     """Not dumpable: no core dump, and no other user's process may read this one's memory
     or environment, whatever else changes. (The sandbox child is another user already.)"""
@@ -157,9 +172,8 @@ def run_job(env: Mapping[str, str]) -> int:
                 # endpoint; the vectors go through the document's storage, above.
                 embedder=Embedder.for_region(env["AWS_REGION"]),
                 embed=indexing,
-                # The signature check's sandbox job does not exist yet (`pyHanko`, on or
-                # after 2026-12-03): no check is made, and `signers` says so.
-                signature=None,
+                # The signature check, in a sandbox child (`pyHanko`, never in this process).
+                signature=signature_check,
             ),
         )
     except GrantRefused, Refused:

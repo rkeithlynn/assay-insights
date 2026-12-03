@@ -36,6 +36,11 @@ Checked (owner conditions b and c, 2026-11-24):
   hold; a file with a PDF header and nothing else is `not_a_pdf`. GuardDuty holds a
   password-protected upload at the malware scan when it recognises one, so an upload may
   never reach this step: this is where the step's own check is shown to work in AWS.
+- **The signature check** (owner, 2026-12-02). The real `signature` job, in that sandbox, on
+  four synthetic files: a plain PDF has no signature; a signed PDF is `not_modified`; the same
+  file with one byte changed is `modified`; a file that cannot be opened is `unchecked`. And
+  the task's main process, afterwards, has loaded nothing of what the check brought into the
+  image (`runner.CHILD_ONLY_MODULES`: `pyHanko`, `aiohttp` and the rest).
 
 - **The text step (stage 2).**
   - *Storage.* The document's own text object is read; another document's and the other
@@ -1900,7 +1905,48 @@ class Probe:
                     outcome = f"error:{exc.reason}"
             self.check(f"inspection: {name}", expected, outcome)
 
+    def signature_checks(self) -> None:
+        """The signature check itself, in the sandbox, on files whose answers are known
+        (owner, 2026-12-02): each of its four results, as a code and a count. `pyHanko` is
+        loaded in the child for the two signed files, and never here."""
+        for name, body, expected in (
+            ("a PDF with no digital signature", probe_files.plain(), "none:0"),
+            (
+                "a signed PDF that was not changed",
+                probe_files.signed(),
+                "not_modified:1",
+            ),
+            (
+                "a signed PDF with one byte changed",
+                probe_files.signed_then_changed(),
+                "modified:1",
+            ),
+            (
+                "a file that cannot be opened is not judged",
+                probe_files.protected(),
+                "unchecked:0",
+            ),
+        ):
+            with tempfile.TemporaryDirectory(dir=self.work_dir) as work:
+                Path(work).chmod(0o755)  # nosec B103
+                path = Path(work) / "document.pdf"
+                path.write_bytes(body)
+                path.chmod(0o444)
+                try:
+                    result = self.sandbox.signature(path)
+                    outcome = f"{result.result}:{result.signatures}"
+                except runner.SandboxError as exc:
+                    outcome = f"error:{exc.reason}"
+            self.check(f"signature: {name}", expected, outcome)
+
     def parent_checks(self) -> None:
+        # After the signature checks have run: what they load, they load in a child.
+        loaded = self.sandbox.child_only_loaded()
+        self.check(
+            "signature: the main process has loaded none of the check's libraries",
+            "none",
+            ",".join(loaded) or "none",
+        )
         try:
             lines = Path("/proc/self/status").read_text().splitlines()
         except OSError:
@@ -1928,6 +1974,7 @@ class Probe:
         self.database_checks()
         self.sandbox_checks()
         self.inspect_checks()
+        self.signature_checks()
         self.textract_checks(ctx, self.page_checks())
         self.bedrock_checks(ctx)
         vector = self.embed_checks(ctx)

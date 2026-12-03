@@ -317,7 +317,7 @@ describe("the Signing section", () => {
     expect(screen.getByText("1 and 2")).toBeInTheDocument();
     expect(screen.getByText("Adobe Acrobat Sign")).toBeInTheDocument();
     expect(screen.queryByText("Signers in the audit trail")).toBeNull();
-    expect(screen.getByTestId("signature-line")).toHaveTextContent("Digital signatures are not checked yet.");
+    expect(screen.getByTestId("signature-line")).toHaveTextContent("Digital signatures were not checked when this document was processed.");
     expect(document.body.textContent).not.toMatch(/valid|trusted|verified/i);
   });
 

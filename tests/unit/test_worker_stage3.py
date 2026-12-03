@@ -1209,9 +1209,10 @@ def signature_rows(w: World, doc_id: uuid.UUID) -> list[tuple[Any, ...]]:
 def test_no_signature_check_is_made_and_nothing_claims_one(
     w: World, tmp_path: Path, engines: list[Any]
 ) -> None:
-    """Owner, 2026-11-29: the check's sandbox job arrives with pyHanko. Until then the task
-    has no checker: no `signature_check` row is written (so no result can be shown), the
-    event says the check is not available, and no reason for review is recorded."""
+    """A task with no checker, as every task was until the check's sandbox job arrived with
+    pyHanko (owner, 2026-11-29; built 2026-12-03): no `signature_check` row is written (so no
+    result can be shown), the event says the check is not available, and no reason for review
+    is recorded."""
     doc_id, b, job = start(w, pdf(package()))
     deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=reads_the_package())
     assert deps.signature is None
@@ -1221,17 +1222,6 @@ def test_no_signature_check_is_made_and_nothing_claims_one(
     assert result["signature_check"] == "not_available"
     assert not {"signature_modified", "signature_unchecked"} & set(result["review"])
     assert fields_object(w, b, doc_id)["audit_trail"]["signature_check"] == "not_available"
-
-
-def test_the_task_as_it_is_built_today_has_no_signature_checker() -> None:
-    """`__main__` hands the worker no checker, and neither `pyHanko` nor a signature job is
-    in the worker's code yet: it arrives on or after 2026-12-03."""
-    source = (Path(worker_run.__file__).parent / "__main__.py").read_text(encoding="utf-8")
-    assert "signature=None" in source
-    workers = Path(worker_run.__file__).parents[1]
-    for path in workers.rglob("*.py"):
-        text = path.read_text(encoding="utf-8").lower()
-        assert "import pyhanko" not in text and "from pyhanko" not in text, path
 
 
 @pytest.mark.parametrize(

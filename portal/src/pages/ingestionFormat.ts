@@ -677,15 +677,15 @@ export function fieldFlags(field: ExtractedField, threshold: number | null | und
 /**
  * The signature line, exactly (owner, 2026-11-29). It says whether the PDF changed after it
  * was signed, never who signed it: none of these may say "valid", "trusted" or "verified".
- * `not_checked`: no check was made (the check does not exist yet), and the line must not
- * read as if one was.
+ * `not_checked`: no check was made (the document was processed before the check existed;
+ * owner, 2026-12-03), and the line must not read as if one was. "Process again" makes one.
  */
 export const SIGNATURE_TEXT: Record<string, string> = {
   none: "No digital signature in this PDF.",
   not_modified: "Digital signature: not modified since signing.",
   modified: "Digital signature: modified after signing.",
   unchecked: "Digital signature: could not be checked.",
-  not_checked: "Digital signatures are not checked yet.",
+  not_checked: "Digital signatures were not checked when this document was processed.",
 };
 
 /** The line for a signature state, or nothing for no state and for one this portal does not
