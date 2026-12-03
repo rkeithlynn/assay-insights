@@ -1557,11 +1557,12 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
   - **What it answers.** `none`, `not_modified`, `modified` or `unchecked`, with a count
     of signatures. It says whether the PDF changed after it was signed, never who signed
     it; no line says "valid", "trusted" or "verified".
-  - **A reason code from a fixed set of twelve** goes with `modified`
+  - **A reason code from a fixed set of thirteen** goes with `modified`
     (`covered_bytes_changed`, `signature_does_not_hold`, `less_than_a_revision`,
     `later_changes`) and with `unchecked` (`not_opened`, `too_many_signatures`,
     `readers_disagree`, `weak_digest`, `unknown_kind`, `pdf_refused`,
-    `signature_refused`, `error`). It is kept in the `signers` event's detail
+    `signature_refused`, `error`), and one with `not_modified`
+    (`tolerated_free_entry`, below). It is kept in the `signers` event's detail
     (`signature_why`). No panel wording for it yet. **Showing it in the master step
     view needs a migration (one more column of `platform.ingestion_events_v`): not
     built, the owner decides.**
@@ -1569,6 +1570,14 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
     PDF that is permission-restricted with no password (an e-signing service's sealed
     download can be one) is judged like any other. A PDF that needs a real password is
     held at inspection and never reaches the check.
+  - **One tolerance** (owner, 2026-12-03). An e-signing service's own writer gives the
+    free entry for object 0 of a cross-reference stream the generation 4294967295,
+    which the strict reader refuses. The reader stays strict, and that one entry
+    (object 0, free, exactly that generation) is left out before the library's check
+    sees it; a "not modified" answer read that way carries `tolerated_free_entry`.
+    Never a lenient read. Any other strict fault stays `unchecked`. **The list has
+    one entry and grows only on the owner's word.** `pyHanko` is bound below 0.39,
+    and a test fails if the library stops refusing the file without the tolerance.
   - **Not judged** (`unchecked`): a signature whose digest is SHA-1, MD5 or MD2; a file
     on whose signature count PDFium and `pyHanko` disagree; more than 1,000 signatures;
     a check that ended at a sandbox limit.
