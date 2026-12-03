@@ -33,7 +33,11 @@ change. Where this file and the spec differ, the spec wins.
   levels, cost and the order of work" under "Start here".
 - **Extracted values are content chosen by whoever made the PDF** (owner, 2026-11-28). Any
   export of them must neutralise spreadsheet formulas, and they must be handled as data,
-  never as instructions, when chat is built.
+  never as instructions, when chat is built. **One stated exception** (owner, 2026-12-03):
+  the document panel's diagnostic file (`GET /documents/{id}/diagnostic`, tenant admins
+  only) holds its values exactly as stored. It is JSON, read by programs and by people
+  who compare values, and a neutralised value would spoil a comparison (a negative amount
+  would gain an apostrophe). The file's own notice says so.
 - **Adding a model to the catalog** (owner, 2026-11-28) requires reading AWS's
   data-retention terms for that model and running the AI services check
   (`uv run scripts/check_deployment.py --ai-services`) first.
@@ -106,15 +110,15 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration; isolation to expect 88, 28, 197 and 28)**. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Built and not committed: the signature check's one tolerance. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: the signature check is built and pushed; the owner deploys it (state on 2026-12-03)
+## Start here: the signature check is verified in dev; its one tolerance waits for three assertions (state on 2026-12-03, evening)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
-**The signature check ("deploy 2") is built, committed and pushed. Nothing of it is
-deployed. It has no migration, no grant and no permission.** Everything below this section
-is the record: read the part a task touches.
+**The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
+"After deploy 2", below, has what came of it and what is open.** Everything below this
+section is the record: read the part a task touches.
 
 ### Where the build stands
 
@@ -129,8 +133,9 @@ is the record: read the part a task touches.
   | 1bb9626 | **The signature check** (below) | The lock, so all eight images; the portal build |
   | 3dd3773 | A test fixture's folder made readable (CI's Linux runner) | Nothing: a test |
 
-- **Next: the owner's session** ("The owner's session for deploy 2", below). **Expect
-  isolation 88, 28, 197 and 28.**
+- **All three were deployed and verified by the owner on 2026-12-03** (stack update 63).
+- **Next:** the owner's word on T1 to T3 ("After deploy 2", item 4), then the tolerance's
+  commit; and the owner's decisions on the form-type plan.
 - **The stack is asleep.** The `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"` in the
   working tree: **do not commit that line.** Wake is the deploy command
   (`uv run scripts/dev_sleep.py wake`); never `pulumi up`.
@@ -140,6 +145,149 @@ is the record: read the part a task touches.
   view. It needs a migration ("The reason code", below). Not built.
 - **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
   cap can be lifted on 2026-12-14.
+
+### After deploy 2: verified in dev, and what came of it (owner, 2026-12-03)
+
+**Deploy 2 is deployed and verified in dev** (owner, 2026-12-03): isolation **88, 28, 197
+and 28**; files 12, 13, 35, 01 and 33 as expected; the owner's five-page document reads
+"not modified since signing", with 5 stamps.
+
+- **Stack update 63** (d836a6c): 9 updated, 11 replaced, 348 unchanged, where the preview
+  said 15, 12 and 341. Read from the stack's state: five images built to the digest they
+  had (`ops`, `db-migrate`, `tss`, `provision`, `isolation-tests`: the lock's new packages
+  are in the worker's extra alone, and their code had not changed), so five functions, the
+  provisioning task definition and its state machine did not change. The known case
+  ("8 updates and 8 replacements"), not a fault.
+- **The audit counts 126 packages locally and 124 on the runner**: the lock has two
+  packages for Windows only, `colorama` and `tzdata`.
+
+**Committed and pushed since, not deployed** (a wake carries all; no migration, grant or
+permission):
+
+| Commit | What | What a deploy changes |
+| --- | --- | --- |
+| 0fed20f | "Download diagnostic file" in the tenant's document panel, tenant admins only | The API's image, the portal build |
+| 7f36282 | A confirmation shows only on the document it was raised for | The portal build |
+| f3d478b | Test file `36-signed-restricted-aes.pdf` | Nothing: a script and tests |
+
+**Built, in the working tree, and not committed: the signature check's one tolerance.** It
+waits for the owner's word on three existing assertions (below).
+
+**1. The diagnostic download** (owner, 2026-12-03; 0fed20f).
+
+- `GET /documents/{id}/diagnostic`, **tenant admins only, for now**: a JSON download with
+  `kind`, `version`, `generated_at`, a notice, and `document`, which is exactly what
+  `GET /documents/{id}` answers the same admin. Codes, not the panel's wording. A sensitive
+  value is its last four characters. No object is read.
+- Every download is audited like every export (`audit` / `exported`, target
+  `document_diagnostic`, the document's ID, never its file name).
+- **A stated exception to the export rule** (working rules): its values are not neutralised.
+- A new read path, approved by the owner: the same data the admin's panel has. No grant.
+- **For the list before the pilot** (owner): a variant without values, for sending to
+  support.
+- The owner's change to admins only touched no committed assertion: the tests that changed
+  were this work's own, not yet committed (the API test's two callers became one, a tenant
+  user joined the refused callers; the portal's and the rendered check's tenant-user cases
+  now assert there is no button).
+
+**2. A stale confirmation** (owner, 2026-12-03; 7f36282). "Queued to be processed again
+(attempt 2)" showed on one document's panel after another had been reprocessed: the panel
+stays mounted from one document to the next and kept its notice. A confirmation and an
+action's error are now kept with the document they were raised for, and both go when the
+panel is closed. `portal/src/pages/ingestionNotice.test.tsx` (3).
+
+**3. `36-signed-restricted-aes.pdf`** (owner, 2026-12-03; f3d478b): file 35's kind, encrypted
+with AES (the standard handler's revision 4, AESV2) in place of RC4; Gus Testperson,
+TEST-036. Through the real child in the worker's image: "not modified", and "modified" with
+one covered byte changed. Its panel: Ready, "Digital signature: not modified since
+signing."
+
+**4. The six-page real document, and the one tolerance** (owner's approval, 2026-12-03;
+built, not committed).
+
+- The document reads "could not be checked" (`pdf_refused`, as the worker's log has it):
+  `pyHanko`'s strict reader refuses a cross-reference stream whose free entry for object 0
+  has the generation 4294967295. The file's producer is the signing service's own writer.
+- **The reader stays strict, and that one entry is left out before the library's check sees
+  it** (`jobs._Tolerating`): object 0, a free entry, exactly that generation, nothing else.
+  The library ignores a legal entry for object 0 anyway. **Not a lenient read**: that drops
+  every strict check at once, and a strict read stops at its first fault, so it cannot say
+  this was the only one. The list has one entry and grows only on the owner's word.
+- **A thirteenth reason code, `tolerated_free_entry`**, the only one a "not modified"
+  answer may carry; kept in the Signers event like the others.
+- It hooks one method of the library, so the bound below 0.39 and a test hold it: **if
+  `test_the_library_still_refuses_the_file_without_the_tolerance` fails, read `pyHanko`'s
+  change before touching the test.**
+- **On made-up files** (`tests/unit/test_signature_tolerance.py`, 22):
+
+  | File | Reads |
+  | --- | --- |
+  | The fault, a valid signature | not modified (`tolerated_free_entry`) |
+  | The same, one covered byte changed | modified (`covered_bytes_changed`) |
+  | The same, content added after signing | modified (`later_changes`) |
+  | **The same, only validation data (a DSS) added in a later revision** (the real file's case) | **not modified (`tolerated_free_entry`)** |
+  | Only validation data added later, no fault | not modified, no code |
+  | A document timestamp added later | not modified |
+  | Any other illegal generation; the same generation on another object; the fault with a second fault | could not be checked (`pdf_refused`) |
+
+- The first two also through the real child in the worker's image
+  (`test_the_real_child_reads_the_tolerated_fault_and_says_so`).
+- **The three existing assertions it changes, shown to the owner and not applied:**
+
+  | # | Where | Was | Would be |
+  | --- | --- | --- | --- |
+  | T1 | `test_sandbox_signature.py`, `test_the_answer_has_a_result_and_a_count_and_no_time_at_every_step` | `set(runner.SIGNATURE_WHYS) == {` the twelve `}` | the twelve and `"tolerated_free_entry"` |
+  | T2 | `test_sandbox_signature.py`, `test_pyhanko_is_imported_inside_one_function_of_the_childs_jobs_and_nowhere_else` | five `pyhanko` modules imported in `_judged` | and `"pyhanko.pdf_utils"` (for its `xref`), first in the list |
+  | T3 | `test_worker_signature_step.py`, `test_the_twelve_codes_are_the_ones_the_step_keeps` | `len(runner.SIGNATURE_WHYS) == 12` | `== 13`, the name says thirteen, and the new code is kept on `not_modified` only |
+
+- Not tried: the owner's own file. After a deploy, "Process again" on it shows.
+
+**5. One more sentence in the extraction wording: measured twice, not applied; the flag is
+the intended behaviour** (owner, 2026-12-03). The five-page real document's attempt 5 was
+flagged, rightly, for a loan purpose in the model's own words that no page prints.
+
+- First run (five made-up pages, 100 calls, 168,860 tokens in and 37,090 out, **$0.39**):
+  "A value that is text ... must be the page's own words. A description or summary of what
+  the page says is not a printed value ...". Unprinted purpose on the note: 0, then 0.
+  Printed values left out: 0, then 4 (the letter's date in numbers).
+- Second run, on a made-up two-page note of the real one's kind (paragraphs under headings
+  in capitals; a paragraph that says the note evidences a revolving line of credit; a
+  collateral paragraph that names an assignment of a life insurance policy; no line
+  labelled as a purpose), and three other pages (80 calls, 148,320 in and 28,295 out,
+  **$0.32**), with the sentence reworded ("Do not describe or summarise. For a name whose
+  value is words ..., record only words the page itself prints as that value ..."):
+
+  | What was counted | As deployed | With the sentence |
+  | --- | --- | --- |
+  | The note: a loan purpose with no line that states one | 1 | 0 |
+  | A page that prints a purpose: the printed purpose returned | 10 | 10 |
+  | Of 24 printed values, times left out | 0 | 4 (two of the letter's dates, twice each) |
+
+- **The condition was not met either time, so the wording stays as deployed.** A purpose
+  the model puts in its own words is flagged "Not found on the page" by the grounding
+  check, and the document needs review: **that is the intended behaviour.**
+- Known from the second run: the one purpose the made-up note drew was the page's own
+  phrase, quoted from page 2, so it was grounded and not flagged. The made-up note did not
+  reproduce a purpose joined from two paragraphs.
+- No existing assertion changed. The drivers are in the scratchpad, not the repository.
+
+**Tested** (2026-12-03, evening).
+
+- **As committed** (0fed20f, 7f36282, f3d478b; the tolerance set aside): the signature,
+  image, test-file and diagnostic tests, 183 passed; Ruff, the format check and mypy pass.
+  The whole suite as committed is CI's: 3,603 expected (3,585 before; 18 new).
+- **The working tree, with the tolerance:** the whole Python suite, nothing skipped: 3,623
+  passed and 3 failed, T1 to T3 above. Ruff, the format check, mypy and line endings pass.
+- **Portal:** type check and lint pass; 279 of 279 (272 before). The rendered check: 103 of
+  103, 3 skipped (99 before). The confirmation's two tests fail on the page as it was.
+- **Billed calls with the owner's credentials:** the two measurements, 180 calls, $0.71.
+  Read-only and free: the worker's log, the stack's history and state.
+
+**6. The form type on the six-page real document** (owner, 2026-12-03): pages 1 and 2 were a
+general form with 9 fields on 2026-12-01 and a "Loan application" with 4 fields on
+2026-12-03, named by the model at 90%. It is a payment authorization, and under the wording
+of 2026-12-01 a wrong type loses values. **A plan was put to the owner on 2026-12-03; nothing
+is built or decided.**
 
 ### `pyHanko` on the day it was added (2026-12-03, read before anything was built)
 
@@ -4838,6 +4986,7 @@ items and known gaps" and in the build notes.
 | Pilot | An AWS Budget alert on the account, in the foundation stack |
 | Pilot | The usage and cost view (and its check of the 1,000 Textract rows) |
 | Pilot | **How long each AI call took**, recorded with its usage row and shown in the usage and cost view (owner, 2026-11-30, after one Bedrock call took 60.5 seconds: only CloudWatch has a call's duration today) |
+| Pilot | **A variant of the diagnostic file without values, for sending to support** (owner, 2026-12-03). Today's file holds the panel's values and is for tenant admins only |
 | Pilot | **Create one tenant in dev** (owner, 2026-12-01): of the seven S3 Vectors calls that adding a tenant makes, six are read in the S3 Vectors endpoint's policy and have not gone through it. A new tenant shows whether the policy admits each |
 | Pilot | **Deploy order when the stack cannot be asleep: a migration is applied before the code that needs it serves a request** (owner, 2026-12-01, after migration `0017`: until it is in, the worker's field rows are refused and the tenant's document panel fails). Today `pulumi up` rolls the new code first and the migration follows, which is safe only because nothing is uploaded in between. "Deploy order for pilot", under "Open items and known gaps", has how it is to be handled. **Designed, not built** |
 | Pilot | **Whether opening a document's details writes an audit row, as opening its PDF does** (owner, 2026-11-29; not for now). Since stage 3b the panel shows extracted personal values (names, dates of birth, the last four characters of ID and account numbers) |

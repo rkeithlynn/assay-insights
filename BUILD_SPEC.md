@@ -1580,6 +1580,16 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
     because `certifi` came in with `pyHanko` and botocore would otherwise prefer it.
     The dependency audit reads `pyHanko`'s own advisory list (`audit-sources.toml`)
     with the CI job's own token, and has no exception path for it.
+- **The document panel's diagnostic file** (owner, 2026-12-03).
+  `GET /documents/{id}/diagnostic`, tenant admins only for now: a JSON download of exactly
+  what the document panel shows that admin (stored codes, not the panel's wording; a
+  sensitive value as its last four characters), for checking how a document was processed.
+  Every download is audited like every export. **A stated exception to the export rule:
+  its values are not neutralised for spreadsheets**, because a changed value would spoil a
+  comparison; the file's notice says so. Before the pilot: a variant without values, for
+  sending to support.
+- **A confirmation in the document panel shows only on the document it was raised for**
+  (owner, 2026-12-03), and so does an action's error.
 - **A certifying signature's time is never shown as the time a person signed** (owner,
   2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed. The
   signature check says only whether the PDF changed after it was signed: it stores and shows
