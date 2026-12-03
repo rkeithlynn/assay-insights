@@ -30,7 +30,21 @@ Reasons for review recorded here (applied in stage 4): `validation_failed`,
 audit trail is longer than one call), `no_signer_read`, `no_signing_event_read`,
 `value_dropped`, and the two signature reasons above.
 
-Nothing here logs a value, and nothing a model returned becomes a key, a path or SQL.
+4. **Stamps on the pages** (owner, 2026-12-01 and 2026-12-02; `stamps`). A signature
+   stamp (a name with a date and a time in brackets) and the envelope ID stamped in a
+   page's heading are read by rule, in code, on the pages of forms only: never by a
+   model, and never on an audit-trail page. Each is a `signature_stamps` row: a slice
+   of its page's text. When the document has an audit trail too, the two are compared
+   here, from this attempt's own values: a stamp that names someone the trail does not
+   have as signed (`signers_disagree`), a time more than two minutes from the trail's
+   (`signing_times_disagree`), and an envelope stamp that is not the trail's envelope
+   ID or one of several (`envelope_ids_disagree`) are reasons for review. A time that
+   cannot be compared, and a signer of the trail with no stamp, are notes: counted in
+   the event, never a reason. **A stamp is what the page shows, never a signer**: no
+   stamp becomes a `signers` row, and a stamp's time is no signer's.
+
+Nothing here logs a value, and nothing a model returned or a page says becomes a key, a
+path or SQL.
 """
 
 from __future__ import annotations
@@ -53,8 +67,9 @@ from assay_schemas.extraction import (
     AuditTrail,
     strict_schema,
 )
+from assay_schemas.signing import ENVELOPE, NOT_COMPARABLE, SIGNATURE, WHEN, WHO, is_signing
 from assay_workers.sandbox.runner import SandboxError, SandboxNotStarted
-from assay_workers.worker import ask, grounding
+from assay_workers.worker import ask, chunking, grounding, stamps
 from assay_workers.worker.context import (
     CONTINUE,
     NOT_ELIGIBLE,
@@ -66,7 +81,7 @@ from assay_workers.worker.context import (
     event,
 )
 from assay_workers.worker.model import Tool
-from assay_workers.worker.pagetext import NotInHand
+from assay_workers.worker.pagetext import OCR, NotInHand, PageTexts
 from assay_workers.worker.values import VALUE_DROPPED, clean, json_text
 
 log = logging.getLogger("assay.worker")
@@ -147,6 +162,18 @@ SIGNATURE_ROW = sql(
     "result, signatures) VALUES (:tenant, :document, :attempt, :intact, :envelope, :result, "
     ":signatures)"
 )
+
+
+STAMP_ROW = sql(
+    "INSERT INTO assay.signature_stamps (tenant_id, document_id, attempt, page_no, kind, "
+    "platform, name, time_written, stamp_time, envelope_id, char_start, char_end, "
+    "word_start, word_end, text_layer_match, signer_id, comparison) VALUES (:tenant, "
+    ":document, :attempt, :page, :kind, :platform, :name, :time_written, :stamp_time, "
+    ":envelope, :char_start, :char_end, :word_start, :word_end, :layer, :signer, "
+    ":comparison)"
+)
+MAX_TIME_CHARS = 64
+SAME, ABSENT = "same", "absent"
 
 
 @dataclass
@@ -251,6 +278,111 @@ def check_signature(doc: Document, deps: Deps, source: Source) -> SignatureResul
     return result
 
 
+def trail_signers(read: list[Typed]) -> list[stamps.TrailSigner]:
+    """Every signer of every audit trail that was read, as one list, for the comparison with
+    the stamps: whether the trail has each as signed (a signed time, or a signing event), and
+    when."""
+    out: list[stamps.TrailSigner] = []
+    for trail in read:
+        for signer in trail.signers:
+            signing = [
+                entry
+                for entry in trail.events
+                if entry["signer"] == signer["id"] and is_signing(entry["event"])
+            ]
+            at = signer["signed_at"] or next(
+                (e["occurred_at"] for e in signing if e["occurred_at"] is not None), None
+            )
+            out.append(
+                stamps.TrailSigner(
+                    id=signer["id"],
+                    name=signer["name"],
+                    signed=signer["signed_at"] is not None or bool(signing),
+                    signed_at=at,
+                )
+            )
+    return out
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def read_stamps(texts: PageTexts, trails: list[Part], read: list[Typed]) -> stamps.Compared:
+    """The stamps on the pages of forms, held to the audit trails that were read. Never a page
+    of an audit trail: the trail must not agree with itself."""
+    trail_pages = {n for part in trails for n in range(part.start_page, part.end_page + 1)}
+
+    def form_texts() -> Any:
+        for number in range(1, len(texts) + 1):
+            if number not in trail_pages:
+                page = texts.page(number)
+                if not page.unread:
+                    yield number, page.text
+
+    found, over = stamps.read(form_texts())
+    compared = stamps.compare(
+        found,
+        # With no audit trail read, or one that names no signer, a signature stamp is
+        # compared with nothing (`stamps.compare`).
+        signers=trail_signers(read) if read else None,
+        envelope_ids=[trail.envelope_id for trail in read if trail.envelope_id is not None],
+    )
+    return stamps.Compared(
+        stamps=compared.stamps,
+        review=compared.review,
+        without_stamp=compared.without_stamp,
+        over=over,
+    )
+
+
+def stamp_rows(texts: PageTexts, found: tuple[stamps.Stamp, ...]) -> list[dict[str, Any]]:
+    """The stamps as rows: each with its words' positions on its page and, on a page read by
+    OCR that kept its text layer, whether the stamp is in that too."""
+    rows: list[dict[str, Any]] = []
+    by_page: dict[int, list[stamps.Stamp]] = {}
+    for stamp in found:
+        by_page.setdefault(stamp.page, []).append(stamp)
+    for number, on_page in sorted(by_page.items()):
+        page = texts.page(number)
+        places = chunking.word_places(page.text, page.words) if page.words else None
+        layer = (
+            _flat(page.text_layer) if page.source == OCR and page.text_layer is not None else None
+        )
+        for stamp in on_page:
+            words = chunking.words_in(chunking.Span(stamp.start, stamp.end), places)
+            match = None
+            if layer is not None:
+                match = SAME if _flat(page.text[stamp.start : stamp.end]) in layer else ABSENT
+            rows.append(
+                {
+                    "page": number,
+                    "kind": stamp.kind,
+                    "platform": stamp.platform,
+                    # A value from the page, like every extracted value: cleaned and cut to
+                    # its bound before it is sent anywhere.
+                    "name": None
+                    if stamp.name is None
+                    else clean(stamp.name, stamps.MAX_NAME_CHARS),
+                    "time_written": (
+                        None
+                        if stamp.time_written is None
+                        else clean(stamp.time_written, MAX_TIME_CHARS)
+                    ),
+                    "stamp_time": stamp.stamp_time,
+                    "envelope": stamp.envelope_id,
+                    "char_start": stamp.start,
+                    "char_end": stamp.end,
+                    "word_start": None if words is None else words[0],
+                    "word_end": None if words is None else words[1],
+                    "layer": match,
+                    "signer": stamp.signer_id,
+                    "comparison": stamp.comparison,
+                }
+            )
+    return rows
+
+
 def signers(doc: Document, deps: Deps, source: Source) -> str:
     texts = ask.texts_in_hand(source)
     if source.parts is None:
@@ -299,6 +431,18 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
     if any(trail.dropped for trail in read):
         review.add(VALUE_DROPPED)
 
+    # Stamps on the pages, read by rule, and their comparison with the audit trail.
+    compared = read_stamps(texts, trails, read)
+    review |= compared.review
+    stamped = stamp_rows(texts, compared.stamps)
+    signature_stamps = [s for s in compared.stamps if s.kind == SIGNATURE]
+    on_a_trail = {n for part in trails for n in range(part.start_page, part.end_page + 1)}
+    form_pages_unread = sum(
+        1
+        for number in range(1, len(texts) + 1)
+        if number not in on_a_trail and texts.page(number).unread
+    )
+
     checked = check_signature(doc, deps, source)
     if checked is not None and checked.result == MODIFIED:
         review.add(SIGNATURE_MODIFIED)
@@ -345,6 +489,21 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
         "signers": len(signer_rows),
         "signing_events": len(event_rows),
         "values_dropped": sum(trail.dropped for trail in read),
+        # Stamps on the pages (owner, 2026-12-01): how many signature stamps were read
+        # and on how many pages, what their comparison with the audit trail found, and
+        # the envelope stamps. Counts: no name, time or ID is in an event.
+        "stamps": len(signature_stamps),
+        "stamp_pages": len({s.page for s in signature_stamps}),
+        # Whether any stamp was held to the trail: not when no trail was read, and not
+        # when the trail names no signer (owner, 2026-12-02).
+        "stamps_compared": any(s.comparison is not None for s in signature_stamps),
+        "stamps_who_disagree": sum(1 for s in signature_stamps if s.comparison == WHO),
+        "stamps_when_disagree": sum(1 for s in signature_stamps if s.comparison == WHEN),
+        "stamps_not_comparable": sum(1 for s in signature_stamps if s.comparison == NOT_COMPARABLE),
+        "signers_without_stamp": len(compared.without_stamp),
+        "envelope_stamps": sum(1 for s in compared.stamps if s.kind == ENVELOPE),
+        "stamps_over_limit": compared.over,
+        "stamp_pages_unread": form_pages_unread,
         "signature_check": NOT_AVAILABLE if checked is None else checked.result,
         "model_calls": sum(answer.calls for answer in answers),
         "model_retries": sum(answer.retries for answer in answers),
@@ -367,6 +526,9 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
             conn.execute(EVENT_ROW, event_rows)
         if fields:
             conn.execute(FIELD_ROW, fields)
+        if stamped:
+            # After the signers: a stamp may point at the trail's signer it matched.
+            conn.execute(STAMP_ROW, [base | row for row in stamped])
         if checked is not None:
             envelope = next((t.envelope_id for t in read if t.envelope_id is not None), None)
             conn.execute(
@@ -386,6 +548,17 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
     # For the fields object (the tenant's bucket): what the trail said, whole.
     source.trail = {
         "signature_check": detail["signature_check"],
+        # What the pages' stamps say, whole, as the rows hold them.
+        "stamps": [
+            row
+            | {
+                "stamp_time": (
+                    None if row["stamp_time"] is None else row["stamp_time"].isoformat()
+                ),
+                "signer": None if row["signer"] is None else str(row["signer"]),
+            }
+            for row in stamped
+        ],
         "trails": [
             {
                 "part_id": str(trail.part.id),

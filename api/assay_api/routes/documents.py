@@ -5,8 +5,9 @@ own tenant (BUILD_SPEC.md sections 10 and 11).
                                     format=csv
     GET /documents/{id}             detail: pipeline steps (each with its attempt), forms
                                     found, each form's extracted fields, signers and signing
-                                    events, the signature check's state, the companion
-                                    file's values and its uploads
+                                    events, the signature stamps on its pages, the
+                                    signature check's state, the companion file's
+                                    values and its uploads
     GET /documents/{id}/pdf-url     a five-minute link to the original PDF
 
 Every route runs as `app_tenant` in the token's tenant: another tenant's document, guessed
@@ -28,6 +29,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import uuid
+from collections.abc import Sequence
 from typing import Annotated, Any, Literal, get_args
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -42,8 +44,18 @@ from assay_api.security import TENANT_ADMIN, TenantMember
 from assay_api.storage import view_link
 from assay_db import audit, batches
 from assay_db.models import DOCUMENT_STATUSES
-from assay_schemas.extraction import FORMS, GROUNDED_BY_PAGE, in_stored_form
+from assay_schemas.extraction import AUDIT_TRAIL, FORMS, GROUNDED_BY_PAGE, in_stored_form
 from assay_schemas.pipeline import visible_events
+from assay_schemas.signing import (
+    AGREES,
+    ENVELOPE,
+    ENVELOPE_DIFFERS,
+    NOT_COMPARABLE,
+    SIGNATURE,
+    WHEN,
+    WHO,
+    is_signing,
+)
 from assay_tss import keys
 from assay_tss.client import TssRequestError
 from assay_tss.models import StorageAccess
@@ -216,6 +228,12 @@ class SignerOut(BaseModel):
     name: str | None
     email: str | None
     signed_at: dt.datetime | None
+    # When the document's pages carry signature stamps and they were held to the audit
+    # trail: whether a stamp was found for this signer, for a signer the trail has as
+    # signed. `not_found` is a note, never a reason for review. None: not compared.
+    stamp: Literal["found", "not_found"] | None = None
+    # A stamp for this signer gives a time more than two minutes from the trail's.
+    stamp_time_differs: bool = False
 
 
 class SigningEventOut(BaseModel):
@@ -237,6 +255,56 @@ class SignatureOut(BaseModel):
     state: SignatureState
     # How many digital signatures the check found; 0 when no check was made.
     signatures: int
+
+
+# What the comparison of a signature stamp with the audit trail found. `who`: the trail does
+# not have that name as signed. `when`: the times differ. `not_comparable`: a time could not
+# be compared (a note). None: there was nothing to compare it with: no audit trail, one that
+# could not be read, or one that names no signer (owner, 2026-12-02).
+StampComparison = Literal["agrees", "who", "when", "not_comparable"]
+# Of several stamps said as one entry, the comparison that most needs a look comes first.
+_COMPARISON_ORDER: tuple[StampComparison, ...] = ("who", "when", "not_comparable", "agrees")
+if _COMPARISON_ORDER != (WHO, WHEN, NOT_COMPARABLE, AGREES):
+    raise RuntimeError("StampComparison must list the comparisons a signature stamp can have")
+
+
+class StampOut(BaseModel):
+    """A signature stamp the pages show (migration 0019): a name with a date and a time, as an
+    e-signing service prints them. Tenant content. **What the page says, never a signer**:
+    anyone can type such a line. The same name and time on several pages is one entry."""
+
+    name: str
+    # The time as the page writes it, and as an instant only when its zone is known.
+    time_written: str
+    time: dt.datetime | None
+    pages: list[int]
+    platform: str
+    comparison: StampComparison | None
+    # For a stamp on a page read by OCR that kept its text layer: `same` or `absent`.
+    text_layer_match: str | None
+
+
+class SigningSources(BaseModel):
+    """Which sources of signing information were found in this PDF, and which were not
+    (owner, 2026-12-01). Each has three states, never two: a document processed before stamps
+    were read says `not_read`, never `none`."""
+
+    audit_trail: Literal["found", "not_found"]
+    audit_trail_pages: list[int]
+    stamps: Literal["found", "none", "not_read"]
+    # How many signature stamps were found, and on which pages.
+    stamp_count: int
+    stamp_pages: list[int]
+    # Pages of forms that could not be read: stamps on them are not known.
+    pages_unread: int
+    # The stamps were held to an audit trail. Not when the trail could not be read or
+    # names no signer: the stamps are then not compared, and none is a disagreement.
+    compared: bool
+    # The envelope ID stamped in the pages' headings: `found` (nothing to compare it with),
+    # `matches` the audit trail's, `differs` from it, or `several` different ones. None: no
+    # such stamp was found.
+    envelope: Literal["found", "matches", "differs", "several"] | None
+    envelope_pages: list[int]
 
 
 class CompanionSignerOut(BaseModel):
@@ -297,6 +365,11 @@ class DocumentDetail(DocumentRow):
     signers: list[SignerOut] = []
     signing_events: list[SigningEventOut] = []
     signature: SignatureOut | None = None
+    # The signature stamps on the pages of the document's current content, and which
+    # sources of signing information were found (migration 0019). None for a document
+    # whose signers step has not run.
+    stamps: list[StampOut] = []
+    signing_sources: SigningSources | None = None
     # The confidence below which a field was flagged when this content was extracted (stack
     # config at the time, kept in the step's event), so the panel can mark the same fields.
     low_confidence_below: float | None = None
@@ -529,15 +602,95 @@ def _as_written(form_type: str, field: str, value: Any, masked: bool) -> bool:
     return kind is not None and not in_stored_form(kind, value)
 
 
+def _pages(numbers: Any) -> list[int]:
+    return sorted({int(number) for number in numbers})
+
+
+def _stamps(rows: Sequence[Any]) -> list[StampOut]:
+    """The signature stamps, one entry for each name and time: the same stamp on several
+    pages is said once, with its pages."""
+    grouped: dict[tuple[str, str, str], list[Any]] = {}
+    for stamp in rows:
+        grouped.setdefault((stamp.name, stamp.time_written, stamp.platform), []).append(stamp)
+    out: list[StampOut] = []
+    for (name, written, platform), same in grouped.items():
+        found = {s.comparison for s in same}
+        layers = {s.text_layer_match for s in same}
+        out.append(
+            StampOut(
+                name=name,
+                time_written=written,
+                time=next((s.stamp_time for s in same if s.stamp_time is not None), None),
+                pages=_pages(s.page_no for s in same),
+                platform=platform,
+                # Of several, the one that most needs a look.
+                comparison=next((c for c in _COMPARISON_ORDER if c in found), None),
+                text_layer_match=(
+                    "absent" if "absent" in layers else "same" if "same" in layers else None
+                ),
+            )
+        )
+    return out
+
+
+def _signing_sources(
+    conn: Connection, keys_: dict[str, Any], trail_pages: list[int], stamps: Sequence[Any]
+) -> SigningSources:
+    """Which sources were found. Whether stamps were read at all is the attempt's own
+    `signers` event: one written before stamps were read has no count of them."""
+    read = conn.execute(
+        text(
+            "SELECT detail ->> 'stamp_pages_unread' AS unread FROM assay.document_events "
+            "WHERE document_id = :id AND attempt = :attempt AND step = 'signers' "
+            "AND status = 'continue' AND detail ->> 'stamps' ~ '^[0-9]{1,7}$' "
+            "ORDER BY at DESC LIMIT 1"
+        ),
+        keys_,
+    ).one_or_none()
+    signatures = [s for s in stamps if s.kind == SIGNATURE]
+    envelopes = [s for s in stamps if s.kind == ENVELOPE]
+    envelope: Literal["found", "matches", "differs", "several"] | None = None
+    if envelopes:
+        distinct = {"".join(c for c in s.envelope_id.casefold() if c.isalnum()) for s in envelopes}
+        if len(distinct) > 1:
+            envelope = "several"
+        elif any(s.comparison == ENVELOPE_DIFFERS for s in envelopes):
+            envelope = "differs"
+        elif all(s.comparison == AGREES for s in envelopes):
+            envelope = "matches"
+        else:
+            envelope = "found"
+    unread = 0
+    if read is not None and read.unread is not None and read.unread.isascii():
+        unread = int(read.unread) if read.unread.isdigit() and len(read.unread) <= 7 else 0
+    return SigningSources(
+        audit_trail="found" if trail_pages else "not_found",
+        audit_trail_pages=trail_pages,
+        stamps="not_read" if read is None else "found" if signatures else "none",
+        stamp_count=len(signatures),
+        stamp_pages=_pages(s.page_no for s in signatures),
+        pages_unread=unread,
+        compared=any(s.comparison is not None for s in signatures),
+        envelope=envelope,
+        envelope_pages=_pages(s.page_no for s in envelopes),
+    )
+
+
 def _content(
-    conn: Connection, row: Any, part_ids: list[uuid.UUID]
+    conn: Connection, row: Any, part_ids: list[uuid.UUID], trail_pages: list[int]
 ) -> tuple[
-    list[FieldOut], list[SignerOut], list[SigningEventOut], SignatureOut | None, float | None
+    list[FieldOut],
+    list[SignerOut],
+    list[SigningEventOut],
+    SignatureOut | None,
+    float | None,
+    list[StampOut],
+    SigningSources | None,
 ]:
     """What steps 7 and 8 found, for the attempt the document's content pointer names and no
     other: an attempt in progress, or one that was superseded, is not shown."""
     if row.content_attempt is None:
-        return [], [], [], None, None
+        return [], [], [], None, None, [], None
     keys_ = {"id": row.id, "attempt": row.content_attempt}
     position = {part_id: index for index, part_id in enumerate(part_ids)}
     fields = conn.execute(
@@ -585,6 +738,31 @@ def _content(
         keys_,
     ).scalar_one_or_none()
     threshold = None if stored is None else float(stored)
+    # The stamps on the pages (migration 0019), for the same attempt and no other.
+    stamps = conn.execute(
+        text(
+            "SELECT page_no, kind, platform, name, time_written, stamp_time, envelope_id, "
+            "text_layer_match, signer_id, comparison FROM assay.signature_stamps "
+            "WHERE document_id = :id AND attempt = :attempt ORDER BY page_no, char_start, id"
+        ),
+        keys_,
+    ).all()
+    signature_stamps = [s for s in stamps if s.kind == SIGNATURE]
+    compared = any(s.comparison is not None for s in signature_stamps)
+    matched = {s.signer_id for s in signature_stamps if s.signer_id is not None}
+    time_differs = {s.signer_id for s in signature_stamps if s.comparison == WHEN}
+    # The signers the trail has as signed: a signed time, or a signing event.
+    signed = {s.id for s in signers if s.signed_at is not None} | {
+        e.signer_id for e in events if e.signer_id is not None and is_signing(e.event)
+    }
+
+    def stamp_of(signer_id: uuid.UUID) -> Literal["found", "not_found"] | None:
+        if not compared:
+            return None
+        if signer_id in matched:
+            return "found"
+        return "not_found" if signer_id in signed else None
+
     signature: SignatureOut | None = None
     if check is not None:
         signature = SignatureOut(state=check.result, signatures=check.signatures)
@@ -609,7 +787,16 @@ def _content(
             for f in fields
             if f.part_id in position
         ],
-        [SignerOut(name=s.name, email=s.email, signed_at=s.signed_at) for s in signers],
+        [
+            SignerOut(
+                name=s.name,
+                email=s.email,
+                signed_at=s.signed_at,
+                stamp=stamp_of(s.id),
+                stamp_time_differs=s.id in time_differs,
+            )
+            for s in signers
+        ],
         [
             SigningEventOut(
                 signer=signer_position.get(e.signer_id),
@@ -622,6 +809,9 @@ def _content(
         ],
         signature,
         threshold,
+        _stamps(signature_stamps),
+        # Said only for a document whose signers step ran (it then has a signature state).
+        None if signature is None else _signing_sources(conn, keys_, trail_pages, stamps),
     )
 
 
@@ -646,8 +836,14 @@ def get_document(document_id: uuid.UUID, caller: TenantMember) -> DocumentDetail
         ),
         {"id": document_id},
     ).all()
-    fields, signers, signing_events, signature, threshold = _content(
-        caller.conn, row, [p.id for p in parts]
+    trail_pages = [
+        number
+        for p in parts
+        if p.form_type == AUDIT_TRAIL
+        for number in range(p.start_page, p.end_page + 1)
+    ]
+    fields, signers, signing_events, signature, threshold, stamps, sources = _content(
+        caller.conn, row, [p.id for p in parts], trail_pages
     )
     # Who opened a PDF is for tenant admins only (owner decision, 2026-11-24), and so is who
     # marked the document as reviewed (owner, 2026-12-01): the same key of the event.
@@ -677,6 +873,8 @@ def get_document(document_id: uuid.UUID, caller: TenantMember) -> DocumentDetail
         signers=signers,
         signing_events=signing_events,
         signature=signature,
+        stamps=stamps,
+        signing_sources=sources,
         low_confidence_below=threshold,
         parts=[
             DocumentPartOut(

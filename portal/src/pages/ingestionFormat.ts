@@ -433,6 +433,8 @@ export interface StepSummary {
   review_reasons?: number | null;
   /** Passages of page text written to the search index (the Search index step). */
   chunks?: number | null;
+  /** Signature stamps read on the pages (the Signers step). */
+  stamps?: number | null;
   review?: string[];
   /** Notes (owner, 2026-11-30): codes that describe the document and are never a reason for
    * review. An event written before notes had a list of their own has none: its codes are
@@ -460,6 +462,8 @@ export function stepCountsText(
   if (step === "signers" && typeof summary.signers === "number") {
     said.push(plural(summary.signers, "signer"));
     if (typeof summary.signing_events === "number") said.push(plural(summary.signing_events, "signing event"));
+    // Stamps on the pages: a count, for an attempt that read them.
+    if (typeof summary.stamps === "number") said.push(plural(summary.stamps, "signature stamp"));
   }
   if (step === "extract" && typeof summary.fields === "number") {
     said.push(plural(summary.fields, "field"));
@@ -506,6 +510,12 @@ const REVIEW_TEXT: Record<string, string> = {
   date_order_unclear: "A date could be day first or month first, so it is kept as the page writes it",
   value_as_written:
     "A date, an amount or a number could not be put in its standard form, so it is kept as the page writes it",
+  // The signature stamps on the pages against the audit trail (owner, 2026-12-01).
+  signers_disagree: "The signature stamps on the pages and the audit trail do not agree on who signed",
+  signing_times_disagree:
+    "The signature stamps on the pages and the audit trail do not agree on when a signer signed",
+  envelope_ids_disagree:
+    "The envelope ID stamped on the pages does not match the audit trail's, or the pages carry more than one",
   // A note (owner, 2026-12-01): the value's quote did not match the page exactly, and the
   // page itself shows the value.
   grounded_loosely:
@@ -685,29 +695,190 @@ export function signatureText(signature: { state: string } | null | undefined): 
   return SIGNATURE_TEXT[signature.state] ?? null;
 }
 
-/**
- * What the Signing section says when the document's forms include no e-signature audit trail
- * (owner, 2026-12-01). Signers are read from an audit-trail page and from nothing else: a
- * signature stamped on a page ("Name (date, time, zone)") is not read. Saying so keeps "0
- * signers" from reading as "nobody signed".
- */
-export const NO_AUDIT_TRAIL_TEXT =
-  "No e-signature audit trail page was found in this document, so no signers or signing events were read. " +
-  "Signatures stamped on the pages are not read yet.";
 
-const AUDIT_TRAIL_FORM = "audit_trail";
+// --- Which sources of signing information were found (owner, 2026-12-01) -------------------
+//
+// A signed PDF may or may not include its audit trail, and may or may not carry signature
+// stamps on its pages. The Signing section says which were found and which were not, always,
+// above its tables. A stamp is what the page shows: none of these lines calls it a signer, and
+// none says "valid", "trusted" or "verified".
+
+/** What the API says of the sources (its `signing_sources`). */
+export interface SigningSources {
+  audit_trail: "found" | "not_found";
+  audit_trail_pages: number[];
+  // Three states, never two: `not_read` is a document processed before stamps were read.
+  stamps: "found" | "none" | "not_read";
+  stamp_count: number;
+  stamp_pages: number[];
+  pages_unread: number;
+  compared: boolean;
+  envelope: "found" | "matches" | "differs" | "several" | null;
+  envelope_pages: number[];
+}
+
+/** Page numbers in words: "3", "1 and 2", "1-3", "1-3 and 7", "1, 3 and 5". */
+export function pageRuns(pages: readonly number[]): string {
+  const sorted = [...new Set(pages)].sort((a, b) => a - b);
+  // Pages that follow each other, as [first, last].
+  const rows: [number, number][] = [];
+  for (const page of sorted) {
+    const last = rows[rows.length - 1];
+    if (last && page === last[1] + 1) last[1] = page;
+    else rows.push([page, page]);
+  }
+  const runs: string[] = [];
+  for (const [first, last] of rows) {
+    // Three pages or more in a row are a range; two are two pages.
+    if (last - first >= 2) runs.push(`${first}-${last}`);
+    else if (last > first) runs.push(String(first), String(last));
+    else runs.push(String(first));
+  }
+  if (runs.length <= 1) return runs.join("");
+  return `${runs.slice(0, -1).join(", ")} and ${runs[runs.length - 1]}`;
+}
+
+/** "page 3", "pages 1 and 2", "pages 1-3". */
+export function pagesText(pages: readonly number[]): string {
+  const distinct = new Set(pages).size;
+  return `${distinct === 1 ? "page" : "pages"} ${pageRuns(pages)}`;
+}
+
+export const STAMPS_WHO = "The signature stamps on the pages and the audit trail do not agree on who signed.";
+export const STAMPS_WHEN =
+  "The signature stamps on the pages and the audit trail do not agree on when a signer signed.";
+export const STAMPS_AGREE = "The signature stamps on the pages and the audit trail agree on who signed and when.";
+export const STAMPS_AGREE_ON_WHO =
+  "The signature stamps on the pages and the audit trail agree on who signed. A time could not be compared.";
+export const STAMPS_NOT_COMPARED = "The signature stamps on the pages could not be compared with the audit trail.";
 
 /**
- * Whether to say that no audit-trail page was found. Only for a document whose signers step
- * has run (the API then sends a signature state) and whose forms are known: a document with
- * no forms yet, or one processed before the step existed, is told nothing it was not asked.
+ * The lines of the sources list, in order: the audit trail, the stamps, what their comparison
+ * found (one line for each kind of disagreement), and the envelope ID stamped on the pages.
+ * `stamps` are the stamps the panel lists, for what their comparison found.
  */
-export function noAuditTrail(detail: {
-  parts?: readonly { form_type: string }[] | null;
-  signature?: { state: string } | null;
-}): boolean {
-  const parts = detail.parts ?? [];
-  return Boolean(detail.signature) && parts.length > 0 && !parts.some((part) => part.form_type === AUDIT_TRAIL_FORM);
+export function signingSourceLines(
+  sources: SigningSources | null | undefined,
+  stamps: readonly { comparison?: string | null }[] = [],
+): string[] {
+  if (!sources) return [];
+  const lines: string[] = [];
+  const trail = sources.audit_trail === "found";
+  lines.push(
+    trail
+      ? `E-signature audit trail: found (${pagesText(sources.audit_trail_pages)}).`
+      : "E-signature audit trail: not found.",
+  );
+
+  let stamped: string;
+  if (sources.stamps === "not_read") {
+    stamped = "Signature stamps on the pages: not read when this document was processed.";
+  } else if (sources.stamps === "found") {
+    stamped = `Signature stamps on the pages: ${sources.stamp_count} found (${pagesText(sources.stamp_pages)}).`;
+    if (!trail) stamped += " They could not be compared with an audit trail.";
+  } else {
+    // Never "none": a stamp no pattern knows is on the page and not read.
+    stamped = "Signature stamps on the pages: none of a kind that is read was found.";
+  }
+  if (sources.stamps !== "not_read" && sources.pages_unread > 0) {
+    const them = sources.pages_unread === 1 ? "it" : "them";
+    stamped += ` ${plural(sources.pages_unread, "page")} could not be read, so stamps on ${them} are not known.`;
+  }
+  lines.push(stamped);
+
+  if (trail && sources.stamps === "found") {
+    const found = new Set(stamps.map((stamp) => stamp.comparison));
+    if (!sources.compared) lines.push(STAMPS_NOT_COMPARED);
+    else {
+      if (found.has("who")) lines.push(STAMPS_WHO);
+      if (found.has("when")) lines.push(STAMPS_WHEN);
+      if (!found.has("who") && !found.has("when")) {
+        lines.push(found.has("not_comparable") ? STAMPS_AGREE_ON_WHO : STAMPS_AGREE);
+      }
+    }
+  }
+
+  // The envelope ID's line shows only when a stamp was found or the document has an audit
+  // trail (owner, 2026-12-02): an unsigned form is not told "none found".
+  if (sources.stamps !== "not_read") {
+    const envelope = sources.envelope;
+    if (envelope) {
+      const where = `found on ${plural(new Set(sources.envelope_pages).size, "page")} (${pagesText(sources.envelope_pages)}).`;
+      const said: Record<string, string> = {
+        matches: " It matches the audit trail's.",
+        differs: " It does not match the audit trail's envelope ID.",
+        several: " The pages carry more than one envelope ID.",
+      };
+      lines.push(`Envelope ID stamped on the pages: ${where}${said[envelope] ?? ""}`);
+    } else if (trail) {
+      lines.push("Envelope ID stamped on the pages: none found.");
+    }
+  }
+  return lines;
+}
+
+/** A platform's name for a person. One is read today. */
+const PLATFORM_TEXT: Record<string, string> = { acrobat_sign: "Adobe Acrobat Sign" };
+
+export function platformText(platform: string): string {
+  return PLATFORM_TEXT[platform] ?? humanise(platform);
+}
+
+export const STAMP_NOT_IN_TRAIL = "Not among the audit trail's signers";
+export const STAMP_TIME_DIFFERS = "Time differs from the audit trail's";
+export const STAMP_TIME_NOT_COMPARED = "Time could not be compared";
+export const STAMP_NOT_COMPARED = "Name and time could not be compared with the audit trail";
+export const STAMP_TIME_AS_WRITTEN = "Time zone not read: kept as the page writes it";
+export const SIGNER_WITHOUT_STAMP = "No stamp found on the pages";
+export const SIGNER_STAMP_TIME_DIFFERS = "A stamp on the pages gives another time";
+
+/** What to check about a stamp: it names someone the audit trail does not have as signed, or
+ * its time is not the trail's. */
+export function stampChecks(stamp: { comparison?: string | null }): string[] {
+  if (stamp.comparison === "who") return [STAMP_NOT_IN_TRAIL];
+  if (stamp.comparison === "when") return [STAMP_TIME_DIFFERS];
+  return [];
+}
+
+/**
+ * Whether the document has an audit trail and stamps that could not be held to it: the trail
+ * could not be read, or names no signer (owner, 2026-12-02). The reason raised for the trail
+ * stands on its own; no stamp is then a disagreement.
+ */
+export function stampsNotCompared(sources: SigningSources | null | undefined): boolean {
+  return Boolean(sources) && sources?.audit_trail === "found" && sources.stamps === "found" && !sources.compared;
+}
+
+/**
+ * A stamp's notes: they describe it and are never a reason for review. `sources`: the
+ * document's sources, for a stamp that could not be held to the audit trail the document has.
+ */
+export function stampNotes(
+  stamp: {
+    comparison?: string | null;
+    time?: string | null;
+    text_layer_match?: string | null;
+  },
+  sources?: SigningSources | null,
+): string[] {
+  const notes: string[] = [];
+  if (!stamp.comparison && stampsNotCompared(sources)) notes.push(STAMP_NOT_COMPARED);
+  if (stamp.comparison === "not_comparable") notes.push(STAMP_TIME_NOT_COMPARED);
+  if (!stamp.time) notes.push(STAMP_TIME_AS_WRITTEN);
+  if (stamp.text_layer_match === "absent") notes.push(NOT_IN_TEXT_LAYER);
+  return notes;
+}
+
+/** A signer of the audit trail, held to the stamps: a time that differs is to check; no stamp
+ * found is a note. */
+export function signerStampMarks(signer: { stamp?: string | null; stamp_time_differs?: boolean | null }): {
+  checks: string[];
+  notes: string[];
+} {
+  return {
+    checks: signer.stamp_time_differs ? [SIGNER_STAMP_TIME_DIFFERS] : [],
+    notes: signer.stamp === "not_found" ? [SIGNER_WITHOUT_STAMP] : [],
+  };
 }
 
 /** What the history's table shows of a document, and the panel knows too. */

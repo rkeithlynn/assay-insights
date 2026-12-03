@@ -81,8 +81,12 @@ import {
   needsReviewCodes,
   MASKED_NOTE,
   maskedText,
-  NO_AUDIT_TRAIL_TEXT,
-  noAuditTrail,
+  pageRuns,
+  platformText,
+  signerStampMarks,
+  signingSourceLines,
+  stampChecks,
+  stampNotes,
   resultText,
   noteLines,
   reviewLines,
@@ -119,6 +123,9 @@ export const FILE_NAME_MIN_WIDTH = 200;
 // A form's fields: the "To check / Notes" column holds its longest mark ("Not in the page's
 // text layer") on one line.
 export const CHECK_MIN_WIDTH = 230;
+// The same for the marks of a stamp and of a signer held to the stamps: their longest check
+// ("Not among the audit trail's signers") on one line. A longer note breaks between words.
+export const STAMP_MARK_MIN_WIDTH = 300;
 const FILE_NAME = {
   display: "inline-block",
   verticalAlign: "bottom",
@@ -524,6 +531,7 @@ type DetailPart = DocumentDetail["parts"][number];
 type DetailField = NonNullable<DocumentDetail["fields"]>[number];
 type DetailSigner = NonNullable<DocumentDetail["signers"]>[number];
 type DetailSigningEvent = NonNullable<DocumentDetail["signing_events"]>[number];
+type DetailStamp = NonNullable<DocumentDetail["stamps"]>[number];
 
 // What the panel reads of a document's stage 3b content. The API always sends these; an
 // answer without them (an older API, for the minutes a deploy takes) shows as none found.
@@ -538,6 +546,10 @@ interface SigningContent {
   signers?: DetailSigner[];
   signing_events?: DetailSigningEvent[];
   signature?: DocumentDetail["signature"];
+  // The signature stamps on the pages, and which sources were found (an answer without
+  // them, from an older API, says nothing about either).
+  stamps?: DetailStamp[];
+  signing_sources?: DocumentDetail["signing_sources"];
 }
 
 /** One form's fields: what was read, where, how surely, and what to check about it. */
@@ -663,27 +675,62 @@ function signerName(signers: DetailSigner[], index: number | null | undefined): 
   return signer?.name ?? signer?.email ?? `Signer ${index + 1}`;
 }
 
+/** A row's marks, as the fields' table draws them: what to check as a warning, first, then
+ * its notes as information. Their column is wide enough that a mark breaks between words,
+ * never inside one (`STAMP_MARK_MIN_WIDTH`). */
+function Marks({ checks, notes }: { checks: string[]; notes: string[] }) {
+  if (checks.length === 0 && notes.length === 0) return <>-</>;
+  return (
+    <>
+      {checks.map((mark) => (
+        <div key={mark}>
+          <StatusIndicator type="warning">{mark}</StatusIndicator>
+        </div>
+      ))}
+      {notes.map((mark) => (
+        <div key={mark}>
+          <StatusIndicator type="info">{mark}</StatusIndicator>
+        </div>
+      ))}
+    </>
+  );
+}
+
 /**
- * What the PDF's own e-signature audit trail says, and the signature line. Kept apart from
- * the companion file's signers, which the tenant supplied. Nothing shows for a document that
- * has none of it. A document whose forms include no audit trail is told so, and that
- * signatures stamped on its pages are not read (owner, 2026-12-01): "0 signers" must not read
- * as "nobody signed".
+ * What the PDF itself says about its signing: which sources were found (its e-signature audit
+ * trail, the signature stamps on its pages), the tables of each, and the signature line. Kept
+ * apart from the companion file's signers, which the tenant supplied. Nothing shows for a
+ * document that has none of it.
+ *
+ * The sources are always said, each as found, not found, or not read when the document was
+ * processed (owner, 2026-12-01): "0 signers" must not read as "nobody signed". A stamp is what
+ * the page shows, never a signer.
  */
 export function Signing({ detail }: { detail: SigningContent }) {
   const signers = detail.signers ?? [];
   const events = detail.signing_events ?? [];
+  const stamps = detail.stamps ?? [];
   const line = signatureText(detail.signature);
-  const noTrail = noAuditTrail(detail);
-  if (signers.length === 0 && events.length === 0 && !line && !noTrail) return null;
+  const sources = signingSourceLines(detail.signing_sources, stamps);
+  if (signers.length === 0 && events.length === 0 && stamps.length === 0 && !line && sources.length === 0) return null;
   const text = (value: string | null | undefined) => (value ? value : "-");
   const time = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : "-");
+  const signerMarked = signers.some((s) => s.stamp || s.stamp_time_differs);
   return (
     <SpaceBetween size="s">
-      <Header variant="h3" description="Read from the PDF's e-signature audit trail, not from the companion file.">
+      <Header
+        variant="h3"
+        description="Read from the PDF itself: its e-signature audit trail and the signature stamps on its pages. Not from the companion file."
+      >
         Signing
       </Header>
-      {noTrail && <Box data-testid="no-audit-trail">{NO_AUDIT_TRAIL_TEXT}</Box>}
+      {sources.length > 0 && (
+        <div data-testid="signing-sources">
+          {sources.map((said) => (
+            <Box key={said}>{said}</Box>
+          ))}
+        </div>
+      )}
       {line && <Box data-testid="signature-line">{line}</Box>}
       {signers.length > 0 && (
         <Table
@@ -695,6 +742,17 @@ export function Signing({ detail }: { detail: SigningContent }) {
             { id: "name", header: "Name", cell: (s) => <span style={WRAP_WORDS}>{text(s.name)}</span> },
             { id: "email", header: "Email", cell: (s) => <span style={WRAP_NAME}>{text(s.email)}</span> },
             { id: "signed", header: "Signed", cell: (s) => time(s.signed_at) },
+            // Only when the pages' stamps were held to the audit trail.
+            ...(signerMarked
+              ? [
+                  {
+                    id: "stamps",
+                    header: "To check / Notes",
+                    minWidth: STAMP_MARK_MIN_WIDTH,
+                    cell: (s: DetailSigner) => <Marks {...signerStampMarks(s)} />,
+                  },
+                ]
+              : []),
           ]}
         />
       )}
@@ -710,6 +768,37 @@ export function Signing({ detail }: { detail: SigningContent }) {
             { id: "event", header: "Event", cell: (e) => <span style={WRAP_WORDS}>{e.event}</span> },
             { id: "ip", header: "IP address", cell: (e) => <span style={WRAP_NAME}>{text(e.ip_address)}</span> },
             { id: "auth", header: "Authentication", cell: (e) => <span style={WRAP_WORDS}>{text(e.auth_method)}</span> },
+          ]}
+        />
+      )}
+      {stamps.length > 0 && (
+        <Table
+          variant="embedded"
+          items={stamps}
+          wrapLines
+          header={
+            <Header
+              variant="h3"
+              description="What the pages show. A stamp is text on a page: it does not show who signed."
+            >
+              Signature stamps on the pages
+            </Header>
+          }
+          columnDefinitions={[
+            { id: "name", header: "Name", cell: (s: DetailStamp) => <span style={WRAP_WORDS}>{s.name}</span> },
+            {
+              id: "time",
+              header: "Time, as the page writes it",
+              cell: (s) => <span style={WRAP_WORDS}>{s.time_written}</span>,
+            },
+            { id: "pages", header: "Pages", cell: (s) => pageRuns(s.pages) },
+            { id: "platform", header: "Platform", cell: (s) => <span style={WRAP_WORDS}>{platformText(s.platform)}</span> },
+            {
+              id: "marks",
+              header: "To check / Notes",
+              minWidth: STAMP_MARK_MIN_WIDTH,
+              cell: (s) => <Marks checks={stampChecks(s)} notes={stampNotes(s, detail.signing_sources)} />,
+            },
           ]}
         />
       )}

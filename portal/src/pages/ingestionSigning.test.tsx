@@ -1,12 +1,14 @@
-/** A document with no e-signature audit trail page (owner, 2026-12-01): the Signing section
- * says in words that none was found, and that signatures stamped on the pages are not read
- * yet. "0 signers" must never read as "nobody signed". */
+/** The Signing section, for a document with and without an e-signature audit trail page
+ * (owner, 2026-12-01 and 2026-12-02): it says which sources were found and which were not.
+ * "0 signers" must never read as "nobody signed". The notice this file first tested ("No
+ * e-signature audit trail page was found ...") was replaced by the list of sources; the
+ * list's own words are tested in `ingestionStamps.test.tsx`. */
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Signing } from "./Ingestion";
-import { NO_AUDIT_TRAIL_TEXT, noAuditTrail } from "./ingestionFormat";
+import type { SigningSources } from "./ingestionFormat";
 
 const part = (form_type: string, page: number) => ({
   start_page: page,
@@ -19,74 +21,107 @@ const checked = { state: "not_checked" as const, signatures: 0 };
 const forms = [part("loan_application", 1), part("general_form", 2)];
 const withTrail = [...forms, part("audit_trail", 3)];
 
-describe("the words", () => {
-  it("say that no audit trail page was found, and that stamped signatures are not read yet", () => {
-    expect(NO_AUDIT_TRAIL_TEXT).toBe(
-      "No e-signature audit trail page was found in this document, so no signers or signing events were read. " +
-        "Signatures stamped on the pages are not read yet.",
-    );
-  });
-
-  it("say nothing about who signed, and claim no check", () => {
-    expect(NO_AUDIT_TRAIL_TEXT).not.toMatch(/valid|trusted|verified|nobody|not signed|unsigned/i);
-  });
+const sources = (over: Partial<SigningSources> = {}): SigningSources => ({
+  audit_trail: "not_found",
+  audit_trail_pages: [],
+  stamps: "none",
+  stamp_count: 0,
+  stamp_pages: [],
+  pages_unread: 0,
+  compared: false,
+  envelope: null,
+  envelope_pages: [],
+  ...over,
 });
 
-describe("when it is said", () => {
-  it("for a document whose forms include no audit trail", () => {
-    expect(noAuditTrail({ parts: forms, signature: checked })).toBe(true);
-  });
-
-  it("not for a document that has an audit trail page, whatever was read from it", () => {
-    expect(noAuditTrail({ parts: withTrail, signature: checked })).toBe(false);
-  });
-
-  it("not for a document with no forms yet", () => {
-    expect(noAuditTrail({ parts: [], signature: checked })).toBe(false);
-    expect(noAuditTrail({ signature: checked })).toBe(false);
-  });
-
-  it("not for a document processed before the Signers step existed (no signature state)", () => {
-    expect(noAuditTrail({ parts: forms, signature: null })).toBe(false);
-    expect(noAuditTrail({ parts: forms })).toBe(false);
-  });
-
-  it("in every signature state: the digital signature and the audit trail are separate things", () => {
-    for (const state of ["not_checked", "none", "not_modified", "modified", "unchecked"]) {
-      const signature = { state, signatures: 0 };
-      expect(noAuditTrail({ parts: forms, signature })).toBe(true);
-    }
-  });
-});
+const lines = () => Array.from(screen.getByTestId("signing-sources").children).map((line) => line.textContent);
 
 describe("the Signing section", () => {
-  it("shows the notice beside the signature line, and no signer table", () => {
-    render(<Signing detail={{ parts: forms, signers: [], signing_events: [], signature: checked }} />);
+  it("says which sources were found beside the signature line, and shows no signer table", () => {
+    render(
+      <Signing
+        detail={{
+          parts: forms,
+          signers: [],
+          signing_events: [],
+          signature: checked,
+          stamps: [],
+          signing_sources: sources(),
+        }}
+      />,
+    );
     expect(screen.getByText("Signing")).toBeInTheDocument();
-    expect(screen.getByTestId("no-audit-trail")).toHaveTextContent(NO_AUDIT_TRAIL_TEXT);
+    const said = screen.getByTestId("signing-sources");
+    expect(said).toHaveTextContent("E-signature audit trail: not found.");
+    expect(said).toHaveTextContent("Signature stamps on the pages: none of a kind that is read was found.");
     expect(screen.getByTestId("signature-line")).toHaveTextContent("Digital signatures are not checked yet.");
     expect(screen.queryByText("Signers in the audit trail")).toBeNull();
     expect(screen.queryByText("Signing events")).toBeNull();
   });
 
-  it("shows no notice for a document that has an audit trail page", () => {
+  it("says the audit trail was found, with its page, for a document that has one", () => {
     render(
       <Signing
         detail={{
           parts: withTrail,
-          signers: [{ name: "Jane Testperson", email: "signer@example.test", signed_at: "2026-11-02T14:05:00Z" }],
+          signers: [{ name: "Jane Testperson", email: "signer@example.test", signed_at: "2026-11-02T14:05:00Z", stamp: null, stamp_time_differs: false }],
           signing_events: [],
           signature: checked,
+          stamps: [],
+          signing_sources: sources({ audit_trail: "found", audit_trail_pages: [3] }),
         }}
       />,
     );
     expect(screen.getByText("Signers in the audit trail")).toBeInTheDocument();
-    expect(screen.queryByTestId("no-audit-trail")).toBeNull();
+    expect(lines()).toEqual([
+      "E-signature audit trail: found (page 3).",
+      "Signature stamps on the pages: none of a kind that is read was found.",
+      "Envelope ID stamped on the pages: none found.",
+    ]);
   });
 
-  it("shows no notice for an audit trail that gave no signer: that has its own reason for review", () => {
-    render(<Signing detail={{ parts: withTrail, signers: [], signing_events: [], signature: checked }} />);
-    expect(screen.queryByTestId("no-audit-trail")).toBeNull();
+  it("an audit trail that gave no signer: its stamps are not compared, and no line or row says they disagree", () => {
+    // Owner, 2026-12-02: the reason raised for the trail stands on its own. The stamps are
+    // not held to a trail that names nobody.
+    const stamp = {
+      name: "Jane Testperson",
+      time_written: "Nov 2, 2026 09:05 EST",
+      time: "2026-11-02T14:05:00Z",
+      pages: [1, 2],
+      platform: "acrobat_sign",
+      comparison: null,
+      text_layer_match: null,
+    };
+    render(
+      <Signing
+        detail={{
+          parts: withTrail,
+          signers: [],
+          signing_events: [],
+          signature: checked,
+          stamps: [stamp],
+          signing_sources: sources({
+            audit_trail: "found",
+            audit_trail_pages: [3],
+            stamps: "found",
+            stamp_count: 2,
+            stamp_pages: [1, 2],
+            compared: false,
+          }),
+        }}
+      />,
+    );
+    expect(lines()).toEqual([
+      "E-signature audit trail: found (page 3).",
+      "Signature stamps on the pages: 2 found (pages 1 and 2).",
+      "The signature stamps on the pages could not be compared with the audit trail.",
+      "Envelope ID stamped on the pages: none found.",
+    ]);
+    const row = screen.getByText("Jane Testperson").closest("tr") as HTMLElement;
+    expect(within(row).getByText("Name and time could not be compared with the audit trail")).toBeInTheDocument();
+    expect(screen.queryByText(/do not agree/)).toBeNull();
+    expect(screen.queryByText("Not among the audit trail's signers")).toBeNull();
+    expect(screen.queryByText("Signers in the audit trail")).toBeNull();
     expect(screen.getByTestId("signature-line")).toBeInTheDocument();
   });
 

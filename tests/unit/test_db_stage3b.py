@@ -527,9 +527,10 @@ def test_the_master_view_shows_the_new_steps_counts_and_nothing_else_of_their_ev
         text = conn.execute(
             "SELECT v::text FROM platform.ingestion_events_v v WHERE document_id = %s", (document,)
         ).fetchall()
-    # Migration 0016 added one column after them: an `embed` event's `chunks`.
-    assert names[-9:-1] == list(STEP_COUNT_COLUMNS)
-    assert names[-1] == "chunks"
+    # Migration 0016 added one column after them: an `embed` event's `chunks`. Migration
+    # 0019 added one more: a `signers` event's `stamps`.
+    assert names[-10:-2] == list(STEP_COUNT_COLUMNS)
+    assert names[-2:] == ["chunks", "stamps"]
     counts = [{c: row[c] for c in STEP_COUNT_COLUMNS} for row in rows]
     nothing = dict.fromkeys(STEP_COUNT_COLUMNS)
     assert counts == [

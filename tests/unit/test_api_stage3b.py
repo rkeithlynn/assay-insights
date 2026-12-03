@@ -158,6 +158,9 @@ def test_the_tenants_panel_shows_each_forms_fields_with_page_and_confidence(
             "name": f"{MARKER} Testperson",
             "email": "signer@example.test",
             "signed_at": "2026-11-02T14:05:00Z",
+            # Owner, 2026-12-01: the pages carry no stamp, so nothing was held to the trail.
+            "stamp": None,
+            "stamp_time_differs": False,
         }
     ]
     assert body["signing_events"] == [
@@ -247,6 +250,7 @@ def test_the_tenants_step_lines_have_counts_and_the_reasons_for_review(
         "model_retries": 0,
         "review_reasons": 0,
         "chunks": None,  # stage 4b: the Search index step's count, on that step alone
+        "stamps": None,  # migration 0019: the signers step's count, on that step alone
         "review": [],
         "notes": [],  # E: approved by the owner on 2026-11-30
         "text_reused": False,
@@ -299,6 +303,7 @@ def test_no_master_route_shows_an_extracted_value(
         "model_retries": 0,
         "review_reasons": 0,
         "chunks": None,  # stage 4b: the Search index step's count, on that step alone
+        "stamps": None,  # migration 0019: the signers step's count, on that step alone
     }
     assert by_step["signers"]["counts"]["signers"] == 1
     assert by_step["extract"]["counts"]["fields"] == 11

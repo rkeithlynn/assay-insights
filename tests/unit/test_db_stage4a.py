@@ -720,7 +720,8 @@ def test_the_master_view_shows_an_embed_events_counts_and_nothing_else(
         # Only a plain whole number is shown.
         ("embed", None, None, None, None),
     ]
-    assert columns[-1] == "chunks" and "detail" not in columns
+    # Migration 0019 added `stamps` after it.
+    assert columns[-2:] == ["chunks", "stamps"] and "detail" not in columns
     assert MARKER not in str(everything)
 
 

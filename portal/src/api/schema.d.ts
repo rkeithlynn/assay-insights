@@ -947,8 +947,14 @@ export interface components {
              * @default []
              */
             signing_events: components["schemas"]["SigningEventOut"][];
+            signing_sources?: components["schemas"]["SigningSources"] | null;
             /** Size Bytes */
             size_bytes: number | null;
+            /**
+             * Stamps
+             * @default []
+             */
+            stamps: components["schemas"]["StampOut"][];
             /**
              * Status
              * @enum {string}
@@ -1406,6 +1412,13 @@ export interface components {
             name: string | null;
             /** Signed At */
             signed_at: string | null;
+            /** Stamp */
+            stamp?: ("found" | "not_found") | null;
+            /**
+             * Stamp Time Differs
+             * @default false
+             */
+            stamp_time_differs: boolean;
         };
         /** SigningEventOut */
         SigningEventOut: {
@@ -1419,6 +1432,60 @@ export interface components {
             occurred_at: string | null;
             /** Signer */
             signer: number | null;
+        };
+        /**
+         * SigningSources
+         * @description Which sources of signing information were found in this PDF, and which were not
+         *     (owner, 2026-12-01). Each has three states, never two: a document processed before stamps
+         *     were read says `not_read`, never `none`.
+         */
+        SigningSources: {
+            /**
+             * Audit Trail
+             * @enum {string}
+             */
+            audit_trail: "found" | "not_found";
+            /** Audit Trail Pages */
+            audit_trail_pages: number[];
+            /** Compared */
+            compared: boolean;
+            /** Envelope */
+            envelope: ("found" | "matches" | "differs" | "several") | null;
+            /** Envelope Pages */
+            envelope_pages: number[];
+            /** Pages Unread */
+            pages_unread: number;
+            /** Stamp Count */
+            stamp_count: number;
+            /** Stamp Pages */
+            stamp_pages: number[];
+            /**
+             * Stamps
+             * @enum {string}
+             */
+            stamps: "found" | "none" | "not_read";
+        };
+        /**
+         * StampOut
+         * @description A signature stamp the pages show (migration 0019): a name with a date and a time, as an
+         *     e-signing service prints them. Tenant content. **What the page says, never a signer**:
+         *     anyone can type such a line. The same name and time on several pages is one entry.
+         */
+        StampOut: {
+            /** Comparison */
+            comparison: ("agrees" | "who" | "when" | "not_comparable") | null;
+            /** Name */
+            name: string;
+            /** Pages */
+            pages: number[];
+            /** Platform */
+            platform: string;
+            /** Text Layer Match */
+            text_layer_match: string | null;
+            /** Time */
+            time: string | null;
+            /** Time Written */
+            time_written: string;
         };
         /**
          * StepCounts
@@ -1443,6 +1510,8 @@ export interface components {
             signers?: number | null;
             /** Signing Events */
             signing_events?: number | null;
+            /** Stamps */
+            stamps?: number | null;
         };
         /**
          * StepSummary
@@ -1471,6 +1540,8 @@ export interface components {
             signers?: number | null;
             /** Signing Events */
             signing_events?: number | null;
+            /** Stamps */
+            stamps?: number | null;
             /**
              * Text Reused
              * @default false

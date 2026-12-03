@@ -310,6 +310,77 @@ const STAGE_3B_CONTENT = {
   ],
   // The check's sandbox job does not exist yet: the line says so, and claims no check.
   signature: { state: "not_checked", signatures: 0 },
+  // Processed before the stamps on the pages were read (owner, 2026-12-01): the third state.
+  // Never "none found".
+  stamps: [],
+  signing_sources: {
+    audit_trail: "found",
+    audit_trail_pages: [11, 12],
+    stamps: "not_read",
+    stamp_count: 0,
+    stamp_pages: [],
+    pages_unread: 0,
+    compared: false,
+    envelope: null,
+    envelope_pages: [],
+  },
+};
+// A document with an audit trail and stamps that do not agree (owner, 2026-12-01): a stamp
+// that names someone the trail does not have, one whose time is not the trail's, one whose
+// zone is not read, a signer with no stamp, and an envelope stamp that is not the trail's.
+// Long values, to check that each wraps in its cell.
+const STAMPS_CONTENT = {
+  ...STAGE_3B_CONTENT,
+  signers: [
+    {
+      name: "Alexandra Richardson-Whitfield",
+      email: "alexandra.richardson-whitfield@infinityloans.example",
+      signed_at: "2026-11-02T14:05:00Z",
+      stamp: "found",
+      stamp_time_differs: true,
+    },
+    { name: "Bartholomew Featherstonehaugh-Montgomery", email: "cosigner@example.test", signed_at: "2026-11-02T14:20:00Z", stamp: "not_found", stamp_time_differs: false },
+  ],
+  stamps: [
+    {
+      name: "Alexandra Bartholomea Richardson-Whitfield Featherstonehaugh-Montgomery",
+      time_written: "Nov 2, 2026 10:05 EST",
+      time: "2026-11-02T15:05:00Z",
+      pages: [1, 2, 3, 4, 6],
+      platform: "acrobat_sign",
+      comparison: "when",
+      text_layer_match: "absent",
+    },
+    {
+      name: "Someone Otherperson",
+      time_written: "Nov 2, 2026 09:07 EST",
+      time: "2026-11-02T14:07:00Z",
+      pages: [5],
+      platform: "acrobat_sign",
+      comparison: "who",
+      text_layer_match: null,
+    },
+    {
+      name: "Alexandra Richardson-Whitfield",
+      time_written: "Nov 2, 2026 15:05 CET",
+      time: null,
+      pages: [9],
+      platform: "acrobat_sign",
+      comparison: "not_comparable",
+      text_layer_match: "same",
+    },
+  ],
+  signing_sources: {
+    audit_trail: "found",
+    audit_trail_pages: [11, 12],
+    stamps: "found",
+    stamp_count: 7,
+    stamp_pages: [1, 2, 3, 4, 5, 6, 9],
+    pages_unread: 1,
+    compared: true,
+    envelope: "differs",
+    envelope_pages: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  },
 };
 
 const MASTER_ROWS = DOCUMENTS.map((d, i) => ({
@@ -406,6 +477,52 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
       fields: STAGE_3B_CONTENT.fields.filter((f) => f.part < forms.length),
       signers: [],
       signing_events: [],
+      // Neither source: no audit trail, and no stamp of a kind that is read.
+      stamps: [],
+      signing_sources: {
+        audit_trail: "not_found",
+        audit_trail_pages: [],
+        stamps: "none",
+        stamp_count: 0,
+        stamp_pages: [],
+        pages_unread: 0,
+        compared: false,
+        envelope: null,
+        envelope_pages: [],
+      },
+    };
+  }
+  if (path === `/api/documents/${DOC(5)}`) {
+    // An audit trail and stamps that do not agree: Needs review, for the three reasons the
+    // comparison can give.
+    const reasons = ["signers_disagree", "signing_times_disagree", "envelope_ids_disagree"];
+    return {
+      ...DOCUMENTS[5],
+      status: "needs_review",
+      error_code: null,
+      forms_found: STAGE_3B_CONTENT.parts.length,
+      duplicate_of: null,
+      pdf_available: true,
+      attempt: 1,
+      companion: null,
+      companion_files: [],
+      events: [
+        ...STAGE_3B_PANEL_EVENTS.map((e) => {
+          if (e.step !== "signers" || !("summary" in e)) return e;
+          const summary = (e as { summary: Record<string, unknown> }).summary;
+          return { ...e, summary: { ...summary, stamps: 7, review_reasons: 3, review: reasons } };
+        }),
+        {
+          step: "embed",
+          status: "continue",
+          at: "2026-11-24T15:03:55Z",
+          error_code: null,
+          viewer: null,
+          attempt: 1,
+          summary: { chunks: 41, model_calls: 41, review: reasons, notes: [], text_reused: false },
+        },
+      ],
+      ...STAMPS_CONTENT,
     };
   }
   if (path === `/api/documents/${DOC(2)}`) {

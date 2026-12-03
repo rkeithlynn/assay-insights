@@ -126,6 +126,10 @@ marker, below):
      but the embedding model, for another attempt and under any step but `embed`; and `ready`
      or `needs_review` is refused to a session whose document's content pointer does not
      stand at its attempt.
+   - (migration 0019; owner, 2026-12-01) a bound session writes a `signature_stamps` row for
+     its own attempt and for nothing else (another document, another tenant, another
+     attempt), and cannot read the table. The probe's row is an envelope stamp of fixed
+     words: no name and no time. With these five the probe makes 192 checks.
 
    The isolation Lambda also checks (`test_textract.py`) that the Textract endpoint refuses
    its own role, which holds the worker's Textract permission word for word: the endpoint's
@@ -142,7 +146,8 @@ marker, below):
    scan function ignores the scan result at INFO and no alarm fires. The probe leaves a
    `pages` row, an `ai_usage` row for each AI call it made, one row in each of the five
    tables of steps 6 to 8 (the signature check is one an attempt: a later run adds none),
-   one `chunks` row, and the content pointer with the fields version, all on its own fixture
+   one `signature_stamps` row, one `chunks` row, and the content pointer with the fields
+   version, all on its own fixture
    document; and one vector in the first test tenant's index, under that document's key
    (the same key on every run). It
    ends one grant when the probe says it is watching, and clears the grants afterwards. The
@@ -183,7 +188,7 @@ Every cross-tenant test runs in both directions (A against B, and B against A).
 | `test_storage.py` | A tenant's TSS-issued credentials work on its own bucket, key, vector index and face collection, and are refused on the other tenant's. Each tenant's vector index is the size and kind the embedding model needs; a pipeline session writes one fixture vector and a read session reads it back, by key and by query; no session deletes a vector (stage 4a). `UPLOAD` cannot read and `READ` cannot write. Only `PIPELINE` reads `inbox/` and `quarantine/`, current or noncurrent, and no session lists a bucket (build step 6). Credentials last at most 15 minutes. A tenant session cannot start another session, cannot change key, bucket, vector bucket or collection tags, and cannot invoke the Cognito admin Lambda. |
 | `test_storage.py` (runner probes) | The runner's own role, whose IAM policy *allows* it, still cannot assume the tenant role (trust policy), read, write or tag a tenant bucket (bucket policy), use or tag a tenant key (key policy), read tenant vectors, or invoke the Cognito admin Lambda. And the S3 Vectors endpoint's own policy refuses it a resource that is no tenant's (stage 4a). |
 | `test_tss_api.py` | The TSS refuses an unsigned request, an unknown tenant, another service's name in the source identity, and any route but `resolve`. |
-| `test_rows.py` | As `app_tenant` with one tenant set, the other tenant's rows cannot be read or inserted, `tenant_storage` cannot be read at all, and with no tenant set nothing is visible. `chunks` shows no other tenant's rows and cannot be written as a tenant (stage 4a). |
+| `test_rows.py` | As `app_tenant` with one tenant set, the other tenant's rows cannot be read or inserted, `tenant_storage` cannot be read at all, and with no tenant set nothing is visible. `chunks` shows no other tenant's rows and cannot be written as a tenant (stage 4a); `signature_stamps` the same (migration 0019). |
 | `test_textract.py` | The VPC's Textract endpoint refuses the runner's role, whose own IAM policy allows the worker task's Textract call word for word (stage 2). |
 | `test_bedrock.py` | The VPC's Bedrock endpoint refuses the runner's role, whose own IAM policy holds the worker task's Bedrock statements (stage 3a), for the tenant's inference profile and, since stage 4a, for the embedding model. What it would send is one fixed sentence. |
 | The provisioning role's probe | The provisioning role cannot read an object that exists, write an object, list object versions, read, query or write vectors, or use the tenant's key directly. It can list keys, which hold IDs only. It may use the key only through S3 Vectors, to create the vector bucket and index (an accepted exception; BUILD_SPEC.md section 6). Three settings calls it is allowed must succeed. |

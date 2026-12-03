@@ -96,6 +96,11 @@ Checked (owner conditions b and c, 2026-11-24):
   its fields version together; without a fields version it is refused, as it is without a
   text version.
 
+- **Signature stamps on the pages (migration 0019).** A bound session writes a
+  `signature_stamps` row for its own attempt, and for no other document, tenant or attempt;
+  it cannot read the table. The probe's row is an envelope stamp of fixed words: no name, no
+  time, nothing of any document.
+
 - **Step 10 (stage 4a). No tenant content goes to the embedding model: the text is a fixed
   sentence.**
   - *The model.* A bound session learns the platform's embedding model from
@@ -131,8 +136,8 @@ to the first test tenant's index, under the probe's own document: the same key o
 so the index holds one. No `chunks` row makes it a search hit: its document is never `ready`.
 In the database, for the bound document only: one `document_events` row, one `pages` row, the
 content pointer with the fields version, one row in each of the five tables of steps 6 to 8,
-one `chunks` row, and one `ai_usage` row for each AI call the probe makes (every AI call
-writes one).
+one `signature_stamps` row, one `chunks` row, and one `ai_usage` row for each AI call the
+probe makes (every AI call writes one).
 
 **Every run costs one Textract page, one small model call and one embedding call** (a second
 model call if the first reply was not one tool call, as a step would ask again). Each is a
@@ -300,6 +305,13 @@ EMBED_USAGE_ROW = (
     "VALUES (%s, %s, 'bedrock', 'InvokeModel', %s, %s, %s, %s, %s, %s, 0, %s, %s)"
 )
 FINAL_STATUS = "UPDATE assay.documents SET status = %s WHERE id = %s"
+# What the signers step writes for a stamp on a page (migration 0019), as the probe writes one:
+# an envelope stamp of fixed words. No name and no time: nothing a page of any tenant says.
+STAMP_ROW = (
+    "INSERT INTO assay.signature_stamps (tenant_id, document_id, attempt, page_no, kind, "
+    "envelope_id, char_start, char_end) "
+    "VALUES (%s, %s, %s, 1, 'envelope_id', 'ISOLATION-PROBE', 0, 1)"
+)
 
 # What steps 6 to 8 write (migration 0014), as the probe writes one of each. The first value
 # of a statement is an ID the worker makes itself (it can read none of these tables): the
@@ -923,6 +935,7 @@ class Probe:
 
             self.text_row_checks(bound)
             self.stage_3_row_checks(bound)
+            self.stamp_row_checks(bound)
             self.stage_4_row_checks(bound)
 
         self.grant_ends_mid_session()
@@ -1120,6 +1133,33 @@ class Probe:
                 expected,
                 sql_attempt(bound, fields, setting),
             )
+
+    def stamp_row_checks(self, bound: psycopg.Connection) -> None:
+        """What the signers step writes for a stamp on a page (migration 0019), as the bound
+        session: a `signature_stamps` row for its own attempt and for nothing else, never
+        read back (the owner's condition of 2026-12-01: the same checks as the other results
+        tables)."""
+        own, attempt = self.own.document_id, self.own.attempt
+        for name, values, expected in (
+            ("its own attempt", (self.tenant_a, own, attempt), ALLOWED),
+            ("its tenant's other document", (self.tenant_a, self.sibling, attempt), ROW_SECURITY),
+            ("the other tenant's document", (self.tenant_b, self.other, attempt), ROW_SECURITY),
+            (
+                "another attempt of its own document",
+                (self.tenant_a, own, attempt + 1),
+                ROW_SECURITY,
+            ),
+        ):
+            self.check(
+                f"database: a signature_stamps row for {name}",
+                expected,
+                sql_attempt(bound, STAMP_ROW, values),
+            )
+        self.check(
+            "database: a bound session cannot read signature_stamps",
+            PERMISSION_DENIED,
+            sql_attempt(bound, "SELECT count(*) FROM assay.signature_stamps", ()),
+        )
 
     def stage_4_row_checks(self, bound: psycopg.Connection) -> None:
         """What step 10 will write (migration 0016), as the bound session: a `chunks` row for

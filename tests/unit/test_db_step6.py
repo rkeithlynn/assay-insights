@@ -238,6 +238,8 @@ def test_the_master_step_view_has_no_viewer_and_no_detail(db: TestDb) -> None:
         "review_reasons",
         # Migration 0016 (owner, 2026-11-30, P8): an `embed` event's passages. A count only.
         "chunks",
+        # Migration 0019 (G3): a `signers` event's signature stamps. A count only.
+        "stamps",
     ]
     assert ("viewed",) not in rows and ("scan",) in rows
 

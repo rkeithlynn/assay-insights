@@ -431,6 +431,9 @@ def test_the_command_writes_every_file_and_no_key(
         # 26, the file that must end Needs review (asked for with stage 4's plan, 2026-11-30;
         # joined under the standing approval above).
         script.REVIEW_NAME,
+        # 28 to 34, the stamp files (approved with the stamps' plan, 2026-12-02; joined under
+        # the standing approval above).
+        *script.STAMP_NAMES,
     }
     assert set(written) == expected
     assert all(name.endswith((".pdf", ".json")) for name in written)

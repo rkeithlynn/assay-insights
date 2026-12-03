@@ -108,6 +108,7 @@ def test_the_master_view_shows_the_search_index_steps_counts_and_no_reason(
         "model_retries": None,
         "review_reasons": None,
         "chunks": 3,
+        "stamps": None,  # migration 0019: the signers step's count, on that step alone
     }
     assert "ungrounded_value" not in detail.text and MARKER not in detail.text
     # The history row has the status, as for any document.

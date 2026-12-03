@@ -60,6 +60,8 @@ APP_TENANT_READ_WRITE = frozenset(TENANT_TABLES) - {
     "audit_log",
     # Migration 0016: read only. Only a bound worker session writes a chunk row.
     "chunks",
+    # Migration 0019: read only. Only a bound worker session writes a stamp row.
+    "signature_stamps",
 }
 
 SEL, INS, UPD, DEL = "SELECT", "INSERT", "UPDATE", "DELETE"
@@ -74,6 +76,7 @@ EXPECTED_PRIVILEGES: dict[str, dict[str, set[str]]] = {
         "ai_models": {SEL},
         "audit_log": {INS},
         "chunks": {SEL},
+        "signature_stamps": {SEL},
     },
     # The pipeline's worker task (migration 0010): otherwise column-level only, and bound to
     # one document by its policies (tests/unit/test_db_worker.py).
@@ -140,7 +143,7 @@ def test_every_table_except_ai_models_has_tenant_id_and_forced_rls(db: TestDb) -
         ).fetchall()
     tables = {r[0]: r[1:] for r in rows}
     assert set(tables) == {*TENANT_TABLES, "ai_models"}
-    assert len(TENANT_TABLES) == 26
+    assert len(TENANT_TABLES) == 27
     for name, (rls, forced, has_tenant_id, policies) in tables.items():
         if name == "ai_models":
             assert not has_tenant_id

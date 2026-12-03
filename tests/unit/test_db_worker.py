@@ -667,6 +667,26 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             "text_sha256",
             "chunking",
         },
+        # Migration 0019 (G1): a stamp's row, for its bound attempt. Not `id`.
+        ("signature_stamps", "INSERT"): {
+            "tenant_id",
+            "document_id",
+            "attempt",
+            "page_no",
+            "kind",
+            "platform",
+            "name",
+            "time_written",
+            "stamp_time",
+            "envelope_id",
+            "char_start",
+            "char_end",
+            "word_start",
+            "word_end",
+            "text_layer_match",
+            "signer_id",
+            "comparison",
+        },
     }
     found: dict[tuple[str, str], set[str]] = {}
     with psycopg.connect(db.url) as conn:

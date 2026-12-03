@@ -47,6 +47,8 @@ function detail(over: Partial<DocumentDetail> = {}): DocumentDetail {
     signers: [],
     signing_events: [],
     signature: null,
+    stamps: [],
+    signing_sources: null,
     low_confidence_below: null,
     ...over,
   };
@@ -222,7 +224,7 @@ describe("what was read from the PDF (stage 3b)", () => {
     render(
       <Signing
         detail={detail({
-          signers: [{ name: "Jane Testperson", email: "signer@example.test", signed_at: "2026-11-02T14:05:00Z" }],
+          signers: [{ name: "Jane Testperson", email: "signer@example.test", signed_at: "2026-11-02T14:05:00Z", stamp: null, stamp_time_differs: false }],
           signing_events: [
             { signer: 0, event: "Signed", occurred_at: "2026-11-02T14:05:00Z", ip_address: "198.51.100.7", auth_method: "email" },
             { signer: null, event: "Envelope sent", occurred_at: null, ip_address: null, auth_method: null },

@@ -1081,6 +1081,16 @@
             "title": "Signing Events",
             "type": "array"
           },
+          "signing_sources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SigningSources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "size_bytes": {
             "anyOf": [
               {
@@ -1091,6 +1101,14 @@
               }
             ],
             "title": "Size Bytes"
+          },
+          "stamps": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StampOut"
+            },
+            "title": "Stamps",
+            "type": "array"
           },
           "status": {
             "enum": [
@@ -2351,6 +2369,26 @@
               }
             ],
             "title": "Signed At"
+          },
+          "stamp": {
+            "anyOf": [
+              {
+                "enum": [
+                  "found",
+                  "not_found"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stamp"
+          },
+          "stamp_time_differs": {
+            "default": false,
+            "title": "Stamp Time Differs",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2421,6 +2459,166 @@
           "auth_method"
         ],
         "title": "SigningEventOut",
+        "type": "object"
+      },
+      "SigningSources": {
+        "description": "Which sources of signing information were found in this PDF, and which were not\n(owner, 2026-12-01). Each has three states, never two: a document processed before stamps\nwere read says `not_read`, never `none`.",
+        "properties": {
+          "audit_trail": {
+            "enum": [
+              "found",
+              "not_found"
+            ],
+            "title": "Audit Trail",
+            "type": "string"
+          },
+          "audit_trail_pages": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Audit Trail Pages",
+            "type": "array"
+          },
+          "compared": {
+            "title": "Compared",
+            "type": "boolean"
+          },
+          "envelope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "found",
+                  "matches",
+                  "differs",
+                  "several"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envelope"
+          },
+          "envelope_pages": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Envelope Pages",
+            "type": "array"
+          },
+          "pages_unread": {
+            "title": "Pages Unread",
+            "type": "integer"
+          },
+          "stamp_count": {
+            "title": "Stamp Count",
+            "type": "integer"
+          },
+          "stamp_pages": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Stamp Pages",
+            "type": "array"
+          },
+          "stamps": {
+            "enum": [
+              "found",
+              "none",
+              "not_read"
+            ],
+            "title": "Stamps",
+            "type": "string"
+          }
+        },
+        "required": [
+          "audit_trail",
+          "audit_trail_pages",
+          "stamps",
+          "stamp_count",
+          "stamp_pages",
+          "pages_unread",
+          "compared",
+          "envelope",
+          "envelope_pages"
+        ],
+        "title": "SigningSources",
+        "type": "object"
+      },
+      "StampOut": {
+        "description": "A signature stamp the pages show (migration 0019): a name with a date and a time, as an\ne-signing service prints them. Tenant content. **What the page says, never a signer**:\nanyone can type such a line. The same name and time on several pages is one entry.",
+        "properties": {
+          "comparison": {
+            "anyOf": [
+              {
+                "enum": [
+                  "agrees",
+                  "who",
+                  "when",
+                  "not_comparable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "text_layer_match": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Layer Match"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time"
+          },
+          "time_written": {
+            "title": "Time Written",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "time_written",
+          "time",
+          "pages",
+          "platform",
+          "comparison",
+          "text_layer_match"
+        ],
+        "title": "StampOut",
         "type": "object"
       },
       "StepCounts": {
@@ -2524,6 +2722,17 @@
               }
             ],
             "title": "Signing Events"
+          },
+          "stamps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stamps"
           }
         },
         "title": "StepCounts",
@@ -2644,6 +2853,17 @@
               }
             ],
             "title": "Signing Events"
+          },
+          "stamps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stamps"
           },
           "text_reused": {
             "default": false,

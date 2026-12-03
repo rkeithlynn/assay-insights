@@ -104,6 +104,14 @@ SIGNER_SOURCES = ("audit_trail", "companion")
 # Whether a PDF changed after it was signed (signature_check.result). Never "valid" or
 # "trusted": the check says nothing about who signed.
 SIGNATURE_RESULTS = ("none", "not_modified", "modified", "unchecked")
+# A stamp on a page (migration 0019): a signature stamp (a name and a time, as an e-signing
+# service prints them), or the envelope ID stamped in a page's heading. What the page shows:
+# never a signer, and never among SIGNER_SOURCES.
+STAMP_KINDS = ("signature", "envelope_id")
+# The platforms whose signature stamp is read. One: Adobe Acrobat Sign.
+STAMP_PLATFORMS = ("acrobat_sign",)
+# What the `signers` step found when it held a stamp to the document's audit trail.
+STAMP_COMPARISONS = ("agrees", "who", "when", "not_comparable", "envelope")
 # `security`: a file quarantined. `document`: "Process again", a companion file replaced,
 # "Mark as reviewed" (build step 6, second half).
 AUDIT_CATEGORIES = ("auth", "user", "tenant", "audit", "security", "document")
@@ -647,6 +655,95 @@ class Chunk(Base):
     # Which chunking made it (stack config `chunkingVersion`), so a later change of the sizes
     # can be told from an earlier one.
     chunking: Mapped[int]
+
+
+class SignatureStamp(Base):
+    """One stamp found on one page, for one attempt (migration 0019; owner, 2026-12-01).
+
+    A signature stamp is a name and a time in the page's text, as an e-signing service prints
+    them; an envelope stamp is the envelope ID in a page's heading. Both are read by rule, in
+    code, and each is a slice of its page's source text.
+
+    **What the page shows, never a signer.** A stamp's time is the page's own wording, and an
+    instant only when its zone is known; it is never copied into `signers` or
+    `signing_events`. `comparison` is what the step found when it held the stamp to the
+    document's audit trail, and `signer_id` the trail's signer it was matched to.
+
+    Written by the worker task, bound to one document and one attempt, and by nothing else.
+    """
+
+    __tablename__ = "signature_stamps"
+    __table_args__ = (
+        CheckConstraint("attempt >= 1", name="attempt"),
+        CheckConstraint("page_no >= 1", name="page_no"),
+        one_of("kind", STAMP_KINDS),
+        CheckConstraint("platform IS NULL OR platform IN ('acrobat_sign')", name="platform"),
+        CheckConstraint(
+            "comparison IS NULL OR comparison IN "
+            "('agrees', 'who', 'when', 'not_comparable', 'envelope')",
+            name="comparison",
+        ),
+        CheckConstraint(
+            "text_layer_match IS NULL OR text_layer_match IN ('same', 'absent')",
+            name="text_layer_match",
+        ),
+        CheckConstraint("char_start >= 0 AND char_end > char_start", name="chars"),
+        CheckConstraint(
+            "(word_start IS NULL AND word_end IS NULL) OR "
+            "(word_start IS NOT NULL AND word_end IS NOT NULL "
+            "AND word_start >= 0 AND word_end >= word_start)",
+            name="words",
+        ),
+        # What each kind holds, and what it may not.
+        CheckConstraint(
+            "(kind = 'signature' AND platform IS NOT NULL "
+            "AND name IS NOT NULL AND char_length(name) BETWEEN 1 AND 80 "
+            "AND time_written IS NOT NULL AND char_length(time_written) BETWEEN 1 AND 64 "
+            "AND envelope_id IS NULL "
+            "AND (comparison IS NULL OR comparison IN "
+            "('agrees', 'who', 'when', 'not_comparable'))) "
+            "OR (kind = 'envelope_id' AND platform IS NULL AND name IS NULL "
+            "AND time_written IS NULL AND stamp_time IS NULL AND signer_id IS NULL "
+            "AND envelope_id IS NOT NULL AND envelope_id ~ '^[0-9A-Za-z][0-9A-Za-z-]{7,99}$' "
+            "AND (comparison IS NULL OR comparison IN ('agrees', 'envelope')))",
+            name="shape",
+        ),
+        CheckConstraint(
+            "signer_id IS NULL OR (comparison IS NOT NULL "
+            "AND comparison IN ('agrees', 'when', 'not_comparable'))",
+            name="matched",
+        ),
+        child_of("documents", "document_id"),
+        same_attempt("signers", "signer_id", "fk_signature_stamps_signer_of_same_attempt"),
+        Index("ix_signature_stamps_tenant_id_document_id", "tenant_id", "document_id"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    document_id: Mapped[uuid_col]
+    # Which attempt read it (documents.content_attempt points at the current one).
+    attempt: Mapped[int]
+    page_no: Mapped[int]
+    kind: Mapped[str]
+    platform: Mapped[str | None]
+    # A signature stamp: the name and the time as the page writes them.
+    name: Mapped[str | None]
+    time_written: Mapped[str | None]
+    # The stamp's time as an instant, only when its zone is one the owner's table names. The
+    # page's own claim: never when a person is known to have signed.
+    stamp_time: Mapped[tstz | None]
+    # An envelope stamp: the identifier as the page writes it.
+    envelope_id: Mapped[str | None]
+    # Where it lies in its page's source text: characters, and the page's words by position.
+    char_start: Mapped[int]
+    char_end: Mapped[int]
+    word_start: Mapped[int | None]
+    word_end: Mapped[int | None]
+    # For a page read by OCR that kept its text layer: whether the stamp is in that too.
+    text_layer_match: Mapped[str | None]
+    # The audit trail's signer it was matched to, and what the comparison found.
+    signer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    comparison: Mapped[str | None]
 
 
 class SignatureCheck(Base):

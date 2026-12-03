@@ -217,7 +217,8 @@ def ingestion_detail(document_id: uuid.UUID, caller: PlatformMember) -> Ingestio
             text(
                 "SELECT step, status, at, error_code, error_type, pages, pages_native, "
                 "pages_ocr, pages_unread, page_limit, parts, signers, signing_events, "
-                "fields, fields_flagged, model_calls, model_retries, review_reasons, chunks "
+                "fields, fields_flagged, model_calls, model_retries, review_reasons, chunks, "
+                "stamps "
                 "FROM platform.ingestion_events_v WHERE document_id = :id ORDER BY at"
             ),
             {"id": document_id},

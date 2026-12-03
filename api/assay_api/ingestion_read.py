@@ -118,6 +118,8 @@ STEP_COUNTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("model_calls", CALL_STEPS),
     ("model_retries", CALL_STEPS),
     ("chunks", (EMBED_STEP,)),
+    # Signature stamps read on the pages (migration 0019): a count, like the others.
+    ("stamps", ("signers",)),
 )
 REVIEW_REASONS = "review_reasons"
 # A reason for review, as the worker writes it: a short code.
@@ -181,6 +183,8 @@ class StepCounts(BaseModel):
     review_reasons: int | None = None
     # Chunks of page text written to the tenant's search index (embed).
     chunks: int | None = None
+    # Signature stamps read on the pages (signers). A count: never a name or a time.
+    stamps: int | None = None
 
 
 def step_counts(event: Any) -> StepCounts | None:

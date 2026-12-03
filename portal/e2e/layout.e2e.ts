@@ -152,6 +152,22 @@ const SCREENS: Screen[] = [
       await checkActivity(dialog);
     },
   },
+  {
+    // A document with an e-signature audit trail and signature stamps on its pages that do
+    // not agree (owner, 2026-12-01): which sources were found, the stamps' own table, and a
+    // mark on each row that disagrees.
+    id: "tenant-admin-ingestion-stamps",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-5.pdf",
+    setup: async (page) => {
+      await page.getByRole("link", { name: "application-package-5.pdf" }).click();
+      const dialog = page.getByRole("dialog").filter({ visible: true });
+      await dialog.getByTestId("signing-sources").waitFor();
+      await dialog.getByText("Signature stamps on the pages", { exact: true }).scrollIntoViewIfNeeded();
+      await checkStamps(dialog);
+    },
+  },
   { id: "tenant-user-home", persona: "tenant-user", path: "/", ready: "Welcome, Ada Lovelace" },
   {
     // A document the pipeline finished as Needs review (stage 4b): the notice with every
@@ -393,9 +409,61 @@ async function checkSigning(dialog: Locator): Promise<void> {
   await expect(dialog.getByText("2001:db8:85a3:8d3:1319:8a2e:370:7348", { exact: true })).toBeVisible();
   const line = dialog.getByTestId("signature-line");
   await expect(line).toHaveText("Digital signatures are not checked yet.");
+  // Which sources were found (owner, 2026-12-01). This document was processed before the
+  // stamps on the pages were read: it says so, and never "none found".
+  await expect(dialog.getByTestId("signing-sources").locator(":scope > *")).toHaveText([
+    "E-signature audit trail: found (pages 11 and 12).",
+    "Signature stamps on the pages: not read when this document was processed.",
+  ]);
+  await expect(dialog.getByText("Signature stamps on the pages", { exact: true })).toHaveCount(0);
   // The line never says who signed, and claims no check that was not made.
   expect(await line.innerText()).not.toMatch(/valid|trusted|verified|not modified|modified after|could not be checked/i);
   expect(await dialog.getByText(/\b(valid|trusted|verified)\b/i).count(), 'nothing in the panel says "valid", "trusted" or "verified"').toBe(0);
+  expect(await overflowing(dialog), "every value wraps inside its cell").toEqual([]);
+}
+
+/** The Signing section of a document with an audit trail and stamps that do not agree
+ * (owner, 2026-12-01): the list of sources, exactly; the stamps' table under words that say
+ * what a stamp is; each disagreement on its own row; and nothing that calls a stamp a signer
+ * or anything "valid", "trusted" or "verified". */
+async function checkStamps(dialog: Locator): Promise<void> {
+  const sources = dialog.getByTestId("signing-sources");
+  await expect(sources.locator(":scope > *")).toHaveText([
+    "E-signature audit trail: found (pages 11 and 12).",
+    "Signature stamps on the pages: 7 found (pages 1-6 and 9). 1 page could not be read, so stamps on it are not known.",
+    "The signature stamps on the pages and the audit trail do not agree on who signed.",
+    "The signature stamps on the pages and the audit trail do not agree on when a signer signed.",
+    "Envelope ID stamped on the pages: found on 10 pages (pages 1-10). It does not match the audit trail's envelope ID.",
+  ]);
+  await expect(dialog.getByText("What the pages show. A stamp is text on a page: it does not show who signed.")).toBeVisible();
+  const row = (name: string) => dialog.getByRole("row").filter({ hasText: name });
+  // A stamp: its name, the time as the page writes it, its pages and its platform.
+  const other = row("Someone Otherperson");
+  await expect(other.getByText("Nov 2, 2026 09:07 EST", { exact: true })).toBeVisible();
+  await expect(other.getByText("Adobe Acrobat Sign", { exact: true })).toBeVisible();
+  await expect(other.getByText("Not among the audit trail's signers", { exact: true })).toBeVisible();
+  const late = row("Nov 2, 2026 10:05 EST");
+  await expect(late.getByText("1-4 and 6", { exact: true })).toBeVisible();
+  await expect(late.getByText("Time differs from the audit trail's", { exact: true })).toBeVisible();
+  await expect(late.getByText("Not in the page's text layer", { exact: true })).toBeVisible();
+  const zone = row("Nov 2, 2026 15:05 CET");
+  await expect(zone.getByText("Time could not be compared", { exact: true })).toBeVisible();
+  await expect(zone.getByText("Time zone not read: kept as the page writes it", { exact: true })).toBeVisible();
+  // The audit trail's signers: one whose stamp gives another time, one with no stamp (a note).
+  await expect(row("alexandra.richardson-whitfield@infinityloans.example").getByText("A stamp on the pages gives another time", { exact: true })).toBeVisible();
+  await expect(row("cosigner@example.test").getByText("No stamp found on the pages", { exact: true })).toBeVisible();
+  // The step's line counts the stamps, and the notice has the three reasons in words.
+  await expect(dialog.getByText("Passed \u00b7 2 signers, 4 signing events, 7 signature stamps")).toBeVisible();
+  const notice = dialog.getByTestId("needs-review");
+  await expect(notice.getByText("The signature stamps on the pages and the audit trail do not agree on who signed.")).toBeVisible();
+  await expect(notice.getByText("The signature stamps on the pages and the audit trail do not agree on when a signer signed.")).toBeVisible();
+  await expect(
+    notice.getByText("The envelope ID stamped on the pages does not match the audit trail's, or the pages carry more than one."),
+  ).toBeVisible();
+  await expect(dialog.getByTestId("signature-line")).toHaveText("Digital signatures are not checked yet.");
+  expect(await dialog.getByText(/\b(valid|trusted|verified)\b/i).count(), 'nothing in the panel says "valid", "trusted" or "verified"').toBe(0);
+  expect(await dialog.getByText(STORED_NAMES).count(), "no stored name or code shows").toBe(0);
+  expect(await dialog.getByText(/acrobat_sign|not_comparable|signers_disagree|signing_times_disagree|envelope_ids_disagree/).count(), "no stored code shows").toBe(0);
   expect(await overflowing(dialog), "every value wraps inside its cell").toEqual([]);
 }
 
@@ -435,14 +503,14 @@ async function checkNeedsReview(dialog: Locator): Promise<void> {
   await expect(dialog.getByText("Passed \u00b7 41 passages indexed")).toBeVisible();
   // A finished document is never one that rests at Processing.
   await expect(dialog.getByTestId("resting-at-processing")).toHaveCount(0);
-  // This document has no e-signature audit trail page (owner, 2026-12-01): the Signing
-  // section says so in words, says that stamped signatures are not read, and lists no signer.
-  const none = dialog.getByTestId("no-audit-trail");
+  // This document has no e-signature audit trail page and no stamp (owner, 2026-12-01): the
+  // Signing section says which sources were found and which were not, and lists no signer.
+  const none = dialog.getByTestId("signing-sources");
   await none.scrollIntoViewIfNeeded();
-  await expect(none).toHaveText(
-    "No e-signature audit trail page was found in this document, so no signers or signing events were read. " +
-      "Signatures stamped on the pages are not read yet.",
-  );
+  await expect(none.locator(":scope > *")).toHaveText([
+    "E-signature audit trail: not found.",
+    "Signature stamps on the pages: none of a kind that is read was found.",
+  ]);
   await expect(dialog.getByText("Signers in the audit trail", { exact: true })).toHaveCount(0);
   await expect(dialog.getByText("Passed \u00b7 0 signers, 0 signing events")).toBeVisible();
   await expect(dialog.getByTestId("signature-line")).toHaveText("Digital signatures are not checked yet.");

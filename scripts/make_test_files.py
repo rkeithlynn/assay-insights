@@ -79,8 +79,33 @@ Files 12 to 18 are for the split, signers and extract steps (stage 3b):
                                      150 dots an inch in greys, a little crooked, unevenly
                                      lit and speckled. No text layer: three Textract pages
 
-19 is drawn with PDFium (`pypdfium2`, which the worker's own tests already use), so its
-bytes can differ from one machine to another: nothing pins them. It is a harder picture than
+Files 28 to 34 are for the signature stamps on the pages (owner, 2026-12-01 and
+2026-12-02): a name, then brackets with a date, a time and a zone, as an e-signing service
+stamps a signed page. Every name, time and ID in them is made up: the form of a stamp is the
+only thing taken from a real one.
+
+    28-stamps-and-trail.pdf          the package with a stamp on its two forms and the
+                                     certificate: the same name, and times a minute apart
+                                     written in different zones. They agree
+    29-stamp-other-name.pdf          the same, and a second stamp that names someone the
+                                     certificate does not have: a reason for review
+    30-stamp-hour-apart.pdf          the stamp's time is an hour from the certificate's: a
+                                     reason for review
+    31-stamps-only.pdf               two forms and no certificate: one name stamped on both
+                                     pages (once after the form's own "X" mark, with a date
+                                     after it on the line), and a second stamp whose zone is
+                                     not one that is read. Nothing to compare with: ordinary
+    32-envelope-differs.pdf          the package with an envelope ID stamped at the top of
+                                     its forms that is not the certificate's: a reason for
+                                     review
+    33-signer-without-stamp.pdf      the certificate has two signers and the pages a stamp
+                                     for one: a note, not a reason for review
+    34-stamps-scanned.pdf            28's kind as a printed page comes back from a scanner
+                                     (as 19 is made): whether the stamps are still read from
+                                     what OCR returns. No text layer: three Textract pages
+
+19 and 34 are drawn with PDFium (`pypdfium2`, which the worker's own tests already use), so
+their bytes can differ from one machine to another: nothing pins them. It is a harder picture than
 08's clean capitals and an easier one than a real scan: print a file and scan it for that.
 
 **The two signed files are different bytes on every run of this script, with or without
@@ -1168,12 +1193,16 @@ def printed_scan(run: str | None = None) -> bytes:
     """The three-page package, typed in mixed case, as a picture of each printed page: drawn
     by PDFium at 150 dots an inch, then given a scanner's greys, shading and specks, and laid
     crooked on its page. No text layer."""
-    import pypdfium2 as pdfium  # only this file needs it
+    return printed(package("Package 019", "Val Testperson", "TEST-019", run), "", run)
 
-    typed = pdf(
-        package("Package 019", "Val Testperson", "TEST-019", run), seed=f"print-source:{run}"
-    )
-    builder = Pages(f"printed:{run}")
+
+def printed(pages: list[list[str]], seed: str, run: str | None) -> bytes:
+    """Typed pages as a picture of each printed page, as a scanner returns it. `seed` tells
+    one such file's specks and file ID from another's; 19's is empty, as it always was."""
+    import pypdfium2 as pdfium  # only these files need it
+
+    typed = pdf(pages, seed=f"print-source{seed}:{run}")
+    builder = Pages(f"printed{seed}:{run}")
     document = pdfium.PdfDocument(typed)
     try:
         for index in range(len(document)):
@@ -1184,7 +1213,7 @@ def printed_scan(run: str | None = None) -> bytes:
             finally:
                 bitmap.close()
             clean = b"".join(raw[row * stride : row * stride + width] for row in range(height))
-            grey = scanner_grey(clean, width, height, f"{run}:{index}")
+            grey = scanner_grey(clean, width, height, f"{seed}{run}:{index}")
             builder.grey_page(grey, width, height, PRINT_SKEW_DEGREES)
     finally:
         document.close()
@@ -1193,6 +1222,161 @@ def printed_scan(run: str | None = None) -> bytes:
 
 def printed_files(run: str | None = None) -> dict[str, bytes]:
     return {PRINT_NAME: printed_scan(run)}
+
+
+# --- Signature stamps on the pages ----------------------------------------------------------------
+
+STAMPS_AGREE_NAME = "28-stamps-and-trail.pdf"
+STAMP_OTHER_NAME = "29-stamp-other-name.pdf"
+STAMP_HOUR_NAME = "30-stamp-hour-apart.pdf"
+STAMPS_ONLY_NAME = "31-stamps-only.pdf"
+ENVELOPE_DIFFERS_NAME = "32-envelope-differs.pdf"
+WITHOUT_STAMP_NAME = "33-signer-without-stamp.pdf"
+STAMPS_SCANNED_NAME = "34-stamps-scanned.pdf"
+STAMP_NAMES = (
+    STAMPS_AGREE_NAME,
+    STAMP_OTHER_NAME,
+    STAMP_HOUR_NAME,
+    STAMPS_ONLY_NAME,
+    ENVELOPE_DIFFERS_NAME,
+    WITHOUT_STAMP_NAME,
+    STAMPS_SCANNED_NAME,
+)
+# The time most stamps here carry, and the same minute as a certificate writes it: 09:05 in
+# US Eastern Standard Time is 14:05 UTC.
+STAMP_TIME = "Nov 2, 2026 09:05 EST"
+
+
+def stamp(name: str, when: str = STAMP_TIME) -> str:
+    """A signature stamp as an e-signing service writes one on a signed page: the name, then
+    brackets with the date, the time and the zone."""
+    return f"{name} ({when})"
+
+
+def certificate_page(loan: str, signers: list[tuple[str, str, str]]) -> list[str]:
+    """A certificate of completion with a line for each signer (name, email, signed time):
+    `_package`'s third page, for any number of signers."""
+    lines = [
+        NOTE,
+        "",
+        "CERTIFICATE OF COMPLETION (e-signature audit trail)",
+        f"Envelope ID: {uuid.uuid5(uuid.NAMESPACE_URL, loan)}",
+    ]
+    for name, email, signed in signers:
+        lines.append(f"Signer: {name} <{email}>   Signed: {signed}")
+        lines.append("IP address: 198.51.100.7   Authentication: email")
+    return lines
+
+
+def stamped_package(
+    number: str,
+    applicant: str,
+    signed: list[tuple[str, str, str]] | None,
+    first: list[str],
+    second: list[str],
+) -> list[list[str]]:
+    """The loan application and the paystub, each with the lines given under it, and the
+    certificate for `signed` (none: the document has no certificate)."""
+    loan = f"TEST-{number}"
+    application, paystub, _certificate = _package(NOTE, f"Package {number}", applicant, loan)
+    pages = [[*application, "", *first], [*paystub, "", *second]]
+    if signed is not None:
+        pages.append(certificate_page(loan, signed))
+    return pages
+
+
+def stamps_agree_pages(number: str = "028", applicant: str = "Mia Testperson") -> list[list[str]]:
+    """A stamp on each form and the certificate: the same name, and the certificate's time
+    a minute after the stamps', written in another zone. They agree."""
+    return stamped_package(
+        number,
+        applicant,
+        [(applicant, "signer@example.test", "2026-11-02 14:06 UTC")],
+        [f"Borrower signature: {stamp(applicant)}"],
+        [f"Employee signature: {stamp(applicant)}"],
+    )
+
+
+def stamp_other_name_pages() -> list[list[str]]:
+    """The second form is stamped by someone the certificate does not have."""
+    return stamped_package(
+        "029",
+        "Ned Testperson",
+        [("Ned Testperson", "signer@example.test", "2026-11-02 14:05 UTC")],
+        [f"Borrower signature: {stamp('Ned Testperson')}"],
+        [f"Employee signature: {stamp('Rex Otherperson', 'Nov 2, 2026 09:07 EST')}"],
+    )
+
+
+def stamp_hour_apart_pages() -> list[list[str]]:
+    """The stamp says 10:05 Eastern (15:05 UTC); the certificate says 14:05 UTC."""
+    return stamped_package(
+        "030",
+        "Peg Testperson",
+        [("Peg Testperson", "signer@example.test", "2026-11-02 14:05 UTC")],
+        [f"Borrower signature: {stamp('Peg Testperson', 'Nov 2, 2026 10:05 EST')}"],
+        ["Employee signature: on file"],
+    )
+
+
+def stamps_only_pages() -> list[list[str]]:
+    """Two forms and no certificate. The first stamp stands after the form's own "X" mark,
+    with a date after it on the line; the same name is stamped on the second form; and a
+    witness's stamp there gives a zone that is not one that is read."""
+    return stamped_package(
+        "031",
+        "Roy Testperson",
+        None,
+        [f"X {stamp('Roy Testperson')}   Date: 11/02/2026"],
+        [
+            f"Employee signature: {stamp('Roy Testperson')}",
+            f"Witness: {stamp('Kit Example', 'Nov 2, 2026 15:05 CET')}   [seal]",
+        ],
+    )
+
+
+def envelope_differs_pages() -> list[list[str]]:
+    """The package as an e-signing service returns it, but its two forms carry the stamp of
+    another envelope: pages from somewhere else. The certificate carries its own."""
+    loan = "TEST-032"
+    forms = f"Envelope ID: {uuid.uuid5(uuid.NAMESPACE_URL, loan + ':another-envelope')}"
+    own = f"Envelope ID: {uuid.uuid5(uuid.NAMESPACE_URL, loan)}"
+    application, paystub, certificate = _package(NOTE, "Package 032", "Sue Testperson", loan)
+    return [[forms, *application], [forms, *paystub], [own, *certificate]]
+
+
+def without_stamp_pages() -> list[list[str]]:
+    """The certificate has two signers, both signed; the pages carry a stamp for one."""
+    return stamped_package(
+        "033",
+        "Tad Testperson",
+        [
+            ("Tad Testperson", "tad@example.test", "2026-11-02 14:05 UTC"),
+            ("Una Testperson", "una@example.test", "2026-11-02 14:20 UTC"),
+        ],
+        [f"Borrower signature: {stamp('Tad Testperson')}"],
+        ["Employee signature: on file"],
+    )
+
+
+def stamp_files(run: str | None = None) -> dict[str, bytes]:
+    """Files 28 to 34, by name. All but the last are the same bytes on every call without
+    `run`; the last is drawn by PDFium, as 19 is."""
+
+    def typed(pages: list[list[str]], seed: str) -> bytes:
+        return pdf(_with_run(pages, run), seed=f"{seed}:{run}")
+
+    return {
+        STAMPS_AGREE_NAME: typed(stamps_agree_pages(), "stamps-agree"),
+        STAMP_OTHER_NAME: typed(stamp_other_name_pages(), "stamp-other-name"),
+        STAMP_HOUR_NAME: typed(stamp_hour_apart_pages(), "stamp-hour-apart"),
+        STAMPS_ONLY_NAME: typed(stamps_only_pages(), "stamps-only"),
+        ENVELOPE_DIFFERS_NAME: typed(envelope_differs_pages(), "envelope-differs"),
+        WITHOUT_STAMP_NAME: typed(without_stamp_pages(), "signer-without-stamp"),
+        STAMPS_SCANNED_NAME: printed(
+            _with_run(stamps_agree_pages("034", "Wes Testperson"), run), ":stamps", run
+        ),
+    }
 
 
 # --- A PDF with a digital signature ---------------------------------------------------------------
@@ -1397,6 +1581,7 @@ def main() -> int:
         | stamped_files(run)
         | split_files(run)
         | review_files(run)
+        | stamp_files(run)
     )
     if args.pages_1000:
         written |= large(run)
