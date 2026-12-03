@@ -127,6 +127,7 @@ is the record: read the part a task touches.
   | 01c005b | An audit trail's answer with a signer and no event is asked once more | The worker's image |
   | 0ddd41b | A row's mark wraps only between words | The portal build |
   | 1bb9626 | **The signature check** (below) | The lock, so all eight images; the portal build |
+  | 3dd3773 | A test fixture's folder made readable (CI's Linux runner) | Nothing: a test |
 
 - **Next: the owner's session** ("The owner's session for deploy 2", below). **Expect
   isolation 88, 28, 197 and 28.**
@@ -332,6 +333,12 @@ holds "Digital signatures were not checked when this document was processed."):
   this, so it passed locally. The fixture now makes the folder and its files readable by
   anyone. **A folder mounted into a container that runs as the task does must be readable
   by everyone.** The audit step did not run in that job (it follows the tests).
+- **CI passed on the fix, 3dd3773** (`python`, `portal`, `portal-render`): 3,585 passed on
+  the runner. **The audit on the runner:** "Audited 124 locked packages. READ
+  MatthiasValvekens/pyHanko's own advisory list: 9 read, none covers the locked pyhanko
+  0.38.2, pyhanko-certvalidator 0.33.0.", then the `semver` exception until 2026-12-10, and
+  "ok". (124 there and 126 locally: the lock has packages for one platform only. Which two
+  was not checked.)
 - **Not run in AWS. No preview was made** (the AWS sign-in had expired). No billed call.
 
 ### The owner's session for deploy 2 (PowerShell, one line each)
