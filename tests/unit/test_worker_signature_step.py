@@ -299,14 +299,21 @@ def test_only_a_code_that_goes_with_the_answer_is_kept_in_the_event(
     assert "TEXT FROM THE FILE" not in str(event)
 
 
-def test_the_twelve_codes_are_the_ones_the_step_keeps() -> None:
-    assert len(runner.SIGNATURE_WHYS) == 12
+def test_the_thirteen_codes_are_the_ones_the_step_keeps() -> None:
+    assert len(runner.SIGNATURE_WHYS) == 13
     for why in runner.SIGNATURE_MODIFIED_WHYS:
         assert signers.signature_why(SignatureResult("modified", 1, why)) == why
         assert signers.signature_why(SignatureResult("unchecked", 1, why)) is None
     for why in runner.SIGNATURE_UNCHECKED_WHYS:
         assert signers.signature_why(SignatureResult("unchecked", 1, why)) == why
         assert signers.signature_why(SignatureResult("modified", 1, why)) is None
+    # The thirteenth (owner, 2026-12-03): kept on a `not_modified` answer, and on no other.
+    for why in runner.SIGNATURE_NOT_MODIFIED_WHYS:
+        assert signers.signature_why(SignatureResult("not_modified", 1, why)) == why
+        assert signers.signature_why(SignatureResult("modified", 1, why)) is None
+        assert signers.signature_why(SignatureResult("unchecked", 1, why)) is None
+    for why in runner.SIGNATURE_MODIFIED_WHYS + runner.SIGNATURE_UNCHECKED_WHYS:
+        assert signers.signature_why(SignatureResult("not_modified", 1, why)) is None
     assert signers.signature_why(None) is None
 
 

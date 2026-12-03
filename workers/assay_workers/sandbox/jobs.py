@@ -41,7 +41,7 @@ import socket
 import sys
 import time
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -125,6 +125,63 @@ WHY_UNKNOWN_KIND = "unknown_kind"  # neither a signature over the bytes nor a ti
 WHY_PDF_REFUSED = "pdf_refused"  # pyHanko's strict reader refused the file
 WHY_SIGNATURE_REFUSED = "signature_refused"  # pyHanko refused the signature's structure
 WHY_ERROR = "error"  # anything else the parser raised
+# The thirteenth code, and the only one that goes with `not_modified` (owner, 2026-12-03): the
+# file was read with the one tolerance below, and every signature holds.
+WHY_TOLERATED_FREE_ENTRY = "tolerated_free_entry"
+NOT_MODIFIED_WHYS = (WHY_TOLERATED_FREE_ENTRY,)
+
+# The one fault of a file that is tolerated (owner, 2026-12-03). An e-signing service's own
+# writer gives the free entry for object 0, in a cross-reference stream, the generation
+# 4294967295, where 65535 is the most the format allows. `pyHanko`'s strict reader refuses
+# the whole file for it ("Illegal generation ... for object ID 0").
+#
+# **The reader stays strict.** That one entry is left out before the library's check sees
+# it: object 0, a free entry, exactly that generation, and nothing else. The library ignores
+# a legal entry for object 0 anyway, so the file is read exactly as if the entry were legal.
+# Any other illegal generation, the same generation on any other object, and every other
+# fault are refused as before. Reading leniently would not do: it drops every strict check
+# at once, and a strict read stops at its first fault, so it cannot say this was the only one.
+#
+# The list has this one entry and grows only on the owner's word.
+TOLERATED_OBJECT = 0
+TOLERATED_GENERATION = 0xFFFFFFFF
+
+
+class _Tolerating:
+    """`pyHanko`'s cross-reference reading (`xref`, its module), with the one tolerated entry
+    left out while this holds. `met` gains an item each time the entry was met. The library's
+    own method is put back when this ends, however it ends."""
+
+    def __init__(self, xref: Any) -> None:
+        self.xref = xref
+        self.met: list[int] = []
+        self.original: Any = None
+
+    def __enter__(self) -> list[int]:
+        xref, met = self.xref, self.met
+        original = self.original = xref.XRefSectionData.process_entries
+
+        def process_entries(section: Any, entries: Any, strict: bool) -> Any:
+            def kept() -> Iterator[Any]:
+                for entry in entries:
+                    if (
+                        entry.idnum == TOLERATED_OBJECT
+                        and entry.xref_type == xref.XRefType.FREE
+                        and entry.generation == TOLERATED_GENERATION
+                    ):
+                        met.append(entry.idnum)
+                        continue
+                    yield entry
+
+            return original(section, kept(), strict)
+
+        xref.XRefSectionData.process_entries = process_entries
+        return met
+
+    def __exit__(self, *_exc: object) -> None:
+        self.xref.XRefSectionData.process_entries = self.original
+
+
 # When several signatures fail differently, the first of these that applies is the one said.
 MODIFIED_WHYS = (
     WHY_COVERED_BYTES_CHANGED,
@@ -147,8 +204,9 @@ UNCHECKED_WHYS = (
 def _judged(path: Path, expected: int) -> tuple[str, str | None]:
     """(`not_modified`, None) when every signature covers a whole revision of the file, its
     digest is the digest of what it covers, its mathematics holds, and whatever was added to
-    the file afterwards is the kind of change a signed PDF allows. (`modified`, why) when one
-    of those is not so. (`unchecked`, why) when it cannot be said: the two readers disagree on
+    the file afterwards is the kind of change a signed PDF allows; its reason says so when
+    the file was read with the one tolerance (`_Tolerating`). (`modified`, why) when one of
+    those is not so. (`unchecked`, why) when it cannot be said: the two readers disagree on
     how many signatures there are, a digest of a kind that is too weak to say anything, a
     signature of a kind that is not known.
 
@@ -157,6 +215,7 @@ def _judged(path: Path, expected: int) -> tuple[str, str | None]:
     """
     import hashlib
 
+    from pyhanko.pdf_utils import xref
     from pyhanko.pdf_utils.crypt import AuthStatus
     from pyhanko.pdf_utils.reader import PdfFileReader
     from pyhanko.sign.validation.generic_cms import validate_sig_integrity
@@ -165,7 +224,7 @@ def _judged(path: Path, expected: int) -> tuple[str, str | None]:
 
     whole = (SignatureCoverageLevel.ENTIRE_FILE, SignatureCoverageLevel.ENTIRE_REVISION)
     failings: set[str] = set()
-    with path.open("rb") as handle:
+    with path.open("rb") as handle, _Tolerating(xref) as tolerated:
         # Strict, the library's own default: a file it has to guess at is not judged.
         reader = PdfFileReader(handle, strict=True)
         # A file that is restricted in what may be done with it and opens for anyone (owner,
@@ -211,7 +270,7 @@ def _judged(path: Path, expected: int) -> tuple[str, str | None]:
     for why in MODIFIED_WHYS:
         if why in failings:
             return SIGNATURE_MODIFIED, why
-    return SIGNATURE_NOT_MODIFIED, None
+    return SIGNATURE_NOT_MODIFIED, WHY_TOLERATED_FREE_ENTRY if tolerated else None
 
 
 def _refusal(error: Exception) -> str:
@@ -230,7 +289,8 @@ def _refusal(error: Exception) -> str:
 
 def signature(path: Path) -> dict[str, Any]:
     """`result` is one of four codes, `signatures` a count, and `why` a code for a result
-    that is `modified` or `unchecked`. Nothing else: no name, no time.
+    that is `modified` or `unchecked`, and for one that is `not_modified` where the file was
+    read with the one tolerance. Nothing else: no name, no time.
 
     PDFium says whether the file has a signature at all; `pyHanko` is loaded only for a file
     that has one. Anything the check cannot finish is `unchecked`, never a guess."""

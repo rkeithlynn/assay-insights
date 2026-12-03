@@ -557,6 +557,7 @@ client = boto3.client(
 )
 bundle = botocore.httpsession.get_cert_path(client._endpoint.http_session._verify)
 results = {}
+whys = {}
 for source in sorted(Path("/in").iterdir()):
     directory = Path("/work") / source.stem
     directory.mkdir(mode=0o755)
@@ -566,10 +567,12 @@ for source in sorted(Path("/in").iterdir()):
     try:
         found = signature_check(path)
         results[source.stem] = [found.result, found.signatures]
+        whys[source.stem] = found.why
     except runner.SandboxError as exc:
         results[source.stem] = {"error": type(exc).__name__, "reason": exc.reason}
 print(json.dumps({
     "results": results,
+    "whys": whys,
     "before": before,
     "after": runner.child_only_loaded(),
     "jobs": "assay_workers.sandbox.jobs" in sys.modules,
@@ -614,6 +617,7 @@ def with_files(image: str, code: str, folder: Path) -> Any:
 @pytest.fixture(scope="module")
 def signature_results(image: str, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     from tests.unit.test_sandbox_signature import Tools
+    from tests.unit.test_signature_tolerance import faulty, one_byte_changed
 
     script = REPO_ROOT / "scripts" / "make_test_files.py"
     spec = importlib.util.spec_from_file_location("make_test_files_for_signature_image", script)
@@ -631,6 +635,7 @@ def signature_results(image: str, tmp_path_factory: pytest.TempPathFactory) -> d
     middle_aes = make.byte_range(restricted_aes)[1] // 2
     middle = make.byte_range(restricted)[1] // 2
     once = tools.sign(plain, "Signature1")
+    tolerated = tools.sign(faulty(), "Signature1")
     twice = tools.sign(once, "Signature2")
     files = {
         "plain": plain,
@@ -650,6 +655,10 @@ def signature_results(image: str, tmp_path_factory: pytest.TempPathFactory) -> d
         "restricted_changed": restricted[:middle]
         + bytes([restricted[middle] ^ 1])
         + restricted[middle + 1 :],
+        # The one fault that is tolerated (owner, 2026-12-03): object 0's free entry with the
+        # generation 4294967295, with a valid signature; and the same with one byte changed.
+        "tolerated": tolerated,
+        "tolerated_changed": one_byte_changed(tolerated),
         # The same kind of file encrypted with AES (file 36), and with one covered byte changed.
         "restricted_aes": restricted_aes,
         "restricted_aes_changed": restricted_aes[:middle_aes]
@@ -776,3 +785,17 @@ def test_the_real_child_opens_an_aes_restricted_signed_pdf_with_the_empty_passwo
     results = signature_results["results"]
     assert results["restricted_aes"] == ["not_modified", 1]
     assert results["restricted_aes_changed"] == ["modified", 1]
+
+
+def test_the_real_child_reads_the_tolerated_fault_and_says_so(
+    signature_results: dict[str, Any],
+) -> None:
+    """Owner, 2026-12-03: the one tolerated fault, through the real child in the task's image.
+    A valid signature is not modified, read with the tolerance; one changed byte is modified."""
+    results, whys = signature_results["results"], signature_results["whys"]
+    assert results["tolerated"] == ["not_modified", 1]
+    assert whys["tolerated"] == "tolerated_free_entry"
+    assert results["tolerated_changed"] == ["modified", 1]
+    assert whys["tolerated_changed"] == "covered_bytes_changed"
+    # No other file of the set was read with the tolerance.
+    assert [name for name, why in whys.items() if why == "tolerated_free_entry"] == ["tolerated"]

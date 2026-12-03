@@ -77,6 +77,7 @@ from assay_schemas.extraction import (
 from assay_schemas.signing import ENVELOPE, NOT_COMPARABLE, SIGNATURE, WHEN, WHO, is_signing
 from assay_workers.sandbox.runner import (
     SIGNATURE_MODIFIED_WHYS,
+    SIGNATURE_NOT_MODIFIED_WHYS,
     SIGNATURE_UNCHECKED_WHYS,
     SandboxError,
     SandboxNotStarted,
@@ -306,15 +307,18 @@ def check_signature(doc: Document, deps: Deps, source: Source) -> SignatureResul
 
 
 def signature_why(checked: SignatureResult | None) -> str | None:
-    """Why the check's answer is `modified` or `unchecked`: its code from the fixed set of
-    twelve, and only a code that goes with that answer. None for every other answer, for a
-    check that was not made, and for one whose child did not end well (that ending is in the
-    task's log, as an error). Anything else a checker gave as its reason is left out."""
+    """Why the check's answer is `modified` or `unchecked`, or that a `not_modified` answer
+    was read with the one tolerance: its code from the fixed set of thirteen, and only a code
+    that goes with that answer. None for every other answer, for a check that was not made,
+    and for one whose child did not end well (that ending is in the task's log, as an error).
+    Anything else a checker gave as its reason is left out."""
     if checked is None:
         return None
     if checked.result == MODIFIED and checked.why in SIGNATURE_MODIFIED_WHYS:
         return checked.why
     if checked.result == UNCHECKED and checked.why in SIGNATURE_UNCHECKED_WHYS:
+        return checked.why
+    if checked.result == NOT_MODIFIED and checked.why in SIGNATURE_NOT_MODIFIED_WHYS:
         return checked.why
     return None
 

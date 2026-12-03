@@ -668,6 +668,8 @@ def test_the_answer_has_a_result_and_a_count_and_no_time_at_every_step() -> None
     # `why` is a code from a fixed set: none of them is or holds a time, a name or a place.
     assert set(jobs.MODIFIED_WHYS) == set(runner.SIGNATURE_MODIFIED_WHYS)
     assert set(jobs.UNCHECKED_WHYS) == set(runner.SIGNATURE_UNCHECKED_WHYS)
+    assert set(jobs.NOT_MODIFIED_WHYS) == set(runner.SIGNATURE_NOT_MODIFIED_WHYS)
+    # Thirteen since the one tolerance (owner, 2026-12-03): the last goes with `not_modified`.
     assert set(runner.SIGNATURE_WHYS) == {
         "covered_bytes_changed",
         "signature_does_not_hold",
@@ -681,6 +683,7 @@ def test_the_answer_has_a_result_and_a_count_and_no_time_at_every_step() -> None
         "pdf_refused",
         "signature_refused",
         "error",
+        "tolerated_free_entry",
     }
 
 
@@ -762,7 +765,9 @@ def test_pyhanko_is_imported_inside_one_function_of_the_childs_jobs_and_nowhere_
                 assert found == [], (path, found)
     function = ast.parse(inspect.getsource(jobs._judged))
     inside = [n.module for n in ast.walk(function) if isinstance(n, ast.ImportFrom)]
+    # `pyhanko.pdf_utils` for its `xref`, which the one tolerance hooks (owner, 2026-12-03).
     assert sorted(m for m in inside if m and m.startswith("pyhanko")) == [
+        "pyhanko.pdf_utils",
         "pyhanko.pdf_utils.crypt",
         "pyhanko.pdf_utils.reader",
         "pyhanko.sign.validation.generic_cms",

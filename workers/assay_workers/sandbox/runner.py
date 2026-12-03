@@ -176,20 +176,27 @@ SignatureUncheckedWhy = Literal[
     "signature_refused",
     "error",
 ]
+# The thirteenth (owner, 2026-12-03), and the only one a `not_modified` answer may carry: the
+# file was read with the one tolerance (`jobs._Tolerating`).
+SignatureNotModifiedWhy = Literal["tolerated_free_entry"]
 SIGNATURE_MODIFIED_WHYS: tuple[str, ...] = get_args(SignatureModifiedWhy)
 SIGNATURE_UNCHECKED_WHYS: tuple[str, ...] = get_args(SignatureUncheckedWhy)
-SIGNATURE_WHYS = frozenset(SIGNATURE_MODIFIED_WHYS + SIGNATURE_UNCHECKED_WHYS)
+SIGNATURE_NOT_MODIFIED_WHYS: tuple[str, ...] = get_args(SignatureNotModifiedWhy)
+SIGNATURE_WHYS = frozenset(
+    SIGNATURE_MODIFIED_WHYS + SIGNATURE_UNCHECKED_WHYS + SIGNATURE_NOT_MODIFIED_WHYS
+)
 
 
 class SignatureCheck(_Result):
     """What `jobs.signature` answers: whether the PDF changed after it was signed, as a code
     from a fixed set; how many signatures it has; and, for an answer that is `modified` or
-    `unchecked`, why, as another code. **No time and no name**: a certifying signature's time
+    `unchecked`, why, as another code. A `not_modified` answer carries a code only where the
+    file was read with the one tolerance. **No time and no name**: a certifying signature's time
     is the e-signing service's, never a signer's (owner, 2026-12-01)."""
 
     result: Literal["none", "not_modified", "modified", "unchecked"]
     signatures: int = Field(ge=0, le=MAX_SIGNATURES)
-    why: SignatureModifiedWhy | SignatureUncheckedWhy | None
+    why: SignatureModifiedWhy | SignatureUncheckedWhy | SignatureNotModifiedWhy | None
 
     @model_validator(mode="after")
     def _a_count_and_a_reason_that_fit_the_result(self) -> SignatureCheck:
@@ -197,8 +204,15 @@ class SignatureCheck(_Result):
             raise ValueError("no signature, and a count of signatures")
         if self.result in ("not_modified", "modified") and self.signatures < 1:
             raise ValueError("a signature was judged, and none was counted")
-        if self.result in ("none", "not_modified") and self.why is not None:
-            raise ValueError("nothing is wrong, and a reason is given")
+        if self.result == "none" and self.why is not None:
+            raise ValueError("no signature, and a reason is given")
+        if (
+            self.result == "not_modified"
+            and self.why is not None
+            and self.why not in SIGNATURE_NOT_MODIFIED_WHYS
+        ):
+            raise ValueError("not modified, with a reason that is not one of its own")
+        # (A `modified` or `unchecked` answer never carries the tolerance's code.)
         if self.result == "modified" and self.why not in SIGNATURE_MODIFIED_WHYS:
             raise ValueError("modified, with no reason of that kind")
         if self.result == "unchecked" and self.why not in SIGNATURE_UNCHECKED_WHYS:
