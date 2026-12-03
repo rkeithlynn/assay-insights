@@ -324,6 +324,14 @@ holds "Digital signatures were not checked when this document was processed."):
   `test_audit_advisory_list.py`, `test_signature_dependencies.py`; additions to
   `test_worker_image.py` (the real child on the signed files, file 35 among them; the CA
   bundle).
+- **CI's first run on the check (1bb9626, 2bbe1e0) failed in `python`, and it was a new
+  test's setup, not the check**: 3,579 passed and 6 errors, all one fixture of
+  `test_worker_image.py`. It hands the container a folder of files; on the Linux runner
+  pytest's folder is for its owner alone (mode 0700), and the task's main process, though
+  root, has none of the capabilities that would let it read past that. Docker Desktop hides
+  this, so it passed locally. The fixture now makes the folder and its files readable by
+  anyone. **A folder mounted into a container that runs as the task does must be readable
+  by everyone.** The audit step did not run in that job (it follows the tests).
 - **Not run in AWS. No preview was made** (the AWS sign-in had expired). No billed call.
 
 ### The owner's session for deploy 2 (PowerShell, one line each)

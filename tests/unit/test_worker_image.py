@@ -654,8 +654,14 @@ def signature_results(image: str, tmp_path_factory: pytest.TempPathFactory) -> d
         "garbage_signature": signed.replace(b"/Contents <30", b"/Contents <ff"),
     }
     folder = tmp_path_factory.mktemp("signature-files")
+    # Readable by anyone. pytest makes its folders for their owner alone, and the task's main
+    # process, though root, has none of the capabilities that would let it read past that:
+    # on Linux it was refused the folder (CI, 2026-12-03). Docker Desktop hides this.
+    folder.chmod(0o755)
     for name, body in files.items():
-        (folder / f"{name}.pdf").write_bytes(body)
+        path = folder / f"{name}.pdf"
+        path.write_bytes(body)
+        path.chmod(0o644)
     result: dict[str, Any] = with_files(image, SIGNATURE, folder)
     return result
 
