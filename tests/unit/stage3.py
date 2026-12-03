@@ -128,7 +128,8 @@ def prose(*, stop_reason: str = "end_turn") -> Reply:
 def every_page_general(call: Call) -> dict[str, Any]:
     return {
         "pages": [
-            {"page": page, "form_type": "general_form", "confidence": 0.9} for page in call.pages
+            {"page": page, "form_type": "general_form", "confidence": 0.9, "evidence": ""}
+            for page in call.pages
         ]
     }
 
@@ -142,7 +143,7 @@ def no_trail(call: Call) -> dict[str, Any]:
 
 
 DEFAULTS: Mapping[str, Answer] = {
-    "assign_pages": every_page_general,
+    "assign_pages_with_evidence": every_page_general,
     "record_signing": no_trail,
     "record_loan_application": nothing_found,
     "record_paystub": nothing_found,

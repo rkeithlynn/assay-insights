@@ -99,6 +99,10 @@ MAX_QUOTE_CHARS = 300
 MAX_LABEL_CHARS = 80
 MAX_FIELDS = 60
 MAX_PAGES_PER_CALL = 40
+# As much of a page as a model is shown when pages are assigned: it can copy no
+# longer line. Evidence that is no line of the page is refused by the step's gate, not
+# here, so a long quote never refuses a whole answer.
+MAX_EVIDENCE_CHARS = 1_500
 MAX_SIGNERS = 10
 MAX_SIGNING_EVENTS = 100
 
@@ -132,6 +136,9 @@ class PageAssignment(Strict):
     page: PageNo
     form_type: FormType
     confidence: Confidence
+    # The page's own title line that names the form, copied from the page; empty for a
+    # general form. Checked against the page's text by the split step.
+    evidence: Annotated[str, StringConstraints(max_length=MAX_EVIDENCE_CHARS)]
 
 
 class PageAssignments(Strict):

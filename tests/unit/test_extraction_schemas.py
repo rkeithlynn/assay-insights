@@ -180,18 +180,25 @@ def test_a_name_may_repeat_only_where_the_form_allows_it() -> None:
 
 def test_page_assignments_and_the_audit_trail() -> None:
     answer = PageAssignments.model_validate(
-        {"pages": [{"page": 2, "form_type": "paystub", "confidence": 0.8}]}
+        {"pages": [{"page": 2, "form_type": "paystub", "confidence": 0.8, "evidence": "PAY STUB"}]}
     )
     assert answer.pages[0].form_type == "paystub"
+    assert answer.pages[0].evidence == "PAY STUB"
+    # A strict tool requires every property: an answer with no evidence is refused.
     with pytest.raises(ValidationError):
         PageAssignments.model_validate(
-            {"pages": [{"page": 2, "form_type": "tax_return", "confidence": 0.8}]}
+            {"pages": [{"page": 2, "form_type": "paystub", "confidence": 0.8}]}
+        )
+    with pytest.raises(ValidationError):
+        PageAssignments.model_validate(
+            {"pages": [{"page": 2, "form_type": "tax_return", "confidence": 0.8, "evidence": ""}]}
         )
     with pytest.raises(ValidationError):
         PageAssignments.model_validate(
             {
                 "pages": [
-                    {"page": n, "form_type": "paystub", "confidence": 0.8} for n in range(1, 42)
+                    {"page": n, "form_type": "paystub", "confidence": 0.8, "evidence": ""}
+                    for n in range(1, 42)
                 ]
             }
         )

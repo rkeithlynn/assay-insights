@@ -93,6 +93,7 @@ from assay_schemas.extraction import (
     TEXT,
     Confidence,
     FormType,
+    PageAssignments,
     PageNo,
     Strict,
     strict_schema,
@@ -268,8 +269,8 @@ def main() -> int:
     parser.add_argument(
         "--split",
         action="store_true",
-        help="send the page-assignment tool on made-up pages under the worker's instructions "
-        "and under a proposed wording with a title as evidence, and count wrong types, true "
+        help="send the page-assignment tool on made-up pages under the instructions as they "
+        "were and under the worker's, with a title as evidence, and count wrong types, true "
         "types lost and printed values left out (needs --max-cost)",
     )
     args = parser.parse_args()
@@ -410,12 +411,14 @@ def cases(texts: PageTexts) -> list[Case]:
 
         return facts
 
+    shown_pages = {n: texts.page(n).text[: split.MODEL_PAGE_CHARS] for n in range(1, 6)}
+
     def assigned(given: Mapping[str, Any]) -> str:
-        placed = split._check((1, 2, 3, 4, 5), given)
+        placed = split._check(shown_pages, given)
         return ", ".join(f"{n}: {placed[n].form_type}" for n in sorted(placed))
 
     def assigned_facts(given: Mapping[str, Any]) -> dict[str, str]:
-        placed = split._check((1, 2, 3, 4, 5), given)
+        placed = split._check(shown_pages, given)
         return {f"page {n}": placed[n].form_type for n in sorted(placed)}
 
     def typed_trail(given: Mapping[str, Any]) -> signers.Typed:
@@ -1260,12 +1263,15 @@ def measure_trails(
 # 90%. Under the extraction wording of 2026-12-01 ("record a value only under a name it
 # matches") a wrong specific type loses values.
 #
-# The proposal measured here, against the worker's instructions as they are: the model may
-# give a page a specific type only with evidence, the page's own title line that names the
-# form, copied exactly. Code keeps the type only if that line is a whole line of the text the
-# model was shown and holds one of the type's own title words (the split rules' patterns).
-# Otherwise the page is a general form. **Nothing of this is in the worker**: the proposed
-# tool, its instructions and the gate exist in this script only.
+# The proposal measured here, against the split step's instructions as they were: the model
+# may give a page a specific type only with evidence, the page's own title line that names
+# the form, copied exactly. Code keeps the type only if that evidence is on the page as a
+# title. Otherwise the page is a general form.
+#
+# **The proposal is the worker's own since 2026-12-03** (owner's approval, after two runs):
+# its tool, its instructions and its gate (`split.kept_type`). What it was measured against,
+# the tool and the words as they were, is kept in this script only (`FORMER_SPLIT_TOOL`,
+# `FORMER_SPLIT_INSTRUCTIONS`), so that the measurement can be made again.
 #
 # Counted for each wording: a wrong specific type given; a true type lost to the general
 # form; and, with each page extracted under each type it was given (the worker's own
@@ -1282,45 +1288,41 @@ def measure_trails(
 GENERAL_FORM = "general_form"
 _WORDS = re.compile(r"[a-z0-9]+")
 SPLIT_EXTRACT_REPEAT = 5
-EVIDENCE_MAX = 200
 
 
-class ProposedAssignment(Strict):
+class FormerAssignment(Strict):
     page: PageNo
     form_type: FormType
     confidence: Confidence
-    # The page's own title line that names the form; empty for a general form.
-    evidence: Annotated[str, Field(max_length=EVIDENCE_MAX)]
 
 
-class ProposedAssignments(Strict):
-    pages: Annotated[list[ProposedAssignment], Field(max_length=MAX_PAGES_PER_CALL)]
+class FormerAssignments(Strict):
+    pages: Annotated[list[FormerAssignment], Field(max_length=MAX_PAGES_PER_CALL)]
 
 
-PROPOSED_SPLIT_TOOL = model.Tool(
-    name="assign_pages_with_evidence",
-    description="Record which kind of form each page belongs to, and the title that shows it.",
-    schema=strict_schema(ProposedAssignments),
+# The split step's tool and instructions as they were until the proposal was applied to the
+# worker: kept here, and only here, as what the worker's are measured against.
+FORMER_SPLIT_TOOL = model.Tool(
+    name="assign_pages",
+    description="Record which kind of form each page belongs to.",
+    schema=strict_schema(FormerAssignments),
 )
-PROPOSED_SPLIT_INSTRUCTIONS = (
+FORMER_SPLIT_INSTRUCTIONS = (
     "For each page you are shown, record which kind of form it belongs to. You see only the "
     "beginning of each page. Use exactly one of these form types for each page:\n"
-    "- loan_application: a form a person fills in to apply for a loan or for credit. A "
-    "note, an authorization, a disclosure, an agreement, a notice or a letter about a loan "
-    "is not an application.\n"
-    "- paystub: a pay statement or earnings statement from an employer. A letter about pay "
-    "or employment is not one.\n"
-    "- id_document: a driver's licence, passport or other identity document itself.\n"
+    "- loan_application: an application for a loan or for credit.\n"
+    "- paystub: a pay statement or earnings statement from an employer.\n"
+    "- id_document: a driver's licence, passport or other identity document.\n"
     "- audit_trail: an e-signature service's record of who signed and when (a certificate "
     "of completion, an envelope history).\n"
-    "- general_form: any other page, and any page whose own title does not name one of the "
-    "forms above.\n"
-    "For every type but general_form, also give evidence: the page's own title line that "
-    "names the form, copied exactly as the page writes it. A page with no such line is a "
-    "general_form. For general_form, give an empty evidence.\n"
+    "- general_form: any other page.\n"
     "Record every page you are shown exactly once, with its page number, and no other "
     "page. For each, give your confidence between 0 and 1."
 )
+# The proposal is the worker's own now.
+ProposedAssignments = PageAssignments
+PROPOSED_SPLIT_TOOL = split.TOOL
+PROPOSED_SPLIT_INSTRUCTIONS = split.INSTRUCTIONS
 
 
 # Title forms the gate accepts beyond the split rules' own (owner, 2026-12-03): the three the
@@ -1747,8 +1749,8 @@ def _split_ask(
     (None for an answer that is not usable) and, under the proposal, its evidence; no gate
     is applied here. None: a call was refused, or the next would pass the limit."""
     shown = page.text[: split.MODEL_PAGE_CHARS]
-    tool = PROPOSED_SPLIT_TOOL if proposed else split.TOOL
-    instructions = PROPOSED_SPLIT_INSTRUCTIONS if proposed else split.INSTRUCTIONS
+    tool = PROPOSED_SPLIT_TOOL if proposed else FORMER_SPLIT_TOOL
+    instructions = PROPOSED_SPLIT_INSTRUCTIONS if proposed else FORMER_SPLIT_INSTRUCTIONS
     case = Case(
         tool, instructions, ask.frame([(number, shown)]), split.MAX_OUTPUT_TOKENS,
         lambda given: "", lambda given: {},
@@ -1781,7 +1783,10 @@ def _split_ask(
                 [entry] = answer.pages
                 kept.append((entry.form_type, entry.evidence))
             else:
-                kept.append((split._check((number,), given)[number].form_type, ""))
+                was = FormerAssignments.model_validate(dict(given))
+                if [entry.page for entry in was.pages] != [number]:
+                    raise ValueError("not the page that was shown")
+                kept.append((was.pages[0].form_type, ""))
         except ValueError:
             kept.append((None, ""))
     return kept

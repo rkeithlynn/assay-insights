@@ -197,7 +197,7 @@ def test_the_hundred_page_file_goes_through_the_whole_task_and_ends_ready(
     text = detail(w, doc_id, "text")
     assert (text["pages"], text["pages_native"], text["pages_ocr"]) == (100, 100, 0)
     # The split asks the model about every page, 40 pages a call.
-    assert len(models.of("assign_pages")) == 3
+    assert len(models.of("assign_pages_with_evidence")) == 3
     # One general form of 100 pages, read in windows of whole pages.
     windows = len(models.of("record_general_form"))
     assert 3 <= windows <= 5

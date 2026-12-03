@@ -212,11 +212,12 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "parts": 3,
         "pages_by_rule": 3,
         "pages_by_model": 0,
+        "pages_made_general": 0,
         "model_calls": 0,
         "model_retries": 0,
         "review": [],
     }
-    assert models.of("assign_pages") == []
+    assert models.of("assign_pages_with_evidence") == []
 
     # Signers: what the audit trail says, typed.
     assert w.db.rows(
@@ -694,16 +695,16 @@ def test_the_model_assigns_the_pages_no_rule_places(
     def assign(call: Call) -> dict[str, Any]:
         return {
             "pages": [
-                {"page": 2, "form_type": "general_form", "confidence": 0.55},
-                {"page": 1, "form_type": "general_form", "confidence": 0.92},
+                {"page": 2, "form_type": "general_form", "confidence": 0.55, "evidence": ""},
+                {"page": 1, "form_type": "general_form", "confidence": 0.92, "evidence": ""},
             ]
         }
 
-    models = FakeModels(answers={"assign_pages": assign})
+    models = FakeModels(answers={"assign_pages_with_evidence": assign})
     deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
     assert worker_run.run(job, deps) == "continue"
 
-    [call] = models.of("assign_pages")
+    [call] = models.of("assign_pages_with_evidence")
     # The model is shown the two pages no rule placed, and only those.
     assert list(call.pages) == [1, 2] and "VEHICLE STORAGE" in call.pages[1]
     assert call.max_tokens == 8192
@@ -715,6 +716,7 @@ def test_the_model_assigns_the_pages_no_rule_places(
         "parts": 2,
         "pages_by_rule": 1,
         "pages_by_model": 2,
+        "pages_made_general": 0,
         "model_calls": 1,
         "model_retries": 0,
         "review": ["low_split_confidence"],  # 0.55 is below the threshold of 0.7
@@ -731,7 +733,7 @@ def test_a_page_is_shown_to_the_model_by_its_first_1500_characters_40_pages_a_ca
     models = FakeModels()
     deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
     assert worker_run.run(job, deps) == "continue"
-    first, second = sorted(models.of("assign_pages"), key=lambda c: min(c.pages))
+    first, second = sorted(models.of("assign_pages_with_evidence"), key=lambda c: min(c.pages))
     assert list(first.pages) == list(range(1, 41)) and list(second.pages) == [41, 42]
     assert len(first.pages[1]) == 1500
     assert detail(w, doc_id, "split")["model_calls"] == 2
@@ -741,19 +743,25 @@ def test_a_page_is_shown_to_the_model_by_its_first_1500_characters_40_pages_a_ca
     "answer",
     [
         lambda call: {
-            "pages": [{"page": 1, "form_type": "paystub", "confidence": 0.9}]
+            "pages": [{"page": 1, "form_type": "paystub", "confidence": 0.9, "evidence": ""}]
         },  # a page short
         lambda call: {
-            "pages": [{"page": n, "form_type": "paystub", "confidence": 0.9} for n in (1, 2, 3)]
+            "pages": [
+                {"page": n, "form_type": "paystub", "confidence": 0.9, "evidence": ""}
+                for n in (1, 2, 3)
+            ]
         },  # a page it was not shown
         lambda call: {
             "pages": [
-                {"page": 1, "form_type": "paystub", "confidence": 0.9},
-                {"page": 1, "form_type": "paystub", "confidence": 0.9},
+                {"page": 1, "form_type": "paystub", "confidence": 0.9, "evidence": ""},
+                {"page": 1, "form_type": "paystub", "confidence": 0.9, "evidence": ""},
             ]
         },  # a page twice
         lambda call: {
-            "pages": [{"page": n, "form_type": "bank_statement", "confidence": 0.9} for n in (1, 2)]
+            "pages": [
+                {"page": n, "form_type": "bank_statement", "confidence": 0.9, "evidence": ""}
+                for n in (1, 2)
+            ]
         },  # a form type that is not one of the five
         lambda call: prose(),
     ],
@@ -762,10 +770,10 @@ def test_a_split_answer_that_is_not_exactly_the_pages_shown_is_refused(
     w: World, tmp_path: Path, engines: list[Any], answer: Any
 ) -> None:
     doc_id, b, job = start(w, untitled(["Untitled terms, page one."], ["Untitled terms, two."]))
-    models = FakeModels(answers={"assign_pages": answer})
+    models = FakeModels(answers={"assign_pages_with_evidence": answer})
     deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models)
     assert worker_run.run(job, deps) == "continue"
-    assert len(models.of("assign_pages")) == 2
+    assert len(models.of("assign_pages_with_evidence")) == 2
     # No usable answer, twice: the pages are a general form, to be looked at.
     assert parts(w, doc_id) == [(1, 1, 2, "general_form", "model", 0.0)]
     assert detail(w, doc_id, "split")["review"] == ["low_split_confidence", "validation_failed"]
@@ -1782,7 +1790,9 @@ def test_a_documents_usage_rows_are_exactly_its_textract_pages_and_its_model_cal
     body = make.mixed("Package U", "Ray Testperson", "TEST-U", unique())
     doc_id, b, job = start(w, body)
     ocr = FakeOcr()  # pages 2 and 3 are read by OCR: "READ BY TEXTRACT", which no rule places
-    models = reads_the_package(assign_pages=[lambda call: prose(), every_page_general])
+    models = reads_the_package(
+        assign_pages_with_evidence=[lambda call: prose(), every_page_general]
+    )
     deps = deps_for(w, job, b.tenant_id, tmp_path, engines, ocr=ocr, models=models)
     assert worker_run.run(job, deps) == "continue"
 
@@ -1812,13 +1822,15 @@ def test_a_documents_usage_rows_are_exactly_its_textract_pages_and_its_model_cal
 
     # The model: one row for each call that returned, the retry of the split among them.
     step_of = {
-        "assign_pages": "split",
+        "assign_pages_with_evidence": "split",
         "record_signing": "signers",
         "record_loan_application": "extract",
         "record_general_form": "extract",
     }
     assert sorted(r[2] for r in bedrock) == sorted(step_of[c.tool.name] for c in models.calls)
-    assert [c.tool.name for c in models.calls].count("assign_pages") == 2  # asked once more
+    assert [c.tool.name for c in models.calls].count(
+        "assign_pages_with_evidence"
+    ) == 2  # asked once more
     assert len(bedrock) == len(models.calls) == 4
     for r in bedrock:
         assert (r[1], r[4], r[7], r[8]) == ("Converse", TEST_INGEST_MODEL, None, None)
@@ -2208,7 +2220,9 @@ def test_an_envelope_stamp_on_every_page_does_not_decide_what_a_page_is(
         (1, 2, 2, "paystub", "rule", None),
         (1, 3, 3, "audit_trail", "rule", None),
     ]
-    assert models.of("assign_pages") == []  # every page placed by its title: no model call
+    assert (
+        models.of("assign_pages_with_evidence") == []
+    )  # every page placed by its title: no model call
     rows = field_rows(w, doc_id)
     assert len([r for r in rows if r[0] == "loan_application"]) == 7
     assert len([r for r in rows if r[0] == "paystub"]) == 7
@@ -2353,7 +2367,10 @@ def test_the_split_test_files_are_placed_as_their_pages_are(
         (1, 4, 4, "paystub", "rule", None),
         (1, 5, 5, "audit_trail", "rule", None),
     ]
-    assert models.of("assign_pages") == [] and len(models.of("record_loan_application")) == 1
+    assert (
+        models.of("assign_pages_with_evidence") == []
+        and len(models.of("record_loan_application")) == 1
+    )
 
     # 24: the letter with the footer is not a loan application: it goes to the model.
     doc_id, b, job = start(w, made["24-footer-title.pdf"])
@@ -2365,7 +2382,7 @@ def test_the_split_test_files_are_placed_as_their_pages_are(
         (2, 2, "general_form", "model"),
         (3, 3, "audit_trail", "rule"),
     ]
-    [asked] = models.of("assign_pages")
+    [asked] = models.of("assign_pages_with_evidence")
     assert list(asked.pages) == [2]
 
     # 25: no rule places the page of sentences.

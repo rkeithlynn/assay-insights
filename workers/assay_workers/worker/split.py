@@ -12,6 +12,11 @@ document, the e-signature audit trail, or a general form (the fixed set in
    the five form types for each, with a confidence. Its answer must name exactly the pages it
    was shown, each once; anything else is asked once more. Pages that still have no answer
    are general forms, with a reason for review.
+   **A specific type needs evidence** (owner, 2026-12-03): the page's own title line that
+   names the form, copied from the page. Code keeps the type only if that evidence is on
+   the page as a title (`kept_type`); otherwise the page is a general form, which loses
+   fewer values than a wrong specific type. Such a page is counted
+   (`pages_made_general`), and is no reason for review.
 3. **Parts.** Pages that follow each other in the same form are one part. A titled page
    starts a new part, so two paystubs in a row are two parts.
 
@@ -114,23 +119,48 @@ TITLES: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
+# Title forms the model's evidence may show beyond the rules' own (owner, 2026-12-03).
+# **For evidence only**: the rules still place no page by them, so such a page is still
+# asked about. Bounded repeats only: they run over document text. A request for a loan
+# must end its line: "Request for Loan Payoff Statement" is none.
+EVIDENCE_TITLES: Mapping[str, re.Pattern[str]] = {
+    LOAN_APPLICATION: re.compile(
+        r"\bmortgage (?:loan )?application\b"
+        r"|\brequest for (?:an? )?(?:[a-z]{1,30} ){0,2}loan$"
+    ),
+    PAYSTUB: re.compile(r"\bstatement of earnings\b"),
+}
+# A line is short up to this many characters (its spacing collapsed), and no longer.
+SHORT_TITLE_CHARS = 60
+# The words a title may write without a capital.
+TITLE_SMALL_WORDS = frozenset({"a", "an", "and", "for", "in", "of", "on", "or", "the", "to"})
+_WORDS = re.compile(r"[a-z0-9]+")
 PAGE_MARKER = re.compile(r"\bpage (\d{1,4}) of (\d{1,4})\b")
 _SPACING = re.compile(r"\s+")
 
+# The tool's name, its description and the instructions are the measured ones, word for
+# word (owner, 2026-12-03): the name and the description are sent to the model too.
 TOOL = Tool(
-    name="assign_pages",
-    description="Record which kind of form each page belongs to.",
+    name="assign_pages_with_evidence",
+    description="Record which kind of form each page belongs to, and the title that shows it.",
     schema=strict_schema(PageAssignments),
 )
 INSTRUCTIONS = (
     "For each page you are shown, record which kind of form it belongs to. You see only the "
     "beginning of each page. Use exactly one of these form types for each page:\n"
-    "- loan_application: an application for a loan or for credit.\n"
-    "- paystub: a pay statement or earnings statement from an employer.\n"
-    "- id_document: a driver's licence, passport or other identity document.\n"
+    "- loan_application: a form a person fills in to apply for a loan or for credit. A "
+    "note, an authorization, a disclosure, an agreement, a notice or a letter about a loan "
+    "is not an application.\n"
+    "- paystub: a pay statement or earnings statement from an employer. A letter about pay "
+    "or employment is not one.\n"
+    "- id_document: a driver's licence, passport or other identity document itself.\n"
     "- audit_trail: an e-signature service's record of who signed and when (a certificate "
     "of completion, an envelope history).\n"
-    "- general_form: any other page.\n"
+    "- general_form: any other page, and any page whose own title does not name one of the "
+    "forms above.\n"
+    "For every type but general_form, also give evidence: the page's own title line that "
+    "names the form, copied exactly as the page writes it. A page with no such line is a "
+    "general_form. For general_form, give an empty evidence.\n"
     "Record every page you are shown exactly once, with its page number, and no other "
     "page. For each, give your confidence between 0 and 1."
 )
@@ -150,6 +180,8 @@ class Placed:
     method: str
     confidence: float | None = None
     starts: bool = False
+    # The model gave a specific type and its evidence was not on the page as a title.
+    made_general: bool = False
 
 
 def _folded(text: str) -> str:
@@ -253,26 +285,83 @@ def by_rules(texts: PageTexts) -> dict[int, Placed]:
     return placed
 
 
-def _check(pages: Sequence[int], given: Mapping[str, Any]) -> dict[int, Placed]:
-    """The model's answer for one call: exactly the pages it was shown, each once."""
+def written_as_a_title(line: str) -> bool:
+    """Whether a line of a page is short and written as a title and not as a sentence: at
+    most `SHORT_TITLE_CHARS` characters, no full stop, question mark or exclamation mark at
+    its end, and every word beginning with a capital letter or a digit, but for the small
+    words a title leaves in lower case. "We received your loan application" is none."""
+    words = line.split()
+    text = " ".join(words)
+    if not text or len(text) > SHORT_TITLE_CHARS or text[-1] in ".?!":
+        return False
+    return all(
+        word.casefold() in TITLE_SMALL_WORDS or not word[0].isalpha() or word[0].isupper()
+        for word in words
+    )
+
+
+def _run_of(said: str, line: str) -> bool:
+    """Whether a quote's words are whole words of a line, in a row (both case-folded)."""
+    short, long = _WORDS.findall(said), _WORDS.findall(line)
+    return bool(short) and any(
+        long[at : at + len(short)] == short for at in range(len(long) - len(short) + 1)
+    )
+
+
+def kept_type(shown: str, form_type: str, evidence: str) -> str:
+    """The type a page keeps when a model named it (owner, 2026-12-03). A specific type is
+    kept only with evidence that is on the page as its title:
+
+    - a whole line of the text the model was shown that holds one of the type's own title
+      words (the rules' `TITLES`, and `EVIDENCE_TITLES`); or
+    - part of such a line (whole words of it, in a row), if the line is short and written
+      as a title (`written_as_a_title`).
+
+    Anything else is a general form. **Known limits**, each held by a test: a sentence
+    about a form, quoted whole, passes; so does a short line in a title's shape that holds
+    the words and names something else ("Loan Application Status Notice")."""
+    if form_type == GENERAL_FORM:
+        return GENERAL_FORM
+    said = _folded(evidence)
+    patterns = [pattern for kind, pattern in TITLES if kind == form_type]
+    if form_type in EVIDENCE_TITLES:
+        patterns.append(EVIDENCE_TITLES[form_type])
+    if not said or not patterns:
+        return GENERAL_FORM
+    for line in shown.splitlines():
+        folded = _folded(line)
+        if not any(pattern.search(folded) for pattern in patterns):
+            continue
+        if folded == said or (written_as_a_title(line) and _run_of(said, folded)):
+            return form_type
+    return GENERAL_FORM
+
+
+def _check(shown: Mapping[int, str], given: Mapping[str, Any]) -> dict[int, Placed]:
+    """The model's answer for one call: exactly the pages it was shown, each once, and a
+    specific type only where its evidence is on the page (`kept_type`)."""
     answer = PageAssignments.model_validate(dict(given))
     named = [entry.page for entry in answer.pages]
-    if sorted(named) != sorted(pages):
+    if sorted(named) != sorted(shown):
         raise ValueError("not the pages that were shown")
-    return {
-        entry.page: Placed(entry.form_type, MODEL, confidence=entry.confidence)
-        for entry in answer.pages
-    }
+    placed: dict[int, Placed] = {}
+    for entry in answer.pages:
+        kept = kept_type(shown[entry.page], entry.form_type, entry.evidence)
+        placed[entry.page] = Placed(
+            kept, MODEL, confidence=entry.confidence, made_general=kept != entry.form_type
+        )
+    return placed
 
 
 def _questions(texts: PageTexts, pages: Sequence[int]) -> list[ask.Question[dict[int, Placed]]]:
     questions: list[ask.Question[dict[int, Placed]]] = []
     for start in range(0, len(pages), MAX_PAGES_PER_CALL):
         chunk = tuple(pages[start : start + MAX_PAGES_PER_CALL])
-        block = ask.frame([(n, texts.page(n).text[:MODEL_PAGE_CHARS]) for n in chunk])
+        shown = {n: texts.page(n).text[:MODEL_PAGE_CHARS] for n in chunk}
+        block = ask.frame(list(shown.items()))
 
-        def check(given: Mapping[str, Any], chunk: tuple[int, ...] = chunk) -> dict[int, Placed]:
-            return _check(chunk, given)
+        def check(given: Mapping[str, Any], shown: Mapping[int, str] = shown) -> dict[int, Placed]:
+            return _check(shown, given)
 
         questions.append(
             ask.Question(
@@ -359,6 +448,7 @@ def split(doc: Document, deps: Deps, source: Source) -> str:
         "parts": len(parts),
         "pages_by_rule": by_rule,
         "pages_by_model": total - by_rule,
+        "pages_made_general": sum(1 for p in placed.values() if p.made_general),
         "model_calls": sum(answer.calls for answer in answers),
         "model_retries": sum(answer.retries for answer in answers),
         "review": sorted(review),

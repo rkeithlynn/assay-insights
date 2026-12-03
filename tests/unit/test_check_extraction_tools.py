@@ -34,9 +34,21 @@ def script() -> ModuleType:
 
 def assign(call: Call) -> dict[str, Any]:
     kinds = ["loan_application", "paystub", "audit_trail", "id_document", "general_form"]
+
+    def title_line(page: int) -> str:
+        """The page's own title line: its first line after the synthetic-document note."""
+        lines = [line for line in call.pages[page].splitlines() if line.strip()]
+        return "" if kinds[page - 1] == "general_form" else lines[1]
+
     return {
         "pages": [
-            {"page": page, "form_type": kinds[page - 1], "confidence": 0.9} for page in call.pages
+            {
+                "page": page,
+                "form_type": kinds[page - 1],
+                "confidence": 0.9,
+                "evidence": title_line(page),
+            }
+            for page in call.pages
         ]
     }
 
@@ -53,13 +65,13 @@ def texts(tmp_path: Path) -> PageTexts:
 def test_every_tool_is_sent_once_as_a_step_would_send_it(
     texts: PageTexts, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    models = reads_the_package(assign_pages=assign)
+    models = reads_the_package(assign_pages_with_evidence=assign)
     try:
         assert script().run(models, PROFILE, texts) is True
     finally:
         texts.close()
     assert [call.tool.name for call in models.calls] == [
-        "assign_pages",
+        "assign_pages_with_evidence",
         "record_signing",
         "record_loan_application",
         "record_paystub",
@@ -91,7 +103,7 @@ def test_a_refused_schema_a_prose_answer_and_a_bad_answer_each_fail_the_check(
 
     models = FakeModels(
         answers={
-            "assign_pages": assign,
+            "assign_pages_with_evidence": assign,
             "record_signing": refused,
             "record_loan_application": lambda call: prose(),
             "record_paystub": bad,
@@ -134,7 +146,7 @@ def test_repeat_says_which_values_differed_and_prints_no_value_unless_asked(
         # Of three answers about the audit trail, the second has no event; of three about
         # the paystub, the last is prose.
         return reads_the_package(
-            assign_pages=assign,
+            assign_pages_with_evidence=assign,
             record_signing=[audit_trail, no_events, audit_trail],
             record_paystub=[paystub, paystub, lambda call: prose()],
         )
@@ -168,7 +180,7 @@ def test_repeat_stops_at_a_tool_bedrock_refuses(
         raise ModelFailed("ValidationException")
 
     try:
-        models = reads_the_package(assign_pages=assign, record_signing=refused)
+        models = reads_the_package(assign_pages_with_evidence=assign, record_signing=refused)
         assert script().measure(models, PROFILE, texts, 2, False) is False
     finally:
         texts.close()

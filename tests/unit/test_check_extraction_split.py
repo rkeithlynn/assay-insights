@@ -1,9 +1,11 @@
 """`scripts/check_extraction_tools.py --split` (owner, 2026-12-03): when the model may give a
-page a specific form type, measured on made-up pages before anything in the worker changes.
+page a specific form type, measured on made-up pages before anything in the worker changed.
 
-The proposal exists in the script only: a page-assignment tool that also takes evidence (the
-page's own title line), other instructions, and a gate in code. The worker's split step is
-as it was. No call is made here: a stand-in answers in the model's place.
+The proposal: a page-assignment tool that also takes evidence (the page's own title line),
+other instructions, and a gate in code. **It is the worker's own since the owner approved
+it (2026-12-03)**; the tool and the words as they were are kept in the script, as what the
+worker's are measured against. No call is made here: a stand-in answers in the model's
+place.
 """
 
 from __future__ import annotations
@@ -77,9 +79,9 @@ def no_fields(call: Call) -> Any:
 
 @pytest.fixture(autouse=True)
 def _a_default_for_the_proposed_tool(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The stand-in looks every tool's default up by name before it answers: the proposal's
-    tool, which exists in the script only, gets one here."""
-    monkeypatch.setitem(stage3.DEFAULTS, PROPOSED, proposed(GENERAL, ""))
+    """The stand-in looks every tool's default up by name before it answers: the tool as
+    it was, which exists in the script only, gets one here."""
+    monkeypatch.setitem(stage3.DEFAULTS, DEPLOYED, deployed(GENERAL))
 
 
 EXTRACT_NOTHING: dict[str, Any] = {tool.name: no_fields for tool in extract.TOOLS.values()}
@@ -119,22 +121,25 @@ def test_every_value_said_to_be_printed_is_on_its_page() -> None:
 # --- The proposal: the tool, the words, the gate -------------------------------------------------
 
 
-def test_the_proposed_tool_is_a_strict_tool_with_evidence_and_the_workers_is_untouched() -> None:
+def test_the_proposed_tool_is_the_workers_own_and_the_former_one_is_kept_to_measure_against() -> (
+    None
+):
     cet = module()
     fields = cet.PROPOSED_SPLIT_TOOL.schema["properties"]["pages"]["items"]["properties"]
     assert set(fields) == {"page", "form_type", "confidence", "evidence"}
-    assert fields["form_type"]["enum"] == list(
-        split.TOOL.schema["properties"]["pages"]["items"]["properties"]["form_type"]["enum"]
-    )
+    was = cet.FORMER_SPLIT_TOOL.schema["properties"]["pages"]["items"]["properties"]
+    assert fields["form_type"]["enum"] == list(was["form_type"]["enum"])
     for form_type in ("loan_application", "paystub", "id_document", "audit_trail", GENERAL):
         assert f"- {form_type}:" in cet.PROPOSED_SPLIT_INSTRUCTIONS
     assert "evidence" in cet.PROPOSED_SPLIT_INSTRUCTIONS
-    # Nothing of the proposal is in the worker (owner, 2026-12-03: "change nothing in the
-    # worker until I have seen the numbers").
-    assert split.TOOL.name == DEPLOYED and split.TOOL.schema == strict_schema(PageAssignments)
-    assert "evidence" not in split.INSTRUCTIONS
-    source = Path(split.__file__).read_text(encoding="utf-8")
-    assert "evidence" not in source and PROPOSED not in source
+    # The proposal is the worker's own now (owner, 2026-12-03), as it was measured.
+    assert cet.PROPOSED_SPLIT_TOOL is split.TOOL and split.TOOL.name == PROPOSED
+    assert split.TOOL.schema == strict_schema(PageAssignments)
+    assert cet.PROPOSED_SPLIT_INSTRUCTIONS is split.INSTRUCTIONS
+    # What it is measured against: the tool and the words as they were, in the script only.
+    assert cet.FORMER_SPLIT_TOOL.name == DEPLOYED
+    assert set(was) == {"page", "form_type", "confidence"}
+    assert "evidence" not in cet.FORMER_SPLIT_INSTRUCTIONS
 
 
 @pytest.mark.parametrize(
@@ -223,8 +228,9 @@ def test_each_page_is_sent_alone_as_the_split_step_sends_it_and_then_extracted()
         extract.TOOLS[GENERAL].name: 5,
     }
     first = by_tool[DEPLOYED][0]
-    assert first.tool == split.TOOL and first.max_tokens == split.MAX_OUTPUT_TOKENS
-    assert first.system == ask.DATA_RULES + split.INSTRUCTIONS
+    assert first.tool == module().FORMER_SPLIT_TOOL
+    assert first.max_tokens == split.MAX_OUTPUT_TOKENS
+    assert first.system == ask.DATA_RULES + module().FORMER_SPLIT_INSTRUCTIONS
     assert (
         list(first.pages) == [1] and "AUTHORIZATION FOR AUTOMATIC LOAN PAYMENTS" in first.pages[1]
     )
@@ -520,8 +526,20 @@ def test_the_command_measures_the_twelve_pages_and_the_probe_under_every_gate(
     source = SCRIPT.read_text(encoding="utf-8")
     assert "split_pages() + split_probe_pages()," in source
     assert "gates=SPLIT_GATES," in source
-    # Nothing of the second run is in the worker either.
-    worker = Path(split.__file__).read_text(encoding="utf-8")
-    assert "WIDER_TITLES" not in worker and "written_as_a_title" not in worker
-    assert not hasattr(split, "WIDER_TITLES")
+    # The worker's gate is the measured one: the wider words, and part of a short line.
+    assert {k: p.pattern for k, p in split.EVIDENCE_TITLES.items()} == {
+        k: p.pattern for k, p in cet.WIDER_TITLES.items()
+    }
+    assert split.SHORT_TITLE_CHARS == cet.SHORT_TITLE_CHARS
+    for shown, form_type, said in (
+        (BANK_TITLE, LOAN, BANK_TITLE),
+        ("MORTGAGE APPLICATION", LOAN, "MORTGAGE APPLICATION"),
+        (LICENSE_TITLE, "id_document", "DRIVER LICENSE"),
+        (NO_STOP, LOAN, "loan application"),
+        (NO_STOP, LOAN, NO_STOP),
+        ("PROMISSORY NOTE", LOAN, "PROMISSORY NOTE"),
+        (BANK_TITLE, LOAN, ""),
+    ):
+        measured = cet.gated(shown, form_type, said, wider=True, part_of_line=True)
+        assert split.kept_type(shown, form_type, said) == measured
     assert set(cet.WIDER_TITLES) == {LOAN, "paystub"}
