@@ -630,6 +630,110 @@ a worktree ...)", below, says of the rule, the threshold of three and L4 and L5.
   signature's range ends last must reach the file's end. For the owner's decision; not
   built.
 
+**The guard against a list cut short: measured, and as designed it fails** (2026-12-04;
+made-up pages; the owner's credentials; **208 calls, 374,078 tokens in and 174,812 out,
+$1.47** of the $1.50; the tools changed in the script only; nothing built).
+
+- **What was sent:** every tool that returns a list also gave, before the list, how many
+  entries it was about to send. Ten calls a run and one long statement of about 41 values;
+  the two new models with the `strict` mark (where lists are cut) and without, the
+  catalog's two with it.
+- **The owner's four counts:**
+
+  | Model and request | Calls | Cut lists caught | Cut lists missed | **Whole lists refused** | Not one call |
+  | --- | --- | --- | --- | --- | --- |
+  | Sonnet 5.5, `strict`, thinking on | 33 | 0 | 0 | **6 of 33** | 0 |
+  | Sonnet 5.5, `strict`, no thinking before the call | 22 | 2 | 0 | **6 of 19** | 1 |
+  | Haiku 5.5, `strict`, thinking on | 33 | 7 | 0 | **2 of 25** | 1 |
+  | Haiku 5.5, `strict`, thinking off | 33 | 3 | 0 | **5 of 28** | 2 |
+  | Haiku 4.5, as deployed | 32 | 0 | 0 | **10 of 32** | 0 |
+  | Sonnet 4.6 | 22 | 0 | 0 | **8 of 22** | 0 |
+  | Haiku 5.5, not `strict`, thinking on | 22 | 0 | 0 | **1 of 20** | 2 |
+  | Sonnet 5.5, not `strict`, thinking on | 11 | 0 | 0 | **3 of 11** | 0 |
+  | **All** | 208 | **12** | **0** | **41 of 190** | 6 |
+
+  - **Every cut list was caught, and one whole list in five was refused, on every model.**
+    The models cannot count ahead: 32 of the 41 were off by one, in both directions (the
+    number said was the larger in 23 and the smaller in 18). The condition "whole lists
+    refused, which must be none" is not met.
+  - **The values right:** in the whole answers of the package's four forms, whatever
+    number they carried: Haiku 4.5 27.7 of 28 a run, Sonnet 4.6 27.0, Sonnet 5.5 28.0
+    (Haiku 5.5's runs are not whole: it lost forms to cut lists and to replies that were
+    not one call). Through the guard a run kept far less (Haiku 4.5: 23 of 84 values in
+    three runs), because whole forms were refused.
+  - **The wording itself cost something:** five replies of Claude Haiku 5.5 stopped to
+    call the tool and did not make exactly one call, which is no answer (none of its 220
+    calls in the first measurement did that).
+  - The long statement: every model sent its 40 or 41 entries when the list was whole;
+    its number was wrong in 5 of 18.
+- **A looser rule, tried on the same answers after the fact, with no call:** refuse only
+  an answer whose list holds fewer than half the entries it said it would send. It
+  refuses all 12 cut lists and none of the 190 whole ones (the smallest whole list sent
+  78% of its number; every cut list sent one entry of 7 to 45). **This rule was chosen
+  after seeing the answers**, so these are not a test of it; a fresh run would be (about
+  $1.50 again).
+- **Not measured:** the looser rule on new answers; whether a shorter wording avoids the
+  second call of the tool; a real document.
+
+**The catalog deploy, planned as its own deploy after deploy 3** (2026-12-04; **nothing
+built**; the list of assertions comes from a build, before anything is applied).
+
+1. **Stack config.** Each `aiModels` entry gains `strictTools`, required, with no default:
+   a model added without that decision fails `pulumi preview`. `true` for the three there
+   today. Two new entries: Claude Haiku 5.5 and Claude Sonnet 5.5 on their `us.` profiles,
+   jobs `ingest` and `query` each, the Price List's prices (0.11 and 0.55; 2.20 and 11.00),
+   `strictTools: false`. `defaultIngestModel` and `defaultQueryModel` do not change.
+2. **Migration** (`0022`, after `0021`): `ai_models.strict_tools`, not null;
+   `pipeline.worker_model()` answers one more value (replaced by its owner, as `0007` did;
+   same owner, grants and search path); the master's catalog view shows it. One more value
+   the worker learns of its tenant's model, and one more column for both master roles: to
+   be listed for decision with the build.
+3. **The worker.** The mark is set from the tenant's model, in the one place a request is
+   built (`model.request`). The probe, `seed.py`'s test call and
+   `check_extraction_tools.py` use the catalog's value too. Thinking is not set: Claude
+   Haiku 5.5 runs with its default, on (owner).
+4. **Permissions** (approved by the owner for when it is built): the worker task's role and
+   the isolation role gain the two profiles and their models in the Regions Bedrock lists;
+   the Bedrock endpoint's policy admits them for the worker task's role. Built from
+   `aiModels` and Bedrock's own listing, as today. A test holds the policies' sizes.
+5. **The alarm: one for each model** (two metrics a chat model, one for the embedding
+   model), so the catalog's size is no longer limited by the alarm, **and the worker's own
+   total**: one line of numbers for each billed call, a metric filter on the worker's log
+   group, one alarm on its sum over 24 hours at `bedrockDailySpendAlarm`.
+   - **What limits a day's total with one alarm for each model: nothing.** Each sees its
+     own model; six alarms at 20 dollars leave just under 120 unalerted. The worker's
+     total is what watches the sum, for every model and Textract, for what the worker
+     itself calls. The cost cap bounds one attempt and not a day. All of them alert and
+     none stops: the stop is the monthly budget, designed and filed under pilot.
+   - About $1.50 a month for the alarms and the metric (AWS's Price List).
+6. **One price a model, by a ceiling in bytes.** A request is held to about 90,000 bytes
+   (instructions, tool and text): a token is never shorter than a byte, so no prompt can
+   be over 100,000 tokens, and Claude Haiku 5.5's second price never applies. **Yes: that
+   makes one price a model enough, with no second price and no migration for it.** One
+   constant for every model. What it costs: an English window shrinks from 120,000
+   characters to about 85,000, so a very long form is read in about a third more windows;
+   the split's 40 pages a call are counted in bytes too. A reply that still reports more
+   than 100,000 input tokens is logged at ERROR.
+7. **The seed.** `seed.py` loads the two rows (it retires no chat model) and test-calls
+   each model with its own mark, waiting 120 seconds. Before it: the AI services check
+   (the models endpoint lists neither model, so both read "cannot be read", which is no
+   failure; the evidence is the owner's test calls under `none`).
+8. **The Models screen.** The admin portal's catalog shows each model's mark. Nothing
+   changes for any tenant: a new model is in no tenant's list until a master admin adds
+   it there, and a tenant admin selects it on Settings.
+9. **The check that counts** (owner): after the deploy, a master admin makes Claude Haiku
+   5.5 available to Infinity Loans for ingest and it is selected there; "Process again" on
+   the owner's four documents and the made-up set; the results compared with today's,
+   before any default changes. Claude Sonnet 5.5 is in the catalog and nothing moves to
+   it until step 7.
+10. **Existing assertions it is expected to touch, from reading:** the request's shape
+    (`"strict": True`), the lookup function's columns, the head revision, the catalog
+    loader's and the seed's tests, the spend alarm's metrics and expression and its limit
+    of four chat models, the Bedrock statements, the windows' size (120,000), the admin
+    portal's Models tests.
+11. **Not in it:** the guard against a cut list (above: not as designed); any default;
+    Claude Sonnet 5.5 for a job.
+
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 
 **Deploy 1 of that night is deployed** (owner, 2026-12-03, late night; the owner is
