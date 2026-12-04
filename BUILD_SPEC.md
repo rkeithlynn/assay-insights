@@ -1909,6 +1909,9 @@ step 6**
   side by side on a row are one piece and go together to the place of the piece's first
   word. Without it a signature stamp whose name is drawn as two pieces lost its first
   word where a word of the page's own text begins between them.
+  Confirmed on one of the owner's documents on 2026-12-04, in numbers: the deployed code
+  reads a 3-word name as 2 words on one page of three; with the fix every page reads the
+  same names.
 - **Step 6, the split (reported as a regression; not reproduced, open):** on a document
   whose pages carry the same notice line drawn last and printed at the top, that line is
   each page's first line since deploy 3. The merge rules are unchanged; the parts depend
@@ -1921,6 +1924,11 @@ step 6**
   **Known:** leaving such a line where it was drawn would also leave an envelope stamp
   drawn last on every page unfound (a test now holds that the stamp is found on every
   page).
+  **Known limit (owner's copies read in numbers, 2026-12-04):** the split starts a part
+  at a page's own title, which the model must quote. A page whose title is not in its
+  text (in a picture, say) and that follows an unrelated page of the same type has
+  nothing to start a part with: it begins one only if the model quotes some other short
+  line of it, which varies from attempt to attempt.
 - **Step 8, grounding (measured, nothing changed; owner, 2026-12-04: no change):**
   accepting a quote of a number as two runs within 25 words would ground a "label, then
   value" quote across a header table, and would ground a label joined with the wrong

@@ -101,7 +101,9 @@ change. Where this file and the spec differ, the spec wins.
   2026-12-03; Infinity Loans): a five-page and a six-page document, and two seven-page
   samples signed through the Crypton Mobile e-signature service. (A fifth document ID in
   Infinity Loans is the owner's accidental upload of an unsigned template: not one of
-  them.) **No value from any of
+  them.) **Since 2026-12-04 the owner's copies of all five PDFs are in `.test-files/`,
+  which Git ignores: never `git add -f` anything there, and their file names go into no
+  record.** **No value from any of
   them goes into code, tests, this file or BUILD_SPEC.md.** Write about them in counts,
   page numbers and kinds of value; reproduce with made-up text. The retention acceptance
   of 2026-12-01 was made for synthetic files ("Two real documents in dev", in the
@@ -180,12 +182,16 @@ section is the record: read the part a task touches.
     last: test file 41 is built, and code shows that the model's quoted title decides.
     **Measured (owner's approval; $0.1994 of $0.70): the made-up file does not
     reproduce it** on either model, and the worker's log has the same number of parts
-    before and after `0021`. **No fix is built: it waits for numbers from the owner's
-    copy** ("The owner's decisions on the five questions", below);
+    before and after `0021`. **The readout on the owner's copies (2026-12-04, evening)
+    shows why: the receipt page has no title in its text**, so whether it begins a part
+    rests on which line the model happens to quote. **No fix is built; a closer made-up
+    page and its measurement are proposed and wait for the owner** ("The readout on the
+    owner's own copies", below);
   - **item 2, a stamp name cut short**: reproduced, fixed (late words side by side go
-    together; the rules' version 4), test file 43. **V1 to V3 and H1 are approved. It
-    waits for the owner's readout numbers on the four real documents and the word to
-    apply it.**
+    together; the rules' version 4), test file 43. **V1 to V3 and H1 are approved, and
+    the fix is confirmed on the owner's five-page document** (the same section): the
+    cut name is on its page 4, and with the fix every page reads the same two names.
+    **It waits for the word to apply it.**
 - **Item 4 (why a field was flagged, in numbers and fixed codes) is built after both
   deploys are applied**, with a migration of its own after `0022` (owner, 2026-12-04).
   Item 3 (the looser check for numbers): no change.
@@ -2010,6 +2016,101 @@ differ. A migration of its own after `0022`.
 1. Item 1: the three things listed above, from the owner's copy and panel.
 2. Item 2: the readout's numbers on the four real documents, and the word to apply it.
 3. When items 1 and 2 and the catalog deploy are applied, and whether they share one wake.
+
+### The readout on the owner's own copies: item 2 confirmed, item 1 explained in part (2026-12-04, evening)
+
+**Nothing is applied to the main folder. No billed call was made, and no AWS call at all.**
+
+**The owner copied five PDFs into `.test-files/`** (the four real documents and the
+unsigned template), and asked that they never reach GitHub. Checked on 2026-12-04:
+
+| Check | Result |
+| --- | --- |
+| `.gitignore` ignores `.test-files/` (line 36) | Yes, the folder and every file in it |
+| Files under it that Git tracks, has staged, or sees as untracked | None |
+| Commits on any branch that ever touched the folder | None |
+| PDFs tracked anywhere in the repository | None |
+| The five file names in any tracked file or any commit | None |
+| Image builds | `.dockerignore` shuts out everything but named source trees: no build sees the folder |
+| CI and the build scripts | None names the folder; CI works from a checkout, which cannot hold it |
+| `make_test_files.py` | Writes its own files there and deletes none |
+
+- **The rule from here:** nothing under `.test-files/` is ever added with `git add -f`,
+  and the files' names go into no record. Below they are "the five-page document", "the
+  six-page document", "sample A" (seven pages, its audit trail on page 6), "sample B"
+  (seven pages, its audit trail on page 5) and "the template" (four pages).
+- **What ran on them:** the readout of the regressions worktree, and two scratch scripts
+  that call the worker's own functions (the stamp reader; the split's rules and its check
+  of an answer). All offline, numbers and fixed codes only, nothing written to the
+  repository. Their outputs are in the scratchpad.
+
+**Item 2: confirmed on the five-page document.**
+
+- **The readout's line "pieces kept whole that a word of the page's own text begins
+  inside" reads 1 on two pages of the five PDFs and 0 on every other page**: pages 2 and 4
+  of the five-page document (the pages where 11 of 1,419 and 21 of 202 words move). So
+  the fix changes the written text of those two pages and of no other page of the
+  owner's documents.
+- **What the stamp reader reads of that document, as the text is written:**
+
+  | Page | Deployed code | With the fix |
+  | --- | --- | --- |
+  | 2 | Two stamps: a name of 3 words and a name of 2 words | The same two |
+  | 4 | Two stamps: **a third name, of 2 words**, and the 2-word name | The 3-word name and the 2-word name |
+  | 5 | One stamp: the 3-word name | The same |
+
+  - **Deployed: three different names in five stamps; the 3-word name is cut to 2 words
+    on page 4.** With the fix: two names, each the same on every page it is stamped on.
+    That is the owner's failing page, and its cause is the one the made-up file 43 has.
+  - Page 2's text changes too, and its stamps read the same before and after.
+- Elsewhere nothing changes: the six-page document's envelope stamp is found on pages 1
+  to 3 as written (page 3 alone as drawn) with either code; the two samples and the
+  template have no stamp of a kind that is read.
+
+**Item 1: what the readout shows of the two samples.**
+
+- **Every page carries two repeated lines**: a notice of 12 words and 74 characters,
+  drawn last and written first on every page but the audit trail (which keeps its drawn
+  order); and a footer of 14 words and 97 characters, each page's last line. Neither is
+  written as a title, and the split counts neither as a page's own title.
+- A rule places the audit trail alone. Every other page goes to the model.
+- **The parts the split's own code makes, if the model calls every page a general form**
+  (no model was asked; page ranges):
+
+  | The line quoted for each page | Sample A, as drawn | Sample A, as written | Sample B, as drawn | Sample B, as written |
+  | --- | --- | --- | --- | --- |
+  | The first line the split would count as the page's own title | 1-2, 3, 4, 5, 6, 7 | the same | 1-2, 3, 4, 5, 6, 7 | the same |
+  | The first line it is shown | 1-3, 4-5, 6, 7 | **1-5, 6, 7** | 1-3, 4, 5, 6, 7 | **1-4, 5, 6-7** |
+  | Nothing | 1-5, 6, 7 | the same | 1-4, 5, 6-7 | the same |
+
+  - As with file 41: the code gives the same parts for the same answer; a model that
+    quotes the first line it is shown now quotes the notice, which begins nothing.
+- **The receipt page (sample A, page 5, after the payment table on page 4) has no title in
+  its text.** 62 words; pictures cover 3.5% of the page; its first own line is 2 words
+  and is not written as a title; the next is one word of 23 characters, 18 of them
+  digits. The lines the split would count there, if quoted, are identifiers and labels.
+  **So whether that page begins a part rests on the model quoting one of those lines,
+  with or without the notice above them.** The payment table's page, by contrast, begins
+  with a 2-word line written as a title.
+- That fits the worker's log (4 parts before and after `0021`, and 3 in one attempt
+  before placement existed): "1-3, 4-5, 6, 7" is four parts with the table and the
+  receipt as one. **Inferred, not seen:** the log has no page ranges.
+- **Why file 41 did not reproduce it:** each of its pages has a real title as its second
+  line. The real page has none.
+
+**Proposed, for the owner's decision** (nothing built; no call made).
+
+1. **A made-up page of the real kind**: a receipt whose title is not in its text (a short
+   first line that is no title, then an identifier), after a one-page table, each with the
+   notice drawn last. Measured on Claude Haiku 4.5 as drawn, as deployed and with the
+   rule that hides a running line from the model: about 30 calls, about 10 cents, inside
+   the $0.50 left of the $0.70 approved for item 1.
+2. Or, by the owner: "Process again" on sample A twice (about two cents each), and the
+   forms found each time.
+3. **To know before choosing a rule:** hiding the running line gives the model the page
+   as it was drawn, which is the view of before `0021`. It cannot give a page a title
+   it does not have. A page with no title of its own that follows an unrelated page of
+   the same type has nothing in today's rules to start a part with.
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 
