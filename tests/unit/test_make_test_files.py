@@ -445,6 +445,11 @@ def test_the_command_writes_every_file_and_no_key(
         # labels (asked for by the owner on 2026-12-03; joined under the standing
         # approval above).
         script.FILLED_APART_NAME,
+        # 39 and 40, a signature made by an older method and the same file with one byte
+        # changed (asked for by the owner on 2026-12-03; joined under the standing
+        # approval above).
+        script.OLDER_NAME,
+        script.OLDER_CHANGED_NAME,
     }
     assert set(written) == expected
     assert all(name.endswith((".pdf", ".json")) for name in written)

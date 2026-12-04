@@ -35,6 +35,60 @@ SIGNERS_DISAGREE = "signers_disagree"
 SIGNING_TIMES_DISAGREE = "signing_times_disagree"
 ENVELOPE_IDS_DISAGREE = "envelope_ids_disagree"
 
+# The signature check's states and the reason codes that go with each (migrations 0014 and
+# 0020; the sandbox job's own lists are `runner.SIGNATURE_WHYS`, and a test holds the two
+# equal). The check says whether the PDF changed after it was signed, never who signed it.
+# `older_method` and `unchanged_sha1` are for a signature made by an older method (owner,
+# 2026-12-03).
+SIGNATURE_STATE_WHYS: dict[str, frozenset[str]] = {
+    "none": frozenset(),
+    "not_modified": frozenset({"tolerated_free_entry"}),
+    "modified": frozenset(
+        {
+            "covered_bytes_changed",
+            "signature_does_not_hold",
+            "less_than_a_revision",
+            "later_changes",
+            "sha1_digest_differs",
+        }
+    ),
+    "unchecked": frozenset(
+        {
+            "not_opened",
+            "too_many_signatures",
+            "readers_disagree",
+            "weak_digest",
+            "unknown_kind",
+            "pdf_refused",
+            "signature_refused",
+            "error",
+            "content_after_signed_range",
+            "range_leaves_bytes_unsigned",
+        }
+    ),
+    "older_method": frozenset(
+        {
+            "method_not_checked",
+            "not_the_only_signature",
+            "byte_range_not_read",
+            "signed_attributes",
+            "structure_not_read",
+            "signature_not_confirmed",
+        }
+    ),
+    "unchanged_sha1": frozenset(),
+}
+SIGNATURE_WHY_CODES: frozenset[str] = frozenset().union(*SIGNATURE_STATE_WHYS.values())
+
+
+def signature_why(state: str, stored: object) -> str | None:
+    """The reason code stored with a signature check's answer, if it is one of the fixed
+    codes that go with that state. Anything else is not shown."""
+    if isinstance(stored, str) and stored in SIGNATURE_STATE_WHYS.get(state, frozenset()):
+        return stored
+    return None
+
+
 # What says a signer signed, in an audit trail's event: "Signed", "E-signed", "Document
 # signed". "Sent for signature" and "Viewed" do not.
 _SIGNED_EVENT = re.compile(r"(?i)\b(?:e-?)?signed\b")

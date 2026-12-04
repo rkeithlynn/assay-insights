@@ -141,6 +141,8 @@ def test_the_tenants_panel_shows_each_forms_fields_with_page_and_confidence(
         "grounded_loosely": False,
         # Owner, 2026-12-01: whether the parts of a long form gave different values for it.
         "parts_disagreed": False,
+        # Owner, 2026-12-03: which rule refused a value that is not grounded. None here.
+        "not_grounded_why": None,
     }
     # A sensitive value: its last four characters, and marked as such. The whole value is in
     # no response at all.
@@ -182,7 +184,8 @@ def test_the_signature_line_says_no_check_was_made(
     """Until the signature check's sandbox job exists, the document has no `signature_check`
     row: the API says `not_checked`, never one of the check's own results."""
     body = w.req("GET", f"/api/documents/{extracted['id']}", "a-user").json()
-    assert body["signature"] == {"state": "not_checked", "signatures": 0}
+    # `why` (owner, 2026-12-03): the check's reason as a code, where it gave one.
+    assert body["signature"] == {"state": "not_checked", "signatures": 0, "why": None}
     row = w.db.row(
         "SELECT count(*) FROM assay.signature_check WHERE document_id = %s", extracted["id"]
     )
@@ -199,7 +202,7 @@ def test_the_signature_line_says_no_check_was_made(
             result,
         )
         body = w.req("GET", f"/api/documents/{extracted['id']}", "a-user").json()
-        assert body["signature"] == {"state": result, "signatures": 1}
+        assert body["signature"] == {"state": result, "signatures": 1, "why": None}
     w.db.execute("DELETE FROM assay.signature_check WHERE document_id = %s", extracted["id"])
 
 

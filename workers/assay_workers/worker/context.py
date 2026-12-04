@@ -134,9 +134,10 @@ class EmbedSettings:
 @dataclass(frozen=True)
 class SignatureResult:
     """What the signature check's sandbox job answers: numbers and a code from a fixed set
-    (`none`, `not_modified`, `modified`, `unchecked`). Whether the PDF changed after it was
-    signed; never who signed it. `why`: for a result that is `modified` or `unchecked`, a
-    code that says which rule decided, for the task's log (`runner.SIGNATURE_WHYS`)."""
+    (`none`, `not_modified`, `modified`, `unchecked`, and for a signature made by an older
+    method `older_method` and `unchanged_sha1`). Whether the PDF changed after it was
+    signed; never who signed it. `why`: for a result that is `modified`, `unchecked` or
+    `older_method`, a code that says which rule decided (`runner.SIGNATURE_WHYS`)."""
 
     result: str
     signatures: int

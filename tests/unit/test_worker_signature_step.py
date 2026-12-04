@@ -300,7 +300,9 @@ def test_only_a_code_that_goes_with_the_answer_is_kept_in_the_event(
 
 
 def test_the_thirteen_codes_are_the_ones_the_step_keeps() -> None:
-    assert len(runner.SIGNATURE_WHYS) == 13
+    # Twenty-two since a signature made by an older method (owner, 2026-12-03): the nine
+    # more are held by test_signature_older_method.py.
+    assert len(runner.SIGNATURE_WHYS) == 22
     for why in runner.SIGNATURE_MODIFIED_WHYS:
         assert signers.signature_why(SignatureResult("modified", 1, why)) == why
         assert signers.signature_why(SignatureResult("unchecked", 1, why)) is None
@@ -317,10 +319,10 @@ def test_the_thirteen_codes_are_the_ones_the_step_keeps() -> None:
     assert signers.signature_why(None) is None
 
 
-def test_no_master_view_has_the_reason_yet(w: World) -> None:
-    """The master step view shows numbers and an error's name. Showing the reason's code there
-    needs a column of the view, which is a migration: not built (owner's condition, 2026-12-03:
-    "if it does, stop and show me")."""
+def test_the_master_view_has_the_reason_as_one_column_of_codes(w: World) -> None:
+    """The master step view shows numbers, an error's name, and since migration 0020
+    (owner, 2026-12-03) the signature check's reason as its code, in one column.
+    test_db_migration_0020.py holds what the column may show."""
     columns = [
         name
         for (name,) in w.db.rows(
@@ -328,7 +330,7 @@ def test_no_master_view_has_the_reason_yet(w: World) -> None:
             "WHERE table_schema = 'platform' AND table_name = 'ingestion_events_v'"
         )
     ]
-    assert columns and not [name for name in columns if "why" in name or "signature" in name]
+    assert [name for name in columns if "why" in name or "signature" in name] == ["signature_why"]
 
 
 # --- A signed PDF that is permission-restricted with no password (owner, 2026-12-03) --------------

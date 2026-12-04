@@ -537,7 +537,8 @@ def test_the_master_view_shows_a_signers_events_count_of_stamps_and_nothing_else
         ("signers", None, None, None),
         ("signers", None, 1, None),
     ]
-    assert columns[-2:] == ["chunks", "stamps"] and "detail" not in columns
+    assert columns[-3:] == ["chunks", "stamps", "signature_why"]
+    assert "detail" not in columns
     # Counts only: no name, no note, and none of the event's other counts of stamps.
     assert MARKER not in str(everything) and NAME not in str(everything)
     assert not {name for name in columns if name.startswith("stamp_") or "envelope" in name}

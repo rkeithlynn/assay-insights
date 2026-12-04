@@ -73,6 +73,27 @@ STORED_FORM: Mapping[str, re.Pattern[str]] = {
 # How a grounded value was found (`extracted_fields.grounded_by`; owner, 2026-12-01): by its
 # quote (the two grounding rules held), or on the page itself (the looser check).
 GROUNDED_BY_QUOTE, GROUNDED_BY_PAGE = "quote", "page"
+# Why a value is not grounded (`extracted_fields.not_grounded_why`; owner, 2026-12-03;
+# migration 0020): which of the two grounding rules refused it. A code, never text: the
+# quote is not on the named page; the quote does not confirm the value; or both.
+QUOTE_NOT_ON_PAGE, VALUE_NOT_IN_QUOTE = "quote_not_on_page", "value_not_in_quote"
+QUOTE_AND_VALUE = "quote_and_value"
+NOT_GROUNDED_WHYS = (QUOTE_NOT_ON_PAGE, VALUE_NOT_IN_QUOTE, QUOTE_AND_VALUE)
+
+
+def not_grounded_why(grounded: bool, quote_on_page: bool, value_in_quote: bool) -> str | None:
+    """The code for a value that is not grounded, from the two rules each by itself.
+    Nothing for a grounded value, however it was grounded."""
+    if grounded:
+        return None
+    if not quote_on_page and not value_in_quote:
+        return QUOTE_AND_VALUE
+    if not quote_on_page:
+        return QUOTE_NOT_ON_PAGE
+    if not value_in_quote:
+        return VALUE_NOT_IN_QUOTE
+    return None
+
 
 NOTE_CODES = frozenset(
     {

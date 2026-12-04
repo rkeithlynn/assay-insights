@@ -1908,7 +1908,9 @@ class Probe:
     def signature_checks(self) -> None:
         """The signature check itself, in the sandbox, on files whose answers are known
         (owner, 2026-12-02): each of its four results, as a code and a count. `pyHanko` is
-        loaded in the child for the two signed files, and never here."""
+        loaded in the child for the signed files, and never here. And a signature made by
+        an older method (owner, 2026-12-03): its SHA-1 digest still matches, and with one
+        byte changed it does not."""
         for name, body, expected in (
             ("a PDF with no digital signature", probe_files.plain(), "none:0"),
             (
@@ -1925,6 +1927,16 @@ class Probe:
                 "a file that cannot be opened is not judged",
                 probe_files.protected(),
                 "unchecked:0",
+            ),
+            (
+                "an older-method signature on a PDF that was not changed",
+                probe_files.older(),
+                "unchanged_sha1:1",
+            ),
+            (
+                "an older-method signature on a PDF with one byte changed",
+                probe_files.older_then_changed(),
+                "modified:1",
             ),
         ):
             with tempfile.TemporaryDirectory(dir=self.work_dir) as work:

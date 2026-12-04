@@ -47,12 +47,17 @@ const REVIEW_CODES = [
 ];
 
 describe("the signature line (owner, 2026-11-29)", () => {
-  it("is exactly these five lines", () => {
+  // Seven since a signature made by an older method has two lines of its own (owner,
+  // 2026-12-03; ingestionSignatureWhy.test.tsx).
+  it("is exactly these seven lines", () => {
     expect(SIGNATURE_TEXT).toEqual({
       none: "No digital signature in this PDF.",
       not_modified: "Digital signature: not modified since signing.",
       modified: "Digital signature: modified after signing.",
       unchecked: "Digital signature: could not be checked.",
+      older_method: "Digital signature: made by an older method that is not checked.",
+      unchanged_sha1:
+        "Digital signature: unchanged since signing, checked by an older method (SHA-1) that gives weaker assurance.",
       not_checked: "Digital signatures were not checked when this document was processed.",
     });
   });

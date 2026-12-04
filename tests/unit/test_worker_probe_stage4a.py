@@ -120,7 +120,8 @@ def test_the_stage_4a_checks_pass_on_a_correct_system_and_each_refusal_is_named(
     # And one since stage 4b: the worker's refusal when it lists its tenant's vectors. And
     # five since migration 0019: a `signature_stamps` row for its own attempt and no other.
     # And five since the signature check: its four results, and the main process.
-    assert len(names) == len(set(names)) == CHECKS_SINCE_STAGE_4A + 1 + 5 + 5 == 197
+    # And two since a signature made by an older method (owner, 2026-12-03).
+    assert len(names) == len(set(names)) == CHECKS_SINCE_STAGE_4A + 1 + 5 + 5 + 2 == 199
     by_name = {c.name: c.expected for c in checks}
     # Each refusal is the mechanism's own, by name.
     assert by_name["database: a chunks row for its tenant's other document"] == (

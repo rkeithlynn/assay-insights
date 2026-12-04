@@ -103,7 +103,16 @@ TEXT_SOURCES = ("native", "ocr")
 SIGNER_SOURCES = ("audit_trail", "companion")
 # Whether a PDF changed after it was signed (signature_check.result). Never "valid" or
 # "trusted": the check says nothing about who signed.
-SIGNATURE_RESULTS = ("none", "not_modified", "modified", "unchecked")
+# `older_method` and `unchanged_sha1` (migration 0020; owner, 2026-12-03): a signature made
+# by an older method, not checked, or checked by its SHA-1 digest alone.
+SIGNATURE_RESULTS = (
+    "none",
+    "not_modified",
+    "modified",
+    "unchecked",
+    "older_method",
+    "unchanged_sha1",
+)
 # A stamp on a page (migration 0019): a signature stamp (a name and a time, as an e-signing
 # service prints them), or the envelope ID stamped in a page's heading. What the page shows:
 # never a signer, and never among SIGNER_SOURCES.
@@ -751,11 +760,14 @@ class SignatureCheck(Base):
     __table_args__ = (
         CheckConstraint("attempt >= 1", name="attempt"),
         one_of("result", SIGNATURE_RESULTS),
-        # `intact` says the same thing as `result`, for the two results that have an answer.
+        # `intact` says the same thing as `result` for the two results of the stronger
+        # check, and is empty for every other (migration 0020: the two older-method
+        # results among them).
         CheckConstraint(
             "(result = 'not_modified' AND intact IS TRUE) OR "
             "(result = 'modified' AND intact IS FALSE) OR "
-            "(result IN ('none', 'unchecked') AND intact IS NULL)",
+            "(result IN ('none', 'unchecked', 'older_method', 'unchanged_sha1') "
+            "AND intact IS NULL)",
             name="result_shape",
         ),
         CheckConstraint("signatures >= 0", name="signatures"),
@@ -856,6 +868,11 @@ class ExtractedField(Base):
             "grounded_by IS NULL OR (grounded IS TRUE AND grounded_by IN ('quote', 'page'))",
             name="grounded_by",
         ),
+        CheckConstraint(
+            "not_grounded_why IS NULL OR (grounded IS FALSE AND not_grounded_why IN "
+            "('quote_not_on_page', 'value_not_in_quote', 'quote_and_value'))",
+            name="not_grounded_why",
+        ),
         child_of("document_parts", "part_id"),
         child_of("documents", "document_id"),
         same_attempt("document_parts", "part_id", "fk_extracted_fields_part_of_same_attempt"),
@@ -891,6 +908,9 @@ class ExtractedField(Base):
     # A long form was read in several windows and they gave different values for this field;
     # the row holds the winning window's (migration 0018).
     parts_disagreed: Mapped[bool] = mapped_column(server_default=text("false"))
+    # Why a value is not grounded (migration 0020): which of the two grounding rules
+    # refused it, as a code. NULL: grounded, no rule applied, or written before the column.
+    not_grounded_why: Mapped[str | None]
 
 
 # --- AI questions ----------------------------------------------------------------------

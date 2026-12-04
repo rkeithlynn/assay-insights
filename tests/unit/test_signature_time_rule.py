@@ -17,10 +17,16 @@ from sqlalchemy import Date, DateTime, Time
 
 from assay_api.routes.documents import SignatureOut
 from assay_db.models import SIGNER_SOURCES, SignatureCheck, Signer, SigningEvent
+from assay_schemas.signing import SIGNATURE_WHY_CODES
 
 
 def test_the_api_answers_a_signature_state_and_a_count_and_no_time() -> None:
-    assert set(SignatureOut.model_fields) == {"state", "signatures"}
+    # `why` (owner, 2026-12-03): the check's reason, as one of a fixed set of codes.
+    # A code is no time, and holds none.
+    assert set(SignatureOut.model_fields) == {"state", "signatures", "why"}
+    assert SignatureOut.model_fields["why"].annotation == (str | None)
+    for code in SIGNATURE_WHY_CODES:
+        assert not any(word in code for word in ("time", "date", "when")), code
 
 
 def test_the_stored_check_has_one_time_and_it_is_the_checks_own() -> None:

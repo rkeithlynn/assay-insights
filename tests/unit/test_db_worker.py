@@ -621,6 +621,9 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             "grounded_by",
             # Migration 0018 (owner, 2026-12-01): the windows of a long form disagreed on it.
             "parts_disagreed",
+            # Migration 0020 (owner, 2026-12-03): which rule refused a value that is not
+            # grounded, as a code.
+            "not_grounded_why",
         },
         ("signing_events", "INSERT"): {
             "tenant_id",

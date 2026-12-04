@@ -669,12 +669,17 @@ def test_the_answer_has_a_result_and_a_count_and_no_time_at_every_step() -> None
     assert set(jobs.MODIFIED_WHYS) == set(runner.SIGNATURE_MODIFIED_WHYS)
     assert set(jobs.UNCHECKED_WHYS) == set(runner.SIGNATURE_UNCHECKED_WHYS)
     assert set(jobs.NOT_MODIFIED_WHYS) == set(runner.SIGNATURE_NOT_MODIFIED_WHYS)
+    assert set(jobs.OLDER_METHOD_WHYS) == set(runner.SIGNATURE_OLDER_METHOD_WHYS)
     # Thirteen since the one tolerance (owner, 2026-12-03): the last goes with `not_modified`.
+    # Twenty-two since a signature made by an older method (owner, 2026-12-03): one more
+    # for `modified`, two for `unchecked` (it does not cover the whole file), and six for
+    # a signature that is not checked.
     assert set(runner.SIGNATURE_WHYS) == {
         "covered_bytes_changed",
         "signature_does_not_hold",
         "less_than_a_revision",
         "later_changes",
+        "sha1_digest_differs",
         "not_opened",
         "too_many_signatures",
         "readers_disagree",
@@ -683,7 +688,15 @@ def test_the_answer_has_a_result_and_a_count_and_no_time_at_every_step() -> None
         "pdf_refused",
         "signature_refused",
         "error",
+        "content_after_signed_range",
+        "range_leaves_bytes_unsigned",
         "tolerated_free_entry",
+        "method_not_checked",
+        "not_the_only_signature",
+        "byte_range_not_read",
+        "signed_attributes",
+        "structure_not_read",
+        "signature_not_confirmed",
     }
 
 
@@ -757,7 +770,11 @@ def test_pyhanko_is_imported_inside_one_function_of_the_childs_jobs_and_nowhere_
                 continue
             found = [name for name in imports(path) if name.split(".")[0] in child_only]
             if path == WORKERS / "sandbox" / "jobs.py":
-                assert found and all(name.startswith("pyhanko.") for name in found), found
+                # `asn1crypto` since a signature made by an older method (owner,
+                # 2026-12-03): its message is read in the function that judges one.
+                assert found and all(
+                    name.startswith("pyhanko.") or name == "asn1crypto" for name in found
+                ), found
                 # Never at the top of the module: only when a signed file is being judged.
                 top = [n for n in _top_level_imports(path) if n.split(".")[0] in child_only]
                 assert top == []

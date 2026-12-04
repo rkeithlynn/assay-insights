@@ -47,7 +47,13 @@ from assay_api.security import TENANT_ADMIN, TenantAdmin, TenantMember
 from assay_api.storage import view_link
 from assay_db import audit, batches
 from assay_db.models import DOCUMENT_STATUSES
-from assay_schemas.extraction import AUDIT_TRAIL, FORMS, GROUNDED_BY_PAGE, in_stored_form
+from assay_schemas.extraction import (
+    AUDIT_TRAIL,
+    FORMS,
+    GROUNDED_BY_PAGE,
+    NOT_GROUNDED_WHYS,
+    in_stored_form,
+)
 from assay_schemas.pipeline import visible_events
 from assay_schemas.signing import (
     AGREES,
@@ -55,9 +61,11 @@ from assay_schemas.signing import (
     ENVELOPE_DIFFERS,
     NOT_COMPARABLE,
     SIGNATURE,
+    SIGNATURE_STATE_WHYS,
     WHEN,
     WHO,
     is_signing,
+    signature_why,
 )
 from assay_tss import keys
 from assay_tss.client import TssRequestError
@@ -223,6 +231,11 @@ class FieldOut(BaseModel):
     # A long form was read in several parts and they gave different values for this field;
     # one part's is shown (owner, 2026-12-01). A note.
     parts_disagreed: bool = False
+    # Why a value is not grounded (owner, 2026-12-03; migration 0020): which of the two
+    # grounding rules refused it, as a code: `quote_not_on_page`, `value_not_in_quote` or
+    # `quote_and_value`. Never a quote or any text. None for a grounded value, and for a
+    # field written before this was recorded.
+    not_grounded_why: str | None = None
 
 
 class SignerOut(BaseModel):
@@ -249,15 +262,31 @@ class SigningEventOut(BaseModel):
 
 
 # What the panel's signature line says. `not_checked`: no check was made for this content
-# (it was processed before the check existed), and nothing may say one was. The other four are the
+# (it was processed before the check existed), and nothing may say one was. The others are the
 # check's own results: whether the PDF changed after it was signed, never who signed it.
-SignatureState = Literal["not_checked", "none", "not_modified", "modified", "unchecked"]
+# `older_method` and `unchanged_sha1` (owner, 2026-12-03; migration 0020): a signature made
+# by an older method, which is not checked, or whose SHA-1 digest of the file still matches.
+SignatureState = Literal[
+    "not_checked",
+    "none",
+    "not_modified",
+    "modified",
+    "unchecked",
+    "older_method",
+    "unchanged_sha1",
+]
+if set(get_args(SignatureState)) != {"not_checked", *SIGNATURE_STATE_WHYS}:
+    raise RuntimeError("SignatureState must list the results a signature check can have")
 
 
 class SignatureOut(BaseModel):
     state: SignatureState
     # How many digital signatures the check found; 0 when no check was made.
     signatures: int
+    # Why the check gave that answer (owner, 2026-12-03): the reason code the Signers step
+    # kept with its result, sent only if it is one of the fixed codes that go with the
+    # state. A code, which the portal puts into words; never text of the document.
+    why: str | None = None
 
 
 # What the comparison of a signature stamp with the audit trail found. `who`: the trail does
@@ -721,7 +750,8 @@ def _content(
     fields = conn.execute(
         text(
             "SELECT f.part_id, f.field, f.value, f.masked, f.page_no, f.confidence, "
-            "f.grounded, f.text_layer_match, f.grounded_by, f.parts_disagreed, p.form_type "
+            "f.grounded, f.text_layer_match, f.grounded_by, f.parts_disagreed, "
+            "f.not_grounded_why, p.form_type "
             "FROM assay.extracted_fields f "
             "JOIN assay.document_parts p ON p.tenant_id = f.tenant_id AND p.id = f.part_id "
             "WHERE f.document_id = :id AND f.attempt = :attempt "
@@ -790,7 +820,20 @@ def _content(
 
     signature: SignatureOut | None = None
     if check is not None:
-        signature = SignatureOut(state=check.result, signatures=check.signatures)
+        # The reason the Signers step of this same attempt kept with its result.
+        stored_why = conn.execute(
+            text(
+                "SELECT detail ->> 'signature_why' FROM assay.document_events "
+                "WHERE document_id = :id AND attempt = :attempt AND step = 'signers' "
+                "AND status = 'continue' ORDER BY at DESC LIMIT 1"
+            ),
+            keys_,
+        ).scalar_one_or_none()
+        signature = SignatureOut(
+            state=check.result,
+            signatures=check.signatures,
+            why=signature_why(check.result, stored_why),
+        )
     elif row.fields_version_id is not None:
         # The steps ran and no check was made: the panel says exactly that.
         signature = SignatureOut(state="not_checked", signatures=0)
@@ -808,6 +851,9 @@ def _content(
                 as_written=_as_written(f.form_type, f.field, f.value, f.masked),
                 grounded_loosely=f.grounded is True and f.grounded_by == GROUNDED_BY_PAGE,
                 parts_disagreed=f.parts_disagreed is True,
+                not_grounded_why=(
+                    f.not_grounded_why if f.not_grounded_why in NOT_GROUNDED_WHYS else None
+                ),
             )
             for f in fields
             if f.part_id in position

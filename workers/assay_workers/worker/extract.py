@@ -107,6 +107,7 @@ from assay_schemas.extraction import (
     NOTE_CODES,
     SCHEMA_VERSION,
     FormSpec,
+    not_grounded_why,
     strict_schema,
 )
 from assay_workers.worker import ask, grounding, normal
@@ -147,12 +148,13 @@ PARTS_DISAGREED = "parts_disagreed"
 REFERENCE_NUMBER = "reference_number"
 
 # This step's field row. `grounded_by`: how a grounded value was found (migration 0017).
+# `not_grounded_why`: which rule refused one that is not (migration 0020).
 FIELD_ROW = sql(
     "INSERT INTO assay.extracted_fields (tenant_id, document_id, attempt, part_id, field, "
     "value, page_no, confidence, schema_version, model_version, grounded, text_layer_match, "
-    "masked, grounded_by, parts_disagreed) VALUES (:tenant, :document, :attempt, :part, "
-    ":field, CAST(:value AS jsonb), :page, :confidence, :schema, :version, :grounded, "
-    ":layer, :masked, :by, :disagreed)"
+    "masked, grounded_by, parts_disagreed, not_grounded_why) VALUES (:tenant, :document, "
+    ":attempt, :part, :field, CAST(:value AS jsonb), :page, :confidence, :schema, :version, "
+    ":grounded, :layer, :masked, :by, :disagreed, :why)"
 )
 
 FORMATS = (
@@ -658,6 +660,8 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
             "masked": f.sensitive,
             "by": f.grounded_by,
             "disagreed": f.disagreed,
+            # Which rule refused a value that is not grounded: a code, never a quote.
+            "why": not_grounded_why(f.grounded, f.quote_on_page, f.value_in_quote),
         }
         for part, fields in results
         for f in fields

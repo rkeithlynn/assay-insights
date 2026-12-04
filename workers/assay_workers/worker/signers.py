@@ -17,7 +17,9 @@ check runs in a sandbox child (`sandbox.jobs.signature`), handed in as `Deps.sig
 says whether the PDF changed after it was signed, never who signed it, and it reads no time.
 One `signature_check` row an attempt; a changed PDF is flagged (`signature_modified`); a
 check that could not finish is flagged (`signature_unchecked`; decision 9) and is never a
-failure. With no checker (`Deps.signature` None) the step writes **no** row, flags nothing,
+failure. A signature made by an older method (owner, 2026-12-03) is its own result and is
+not flagged: `older_method` (not checked) or `unchanged_sha1` (its SHA-1 digest matches).
+With no checker (`Deps.signature` None) the step writes **no** row, flags nothing,
 and its event says `signature_check: not_available`: nothing claims a check was made.
 
 **An audit trail that gives nothing is flagged** (owner, 2026-11-29, after the first run in
@@ -78,6 +80,7 @@ from assay_schemas.signing import ENVELOPE, NOT_COMPARABLE, SIGNATURE, WHEN, WHO
 from assay_workers.sandbox.runner import (
     SIGNATURE_MODIFIED_WHYS,
     SIGNATURE_NOT_MODIFIED_WHYS,
+    SIGNATURE_OLDER_METHOD_WHYS,
     SIGNATURE_UNCHECKED_WHYS,
     SandboxError,
     SandboxNotStarted,
@@ -112,16 +115,22 @@ NO_SIGNING_EVENT_READ = "no_signing_event_read"
 SIGNATURE_MODIFIED = "signature_modified"
 SIGNATURE_UNCHECKED = "signature_unchecked"
 
-# The signature check's four results (migration 0014), and what the event says when no check
-# was made at all.
+# The signature check's results (migrations 0014 and 0020), and what the event says when no
+# check was made at all. Two are for a signature made by an older method (owner,
+# 2026-12-03): `older_method`, which is not checked, and `unchanged_sha1`, whose SHA-1
+# digest of the file still matches. **Neither is a reason for review, and neither is ever
+# `intact`**: that column says a signature was checked the stronger way and holds.
 NONE, NOT_MODIFIED, MODIFIED, UNCHECKED = "none", "not_modified", "modified", "unchecked"
-RESULTS = frozenset({NONE, NOT_MODIFIED, MODIFIED, UNCHECKED})
+OLDER_METHOD, UNCHANGED_SHA1 = "older_method", "unchanged_sha1"
+RESULTS = frozenset({NONE, NOT_MODIFIED, MODIFIED, UNCHECKED, OLDER_METHOD, UNCHANGED_SHA1})
 NOT_AVAILABLE = "not_available"
 INTACT: Mapping[str, bool | None] = {
     NOT_MODIFIED: True,
     MODIFIED: False,
     NONE: None,
     UNCHECKED: None,
+    OLDER_METHOD: None,
+    UNCHANGED_SHA1: None,
 }
 CHECK_ENDED_BADLY = "the signature check did not end well"
 CHECK_SAID_WHY = "the signature check gave its reason"
@@ -307,9 +316,10 @@ def check_signature(doc: Document, deps: Deps, source: Source) -> SignatureResul
 
 
 def signature_why(checked: SignatureResult | None) -> str | None:
-    """Why the check's answer is `modified` or `unchecked`, or that a `not_modified` answer
-    was read with the one tolerance: its code from the fixed set of thirteen, and only a code
-    that goes with that answer. None for every other answer, for a check that was not made,
+    """Why the check's answer is `modified`, `unchecked` or `older_method`, or that a
+    `not_modified` answer was read with the one tolerance: its code from the fixed set
+    (`runner.SIGNATURE_WHYS`), and only a code that goes with that answer. None for every
+    other answer, for a check that was not made,
     and for one whose child did not end well (that ending is in the task's log, as an error).
     Anything else a checker gave as its reason is left out."""
     if checked is None:
@@ -319,6 +329,8 @@ def signature_why(checked: SignatureResult | None) -> str | None:
     if checked.result == UNCHECKED and checked.why in SIGNATURE_UNCHECKED_WHYS:
         return checked.why
     if checked.result == NOT_MODIFIED and checked.why in SIGNATURE_NOT_MODIFIED_WHYS:
+        return checked.why
+    if checked.result == OLDER_METHOD and checked.why in SIGNATURE_OLDER_METHOD_WHYS:
         return checked.why
     return None
 

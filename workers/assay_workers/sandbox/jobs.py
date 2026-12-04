@@ -8,8 +8,10 @@ the result against the job's model (`runner.RESULTS`) and uses nothing else.
   has it, does it need a password? It moved here from the fingerprint Lambda, which has one
   user and its credentials in its environment, and so must never open a PDF.
 - `signature` (owner, 2026-12-02): whether the PDF changed after it was digitally signed, as
-  one of four codes and a count. `pyHanko` is loaded here and nowhere else, and only for a
-  file PDFium says has a signature.
+  one of six codes and a count. `pyHanko` is loaded here and nowhere else, and only for a
+  file PDFium says has a signature. Two of the six are for a signature made by an older
+  method (owner, 2026-12-03): one such signature is checked by its SHA-1 digest, and any
+  other is said to be of a method that is not checked.
 - `selftest`: reports what the child can see and do, and can misbehave on request. The image
   tests and the isolation run in AWS use it to show the confinement holds where it runs.
 
@@ -91,8 +93,28 @@ SIGNATURE_NONE = "none"
 SIGNATURE_NOT_MODIFIED = "not_modified"
 SIGNATURE_MODIFIED = "modified"
 SIGNATURE_UNCHECKED = "unchecked"
+# A signature made by an older method (owner, 2026-12-03): one that is not checked, and
+# one whose SHA-1 digest of the file still matches. Neither is ever said in the words of
+# a signature checked the stronger way.
+SIGNATURE_OLDER_METHOD = "older_method"
+SIGNATURE_UNCHANGED_SHA1 = "unchanged_sha1"
 # More signatures than this are not checked one by one: the answer is `unchecked`.
 MAX_SIGNATURES = 1000
+
+# The older signing methods, by the name a signature gives its method (its SubFilter).
+# `pyHanko` lists a signature of neither: it skips a method it does not know, which is why
+# the two readers counted such a file differently.
+SHA1_METHOD = "adbe.pkcs7.sha1"
+OLDER_METHODS = (SHA1_METHOD, "adbe.x509.rsa_sha1")
+# What is read of a signature for this, and no more: a method's name, the numbers of its
+# byte range, its contents.
+MAX_METHOD_BYTES = 64
+MAX_BYTE_RANGE_NUMBERS = 16
+MAX_CONTENTS_BYTES = 256 * 1024
+# The digest a signer of the older method may have signed its content with.
+OLDER_SIGNER_DIGESTS = ("sha1", "sha256", "sha384", "sha512")
+SHA1_BYTES = 20
+READ_BLOCK = 1 << 20
 
 
 def _signature_count(path: Path) -> int | None:
@@ -109,6 +131,72 @@ def _signature_count(path: Path) -> int | None:
     finally:
         pdf.close()
     return count if count >= 0 else None
+
+
+def _methods(path: Path, count: int) -> list[str | None] | None:
+    """The method each of the file's `count` signatures names (its SubFilter), as PDFium
+    reads it; None for one it cannot give. None: the file could not be opened. **No time
+    is read**, here or anywhere."""
+    import pypdfium2
+    import pypdfium2.raw as pdfium
+
+    try:
+        pdf = pypdfium2.PdfDocument(path)
+    except pypdfium2.PdfiumError:
+        return None
+    try:
+        methods: list[str | None] = []
+        for index in range(count):
+            found = pdfium.FPDF_GetSignatureObject(pdf.raw, index)
+            methods.append(None if not found else _method(pdfium, found))
+        return methods
+    finally:
+        pdf.close()
+
+
+def _method(pdfium: Any, found: Any) -> str | None:
+    needed = int(pdfium.FPDFSignatureObj_GetSubFilter(found, None, 0))
+    if not 1 < needed <= MAX_METHOD_BYTES:
+        return None
+    buffer = ctypes.create_string_buffer(needed)
+    pdfium.FPDFSignatureObj_GetSubFilter(found, buffer, needed)
+    try:
+        return buffer.raw[: needed - 1].decode("ascii")
+    except UnicodeDecodeError:
+        return None
+
+
+def _one_signature(path: Path) -> tuple[tuple[int, ...] | None, bytes | None] | None:
+    """The byte range and the contents of the file's first signature, as PDFium reads
+    them: the numbers of `/ByteRange`, and the bytes of `/Contents`. Each is None where
+    PDFium cannot give it, or it is more than is read here. None: the file or the
+    signature could not be opened."""
+    import pypdfium2
+    import pypdfium2.raw as pdfium
+
+    try:
+        pdf = pypdfium2.PdfDocument(path)
+    except pypdfium2.PdfiumError:
+        return None
+    try:
+        found = pdfium.FPDF_GetSignatureObject(pdf.raw, 0)
+        if not found:
+            return None
+        numbers: tuple[int, ...] | None = None
+        count = int(pdfium.FPDFSignatureObj_GetByteRange(found, None, 0))
+        if 0 < count <= MAX_BYTE_RANGE_NUMBERS:
+            array = (ctypes.c_int * count)()
+            pdfium.FPDFSignatureObj_GetByteRange(found, array, count)
+            numbers = tuple(int(number) for number in array)
+        contents: bytes | None = None
+        length = int(pdfium.FPDFSignatureObj_GetContents(found, None, 0))
+        if 0 < length <= MAX_CONTENTS_BYTES:
+            buffer = ctypes.create_string_buffer(length)
+            pdfium.FPDFSignatureObj_GetContents(found, buffer, length)
+            contents = buffer.raw[:length]
+        return numbers, contents
+    finally:
+        pdf.close()
 
 
 # Why an answer is `modified` or `unchecked`: a code from a fixed set, for the task's log. It
@@ -129,6 +217,39 @@ WHY_ERROR = "error"  # anything else the parser raised
 # file was read with the one tolerance below, and every signature holds.
 WHY_TOLERATED_FREE_ENTRY = "tolerated_free_entry"
 NOT_MODIFIED_WHYS = (WHY_TOLERATED_FREE_ENTRY,)
+# A signature of the older method `adbe.pkcs7.sha1` (owner, 2026-12-03): the SHA-1 digest
+# it holds is not the digest of the bytes it covers. A `modified` answer's code.
+WHY_SHA1_DIGEST_DIFFERS = "sha1_digest_differs"
+# Why a signature of an older method is not checked (`older_method`): which rule sent it
+# there. Each is a code for the result, never a line of its own.
+WHY_METHOD_NOT_CHECKED = "method_not_checked"  # a method no check here reads
+WHY_NOT_THE_ONLY_SIGNATURE = "not_the_only_signature"  # the file has other signatures
+# Its byte range cannot be read as ranges of the file: not pairs of numbers, more pairs
+# than are read, or a range that runs over another or past the file's end. No digest can
+# be taken of such a range.
+WHY_BYTE_RANGE_NOT_READ = "byte_range_not_read"
+WHY_SIGNED_ATTRIBUTES = "signed_attributes"  # a form of the method that is not judged
+WHY_STRUCTURE_NOT_READ = "structure_not_read"  # its contents are not what the method holds
+# The digest matches and the signature over it does not hold with the certificate the
+# signature itself carries, or cannot be tried with it.
+WHY_SIGNATURE_NOT_CONFIRMED = "signature_not_confirmed"
+# A signature of the older method whose digest matches and which does not cover the whole
+# file (owner, 2026-12-03, night). It is never "not checked" with no review: the answer
+# is `unchecked`, a reason for review.
+# - The signed range ends before the file's end: the file has content that was added
+#   after signing, or was never signed.
+WHY_CONTENT_AFTER_SIGNED_RANGE = "content_after_signed_range"
+# - The range leaves bytes unsigned besides the signature's own contents: it does not
+#   start at 0, leaves out more than the signature's hex string, or has a second gap.
+WHY_RANGE_LEAVES_BYTES_UNSIGNED = "range_leaves_bytes_unsigned"
+OLDER_METHOD_WHYS = (
+    WHY_METHOD_NOT_CHECKED,
+    WHY_NOT_THE_ONLY_SIGNATURE,
+    WHY_BYTE_RANGE_NOT_READ,
+    WHY_SIGNED_ATTRIBUTES,
+    WHY_STRUCTURE_NOT_READ,
+    WHY_SIGNATURE_NOT_CONFIRMED,
+)
 
 # The one fault of a file that is tolerated (owner, 2026-12-03). An e-signing service's own
 # writer gives the free entry for object 0, in a cross-reference stream, the generation
@@ -188,6 +309,7 @@ MODIFIED_WHYS = (
     WHY_SIGNATURE_DOES_NOT_HOLD,
     WHY_LESS_THAN_A_REVISION,
     WHY_LATER_CHANGES,
+    WHY_SHA1_DIGEST_DIFFERS,
 )
 UNCHECKED_WHYS = (
     WHY_NOT_OPENED,
@@ -198,6 +320,8 @@ UNCHECKED_WHYS = (
     WHY_PDF_REFUSED,
     WHY_SIGNATURE_REFUSED,
     WHY_ERROR,
+    WHY_CONTENT_AFTER_SIGNED_RANGE,
+    WHY_RANGE_LEAVES_BYTES_UNSIGNED,
 )
 
 
@@ -273,6 +397,156 @@ def _judged(path: Path, expected: int) -> tuple[str, str | None]:
     return SIGNATURE_NOT_MODIFIED, WHY_TOLERATED_FREE_ENTRY if tolerated else None
 
 
+def _is_contents(gap: bytes, contents: bytes) -> bool:
+    """Whether the bytes a signature leaves out are exactly its own contents as the file
+    writes them: a `<`, the contents in hexadecimal and nothing else, a `>`."""
+    if len(gap) != 2 * len(contents) + 2 or gap[:1] != b"<" or gap[-1:] != b">":
+        return False
+    try:
+        return bytes.fromhex(gap[1:-1].decode("ascii")) == contents
+    except ValueError:
+        return False
+
+
+def _ranges(numbers: tuple[int, ...] | None, size: int) -> list[tuple[int, int]] | None:
+    """A signature's byte range as (start, length) pairs of the file, in the file's
+    order, none over another and none past the file's end. None when the numbers are
+    not that."""
+    if numbers is None or len(numbers) < 2 or len(numbers) % 2:
+        return None
+    pairs = list(zip(numbers[::2], numbers[1::2], strict=True))
+    end = 0
+    for start, length in pairs:
+        if start < end or length < 0 or start + length > size:
+            return None
+        end = start + length
+    return pairs
+
+
+def _older_judged(path: Path) -> tuple[str, str | None]:
+    """A file whose one signature is of the older method `adbe.pkcs7.sha1` (owner,
+    2026-12-03). The signature holds the SHA-1 digest of the bytes it covers, as the
+    content of a PKCS#7 message, and signs that content.
+
+    - (`unchanged_sha1`, None) only when all of this holds: the byte range starts at 0
+      and ends at the end of the file; what it leaves out is exactly the signature's own
+      contents; the SHA-1 of the bytes it covers is the 20-byte digest the message holds;
+      the message has no signed attributes; and the signature over the digest holds with
+      the signer's certificate, which the message itself carries.
+    - (`modified`, `sha1_digest_differs`) when the digest of the covered bytes is not the
+      one the message holds: the file changed after it was signed.
+    - (`unchecked`, why) when the digest matches and the signature does not cover the
+      whole file (owner, 2026-12-03, night): the range ends before the file's end
+      (`content_after_signed_range`: content added after signing), or it leaves bytes
+      unsigned besides its own contents (`range_leaves_bytes_unsigned`: it does not
+      start at 0, leaves out more than its hex string, or has a second gap). A reason
+      for review, as every `unchecked` answer is.
+    - (`older_method`, why) for anything else: it is not checked, and nothing is said of
+      it but that.
+
+    **What a match shows, and what it cannot.** SHA-1 is a digest two different files can
+    be made to share by whoever prepares both before signing. So a match shows the bytes
+    are the signed ones unless the file was prepared in advance to have a twin; the words
+    for this answer say so. It says nothing about who signed: the certificate is used
+    only as the key the signature names, and is not validated, as everywhere here. No
+    time is read."""
+    import hashlib
+
+    from asn1crypto import cms  # type: ignore[import-untyped]
+    from pyhanko.sign.general import extract_certificate_info, extract_signer_info
+    from pyhanko.sign.validation.generic_cms import validate_sig_integrity
+
+    found = _one_signature(path)
+    if found is None:
+        return SIGNATURE_OLDER_METHOD, WHY_STRUCTURE_NOT_READ
+    numbers, contents = found
+    size = path.stat().st_size
+    ranges = _ranges(numbers, size)
+    if ranges is None:
+        return SIGNATURE_OLDER_METHOD, WHY_BYTE_RANGE_NOT_READ
+    if contents is None:
+        return SIGNATURE_OLDER_METHOD, WHY_STRUCTURE_NOT_READ
+    try:
+        message = cms.ContentInfo.load(contents)
+        if message["content_type"].native != "signed_data":
+            return SIGNATURE_OLDER_METHOD, WHY_STRUCTURE_NOT_READ
+        signed = message["content"]
+        signer = extract_signer_info(signed)
+        inner = signed["encap_content_info"]
+        stated = inner["content"].native
+        kind = inner["content_type"].native
+        attributes = signer["signed_attrs"].native
+        digest_name = signer["digest_algorithm"]["algorithm"].native
+    except MemoryError:
+        raise
+    except Exception:
+        # Whatever a parser makes of bytes that are not the message the method holds.
+        return SIGNATURE_OLDER_METHOD, WHY_STRUCTURE_NOT_READ
+    if kind != "data" or not isinstance(stated, bytes) or len(stated) != SHA1_BYTES:
+        return SIGNATURE_OLDER_METHOD, WHY_STRUCTURE_NOT_READ
+    if attributes is not None:
+        return SIGNATURE_OLDER_METHOD, WHY_SIGNED_ATTRIBUTES
+
+    # The method's own digest of the file: SHA-1, whatever is thought of it today.
+    covered = hashlib.sha1()  # noqa: S324  # nosec B324
+    with path.open("rb") as handle:
+        for start, length in ranges:
+            handle.seek(start)
+            left = length
+            while left:
+                block = handle.read(min(left, READ_BLOCK))
+                if not block:
+                    return SIGNATURE_OLDER_METHOD, WHY_BYTE_RANGE_NOT_READ
+                covered.update(block)
+                left -= len(block)
+        if covered.digest() != stated:
+            return SIGNATURE_MODIFIED, WHY_SHA1_DIGEST_DIFFERS
+        gap = b""
+        if len(ranges) == 2:
+            left_out = ranges[1][0] - sum(ranges[0])
+            handle.seek(sum(ranges[0]))
+            gap = handle.read(left_out) if left_out <= 2 * MAX_CONTENTS_BYTES + 2 else b""
+    # The digest matches. Whatever the signature does not cover was not signed: never
+    # "not checked" with no review (owner, 2026-12-03, night).
+    if sum(ranges[-1]) != size:
+        return SIGNATURE_UNCHECKED, WHY_CONTENT_AFTER_SIGNED_RANGE
+    if len(ranges) != 2 or ranges[0][0] != 0 or not _is_contents(gap, contents):
+        return SIGNATURE_UNCHECKED, WHY_RANGE_LEAVES_BYTES_UNSIGNED
+    if digest_name not in OLDER_SIGNER_DIGESTS:
+        return SIGNATURE_OLDER_METHOD, WHY_SIGNATURE_NOT_CONFIRMED
+    try:
+        certificate = extract_certificate_info(signed).signer_cert
+        # With no signed attributes the signature is over the content itself: the digest
+        # of the 20 bytes, by the signer's own digest algorithm.
+        _intact, holds = validate_sig_integrity(
+            signer, certificate, "data", hashlib.new(digest_name, stated).digest()
+        )
+    except MemoryError:
+        raise
+    except Exception:
+        return SIGNATURE_OLDER_METHOD, WHY_SIGNATURE_NOT_CONFIRMED
+    if not holds:
+        return SIGNATURE_OLDER_METHOD, WHY_SIGNATURE_NOT_CONFIRMED
+    return SIGNATURE_UNCHANGED_SHA1, None
+
+
+def _with_older(path: Path, count: int, methods: list[str | None]) -> tuple[str, str | None]:
+    """A file with a signature of an older method. One signature, of `adbe.pkcs7.sha1`:
+    it is judged by its SHA-1 digest (`_older_judged`). Anything else is not checked
+    (`older_method`), unless a signature of a method that is checked fails or cannot be
+    judged: then that answer stands, as it would without the older one."""
+    older = sum(1 for method in methods if method in OLDER_METHODS)
+    if count == 1:
+        if methods == [SHA1_METHOD]:
+            return _older_judged(path)
+        return SIGNATURE_OLDER_METHOD, WHY_METHOD_NOT_CHECKED
+    if count > older:
+        result, why = _judged(path, count - older)
+        if result != SIGNATURE_NOT_MODIFIED:
+            return result, why
+    return SIGNATURE_OLDER_METHOD, WHY_NOT_THE_ONLY_SIGNATURE
+
+
 def _refusal(error: Exception) -> str:
     """Which kind of refusal an exception of the parser's is: its class, never its words."""
     try:
@@ -288,12 +562,13 @@ def _refusal(error: Exception) -> str:
 
 
 def signature(path: Path) -> dict[str, Any]:
-    """`result` is one of four codes, `signatures` a count, and `why` a code for a result
-    that is `modified` or `unchecked`, and for one that is `not_modified` where the file was
-    read with the one tolerance. Nothing else: no name, no time.
+    """`result` is one of six codes, `signatures` a count, and `why` a code for a result
+    that is `modified`, `unchecked` or `older_method`, and for one that is `not_modified`
+    where the file was read with the one tolerance. Nothing else: no name, no time.
 
-    PDFium says whether the file has a signature at all; `pyHanko` is loaded only for a file
-    that has one. Anything the check cannot finish is `unchecked`, never a guess."""
+    PDFium says whether the file has a signature at all, and which method each names;
+    `pyHanko` is loaded only for a file that has one. Anything the check cannot finish is
+    `unchecked`, never a guess."""
     count = _signature_count(path)
     if count is None:
         return {"result": SIGNATURE_UNCHECKED, "signatures": 0, "why": WHY_NOT_OPENED}
@@ -305,8 +580,12 @@ def signature(path: Path) -> dict[str, Any]:
             "signatures": MAX_SIGNATURES,
             "why": WHY_TOO_MANY_SIGNATURES,
         }
+    methods = _methods(path, count)
     try:
-        result, why = _judged(path, count)
+        if methods is not None and any(method in OLDER_METHODS for method in methods):
+            result, why = _with_older(path, count, methods)
+        else:
+            result, why = _judged(path, count)
     except MemoryError:
         # The address-space limit: the parent names it (`memory_limit`).
         raise

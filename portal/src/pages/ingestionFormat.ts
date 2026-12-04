@@ -679,14 +679,85 @@ export function fieldFlags(field: ExtractedField, threshold: number | null | und
  * was signed, never who signed it: none of these may say "valid", "trusted" or "verified".
  * `not_checked`: no check was made (the document was processed before the check existed;
  * owner, 2026-12-03), and the line must not read as if one was. "Process again" makes one.
+ *
+ * A signature made by an older method has two lines of its own (owner, 2026-12-03), never
+ * the words of a signature checked the stronger way: `older_method` is not checked, and
+ * `unchanged_sha1` says what a SHA-1 digest can show and what it cannot.
  */
 export const SIGNATURE_TEXT: Record<string, string> = {
   none: "No digital signature in this PDF.",
   not_modified: "Digital signature: not modified since signing.",
   modified: "Digital signature: modified after signing.",
   unchecked: "Digital signature: could not be checked.",
+  older_method: "Digital signature: made by an older method that is not checked.",
+  unchanged_sha1:
+    "Digital signature: unchanged since signing, checked by an older method (SHA-1) that gives weaker assurance.",
   not_checked: "Digital signatures were not checked when this document was processed.",
 };
+
+/**
+ * Why a signature could not be checked, or is of a method that is not checked, in words
+ * (owner, 2026-12-03): one sentence for each reason code the check can give for those two
+ * answers. Like the line itself, none may say "valid", "trusted" or "verified".
+ */
+export const SIGNATURE_WHY_TEXT: Record<string, Record<string, string>> = {
+  unchecked: {
+    not_opened: "The PDF could not be opened to look for its signatures.",
+    too_many_signatures: "The PDF has more signatures than are checked.",
+    readers_disagree: "Two readers of the PDF counted its signatures differently.",
+    weak_digest: "The signature uses a digest (SHA-1, MD5 or MD2) that is too weak to rely on.",
+    unknown_kind: "The signature is of a kind this check does not know.",
+    pdf_refused: "The PDF's structure is not well enough formed to judge its signature.",
+    signature_refused: "The signature's own structure could not be read.",
+    error: "The check ran into an error on this file.",
+    content_after_signed_range:
+      "The PDF has content after the part its signature covers: it was added after signing, or was never signed.",
+    range_leaves_bytes_unsigned:
+      "The signature leaves part of the PDF unsigned, besides the signature itself.",
+  },
+  older_method: {
+    method_not_checked: "This signing method is not one that is checked.",
+    not_the_only_signature: "The PDF has more than one signature.",
+    byte_range_not_read: "The part of the PDF the signature covers could not be read.",
+    signed_attributes: "The signature is in a form of the older method that is not checked.",
+    structure_not_read: "The signature's contents could not be read.",
+    signature_not_confirmed: "The signature could not be confirmed with the certificate it carries.",
+  },
+};
+
+/**
+ * The longer explanation under a line that needs one (owner, 2026-12-03): what a match by
+ * the older method shows, and the exact limit of it.
+ */
+export const SIGNATURE_EXPLANATION: Record<string, string> = {
+  unchanged_sha1:
+    "The file's bytes are the ones that were signed. SHA-1 cannot rule out one case: a file that whoever built it prepared in advance, so that two versions share one digest.",
+};
+
+/** What is said when a check could not be finished and gave no reason code. */
+export const SIGNATURE_NOT_FINISHED = "The check did not finish for this file.";
+
+/**
+ * The reason under the signature line, or nothing: only for a signature that could not be
+ * checked or is of an older method, and only a reason this portal has words for. A code is
+ * never shown as it is stored.
+ */
+export function signatureWhyText(
+  signature: { state: string; why?: string | null } | null | undefined,
+): string | null {
+  if (!signature) return null;
+  // The longer explanation of a line that has one, whatever reason was sent.
+  const explained = Object.hasOwn(SIGNATURE_EXPLANATION, signature.state)
+    ? SIGNATURE_EXPLANATION[signature.state]
+    : undefined;
+  if (explained) return explained;
+  // Own keys only: a state or a code is never looked up among an object's built-in names.
+  const words = Object.hasOwn(SIGNATURE_WHY_TEXT, signature.state) ? SIGNATURE_WHY_TEXT[signature.state] : undefined;
+  if (!words) return null;
+  const known = signature.why && Object.hasOwn(words, signature.why) ? words[signature.why] : undefined;
+  if (known) return known;
+  return signature.state === "unchecked" && !signature.why ? SIGNATURE_NOT_FINISHED : null;
+}
 
 /** The line for a signature state, or nothing for no state and for one this portal does not
  * know (it never makes up a line). */

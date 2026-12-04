@@ -113,6 +113,15 @@ only thing taken from a real one.
     36-signed-restricted-aes.pdf     the same kind of file, encrypted with AES in place of
                                      RC4: not modified
 
+39 and 40 are for a signature made by an older method (owner, 2026-12-03):
+
+    39-signed-older-method.pdf       the package with one signature of the older method
+                                     `adbe.pkcs7.sha1`, as an e-signature service's
+                                     download can carry: unchanged since signing, by an
+                                     older method (SHA-1)
+    40-signed-older-method-changed.pdf  39's bytes of the same run with one covered byte
+                                     changed: modified after signing, a reason for review
+
 37 is an audit trail in another form, and 38 a form filled through an e-signature service
 (owner, 2026-12-03):
 
@@ -133,9 +142,10 @@ only thing taken from a real one.
 their bytes can differ from one machine to another: nothing pins them. It is a harder picture than
 08's clean capitals and an easier one than a real scan: print a file and scan it for that.
 
-**The signed files (12, 13 and 35) are different bytes on every run of this script, with or
-without `--fresh`.** Their signature is a real one (a detached PKCS#7 signature over the file's byte
-range, made with the `cryptography` package), and the key and the self-signed certificate of
+**The signed files (12, 13, 35, 36, 39 and 40) are different bytes on every run of this script,
+with or without `--fresh`.** Their signature is a real one (a detached PKCS#7 signature over
+the file's byte range, or for 39 and 40 one of the older method `adbe.pkcs7.sha1`, made
+with the `cryptography` package), and the key and the self-signed certificate of
 its made-up signer are created in memory for the run. No key and no certificate is written
 to disk or kept in the repository. 13 has 12's bytes of the same run, with one byte changed
 inside the signed range, so its signature no longer covers what the file says.
@@ -1850,6 +1860,7 @@ def signed_pdf(
     restricted: bool = False,
     certifying: bool = False,
     aes: bool = False,
+    older: list[x509.Certificate] | None = None,
 ) -> bytes:
     """The pages as `pdf` writes them, with one digital signature: a signature field on the
     first page (it draws nothing), whose value is a detached PKCS#7 signature over the whole
@@ -1859,7 +1870,9 @@ def signed_pdf(
     password to open it and an owner's password of its own. Every stream and every text
     string is encrypted but the signature's own bytes, which the format leaves as they are.
     `certifying`: the signature is the document's certifying signature, which allows no
-    change after it."""
+    change after it.
+    `older`: the signature is made by the older method `adbe.pkcs7.sha1` (`seal_older`),
+    and embeds these certificates, the signer's first."""
     file_id = hashlib.sha256(f"assay-test:{seed}".encode()).digest()[:16]
     encryption = (
         Encryption(
@@ -1918,7 +1931,8 @@ def signed_pdf(
         else ""
     )
     objects[value] = (
-        "<< /Type /Sig /Filter /Adobe.PKCS7 /SubFilter /adbe.pkcs7.detached "
+        "<< /Type /Sig /Filter /Adobe.PKCS7 /SubFilter "
+        f"/{OLDER_SUBFILTER if older is not None else 'adbe.pkcs7.detached'} "
         f"/Name {text(value, 'Eli Testperson')} "
         f"/Reason {text(value, 'Synthetic test signature')} /M {text(value, signed_at)}"
         f"{reference} "
@@ -1929,6 +1943,8 @@ def signed_pdf(
         objects[value + 1] = encryption.dictionary().encode()
         trailer_extra = f" /Encrypt {value + 1} 0 R"
     body = bytearray(assemble(objects, file_id, trailer_extra))
+    if older is not None:
+        return seal_older(bytes(body), key, older)
 
     # Where the signature's hex string is, `<` and `>` included: everything else is signed.
     before = body.index(b"/Contents <") + len(b"/Contents ")
@@ -2006,6 +2022,151 @@ def restricted_files(run: str | None = None) -> dict[str, bytes]:
     }
 
 
+# --- A signature made by an older method (owner, 2026-12-03) -------------------------------------
+#
+# What an e-signature service's download can carry: one signature of the method
+# `adbe.pkcs7.sha1`. Its PKCS#7 message holds the SHA-1 digest of the file's signed bytes as
+# its content (20 bytes), has no signed attributes, is signed with RSA and SHA-1, and embeds
+# three certificates, the signer's among them. Its byte range starts at 0 and runs to the end
+# of the file, and what it leaves out is exactly its own hex string.
+
+OLDER_NAME = "39-signed-older-method.pdf"
+OLDER_CHANGED_NAME = "40-signed-older-method-changed.pdf"
+OLDER_SUBFILTER = "adbe.pkcs7.sha1"
+
+
+def older_method_signature(
+    key: rsa.RSAPrivateKey,
+    certificates: list[x509.Certificate],
+    covered: bytes,
+    *,
+    attributes: bool = False,
+) -> bytes:
+    """A PKCS#7 message as the older method makes it: its content is the SHA-1 digest of
+    `covered`; its one signer is the first of `certificates`, all of which it embeds; and it
+    is signed with RSA and SHA-1 by `key`. With `attributes` the signer signs a set of
+    signed attributes in place of the content itself: a form of the method the check does
+    not judge."""
+    # `tsp` is imported for what it adds to `cms` when it loads (the content types of a
+    # timestamp). asn1crypto fixes a type's names the first time one is built by name, so
+    # a process that built a message here before loading `tsp` could never name them.
+    from asn1crypto import algos, cms, tsp  # type: ignore[import-untyped]  # noqa: F401
+    from asn1crypto import x509 as asn1_x509
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    # The method's own digest of the file: SHA-1.
+    content = hashlib.sha1(covered).digest()  # noqa: S324  # nosec B324
+    embedded = [
+        asn1_x509.Certificate.load(certificate.public_bytes(serialization.Encoding.DER))
+        for certificate in certificates
+    ]
+    signer = embedded[0]
+    signer_info: dict[str, Any] = {
+        "version": "v1",
+        "sid": cms.SignerIdentifier(
+            {
+                "issuer_and_serial_number": cms.IssuerAndSerialNumber(
+                    {"issuer": signer.issuer, "serial_number": signer.serial_number}
+                )
+            }
+        ),
+        "digest_algorithm": algos.DigestAlgorithm({"algorithm": "sha1"}),
+        "signature_algorithm": algos.SignedDigestAlgorithm({"algorithm": "rsassa_pkcs1v15"}),
+    }
+    signed = content
+    if attributes:
+        signed_attributes = cms.CMSAttributes(
+            [
+                cms.CMSAttribute({"type": "content_type", "values": ["data"]}),
+                cms.CMSAttribute(
+                    {
+                        "type": "message_digest",
+                        "values": [hashlib.sha1(content).digest()],  # noqa: S324  # nosec B324
+                    }
+                ),
+            ]
+        )
+        signer_info["signed_attrs"] = signed_attributes
+        signed = signed_attributes.dump()
+    # RSA with SHA-1 is what the older method uses. Nothing here is a judgement of it.
+    weak = hashes.SHA1()  # noqa: S303  # nosec B303
+    signer_info["signature"] = key.sign(signed, padding.PKCS1v15(), weak)
+    message = cms.ContentInfo(
+        {
+            "content_type": "signed_data",
+            "content": cms.SignedData(
+                {
+                    "version": "v1",
+                    "digest_algorithms": [algos.DigestAlgorithm({"algorithm": "sha1"})],
+                    "encap_content_info": {"content_type": "data", "content": content},
+                    "certificates": [
+                        cms.CertificateChoices({"certificate": certificate})
+                        for certificate in embedded
+                    ],
+                    "signer_infos": [cms.SignerInfo(signer_info)],
+                }
+            ),
+        }
+    )
+    der: bytes = message.dump()
+    return der
+
+
+def seal_older(
+    body: bytes,
+    key: rsa.RSAPrivateKey,
+    certificates: list[x509.Certificate],
+    *,
+    numbers: tuple[int, ...] | None = None,
+    attributes: bool = False,
+) -> bytes:
+    """A PDF with room for one signature (`signed_pdf` leaves it), sealed by the older
+    method. `numbers` is the byte range to write and to sign: the whole file but for the
+    signature's own hex string, unless given."""
+    out = bytearray(body)
+    before = out.index(b"/Contents <") + len(b"/Contents ")
+    after = before + 2 * SIGNATURE_ROOM + 2
+    if numbers is None:
+        numbers = (0, before, after, len(out) - after)
+    start = out.index(b"/ByteRange ") + len(b"/ByteRange ")
+    room = out.index(b" /Contents <") - start
+    written = ("[" + " ".join(str(number) for number in numbers) + "]").ljust(room)
+    if len(written) != room:
+        raise ValueError("the byte range does not fit its room")
+    out[start : start + room] = written.encode()
+    covered = b"".join(
+        bytes(out[first : first + length])
+        for first, length in zip(numbers[::2], numbers[1::2], strict=True)
+    )
+    signature = older_method_signature(key, certificates, covered, attributes=attributes)
+    if len(signature) > SIGNATURE_ROOM:
+        raise ValueError("the signature does not fit its room")
+    out[before + 1 : after - 1] = signature.hex().ljust(2 * SIGNATURE_ROOM, "0").encode()
+    return bytes(out)
+
+
+def older_signers() -> tuple[rsa.RSAPrivateKey, list[x509.Certificate]]:
+    """A new key for a made-up signer, and three certificates to embed, the signer's first:
+    in memory only."""
+    key, certificate = new_signer()
+    return key, [certificate, new_signer()[1], new_signer()[1]]
+
+
+def older_method_files(run: str | None = None) -> dict[str, bytes]:
+    """Files 39 and 40 (owner, 2026-12-03): the package with one signature made by the older
+    method, and the same bytes with one covered byte changed. A new key on every call, like
+    12 and 13."""
+    key, certificates = older_signers()
+    signed = signed_pdf(
+        package("Package 039", "Hal Testperson", "TEST-039", run),
+        seed=f"older-method:{run}",
+        key=key,
+        certificate=certificates[0],
+        older=certificates,
+    )
+    return {OLDER_NAME: signed, OLDER_CHANGED_NAME: changed_after_signing(signed)}
+
+
 def new_run_id() -> str:
     """The time to the second and a few random characters: short enough to read back."""
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d-%H%M%S")
@@ -2043,6 +2204,7 @@ def main() -> int:
         files(args.tenant_id, run)
         | signed_files(run)
         | restricted_files(run)
+        | older_method_files(run)
         | extraction_files(run)
         | printed_files(run)
         | general_files(run)

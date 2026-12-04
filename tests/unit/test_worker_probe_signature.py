@@ -34,6 +34,11 @@ SIGNATURE_CHECKS = (
     "signature: the main process has loaded none of the check's libraries",
 )
 EXPECTED = ("none:0", "not_modified:1", "modified:1", "unchecked:0", "none")
+# Two more since a signature made by an older method (owner, 2026-12-03). They are held
+# in test_worker_probe_older_method.py, and named here because a check broken on purpose
+# below fails them too.
+OLDER_UNCHANGED = "signature: an older-method signature on a PDF that was not changed"
+OLDER_CHANGED = "signature: an older-method signature on a PDF with one byte changed"
 # 192 since the stamps, and these five: the count the isolation run reports.
 CHECKS_WITH_SIGNATURES = 192 + len(SIGNATURE_CHECKS)
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "make_test_files.py"
@@ -138,7 +143,9 @@ def test_the_signature_checks_pass_on_a_correct_system_and_each_result_is_named(
     names = [c.name for c in checks]
     for expected in SIGNATURE_CHECKS:
         assert names.count(expected) == 1, expected
-    assert len(names) == len(set(names)) == CHECKS_WITH_SIGNATURES == 197
+    # And two since a signature made by an older method (owner, 2026-12-03;
+    # test_worker_probe_older_method.py).
+    assert len(names) == len(set(names)) == CHECKS_WITH_SIGNATURES + 2 == 199
     by_name = {c.name: (c.expected, c.outcome) for c in checks}
     for name, expected in zip(SIGNATURE_CHECKS, EXPECTED, strict=True):
         assert by_name[name] == (expected, expected), name
@@ -165,7 +172,11 @@ def test_a_check_that_calls_a_changed_pdf_unchanged_fails_by_name(world: World) 
             return found
 
     problems = failed(world.probe(world.prepare(), sandbox=Blind()).run())
-    assert problems == [f"{SIGNATURE_CHECKS[2]}: expected modified:1, was not_modified:1"]
+    # Both changed files: the one checked the stronger way, and the older method's.
+    assert problems == [
+        f"{SIGNATURE_CHECKS[2]}: expected modified:1, was not_modified:1",
+        f"{OLDER_CHANGED}: expected modified:1, was not_modified:1",
+    ]
 
 
 @requires_db
@@ -179,6 +190,8 @@ def test_a_check_that_finds_no_signature_in_a_signed_pdf_fails_by_name(world: Wo
         f"{SIGNATURE_CHECKS[1]}: expected not_modified:1, was none:0",
         f"{SIGNATURE_CHECKS[2]}: expected modified:1, was none:0",
         f"{SIGNATURE_CHECKS[3]}: expected unchecked:0, was none:0",
+        f"{OLDER_UNCHANGED}: expected unchanged_sha1:1, was none:0",
+        f"{OLDER_CHANGED}: expected modified:1, was none:0",
     ]
 
 
@@ -192,6 +205,9 @@ def test_a_signature_child_that_is_stopped_fails_its_check_with_its_ending(world
     assert problems == [
         f"{name}: expected {expected}, was error:cpu_limit"
         for name, expected in zip(SIGNATURE_CHECKS[:4], EXPECTED[:4], strict=True)
+    ] + [
+        f"{OLDER_UNCHANGED}: expected unchanged_sha1:1, was error:cpu_limit",
+        f"{OLDER_CHANGED}: expected modified:1, was error:cpu_limit",
     ]
     assert list(world.work_dir.iterdir()) == []
 

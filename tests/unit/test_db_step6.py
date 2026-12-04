@@ -240,6 +240,9 @@ def test_the_master_step_view_has_no_viewer_and_no_detail(db: TestDb) -> None:
         "chunks",
         # Migration 0019 (G3): a `signers` event's signature stamps. A count only.
         "stamps",
+        # Migration 0020 (owner, 2026-12-03): a `signers` event's reason code for the
+        # signature check's answer. One of a fixed set of codes, never text.
+        "signature_why",
     ]
     assert ("viewed",) not in rows and ("scan",) in rows
 

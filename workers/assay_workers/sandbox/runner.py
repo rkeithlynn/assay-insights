@@ -164,7 +164,13 @@ class InspectResult(_Result):
 # Why a signature check's answer is `modified`, and why it is `unchecked` (`jobs.MODIFIED_WHYS`,
 # `jobs.UNCHECKED_WHYS`): codes for the task's log, never a line of their own.
 SignatureModifiedWhy = Literal[
-    "covered_bytes_changed", "signature_does_not_hold", "less_than_a_revision", "later_changes"
+    "covered_bytes_changed",
+    "signature_does_not_hold",
+    "less_than_a_revision",
+    "later_changes",
+    # A signature of the older method `adbe.pkcs7.sha1` (owner, 2026-12-03): the SHA-1
+    # digest it holds is not that of the bytes it covers.
+    "sha1_digest_differs",
 ]
 SignatureUncheckedWhy = Literal[
     "not_opened",
@@ -175,15 +181,33 @@ SignatureUncheckedWhy = Literal[
     "pdf_refused",
     "signature_refused",
     "error",
+    # A signature of the older method whose digest matches and which does not cover the
+    # whole file (owner, 2026-12-03, night).
+    "content_after_signed_range",
+    "range_leaves_bytes_unsigned",
 ]
 # The thirteenth (owner, 2026-12-03), and the only one a `not_modified` answer may carry: the
 # file was read with the one tolerance (`jobs._Tolerating`).
 SignatureNotModifiedWhy = Literal["tolerated_free_entry"]
+# Why a signature of an older method is not checked (owner, 2026-12-03;
+# `jobs.OLDER_METHOD_WHYS`): which rule sent it there.
+SignatureOlderMethodWhy = Literal[
+    "method_not_checked",
+    "not_the_only_signature",
+    "byte_range_not_read",
+    "signed_attributes",
+    "structure_not_read",
+    "signature_not_confirmed",
+]
 SIGNATURE_MODIFIED_WHYS: tuple[str, ...] = get_args(SignatureModifiedWhy)
 SIGNATURE_UNCHECKED_WHYS: tuple[str, ...] = get_args(SignatureUncheckedWhy)
 SIGNATURE_NOT_MODIFIED_WHYS: tuple[str, ...] = get_args(SignatureNotModifiedWhy)
+SIGNATURE_OLDER_METHOD_WHYS: tuple[str, ...] = get_args(SignatureOlderMethodWhy)
 SIGNATURE_WHYS = frozenset(
-    SIGNATURE_MODIFIED_WHYS + SIGNATURE_UNCHECKED_WHYS + SIGNATURE_NOT_MODIFIED_WHYS
+    SIGNATURE_MODIFIED_WHYS
+    + SIGNATURE_UNCHECKED_WHYS
+    + SIGNATURE_NOT_MODIFIED_WHYS
+    + SIGNATURE_OLDER_METHOD_WHYS
 )
 
 
@@ -192,18 +216,34 @@ class SignatureCheck(_Result):
     from a fixed set; how many signatures it has; and, for an answer that is `modified` or
     `unchecked`, why, as another code. A `not_modified` answer carries a code only where the
     file was read with the one tolerance. **No time and no name**: a certifying signature's time
-    is the e-signing service's, never a signer's (owner, 2026-12-01)."""
+    is the e-signing service's, never a signer's (owner, 2026-12-01).
 
-    result: Literal["none", "not_modified", "modified", "unchecked"]
+    Two results are for a signature made by an older method (owner, 2026-12-03):
+    `older_method`, which is not checked and always says why, and `unchanged_sha1`, one
+    signature whose SHA-1 digest of the file still matches."""
+
+    result: Literal[
+        "none", "not_modified", "modified", "unchecked", "older_method", "unchanged_sha1"
+    ]
     signatures: int = Field(ge=0, le=MAX_SIGNATURES)
-    why: SignatureModifiedWhy | SignatureUncheckedWhy | SignatureNotModifiedWhy | None
+    why: (
+        SignatureModifiedWhy
+        | SignatureUncheckedWhy
+        | SignatureNotModifiedWhy
+        | SignatureOlderMethodWhy
+        | None
+    )
 
     @model_validator(mode="after")
     def _a_count_and_a_reason_that_fit_the_result(self) -> SignatureCheck:
         if self.result == "none" and self.signatures != 0:
             raise ValueError("no signature, and a count of signatures")
-        if self.result in ("not_modified", "modified") and self.signatures < 1:
+        if self.result in ("not_modified", "modified", "older_method") and self.signatures < 1:
             raise ValueError("a signature was judged, and none was counted")
+        if self.result == "unchanged_sha1" and (self.signatures != 1 or self.why is not None):
+            raise ValueError("unchanged by SHA-1 is one signature, with no reason")
+        if self.result == "older_method" and self.why not in SIGNATURE_OLDER_METHOD_WHYS:
+            raise ValueError("an older method, with no reason of that kind")
         if self.result == "none" and self.why is not None:
             raise ValueError("no signature, and a reason is given")
         if (

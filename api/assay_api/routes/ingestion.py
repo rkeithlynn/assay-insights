@@ -95,6 +95,10 @@ class IngestionEvent(BaseModel):
     # What steps 6 to 8 and step 10 did: counts only (owner's decision 10). No form type, no
     # field name, no value and no reason's code.
     counts: ingestion_read.StepCounts | None = None
+    # The signature check's reason code (the Signers step only; migration 0020; owner,
+    # 2026-12-03): why its answer is what it is, as one of a fixed set of codes. The view
+    # shows nothing else of what was stored. Never a name, a time or text of the document.
+    signature_why: str | None = None
 
 
 class IngestionDetail(BaseModel):
@@ -218,7 +222,7 @@ def ingestion_detail(document_id: uuid.UUID, caller: PlatformMember) -> Ingestio
                 "SELECT step, status, at, error_code, error_type, pages, pages_native, "
                 "pages_ocr, pages_unread, page_limit, parts, signers, signing_events, "
                 "fields, fields_flagged, model_calls, model_retries, review_reasons, chunks, "
-                "stamps "
+                "stamps, signature_why "
                 "FROM platform.ingestion_events_v WHERE document_id = :id ORDER BY at"
             ),
             {"id": document_id},
@@ -236,6 +240,7 @@ def ingestion_detail(document_id: uuid.UUID, caller: PlatformMember) -> Ingestio
                 text_pages=ingestion_read.text_pages(e),
                 page_limit=ingestion_read.page_limit(e),
                 counts=ingestion_read.step_counts(e),
+                signature_why=e.signature_why,
             )
             for e in events
         ],

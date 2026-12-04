@@ -92,6 +92,7 @@ import {
   reviewLines,
   rowIsStale,
   signatureText,
+  signatureWhyText,
   stepCountsText,
   type StepSummary,
   formatBytes,
@@ -215,6 +216,8 @@ interface StepEvent {
   error_code: string | null;
   // The master view only: a failed step's error type.
   error_type?: string | null;
+  // The master view only: the signature check's reason code (the Signers step).
+  signature_why?: string | null;
   // The tenant view, for tenant admins only (the API leaves it out for tenant users): who
   // opened the PDF, or who marked the document as reviewed.
   viewer?: string | null;
@@ -411,7 +414,15 @@ export function Steps({
               const words = overLimit
                 ? (showCodes ? pageLimitFacts : pageLimitText)(pageCount, e.page_limit)
                 : errorText(e.error_code) || "-";
-              const codes = showCodes ? errorCodeText(e.error_code, e.error_type) : "";
+              // A master role also sees the signature check's reason, as its code.
+              const codes = showCodes
+                ? [
+                    errorCodeText(e.error_code, e.error_type),
+                    e.signature_why ? `signature check · ${e.signature_why}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : "";
               return codes ? (
                 <>
                   {words}
@@ -729,6 +740,8 @@ export function Signing({ detail }: { detail: SigningContent }) {
   const events = detail.signing_events ?? [];
   const stamps = detail.stamps ?? [];
   const line = signatureText(detail.signature);
+  // Why it could not be checked, in words (owner, 2026-12-03).
+  const why = line ? signatureWhyText(detail.signature) : null;
   const sources = signingSourceLines(detail.signing_sources, stamps);
   if (signers.length === 0 && events.length === 0 && stamps.length === 0 && !line && sources.length === 0) return null;
   const text = (value: string | null | undefined) => (value ? value : "-");
@@ -750,6 +763,11 @@ export function Signing({ detail }: { detail: SigningContent }) {
         </div>
       )}
       {line && <Box data-testid="signature-line">{line}</Box>}
+      {why && (
+        <Box data-testid="signature-why" color="text-body-secondary">
+          {why}
+        </Box>
+      )}
       {signers.length > 0 && (
         <Table
           variant="embedded"

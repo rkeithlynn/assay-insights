@@ -1134,6 +1134,8 @@ export interface components {
             grounded_loosely: boolean;
             /** Masked */
             masked: boolean;
+            /** Not Grounded Why */
+            not_grounded_why?: string | null;
             /** Page */
             page: number | null;
             /** Part */
@@ -1232,6 +1234,8 @@ export interface components {
             error_type: string | null;
             /** Page Limit */
             page_limit?: number | null;
+            /** Signature Why */
+            signature_why?: string | null;
             /** Status */
             status: string;
             /** Step */
@@ -1432,7 +1436,9 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "not_checked" | "none" | "not_modified" | "modified" | "unchecked";
+            state: "not_checked" | "none" | "not_modified" | "modified" | "unchecked" | "older_method" | "unchanged_sha1";
+            /** Why */
+            why?: string | null;
         };
         /**
          * SignedOut

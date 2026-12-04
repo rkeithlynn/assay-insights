@@ -637,6 +637,23 @@ def signature_results(image: str, tmp_path_factory: pytest.TempPathFactory) -> d
     once = tools.sign(plain, "Signature1")
     tolerated = tools.sign(faulty(), "Signature1")
     twice = tools.sign(once, "Signature2")
+    # A signature made by an older method (owner, 2026-12-03): files 39 and 40, the form
+    # with signed attributes, and file 39 with a second signature added.
+    older_pair = make.older_method_files()
+    older = older_pair[make.OLDER_NAME]
+    older_key, older_certificates = make.older_signers()
+    older_attributes = make.seal_older(
+        make.signed_pdf(
+            make.package("Package 039", "Hal Testperson", "TEST-039"),
+            seed="attributes",
+            key=older_key,
+            certificate=older_certificates[0],
+            older=older_certificates,
+        ),
+        older_key,
+        older_certificates,
+        attributes=True,
+    )
     files = {
         "plain": plain,
         "filled_form": made["10-filled-form.pdf"],
@@ -669,6 +686,11 @@ def signature_results(image: str, tmp_path_factory: pytest.TempPathFactory) -> d
         "truncated": signed[: len(signed) // 2],
         "corrupted": signed.replace(b"xref", b"xxxx"),
         "garbage_signature": signed.replace(b"/Contents <30", b"/Contents <ff"),
+        "older": older,
+        "older_changed": older_pair[make.OLDER_CHANGED_NAME],
+        "older_attributes": older_attributes,
+        "older_then_signed": tools.sign(older, "Second"),
+        "older_then_appended": older + b"\n% added after signing\n",
     }
     folder = tmp_path_factory.mktemp("signature-files")
     # Readable by anyone. pytest makes its folders for their owner alone, and the task's main
@@ -785,6 +807,32 @@ def test_the_real_child_opens_an_aes_restricted_signed_pdf_with_the_empty_passwo
     results = signature_results["results"]
     assert results["restricted_aes"] == ["not_modified", 1]
     assert results["restricted_aes_changed"] == ["modified", 1]
+
+
+def test_the_real_child_judges_a_signature_made_by_an_older_method(
+    signature_results: dict[str, Any],
+) -> None:
+    """Owner, 2026-12-03: through the real child in the task's image, under its limits and
+    its filter. The SHA-1 digest of an unchanged file matches; one changed byte is modified;
+    anything else of the older method is not checked, and says why."""
+    results, whys = signature_results["results"], signature_results["whys"]
+    assert results["older"] == ["unchanged_sha1", 1] and whys["older"] is None
+    assert results["older_changed"] == ["modified", 1]
+    assert whys["older_changed"] == "sha1_digest_differs"
+    assert results["older_attributes"] == ["older_method", 1]
+    assert whys["older_attributes"] == "signed_attributes"
+    assert results["older_then_signed"] == ["older_method", 2]
+    assert whys["older_then_signed"] == "not_the_only_signature"
+    # Content added after signing (owner, 2026-12-03, night): could not be checked.
+    assert results["older_then_appended"] == ["unchecked", 1]
+    assert whys["older_then_appended"] == "content_after_signed_range"
+    # No file checked the stronger way reads as the older method, and none of the older
+    # method's reads "not modified".
+    for name, result in results.items():
+        if name.startswith("older"):
+            assert result[0] in ("unchanged_sha1", "modified", "older_method"), name
+        elif isinstance(result, list):
+            assert result[0] not in ("unchanged_sha1", "older_method"), name
 
 
 def test_the_real_child_reads_the_tolerated_fault_and_says_so(

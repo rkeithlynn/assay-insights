@@ -1537,6 +1537,17 @@
             "title": "Masked",
             "type": "boolean"
           },
+          "not_grounded_why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Grounded Why"
+          },
           "page": {
             "anyOf": [
               {
@@ -1844,6 +1855,17 @@
               }
             ],
             "title": "Page Limit"
+          },
+          "signature_why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature Why"
           },
           "status": {
             "title": "Status",
@@ -2324,10 +2346,23 @@
               "none",
               "not_modified",
               "modified",
-              "unchecked"
+              "unchecked",
+              "older_method",
+              "unchanged_sha1"
             ],
             "title": "State",
             "type": "string"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
           }
         },
         "required": [
