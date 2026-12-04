@@ -53,7 +53,10 @@ change. Where this file and the spec differ, the spec wins.
   calls to the two were answered under `none`.
 - **A billed call is told to the owner before it is made** (owner, 2026-12-04): how many
   calls, to which model, and about what they cost. The owner's own message may set the
-  limit ("measure it, up to $0.50"). Afterwards every billed call is reported with its
+  limit ("measure it, up to $0.50"). **A limit covers the files and the models the owner
+  named and no others: a billed call on a file or a model the owner did not name is told
+  first, even inside an approved limit** (owner, 2026-12-04, night, after nine calls on
+  three files that were not named). Afterwards every billed call is reported with its
   cost; "none" when none.
 - **Zero data retention** (owner, 2026-12-01). The account's Bedrock data-retention mode
   reads `none` in the stack's Regions (`zeroDataRetentionRegions`), and the AI services
@@ -174,13 +177,19 @@ section is the record: read the part a task touches.
   diagnostic files: the same parts came and went between attempts before placement
   existed). **The cause is the split's title rule**: the receipt's title is in sentence
   case, the model quotes it every time, and the split does not count it. Reproduced on
-  made-up test file 44 (30 answers). **A change to the title rule is proposed, measured on
-  184 saved answers, and not built; file 44 and its tests are in a scratch worktree, not
-  applied** (the same section).
-- **Planned, to build after both deploys are applied** (owner, 2026-12-04), in one
-  migration after `0022`: why a field was flagged (item 4) and how each page was split
-  (split evidence), each in numbers and fixed codes with no text. Their columns, grants
-  and read paths are listed for decision with the build.
+  made-up test file 44 (30 answers), **which is applied (9baf211: a script and tests;
+  nothing the wake deploys changes). The head to wake on is 9baf211.**
+- **The title rule is built in a scratch worktree, not applied** (owner, 2026-12-04,
+  night: build it, N = 4; "File 44 applied; the title rule as built", below): a quoted
+  line in sentence case of at most four words also counts as a page's own title. **Its
+  four changes to file 44's assertions (T1 to T4) and one more (S1) wait for the owner. It
+  is deployed on its own, after the wake's checks.**
+- **Approved, to build after the title rule is deployed** (owner, 2026-12-04, night;
+  points 1 to 8): migration `0023`; why a field was flagged (item 4) and how each page
+  was split (split evidence), each one JSON column of numbers and fixed codes with no
+  text; the worker's INSERT with no read; in the diagnostic file and not in the panel's
+  route; no master role. With an assertion that both hold only numbers and codes from
+  fixed lists. The new assertions and each grant are listed with the build.
   Item 3 (the looser check for numbers): no change.
 - **The guard against a list cut short is dropped** (owner, 2026-12-04). No further calls.
 - The loan number proposal still waits.
@@ -2361,6 +2370,127 @@ every item below is for the owner's decision with the build).
 3. Test file 44: whether to apply it with its tests and H2 now (a script and tests; no
    deploy), so that it is in the made-up set Claude Haiku 5.5 is compared on.
 4. The plan for item 4 and the split evidence: items 1 to 8.
+
+### File 44 applied; the title rule as built in a worktree (2026-12-04, late night)
+
+Where the section above says file 44 is not applied or that the title rule is only
+proposed, this section is the present state. **The title rule is not applied to the main
+folder.** No billed call was made in this round.
+
+**The owner's decisions** (2026-12-04, late night).
+
+| What | Decision |
+| --- | --- |
+| File 44 | **Apply it now**, with its 8 tests and H2 as shown. Commit, push, CI. It must change nothing the wake deploys |
+| The title rule | **Build it, N = 4, in a worktree.** Only for the page's own title; the evidence gate for a specific form type is untouched. Assertions for what does not count. File 44's tests then hold the true parts, each shown before it is changed. Report before applying. **Deployed on its own, after the wake's checks** |
+| The nine calls on files 09, 26 and 27 | Accepted this once. **From now on a billed call on a file or model the owner did not name is told first, even inside an approved limit** (now a working rule) |
+| Item 4 and split evidence | **Points 1 to 8 approved as proposed.** Columns, not the event's detail. The panel's route does not carry them. No master role and no platform view. **An assertion that both hold only numbers and codes from fixed lists, with no text from a document.** Built after the title rule is deployed; the new assertions and each grant listed with the build |
+| Recorded | On file 44 without the title rule, Claude Haiku 5.5 joined the receipt to the agreement 10 times in 10, because it called every page a general form; with the rule it gave the true parts 10 times in 10 |
+| The order | The step 2 report and file 44 first, so the owner can wake. Then the title rule. Then item 4 and the split evidence |
+
+**File 44, as applied** (9baf211, pushed).
+
+- The patch of the title worktree with H2: `scripts/make_test_files.py`
+  (`receipt_title_files`), its 8 tests, the file set, and the walk renamed
+  `test_of_the_commands_test_files_only_files_38_41_43_and_44_are_changed` (the file's
+  seven pages each have one late piece of 15 words; `read >= 201`).
+- **CI passed on 9baf211** (`python` 4,617; `portal` 323; `portal-render` 107).
+- **It changes nothing the wake deploys.** The as-on-wake preview was made from the main
+  folder twice, with every property shown: with file 44 in the tree and without it. The
+  two are the same line for line (every image's source tag and the portal build's hash
+  among them): 8 to create, 18 to update, 1 to delete, 12 to replace, 337 unchanged.
+- **The head to wake on: 9baf211.** Later commits before the wake are records only.
+- **The whole Python suite in the main folder, asleep: 4,616 passed and 1 failed.** The
+  one is not the change and not the deploy:
+  `test_infra_catalog_deploy.py::test_no_default_and_no_other_setting_of_the_stack_changed`
+  (new with the catalog deploy) asserts that the `sleep` line of the stack's config reads
+  `"false"`, and it reads the file in the working tree, where the line reads `"true"`
+  while the stack is asleep. CI and every scratch worktree have the committed file, so
+  it passes there. **It fails on the owner's machine whenever the stack is asleep.**
+  - **S1, shown and not changed.** Was: `assert config["assay-platform:sleep"] == "false"`
+    on the working tree's file. Would be: the same assertion on the file as Git has it at
+    `HEAD` (`git show HEAD:infra/Pulumi.dev.yaml`), which is what its comment says
+    ("Awake as committed"), and the working tree's value must be `"true"` or `"false"`.
+
+**The title rule, as built** (in the title worktree on 9baf211; a patch outside the
+repository; not applied).
+
+- **The rule** (`split.in_sentence_case`, used by `split.own_line` and nowhere else): a
+  line a model quotes also counts as a page's own title when it has at most 60
+  characters and at most **4 words** (`SENTENCE_TITLE_WORDS`), its first word begins
+  with a capital, and **every word is letters only** (a hyphen or an apostrophe inside
+  a word, or an apostrophe at its end, is allowed). So a line with a digit or a colon
+  anywhere, or with any mark at its end, is none.
+- Every other condition of a page's own title holds as before: a line of the page (or
+  whole words in a row of one), not a line of the page before, not a section, not the
+  heading of a schedule or the like. A sentence-case heading that begins as a schedule
+  does ("Schedule of payments") is now seen as an attached heading, as its title-case
+  form always was.
+- **`written_as_a_title` is not changed**, so the evidence a specific form type needs
+  (`kept_type`) is as it was. A test holds it on five lines about a loan application.
+- **The owner's assertions** (`tests/unit/test_worker_split_sentence_titles.py`, 42
+  tests): these do not count: a line ending in a full stop; a line holding a digit; a
+  line holding a colon; a line of five words or more; a line whose first word begins
+  with a small letter; and every other mark, an identifier, an amount, an empty line.
+  Four words count and five do not; 60 characters count and more do not. A page under a
+  sentence-case title begins a part after a page of the same type; a page with no title
+  still goes on. The rule takes time in proportion to the line (a hostile line of
+  400,000 characters).
+- **The known risk, recorded and held by a test**: a short plain line that is no title
+  ("Keep this receipt") counts if the model quotes it as the page's title. None did in
+  184 saved answers.
+- **The built rule gives what the prototype gave** on the 184 saved answers, judged
+  again with no call: exactly the true parts in 169 (159 today); the receipt a part of
+  its own in 30 of 30 (12); the one line that newly counts is the receipt's title; every
+  other answer has the same parts. Claude Haiku 5.5 on file 44: the true parts 10 times
+  in 10 (0 in 10 today).
+- **On the owner's own copies, in numbers** (the readout with the rule, offline, no call):
+  of the 29 pages of the five PDFs, four lines would newly count if a model quoted them
+  as the page's title. One is the receipt's title (sample A, page 5, the second line
+  shown). The other three are on pages 4, 5 and 6 of the six-page document, one a page,
+  at the 12th, 20th and 7th line shown: lines in the body of a service's disclosure
+  pages. No other page has one, sample B and the template included.
+- **The readout** (`scripts/page_numbers.py`) prints one more line a page: "lines in
+  sentence case the split would count as the page's own title if a model quoted them: N,
+  the first at line: i". Its other lines are as they were.
+- **No version changes.** The text rules' version stays 4 (no page's text changes), the
+  chunking version stays, and there is no migration, grant, permission, read path or
+  config key. **The split runs afresh in every attempt, so a stored document picks the
+  rule up at its next "Process again"** (about two cents; its text is reused, no Textract
+  page). Until then its parts are as they were stored.
+- **A deploy would change** the `pipeline` and `pipeline-worker` images and what depends
+  on them (the worker's task definition, the pipeline's four functions, its state
+  machine). No preview was made of it: it is deployed on its own after the wake.
+- **The existing assertions it would change**, all in
+  `tests/unit/test_make_test_files_receipt_title.py` (file 44's tests of today's
+  behaviour, committed in 9baf211); each waits for the owner:
+
+  | # | Test | Was | Would be |
+  | --- | --- | --- | --- |
+  | T1 | `test_the_receipts_title_is_not_written_as_a_title_today_and_the_identifier_line_is` | `split.own_title(shown, script.RECEIPT_TITLE, before) is None` | `== "payment receipt"`, and `split.in_sentence_case(script.RECEIPT_TITLE)`; renamed `test_the_receipts_title_is_in_sentence_case_and_counts_as_the_pages_own_title`. Its other lines stay: the title is still not `written_as_a_title`; the identifier line and the table's title still are; the identifier line still counts |
+  | T2 | `test_the_parts_today_when_the_model_quotes_the_receipts_true_title`, the case "the table under its own title" | `[(1, 3), (4, 5), (6, 6), (7, 7)]` | `[(1, 3), (4, 4), (5, 5), (6, 6), (7, 7)]`: the receipt stands alone. The table stands apart from the agreement because that answer gives it a title, which the rule does not change |
+  | T3 | The same test, the case "every page a general form and the table untitled" | `[(1, 5), (6, 6), (7, 7)]` | `[(1, 4), (5, 5), (6, 6), (7, 7)]`: **the true parts** |
+  | - | The same test, the case "the table as one more page of the agreement" | `[(1, 4), (5, 5), (6, 6), (7, 7)]` | Unchanged: the true parts. The test is renamed `test_the_parts_when_the_model_quotes_the_receipts_true_title` |
+  | T4 | `test_the_receipt_stands_alone_today_only_if_the_model_quotes_the_identifier_line` | Passes as it is, **and its name would no longer be true** | Renamed `test_the_receipt_also_stands_alone_if_the_model_quotes_the_identifier_line`; its assertion unchanged (`[(1, 3), (4, 4), (5, 5), (6, 6), (7, 7)]`) |
+
+  The module's own words ("What is held here is today's behaviour, on purpose") change
+  with them.
+- **Tested in the worktree**, its own test PostgreSQL and the image tests required,
+  nothing skipped. With every existing assertion untouched: **4,656 passed and 3 failed (4,617 at its base; 42 new tests)**: T1 to T3.
+  With the list applied there: **4,659 passed, none failed**. Ruff, the format check, mypy and line
+  endings pass.
+
+**Item 4 and the split evidence, as approved** (to build after the title rule is deployed;
+nothing built). The plan and its points 1 to 8 are under "The stamp fix and the catalog
+deploy, as applied", above. Added by the owner: an assertion that both columns hold only
+numbers and codes from fixed lists, with no text from a document.
+
+**Waiting for the owner.**
+
+1. The wake on 9baf211, and what the session after it shows.
+2. The title rule: T1 to T4, and the word to apply it (it is deployed on its own after
+   the wake's checks).
+3. S1, the test that fails locally while the stack is asleep.
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 

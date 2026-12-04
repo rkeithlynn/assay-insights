@@ -1931,10 +1931,16 @@ step 6**
   sentence case ("Payment receipt") fails that**, so a page under such a title, after an
   unrelated page of the same type, joins the page before it. Measured on a made-up
   document of the real kind (test file 44, 30 answers): the model quoted the true title
-  every time and the split never counted it. **Proposed, not built:** a quoted line also
-  counts as a page's own title when it is short, in sentence case and letters only; on
-  184 saved answers it changes only that page, which then stands alone every time. The
-  rule for a specific form type's evidence stays as it is.
+  every time and the split never counted it. **Decided (owner, 2026-12-04, night; built
+  in a worktree, not applied):** a quoted line also counts as a page's own title when it
+  is in sentence case: at most 60 characters with no mark at its end, its first word
+  beginning with a capital, every word letters only, and at most 4 words. On 184 saved
+  answers it changes only that page, which then stands alone every time; on Claude Haiku
+  5.5 the true parts came 10 times in 10 where the receipt had joined the agreement 10
+  times in 10. The rule for a specific form type's evidence stays as it is. No version
+  changes: a stored document's parts change at its next "Process again". **Known risk:**
+  a short plain line that is no title counts if the model quotes it as one (none in 184
+  saved answers).
 - **Step 6, split evidence (owner, 2026-12-04: planned, to build after the catalog deploy
   is applied):** for each page, in fixed codes and no text: whether the model gave a
   title, whether code counted it or which rule refused it, and which rule or answer put
