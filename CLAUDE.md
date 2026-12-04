@@ -321,6 +321,31 @@ nothing built, nothing decided).
 
 **The models after the owner's decision on the `strict` mark** (2026-12-04; nothing built).
 
+- **The owner's reading of the measurement** (2026-12-04):
+  - **Claude Haiku 5.5** matched Claude Haiku 4.5 on every count, did better on the
+    history table and on the filled forms, at about an eighth of the cost and the same
+    time. **It is the model the owner wants for ingest once it is verified on the owner's
+    own documents.**
+  - **Claude Sonnet 5.5** is cheaper and faster than Claude Sonnet 4.6 and left out more
+    on the filled forms. It goes into the catalog; **nothing moves to it until step 7.**
+  - **Thinking stays on for Claude Haiku 5.5 for now**, as the model's default. Five runs
+    do not separate the two.
+  - The runs are few. **The check that counts is Infinity Loans on Claude Haiku 5.5 with
+    the owner's four documents and the made-up set, compared with today's results, before
+    any default changes.**
+- **The catalog build is its own deploy after deploy 3** (owner, 2026-12-04; to be planned,
+  nothing built): the `strict` setting for each model and its migration, the alarm, the
+  prices, the permissions, the seed and the Models screen. The plan answers what limits a
+  day's total once there is one alarm for each model, and whether a ceiling under 100,000
+  tokens makes one price a model enough.
+- **The order of work** (owner, 2026-12-04): the next deploy's builds, then deploy 3's
+  readout, then the guard measurement (up to $1.50, after both builds have reported; the
+  owner decides from the cut lists caught and missed, the whole lists refused, which must
+  be none, and the values right), then the models plan.
+- **Into the next deploy too** (owner, 2026-12-04): with several signatures, whichever
+  signature's range ends last must reach the file's end, or it is the "content added after
+  signing" answer; and the isolation probe's model call and `seed.py`'s test call wait 120
+  seconds.
 - **The mark becomes a setting for each model in the catalog**: on for Claude Haiku 4.5,
   Claude Sonnet 4.6 and Claude Opus 4.6, off for Claude Sonnet 5.5 and Claude Haiku 5.5.
   When it is built it is a value of each `aiModels` entry and a column of `ai_models` that
