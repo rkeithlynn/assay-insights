@@ -1857,3 +1857,13 @@ step 6**
   lists were seen only with the mark on the two new models, which run without it.
 - **A ceiling on a request's size applies only to a model that has a higher price for
   long prompts** (owner, 2026-12-04). The other models keep their windows as they are.
+- **Only made-up documents go to Claude Sonnet 5.5 and Claude Haiku 5.5** until the owner
+  says otherwise (owner, 2026-12-04).
+- **No request sets a sampling parameter** (`temperature`, `top_p`, `top_k`): Claude Sonnet
+  5.5 refuses a request that does. A request's inference settings are its cap on output
+  tokens.
+- **Claude Sonnet 5.5 and Claude Haiku 5.5 are billed through AWS Marketplace**, under the
+  model provider and not under Amazon Bedrock. The alarms read token counts and are not
+  affected; a budget must cover that line.
+- **Known:** with thinking on, a statement of 41 values took up to 3,311 of the extract
+  step's 4,096 output tokens on Claude Haiku 5.5.

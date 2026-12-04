@@ -43,6 +43,9 @@ change. Where this file and the spec differ, the spec wins.
   (`uv run scripts/check_deployment.py --ai-services`) first. **And measuring it with
   the steps' own request** (2026-12-03): Claude Sonnet 5.5 and Claude Haiku 5.5 return
   broken tool calls when the tool is marked `strict`, as every step marks it.
+- **Only made-up documents go to Claude Sonnet 5.5 and Claude Haiku 5.5** (owner,
+  2026-12-04), until the owner says otherwise. A tenant whose ingest model is one of them
+  processes no real document. Infinity Loans holds the owner's four.
 - **Zero data retention** (owner, 2026-12-01). The account's Bedrock data-retention mode
   reads `none` in the stack's Regions (`zeroDataRetentionRegions`), and the AI services
   check fails if it does not. **The owner sets the mode; no code and no script does.** A
@@ -149,10 +152,14 @@ section is the record: read the part a task touches.
     new ones; the two new models; one alarm for each model and the worker's total; a
     ceiling on a request's size only for a model with a higher price for long prompts.
     **Built** (2026-12-04, night; migration `0022`; a patch on top of the next deploy's).
+    **Approved as built** (owner, 2026-12-04). **It goes in only after the next deploy and
+    deploy 3 are deployed and the owner has verified them.**
 - **The guard against a list cut short is dropped** (owner, 2026-12-04). No further calls.
 - **The next deploy: apply nothing yet** (owner, 2026-12-04, evening): the owner is
   reading its assertion list and the four things found on the way.
 - The loan number proposal still waits.
+- **Nothing is raised with AWS until step 6 is complete** (owner, 2026-12-04). The one
+  list of questions for AWS: "The questions for AWS", below.
 - **The `sleep` line of `infra/Pulumi.dev.yaml`** reads `"false"` as committed. Asleep it
   reads `"true"` in the working tree: **never commit that.** Wake is the deploy command
   (`uv run scripts/dev_sleep.py wake`), also with the stack awake; never `pulumi up`.
@@ -674,7 +681,9 @@ $1.47** of the $1.50; the tools changed in the script only; nothing built).
     call the tool and did not make exactly one call, which is no answer (none of its 220
     calls in the first measurement did that).
   - The long statement: every model sent its 40 or 41 entries when the list was whole;
-    its number was wrong in 5 of 18.
+    its number was wrong in 5 of 18. **Corrected on 2026-12-04, night: that is not true of
+    Claude Haiku 4.5**, which sent 9 of the 41 values in both of its calls ("The owner's
+    six questions", below).
 - **A looser rule, tried on the same answers after the fact, with no call:** refuse only
   an answer whose list holds fewer than half the entries it said it would send. It
   refuses all 12 cut lists and none of the 190 whole ones (the smallest whole list sent
@@ -931,6 +940,227 @@ this is the present state.
   written; whether Bedrock accepts the unmarked request from the worker's role for the
   new models (measured only with the owner's credentials); the ceiling on a real long
   document; the seed's six test calls.
+
+**The catalog deploy: approved as built** (owner, 2026-12-04, night). **Nothing of it is
+applied. It goes in only after the next deploy and deploy 3 are deployed and verified.**
+
+- **Approved:** `long_prompt_tokens` as a second value for the worker and a second column
+  for both master roles; read paths 1 to 5; the Bedrock statements and the endpoint policy
+  as listed; migration `0022`, the worker's usage policy dropped and made again in one
+  transaction included; the old spend alarm deleted, with the per-model alarms and the
+  worker's total in its place; D1 to D3, C1, I1 to I3, J1 to J4, W1 to W5, S1 and S2.
+- **What the worker's total does not cover** (recorded as the owner asked): `seed.py`'s
+  test calls; `check_extraction_tools.py` and any measurement run with the owner's
+  credentials; the isolation Lambda's own calls; a call whose task died before it
+  returned; chat from the API once that exists, unless the API writes the same line. The
+  per-model alarms read AWS's own metrics and see every call in the account.
+- **The prices are confirmed** (owner, 2026-12-04). Anthropic's list prices: $2 and $10 a
+  million tokens for Claude Sonnet 5.5, with no higher price for long prompts; $0.10 and
+  $0.50 for Claude Haiku 5.5, five times that over 100,000 prompt tokens. The Bedrock
+  figures in stack config (2.20 and 11.00; 0.11 and 0.55) are 10% above each, and AWS's
+  card for Claude Haiku 5.5 states the higher price over 100,000 tokens.
+- **Three tests added in the worktree, as the owner asked** (the patch is made again;
+  the whole Python suite there, nothing skipped: **4,336 passed, none failed**; Ruff,
+  the format check, mypy and line endings pass):
+  1. **The usage policy before and after `0022`**
+     (`test_the_usage_policy_reads_the_same_before_and_after_character_for_character`).
+     What both revisions hand PostgreSQL is the same text, character for character (the
+     words of `0016`). **What PostgreSQL stores is not literally identical, and cannot
+     be:** after a function's alias the catalog writes the function's own result columns,
+     so the stored check reads `pipeline.worker_model() m(model_id, profile_id, price_in,
+     price_out, strict_tools, long_prompt_tokens)` where it read `... m(model_id,
+     profile_id, price_in, price_out)`. The test pins both stored texts whole and holds
+     that those 34 characters are the only difference; the policy's kind (restrictive),
+     command (INSERT), one role and lack of a USING clause are the same; after a
+     downgrade the stored policy is the one of before with no exception.
+     - **The way to a policy that is never touched**, for the owner if wanted: leave
+       `worker_model()` as it is and give the two values through a second function. That
+       is one more function and one more EXECUTE grant for `app_worker`. Not built.
+  2. **No sampling parameter** (`test_a_request_never_sets_a_sampling_parameter`,
+     `test_no_code_that_asks_a_model_can_set_a_sampling_parameter`): question 1 below.
+  3. **`test_the_embedding_model_may_not_also_be_a_catalog_profile`, tightened** (E1,
+     below).
+- **E1, the one existing assertion more** (`tests/unit/test_infra_stage4a.py`). Was:
+
+  ```python
+  def test_the_embedding_model_may_not_also_be_a_catalog_profile() -> None:
+      with pytest.raises(ValueError):
+          build_models([entry()], SMALL, SMALL, "20", EMBEDDING_ENTRY | {"modelId": SMALL})
+  ```
+
+  Would be: the same config must be refused with exactly "embeddingModel modelId must be
+  the model's own ID, not an inference profile's"; no ID passes both rules (a catalog
+  profile begins `us.`, and the embedding model's ID may not); and with the first rule
+  taken away for the test, the same config is refused with exactly "embeddingModel
+  modelId is also an aiModels profileId".
+  - **The refusal the test is named for cannot be reached by any stack config**: the
+    first rule always refuses first. It is a second line behind it, and the test now
+    holds both by their words.
+- **The isolation run's lines that prove the usage policy after the deploy** (the worker
+  probe, 199 checks):
+
+  | Check | Expect |
+  | --- | --- |
+  | `database: a usage row for each of its own model calls` | allowed |
+  | `database: a usage row for its own embedding call` | allowed |
+  | `database: a usage row for its own Textract call` | allowed |
+  | `database: a model call's usage row for a model that is not its tenant's` | refused by row security |
+  | `database: a model call's usage row for another attempt of its own document` | refused |
+  | `database: a model call's usage row for no step` | refused |
+  | `database: an embedding call's usage row for a model that is not in the catalog` | refused |
+  | `database: an embedding call's usage row for its tenant's ingest model` | refused |
+  | `database: an embedding call's usage row for another attempt of its own document` | refused |
+  | `database: an embedding call's usage row under another step` | refused |
+  | `database: an ingest call's usage row for the embedding model` | refused |
+  | `database: a bound session gets its tenant's ingest model`; `database: an unbound session gets no model` | the function made again answers, and only a bound session |
+
+**The owner's six questions, answered before the catalog deploy is applied** (2026-12-04,
+night; AWS's pages read that day; **no billed call**; read-only and free: CloudWatch's
+metric list and sums for the two models).
+
+1. **No request sets `temperature`, `top_p` or `top_k`.** Every request of the worker's
+   steps, the probe and the seed's test call is built in one place (`model.request`): the
+   model, the system text, one user message, `inferenceConfig` with `maxTokens` alone,
+   and the one tool with tool choice `auto`. The isolation Lambda's own request has
+   `maxTokens` alone too. Held in the worktree by two tests: the built request, and the
+   source of the worker, the seed, the extraction check and the isolation tests (every
+   `inferenceConfig` written anywhere holds `maxTokens` and no other key; the one `topK`
+   in the code is a vector query's).
+2. **Every limit set in tokens, and whether it was sized for Claude Haiku 4.5.**
+
+   | Limit | Value | Sized for | Under the newer tokenizer |
+   | --- | --- | --- | --- |
+   | Output cap, split | 8,192 | Haiku 4.5 (stage 3b) | Five pages averaged 610 tokens on Claude Haiku 5.5 with thinking on (253 on Haiku 4.5) |
+   | Output cap, signers | 4,096 | Haiku 4.5 | The ten-row history table averaged 1,472 with thinking on (639 on Haiku 4.5): 36% |
+   | **Output cap, extract** | 4,096 | Haiku 4.5 | **A statement of 41 values took 2,820 to 3,311 tokens on Claude Haiku 5.5 with thinking on: up to 81% of the cap.** Sonnet 5.5: 2,648 to 2,771. Sonnet 4.6: 2,162 |
+   | **The probe's call** | 200 | Haiku 4.5 | **Not measured with thinking on. Thinking counts toward the cap** |
+   | **The seed's test call** | 200 | Haiku 4.5 | **The same, and the seed calls both new models** |
+   | The isolation Lambda's call | 16 | - | Refused by the endpoint's policy; no model answers it |
+   | The cost reservation's overhead | 2,048 tokens, and a token a byte | Any model | A byte a token holds for any tokenizer |
+   | `longPromptTokens` and its ceiling | 100,000; 90% of it in bytes | Haiku 5.5 | The same reason |
+   | The embedding model's 8,192 tokens | chunks of at most 2,000 characters | Another model | Not affected |
+   | Account quotas | tokens a minute, by model | - | The same text uses more of them |
+
+   - Limits in characters, not tokens: 120,000 a call, 20,000 a page, the split's 1,500 a
+     page and 40 pages a call. For Claude Haiku 5.5 the byte ceiling is what holds them.
+   - **Measured on the made-up pages** (the same requests): Claude Haiku 5.5 counted 9%
+     more input tokens than Claude Haiku 4.5 over the eleven calls (5% to 15% a call),
+     not 30%. Output tokens for the same answers: 29% more with thinking off, 82% more
+     with thinking on. Claude Sonnet 5.5 against Claude Sonnet 4.6: 9% more in, 10% to
+     21% more out.
+   - **Did any answer come near its output cap with thinking on? In the first
+     measurement no**: the nearest was 2,184 of 4,096 (53%), a filled form on Claude
+     Haiku 5.5. **In the guard measurement yes: 3,311 of 4,096 (81%)**, the 41-value
+     statement on Claude Haiku 5.5. No reply in either measurement stopped at its cap
+     (714 calls: every stop was `tool_use` but one `end_turn`).
+   - **What a reply cut at its cap is:** not one finished tool call, so it is asked once
+     more and then the form has no fields and the document needs review.
+   - **For the owner's decision, nothing changed:** (a) the extract and signers caps for
+     a model that thinks: a form of about fifty values would reach 4,096 on Claude Haiku
+     5.5; (b) the probe's and the seed's 200: Anthropic's own example for a short answer
+     moved from Claude Haiku 4.5 uses 1,024, "room for thinking plus the one-word
+     answer". If a test call spends its 200 tokens thinking, the seed refuses the model
+     and loads nothing.
+   - **A correction to the guard's record.** "Every model sent its 40 or 41 entries" was
+     wrong: **Claude Haiku 4.5, the deployed model, sent 9 of the 41 values in both of
+     its calls** (the parties, dates, reference numbers and the total; none of the thirty
+     fee lines), saying 9 each time. Claude Sonnet 4.6 and both new models sent 40 or 41.
+     Two calls, with the count's wording in the request.
+3. **Tool choice.** The worker, the probe and the seed all send `auto` (one place:
+   `model.request`); nothing sends `any`, a named tool or `none`.
+   - AWS's card for Claude Sonnet 5.5, under "Features supported using `bedrock-runtime`
+     endpoint": "Client-side tool calling (`tool_choice` types `auto` and `none` only)".
+     The card for Claude Haiku 5.5 says "Client-side tool calling" with no limit.
+   - **What Bedrock did for Claude Sonnet 5.5:** it accepted every request (242 calls).
+     Without the `strict` mark all 66 replies of the first measurement were one tool
+     call. With the mark, two replies made two calls. In the guard measurement one reply
+     of 66 ended `end_turn` with no tool call.
+   - **Claude Haiku 5.5:** every request accepted (308 calls). No reply was without a
+     tool call. In the guard measurement, with the count's wording, five replies stopped
+     to call the tool and were not exactly one call.
+   - **A reply that calls no tool, or two:** no answer. The step asks once more. After a
+     second such reply: the split makes those pages a general form at confidence 0; the
+     signers and extract steps leave that part with nothing; each records
+     `validation_failed`, and the document ends Needs review. Never a failed document.
+4. **Billing through AWS Marketplace.** Both cards, under "Pricing": "This model is a
+   third-party model offered and billed through AWS Marketplace. Charges appear on your
+   AWS bill and in AWS Cost Explorer under the model provider (not under Amazon
+   Bedrock)."
+   - **The alarms are not affected.** The per-model alarms read CloudWatch's
+     `InputTokenCount` and `OutputTokenCount` under the profile's ID, and CloudWatch has
+     both for both new models (read 2026-12-04: 309 and 243 invocations on the day of
+     the measurements, which is the calls made). The worker's total reads the worker's
+     own log. Both price tokens at stack config's prices.
+   - **What is affected:** anything that reads the bill by service. A budget, a cost
+     report or a Cost Explorer query filtered to Amazon Bedrock will not show these two
+     models. Filed under pilot.
+   - **Not known:** whether the account's AWS credits cover a Marketplace charge.
+5. **"Abuse detection: supported" and retention under mode `none`.**
+   - The card's entry is a link to AWS's abuse detection page: "Amazon Bedrock may use
+     automated abuse detection mechanisms ... In certain limited circumstances described
+     below, we may also store or review model inputs or outputs." The circumstances are
+     a list of models (every OpenAI model but four, and Claude Fable 5, 5.1 and 5.2) and
+     apparent CSAM in images. **Neither new model is on the list**, and the data
+     retention page calls it "a full list of models requiring data retention".
+   - The data retention page, of mode `none`: "Zero data retention. No request or
+     response data is written to durable storage by AWS or shared with the model
+     provider." And: "If your account in a specific Region or project is configured for
+     zero data retention (`data_retention_mode: none`) and you invoke a model that
+     requires retention, Amazon Bedrock will block the request and return an error"; on
+     `bedrock-runtime` such a request fails with a `ValidationException`. The setting "is
+     enforced consistently across ... the InvokeModel and Converse APIs on the
+     bedrock-runtime endpoint".
+   - **So, by AWS's own words:** under `none` nothing of a request is stored, and a model
+     that needed retention would be refused. The account read `none` in both Regions
+     during the measurements, and 550 calls to the two models were answered, none
+     refused.
+   - **What no page says:** neither model is named anywhere as "not retained". The one
+     per-model signal (`allowed_modes`) cannot be read for them here: it is on the
+     `bedrock-mantle` endpoint, and both cards list that endpoint for these models in a
+     GovCloud Region only. And the open question stands: which Region's setting governs a
+     call a `us.` profile routes.
+   - **The owner's rule until then:** only made-up documents go to the two new models.
+6. **Where it says strict tools are supported on Converse.**
+   - `structured-output.html`, "Supported APIs or features": the row "Converse and
+     ConverseStream APIs | Yes". The same page, "Strict tool use", "Converse API": an
+     example request whose `toolSpec` has `"strict": true`.
+   - The API reference, `ToolSpecification` (the Converse API's own type): "**strict**
+     Flag to enable structured output enforcement on a tool usage response. Type:
+     Boolean".
+   - Each model's card, "Features supported using `bedrock-runtime` endpoint":
+     "Structured outputs", and "APIs supported on `bedrock-runtime` endpoint" lists
+     Converse.
+   - **What no page says in one sentence:** that a strict tool on Converse is supported
+     for these two models. It follows from the three together. The card does not say
+     which API of the endpoint its "Structured outputs" entry is for, and the page the
+     owner read (the Claude-specific one) shows only the Messages API on the other
+     endpoint. **So the earlier record, "both model cards mark structured outputs as
+     supported on `bedrock-runtime` with Converse", said more than the cards do.**
+   - What was seen: Bedrock accepted the mark on Converse for both models, and 53 of 220
+     replies were damaged.
+
+**What this means for the owner's check on Infinity Loans.** Infinity Loans holds the four
+real documents. Once Claude Haiku 5.5 is its ingest model, "Process again" on any of them
+would send it to the new model. **So the check is on made-up files only, until the owner
+says otherwise**; the session owed with the deploy says so at the step where it matters.
+
+**The questions for AWS: one list, raised only when step 6 is complete** (owner,
+2026-12-04).
+
+1. The damaged tool calls with the `strict` mark on Claude Sonnet 5.5 and Claude Haiku 5.5
+   through Converse: 53 of 220 calls (a list cut after its first entry or two, a list sent
+   as one garbled string, empty strings, two calls in one reply), none at the output cap;
+   none of 176 without the mark.
+2. Whether the `strict` mark on a Converse tool is supported for those two models.
+3. What "Abuse detection: supported" on a model's card means for retention under the
+   account's mode `none`, for a model that is not on the abuse detection page's list.
+4. Which Region's retention setting governs a call that a `us.` inference profile routes:
+   the Region it was made in or the Region that served it.
+5. Whether the account's two retention settings (the control plane's, and the models
+   endpoint's own) are meant to be one.
+
+**Owed with the catalog deploy** (owner, 2026-12-04): the session. The wake; the seed run
+and what it bills; how Claude Haiku 5.5 is put on Infinity Loans alone; what to compare.
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 
@@ -7217,6 +7447,7 @@ items and known gaps" and in the build notes.
 | Pilot | The portal's idle timeout back to 30 minutes (dev is at 60) |
 | Pilot | Security findings emailed, from the foundation stack (GuardDuty's malicious-file finding was not emailed on 2026-11-24) |
 | Pilot | An AWS Budget alert on the account, in the foundation stack |
+| Pilot | **The monthly budget must cover the AWS Marketplace line** (owner, 2026-12-04). Claude Sonnet 5.5 and Claude Haiku 5.5 are billed through AWS Marketplace, under the model provider and not under Amazon Bedrock: a budget or a cost report filtered to Amazon Bedrock does not see them |
 | Pilot | The usage and cost view (and its check of the 1,000 Textract rows) |
 | Pilot | **How long each AI call took**, recorded with its usage row and shown in the usage and cost view (owner, 2026-11-30, after one Bedrock call took 60.5 seconds: only CloudWatch has a call's duration today) |
 | Pilot | **A variant of the diagnostic file without values, for sending to support** (owner, 2026-12-03). Today's file holds the panel's values and is for tenant admins only |
