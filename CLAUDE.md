@@ -392,8 +392,195 @@ Read-only and free: Bedrock's listings, the Price List API, the models endpoint,
   catalog loader, the worker's and the endpoint's policies (which name catalog profiles
   only), the SCP, and the probe's check.
 
-**7. Deploy 2 (migration `0020`): built in scratch worktrees, nothing applied.** The
-report of that night has the migration and every assertion it touches, for the owner.
+**7. Deploy 2 (migration `0020`): built in two scratch worktrees, nothing applied.** Each is
+a patch outside the repository, cut from eaa64c5, for the owner to see first. No billed
+call. The image-build tests were left out of both builds' runs; no preview was made.
+
+**7a. The Crypton Mobile signature, both plans, and the two reason codes.**
+
+- **How a file is judged** (the sandbox child only; no time is read). PDFium reads each
+  signature's SubFilter, byte range and contents.
+  - No signature of an older method: as today.
+  - One signature, `adbe.pkcs7.sha1`: judged by its SHA-1 digest (plan b, below).
+  - One signature, `adbe.x509.rsa_sha1`: `older_method`; `pyHanko` is not loaded.
+  - Several signatures, one of them older: those `pyHanko` knows are judged, and a
+    `modified` or `unchecked` answer among them stands; otherwise `older_method`.
+- **Plan b, in this order:** the byte range is four numbers inside the file (else
+  `range_not_whole_file`); the contents are a PKCS#7 signed-data message with a 20-byte
+  content (else `structure_not_read`); no signed attributes (else `signed_attributes`);
+  **the SHA-1 of the stated ranges equals the stated digest, else `modified` with
+  `sha1_digest_differs`**; the range starts at 0, ends at the file's end and leaves out
+  exactly the signature's contents (else `range_not_whole_file`); the signature holds with
+  the certificate the message carries (else `signature_not_confirmed`); then
+  `unchanged_sha1`. The digest is compared before the whole-file test, so a changed file
+  reads "modified" even when its range is not whole.
+- **Two new states, with words of their own** (proposed, for the owner):
+
+  | State | Panel line | Review |
+  | --- | --- | --- |
+  | `older_method` | "Digital signature: made by an older method that is not checked." | None |
+  | `unchanged_sha1` | "Digital signature: unchanged since signing, by an older method (SHA-1) that cannot rule out a file prepared in advance." | None |
+  | `modified`, also for a digest that differs | "Digital signature: modified after signing." (as today) | `signature_modified`, as today |
+
+- **The fixed reason codes go from 13 to 20**: `sha1_digest_differs` (with `modified`), and
+  six with `older_method`: `method_not_checked`, `not_the_only_signature`,
+  `range_not_whole_file`, `signed_attributes`, `structure_not_read`,
+  `signature_not_confirmed`.
+- **The reason in words in the tenant's panel** (`signature.why` on `GET /documents/{id}`,
+  from the content attempt's Signers event, sent only if it is one of the state's own
+  codes). Proposed words:
+
+  | Code | Words |
+  | --- | --- |
+  | `not_opened` | The PDF could not be opened to look for its signatures. |
+  | `too_many_signatures` | The PDF has more signatures than are checked. |
+  | `readers_disagree` | Two readers of the PDF counted its signatures differently. |
+  | `weak_digest` | The signature uses a digest (SHA-1, MD5 or MD2) that is too weak to rely on. |
+  | `unknown_kind` | The signature is of a kind this check does not know. |
+  | `pdf_refused` | The PDF's structure is not well enough formed to judge its signature. |
+  | `signature_refused` | The signature's own structure could not be read. |
+  | `error` | The check ran into an error on this file. |
+  | (no code) | The check did not finish for this file. |
+  | `method_not_checked` | This signing method is not one that is checked. |
+  | `not_the_only_signature` | The PDF has more than one signature. |
+  | `range_not_whole_file` | The signature does not cover the whole file. |
+  | `signed_attributes` | The signature is in a form of the older method that is not checked. |
+  | `structure_not_read` | The signature's contents could not be read. |
+  | `signature_not_confirmed` | The signature could not be confirmed with the certificate it carries. |
+
+- **What it says about who signed: nothing, as today.** Today's code says so in four places
+  ("It says whether the PDF changed after it was signed, never who signed it, and it reads no
+  time"; "no certificate is validated, no chain is built, nothing is fetched"), and the line
+  "Digital signature: not modified since signing." is untouched. The new rule uses the
+  certificate only as the key the signature names. Tests hold that no new line, sentence or
+  code has "valid", "trusted" or "verified", and that no signature's time is read.
+- **An effect to know:** a file with an older-method signature no longer raises
+  `signature_unchecked`, also where a second signature is checked and holds (before: "could
+  not be checked", `readers_disagree`).
+- **Migration `0020`** (additive; no role, table, policy or function):
+  1. `signature_check`: the two new results in `ck_signature_check_result`; in the shape
+     check, `intact` is empty for both, as for `none` and `unchecked`.
+  2. `platform.ingestion_events_v`: one more column at its end, `signature_why`, for a
+     Signers event only, shown only if the stored value is one of the twenty codes. Its
+     first 22 columns are those of `0019`, word for word. **Small.**
+  3. `extracted_fields.not_grounded_why`: empty, or for a field that is not grounded one of
+     `quote_not_on_page`, `value_not_in_quote`, `quote_and_value` (a check holds it); INSERT
+     on that column for `app_worker`. **Small.** The code is also on the tenant's document
+     detail, because the diagnostic file is exactly that answer; the portal shows no new
+     words for it.
+  - The downgrade puts the view and the checks back, and the database refuses it while a row
+    holds one of the two new results.
+  - **Until `0020` is in, the worker's field rows are refused and the tenant's panel and
+    the master step route fail**: the migration goes in straight after the update, with
+    nothing uploaded in between (wake does that).
+- **New grants and read paths, for the owner's decision:**
+
+  | # | What | Who |
+  | --- | --- | --- |
+  | 1 | INSERT on `extracted_fields.not_grounded_why`, in rows already bound to its attempt; no read | `app_worker` |
+  | 2 | The same column under its existing table-level grant | `app_tenant` |
+  | 3 | One more column of `platform.ingestion_events_v`, `signature_why`: codes only | `platform_reader` |
+  | 4 | `GET /documents/{id}`: `signature.why`, two more values of `signature.state`, `not_grounded_why` on each field | Tenant admins and users, own tenant |
+  | 5 | The diagnostic file carries the same | Tenant admins |
+  | 6 | `GET /admin/ingestion/{id}`: `signature_why` on each event | Both master roles; a code only |
+
+  No IAM, endpoint, bucket, key, queue or tenant stack change. The lock is unchanged; the
+  parent loads nothing new (`CHILD_ONLY_MODULES` as it is).
+- **The existing assertions it would change** (from the build: 3,698 passed and 30 failed
+  before the list, 28 of them these; the other two were the build's own fault in the
+  test-file script, fixed there):
+
+  | # | Where (`tests/unit/`) | Was | Would be |
+  | --- | --- | --- | --- |
+  | G1 | `pgtest.py` | `HEAD_REVISION = "0019"` | `"0020"` |
+  | G2 | `test_db_worker.py`, the worker's column grants | `("extracted_fields", "INSERT")` ends `"parts_disagreed"` | and `"not_grounded_why"` |
+  | G3 | `test_db_step6.py`, the master step view's columns | ends `"stamps"` | and `"signature_why"` |
+  | G4 | `test_db_stage3b.py` | `names[-10:-2]`; `names[-2:] == ["chunks", "stamps"]` | `names[-11:-3]`; `names[-3:] == ["chunks", "stamps", "signature_why"]` |
+  | G5, G6 | `test_db_stage4a.py`, `test_db_signature_stamps.py` | `columns[-2:] == ["chunks", "stamps"]` | `columns[-3:] == ["chunks", "stamps", "signature_why"]` |
+  | G7 | `test_sandbox.py`, `CHILD_MAY_IMPORT` | the standard library, PDFium, `hashlib`, `pyhanko` | and `"asn1crypto"` |
+  | G8 | `test_sandbox_signature.py`, the answer's test | `set(runner.SIGNATURE_WHYS) ==` the thirteen | the thirteen and the seven new codes |
+  | G9 | `test_sandbox_signature.py`, `test_pyhanko_is_imported_inside_one_function_of_the_childs_jobs_and_nowhere_else` | every import found begins `pyhanko.` | or is `asn1crypto`; a new test pins the three functions that import |
+  | **G10** | **`test_signature_time_rule.py`**, `test_the_api_answers_a_signature_state_and_a_count_and_no_time` (the guarded test) | `set(SignatureOut.model_fields) == {"state", "signatures"}` | `{"state", "signatures", "why"}`; `why` is text or nothing, and no fixed code holds "time", "date" or "when" |
+  | G11 | `test_signature_tolerance.py`, the thirteenth code's test | `len(runner.SIGNATURE_WHYS) == 13` | `== 20`, with the older-method codes among `every` |
+  | G12 | `test_worker_signature_step.py`, `test_the_thirteen_codes_are_the_ones_the_step_keeps` | `== 13` | `== 20` |
+  | G13 | `test_worker_signature_step.py`, `test_no_master_view_has_the_reason_yet` | no column of the view names "why" or "signature" | renamed `test_the_master_view_has_the_reason_as_one_column_of_codes`: exactly `["signature_why"]`. It asserted the state this work ends |
+  | G14 | `test_api_stage3b.py`, the tenant's panel test | `loan["applicant_name"]` ends `"parts_disagreed": False` | and `"not_grounded_why": None` |
+  | G15 | `test_api_stage3b.py`, `test_the_signature_line_says_no_check_was_made` | `{"state": ..., "signatures": ...}` | each gains `"why": None` |
+  | G16 to G20 | `test_worker_probe.py`, `_stage4a.py`, `_stage4b.py`, `_stamps.py`, `_signature.py` | 197 | 199 |
+  | G21 to G23 | `test_worker_probe_signature.py`, three tests that break one thing and list what fails | their lists | each also lists the two older-method checks |
+  | G24 | `test_make_test_files.py`, the file set (the standing approval) | - | and files 39 and 40 |
+  | P1 | `portal/src/pages/ingestionStage3.test.ts`, "is exactly these five lines" | the five lines | seven: and the two new lines |
+
+- **New tests: 129** in seven files, the owner's seven cases among them (unchanged; one
+  covered byte changed; bytes added after signing; a range that does not start at 0 or leaves
+  a second gap; a right digest under a signature made with another key; two signatures;
+  signed attributes). Two made-up test files, `39-signed-older-method.pdf` and
+  `40-signed-older-method-changed.pdf`. Two probe checks: **199**.
+- **With the list applied:** the whole Python suite there, 3,857 passed, none failed (image-build tests left out). Ruff, the format
+  check, mypy, Bandit and line endings pass there.
+- **Not run:** the image test of the real child, the portal's unit tests and rendered check
+  (one new portal test file is written). **Not verified:** the rule on Fargate (the probe's
+  two checks); the owner's two samples ("Process again" after a deploy: if either has signed
+  attributes, a range that is not whole or a second signature, it reads "made by an older
+  method that is not checked", and the code says which).
+
+**7b. "Mark reviewed" for many.**
+
+- **The route:** `POST /documents/reviewed`, tenant admins, one transaction. The request is
+  a list of `{id, attempt}`, the attempt each row showed. The answer has a result for each
+  document and a count for each result:
+
+  | Result | Meaning |
+  | --- | --- |
+  | `marked` | It needed review at that attempt; now Ready, with its own event and audit row |
+  | `not_needs_review` | Skipped: it does not need review |
+  | `attempt_changed` | Skipped: its attempt has moved on since the list was loaded |
+  | `signature_modified` | Refused by the server: marked only in its own panel |
+  | `not_found` | No such document in this tenant |
+
+  A list longer than the setting, or a document named twice, refuses the whole request. A
+  failure part-way marks nothing. The single route stays.
+- **The limit is the stack's `reviewManyMax`** (required; 1 to 500; `"50"` in dev), handed
+  to the API task as `REVIEW_MANY_MAX`. **The list's page size is 50, fixed in code**
+  (`ingestion_read.PAGE_SIZE`): the screen selects from one page, so 50 is exactly a page.
+- **The list:** each row of `GET /documents` gains `attempt` and `review` (its reasons'
+  codes, while it needs review), and a "Reason for review" filter joins the list, the CSV
+  export and the export's audit row.
+- **The screen** (words proposed): the button "Mark reviewed" beside "Process again"; a
+  confirmation with how many will be marked, how many are skipped, each reason with its
+  count, and each changed PDF named ("Not marked here: the PDF was changed after it was
+  digitally signed. Open each of these documents and mark it in its own panel."); and a
+  result with a line for each cause ("N documents were marked as reviewed.", "Skipped: N
+  documents did not need review.", "Skipped: 1 document was processed again after this list
+  was loaded. Look at it again before marking.", "Not marked: ...", "Not found: ...").
+- **Audit:** each document's own row, on both routes, gains `attempt` and `reasons`; the new
+  route's rows and events also say how many the request named.
+- **No migration and no grant.** New for the owner's decision: the route; `attempt`,
+  `review` and the `reason` filter on `GET /documents` (tenant members); the three keys of
+  an audit row's detail (both master roles read audit rows: codes and numbers only); the
+  config key and the task's variable.
+- **The existing assertions it would change:**
+
+  | # | Where | Was | Would be |
+  | --- | --- | --- | --- |
+  | R1 | `tests/unit/test_api_part2.py`, `test_mark_as_reviewed_names_the_user_and_works_once` | `detail == {"before": {"status": "needs_review"}, "after": {"status": "ready"}}` | the same, and `"attempt"` (the document's, read from its row) and `"reasons": []` (that test sets the status by hand) |
+  | **E1** | `portal/e2e/layout.e2e.ts`, `checkPopups` | every dropdown's first and last option is hit-tested where it is drawn, with no scrolling | an option is first scrolled into view inside its own list's scroller only (never the page, a table or a dialog), and that scroller must be wholly in the window. **For the owner:** the Reason list has 17 options and at 1280 by 800 scrolls inside its own dropdown. The other way is a shorter list |
+
+  Test setup extended, no assertion changed: the infra test's stack helper, the API's test
+  environment, three portal tests' row literals, the rendered check's fixtures.
+- **Tested there:** Python 3,780 passed, none failed (3,729 and 51 new; image-build tests
+  left out); portal 291 of 291, type check and lint pass; the rendered check 105 passed, 3
+  skipped, with one new screen.
+- **A deploy would change:** every image that holds `assay_db`, the API's task definition
+  (one variable), the portal build. No role, policy, endpoint or migration.
+- **Known:** the filter and each row read the final step's event of a document's attempt
+  (fine at today's volume); a document set to "needs review" by hand, with no such event,
+  is marked with no reasons, so the changed-PDF refusal cannot see it (the pipeline makes no
+  such document).
+
+**The two patches overlap** in the portal's ingestion page, the document routes, the
+generated API types and the test-file script: they are applied one after the other, not
+both at once, and the second needs its conflicts resolved by hand.
 
 **The owner's session for deploy 1** (PowerShell, one line each; the stack is asleep).
 
