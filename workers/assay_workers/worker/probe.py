@@ -200,6 +200,20 @@ ALLOWED, DENIED, REFUSED = "allowed", "denied", "refused"
 DENIED_CODES = frozenset({"AccessDenied", "AccessDeniedException", "403", "Forbidden"})
 # Fail fast: an unreachable endpoint must not look like a refusal.
 CLIENT_CONFIG = Config(connect_timeout=5, read_timeout=20, retries={"max_attempts": 2})
+# The Bedrock client alone waits longer for an answer (owner, 2026-12-04): 120 seconds, as
+# the worker's own model client waits. A model's answer to a request with a strict tool
+# can take longer than 20 seconds; a refusal still comes at once.
+#
+# **One try a call** (`total_max_attempts`: botocore's `max_attempts` counts retries, not
+# tries). A call that timed out may have been billed and has no usage row; a silent second
+# try would be a second such call. The probe's own second ask, for a reply that is not
+# one tool call (`PROBE_TRIES`), is the only repeat.
+MODEL_READ_TIMEOUT_SECONDS = 120
+MODEL_CLIENT_CONFIG = Config(
+    connect_timeout=5,
+    read_timeout=MODEL_READ_TIMEOUT_SECONDS,
+    retries={"total_max_attempts": 1, "mode": "standard"},
+)
 # CAP_KILL (5), CAP_SETGID (6), CAP_SETUID (7): the parent's whole capability set.
 PARENT_CAPABILITIES = (1 << 5) | (1 << 6) | (1 << 7)
 READY_FOR_END = "ready_for_end"
@@ -421,7 +435,7 @@ def _bedrock_client(region: str, ctx: StorageContext | None = None) -> Any:
     import boto3
 
     session: Any = boto3 if ctx is None else ctx.session()
-    return session.client(model.CLIENT, region_name=region, config=CLIENT_CONFIG)
+    return session.client(model.CLIENT, region_name=region, config=MODEL_CLIENT_CONFIG)
 
 
 def _vectors_client(region: str, ctx: StorageContext | None = None) -> Any:

@@ -311,6 +311,7 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "fields_page_not_shown": 0,  # P3: approved by the owner on 2026-12-01
         "fields_restated": 0,  # approved by the owner on 2026-12-01
         "fields_quote_by_words": 0,  # W2: approved by the owner on 2026-12-03
+        "fields_page_corrected": 0,  # N4: owner, 2026-12-04
         "model_calls": 2,
         "model_retries": 0,
         "review": [],
@@ -356,6 +357,7 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         # Owner, 2026-12-01: the windows of a long form did not disagree on it.
         "parts_disagreed": False,
         "as_written": None,  # approved by the owner on 2026-11-30 (decision 6)
+        "page_cited": None,  # N4: owner, 2026-12-04 (the page is the one the model cited)
     }
     assert stored["audit_trail"]["signature_check"] == "not_available"
     assert stored["audit_trail"]["trails"][0]["signers"][0]["email"] == "signer@example.test"
@@ -2400,7 +2402,7 @@ def test_the_split_test_files_are_placed_as_their_pages_are(
 # --- Notes have a list of their own (owner, 2026-11-30) ------------------------------------------
 
 
-def test_the_note_codes_are_these_six_and_only_extract_records_notes(
+def test_the_note_codes_are_these_seven_and_only_extract_records_notes(
     w: World, tmp_path: Path, engines: list[Any]
 ) -> None:
     from assay_schemas.extraction import NOTE_CODES
@@ -2414,6 +2416,8 @@ def test_the_note_codes_are_these_six_and_only_extract_records_notes(
         "grounded_loosely",
         # Owner, 2026-12-01: the windows of a long form gave different values for a field.
         "parts_disagreed",
+        # Owner, 2026-12-04: a value cited to a page of its form that does not print it.
+        "page_corrected",
     }
     doc_id, b, job = start(w, pdf(package()))
     deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=reads_the_package())

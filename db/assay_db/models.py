@@ -873,6 +873,16 @@ class ExtractedField(Base):
             "('quote_not_on_page', 'value_not_in_quote', 'quote_and_value'))",
             name="not_grounded_why",
         ),
+        CheckConstraint(
+            "page_cited IS NULL OR (page_cited >= 1 AND page_no IS NOT NULL "
+            "AND page_cited <> page_no)",
+            name="page_cited",
+        ),
+        CheckConstraint(
+            "quote_by_words IS FALSE OR not_grounded_why IS NULL "
+            "OR not_grounded_why = 'value_not_in_quote'",
+            name="quote_by_words",
+        ),
         child_of("document_parts", "part_id"),
         child_of("documents", "document_id"),
         same_attempt("document_parts", "part_id", "fk_extracted_fields_part_of_same_attempt"),
@@ -911,6 +921,13 @@ class ExtractedField(Base):
     # Why a value is not grounded (migration 0020): which of the two grounding rules
     # refused it, as a code. NULL: grounded, no rule applied, or written before the column.
     not_grounded_why: Mapped[str | None]
+    # The value's quote is on its page by its words and not character for character
+    # (migration 0021). False for every row written before the column.
+    quote_by_words: Mapped[bool] = mapped_column(server_default=text("false"))
+    # The page the model cited, where code set another: the quote was not on the cited
+    # page and is on `page_no`, a page of the same form (migration 0021). NULL: the
+    # row's page is the one cited, or written before the column.
+    page_cited: Mapped[int | None]
 
 
 # --- AI questions ----------------------------------------------------------------------

@@ -654,6 +654,47 @@ def signature_results(image: str, tmp_path_factory: pytest.TempPathFactory) -> d
         older_certificates,
         attributes=True,
     )
+    # The two answers of 2026-12-04 (owner): the file's true digest under a signature made
+    # with a key that is not the certificate's, and file 39 with a stated byte range that
+    # runs past the file's end. (Named apart from the "older" files on purpose: neither is
+    # an answer of the older method.)
+    from tests.unit.test_signature_older_review import with_range
+
+    another_key, _another = make.new_signer()
+    sha1_another_key = make.seal_older(
+        make.signed_pdf(
+            make.package("Package 041", "Ida Testperson", "TEST-041"),
+            seed="another-key",
+            key=older_key,
+            certificate=older_certificates[0],
+            older=older_certificates,
+        ),
+        another_key,
+        older_certificates,
+    )
+    contents = older.index(b"/Contents <") + len(b"/Contents ")
+    sha1_range_not_read = with_range(
+        older, (0, contents, contents + 2 * make.SIGNATURE_ROOM + 2, len(older))
+    )
+    # Every test that can be made is made (owner, 2026-12-04): contents that are not the
+    # method's message; a message that carries no certificate; signed attributes over a
+    # changed file and with content added; and a second signature after a changed file,
+    # and with bytes after the last signature's range.
+    from asn1crypto import cms  # type: ignore[import-untyped]
+
+    def with_contents(body: bytes, message: bytes) -> bytes:
+        at = body.index(b"/Contents <") + len(b"/Contents <")
+        room = 2 * make.SIGNATURE_ROOM
+        return body[:at] + message.hex().ljust(room, "0").encode() + body[at + room :]
+
+    def changed(body: bytes) -> bytes:
+        at = body.index(b"Borrower")
+        return body[:at] + bytes([body[at] ^ 1]) + body[at + 1 :]
+
+    at = older.index(b"/Contents <") + len(b"/Contents <")
+    message = cms.ContentInfo.load(bytes.fromhex(older[at : at + 2 * make.SIGNATURE_ROOM].decode()))
+    message["content"]["certificates"] = cms.CertificateSet([])
+    then_signed = tools.sign(older, "Second")
     files = {
         "plain": plain,
         "filled_form": made["10-filled-form.pdf"],
@@ -691,6 +732,14 @@ def signature_results(image: str, tmp_path_factory: pytest.TempPathFactory) -> d
         "older_attributes": older_attributes,
         "older_then_signed": tools.sign(older, "Second"),
         "older_then_appended": older + b"\n% added after signing\n",
+        "sha1_another_key": sha1_another_key,
+        "sha1_range_not_read": sha1_range_not_read,
+        "sha1_garbled": with_contents(older, b"not a message at all"),
+        "sha1_no_certificate": with_contents(older, message.dump(force=True)),
+        "sha1_attributes_changed": changed(older_attributes),
+        "sha1_attributes_appended": older_attributes + b"\n% added after signing\n",
+        "sha1_changed_then_signed": tools.sign(changed(older), "Second"),
+        "sha1_then_signed_then_appended": then_signed + b"\n% added after signing\n",
     }
     folder = tmp_path_factory.mktemp("signature-files")
     # Readable by anyone. pytest makes its folders for their owner alone, and the task's main
@@ -836,6 +885,41 @@ def test_the_real_child_judges_a_signature_made_by_an_older_method(
             assert result[0] in ("unchanged_sha1", "modified", "older_method"), name
         elif isinstance(result, list):
             assert result[0] not in ("unchanged_sha1", "older_method"), name
+
+
+def test_the_real_child_sends_a_signature_that_does_not_hold_and_an_unread_range_to_review(
+    signature_results: dict[str, Any],
+) -> None:
+    """Owner, 2026-12-04: through the real child in the task's image. A right digest under
+    a signature that does not hold with the certificate it carries is modified; a byte
+    range that cannot be read could not be checked. Neither is "an older method that is
+    not checked"."""
+    results, whys = signature_results["results"], signature_results["whys"]
+    assert results["sha1_another_key"] == ["modified", 1]
+    assert whys["sha1_another_key"] == "sha1_signature_does_not_hold"
+    assert results["sha1_range_not_read"] == ["unchecked", 1]
+    assert whys["sha1_range_not_read"] == "byte_range_not_read"
+
+
+def test_the_real_child_makes_every_test_that_can_be_made_of_the_older_method(
+    signature_results: dict[str, Any],
+) -> None:
+    """Owner, 2026-12-04: through the real child in the task's image. Malformed contents
+    and a signature that cannot be tried could not be checked; signed attributes do not
+    keep a changed file, or content added, from being said; and among several signatures
+    an older one's digest is tested, and whichever range ends last must reach the end."""
+    results, whys = signature_results["results"], signature_results["whys"]
+    answers = {name: (*results[name], whys[name]) for name in results if name.startswith("sha1_")}
+    assert answers == {
+        "sha1_another_key": ("modified", 1, "sha1_signature_does_not_hold"),
+        "sha1_range_not_read": ("unchecked", 1, "byte_range_not_read"),
+        "sha1_garbled": ("unchecked", 1, "structure_not_read"),
+        "sha1_no_certificate": ("unchecked", 1, "signature_check_failed"),
+        "sha1_attributes_changed": ("modified", 1, "sha1_digest_differs"),
+        "sha1_attributes_appended": ("unchecked", 1, "content_after_signed_range"),
+        "sha1_changed_then_signed": ("modified", 2, "sha1_digest_differs"),
+        "sha1_then_signed_then_appended": ("unchecked", 2, "content_after_signed_range"),
+    }
 
 
 def test_the_real_child_reads_the_tolerated_fault_and_says_so(

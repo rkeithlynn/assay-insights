@@ -176,7 +176,7 @@ def test_the_view_knows_exactly_the_codes_the_check_can_give(db: TestDb, world: 
     """Every fixed code is shown, each as itself: the view's list and the code's are one."""
     s = db.seed
     codes = sorted(SIGNATURE_WHY_CODES)
-    assert len(codes) == 22
+    assert len(codes) == 24  # 22 until migration 0021 (owner, 2026-12-04)
     for code in codes:
         _admin(
             db,

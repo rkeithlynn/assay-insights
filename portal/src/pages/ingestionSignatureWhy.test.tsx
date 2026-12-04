@@ -52,8 +52,13 @@ describe("the two lines for a signature made by an older method", () => {
 });
 
 describe("why, in words", () => {
-  it("has a sentence for each reason of the two answers that give one, and for no other answer", () => {
-    expect(Object.keys(SIGNATURE_WHY_TEXT).sort()).toEqual(["older_method", "unchecked"]);
+  it("has a sentence for each reason of the three answers that give one, and for no other answer", () => {
+    expect(Object.keys(SIGNATURE_WHY_TEXT).sort()).toEqual(["modified", "older_method", "unchecked"]);
+    // Owner, 2026-12-04: one reason of a changed file has a sentence of its own.
+    expect(SIGNATURE_WHY_TEXT.modified).toEqual({
+      sha1_signature_does_not_hold:
+        "The file's digest is the one its signature states, but the signature does not hold with the certificate it carries.",
+    });
     expect(SIGNATURE_WHY_TEXT.unchecked).toEqual({
       not_opened: "The PDF could not be opened to look for its signatures.",
       too_many_signatures: "The PDF has more signatures than are checked.",
@@ -66,21 +71,24 @@ describe("why, in words", () => {
       content_after_signed_range:
         "The PDF has content after the part its signature covers: it was added after signing, or was never signed.",
       range_leaves_bytes_unsigned: "The signature leaves part of the PDF unsigned, besides the signature itself.",
+      // Owner, 2026-12-04: could not be checked, where each was "an older method".
+      byte_range_not_read: "The part of the PDF the signature covers could not be read.",
+      structure_not_read: "The signature's contents could not be read.",
+      signature_check_failed: "The signature could not be tested with the certificate it carries.",
     });
     expect(SIGNATURE_WHY_TEXT.older_method).toEqual({
       method_not_checked: "This signing method is not one that is checked.",
       not_the_only_signature: "The PDF has more than one signature.",
-      byte_range_not_read: "The part of the PDF the signature covers could not be read.",
       signed_attributes: "The signature is in a form of the older method that is not checked.",
-      structure_not_read: "The signature's contents could not be read.",
-      signature_not_confirmed: "The signature could not be confirmed with the certificate it carries.",
+      // Only for a signer's digest of a kind that is not judged (owner, 2026-12-04).
+      signature_not_confirmed: "The signature uses a digest of a kind that is not checked.",
     });
     expect(SIGNATURE_NOT_FINISHED).toBe("The check did not finish for this file.");
   });
 
   it('never says "valid", "trusted" or "verified", and is a sentence, not a code', () => {
     const sentences = [...Object.values(SIGNATURE_WHY_TEXT).flatMap((words) => Object.values(words)), SIGNATURE_NOT_FINISHED];
-    expect(sentences).toHaveLength(17);
+    expect(sentences).toHaveLength(19);
     for (const sentence of sentences) {
       expect(sentence).not.toMatch(/valid|trusted|verified/i);
       expect(sentence).not.toContain("_");

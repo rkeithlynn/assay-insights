@@ -1571,6 +1571,17 @@
             ],
             "title": "Page"
           },
+          "page_cited": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Cited"
+          },
           "part": {
             "title": "Part",
             "type": "integer"
@@ -1578,6 +1589,11 @@
           "parts_disagreed": {
             "default": false,
             "title": "Parts Disagreed",
+            "type": "boolean"
+          },
+          "quote_by_words": {
+            "default": false,
+            "title": "Quote By Words",
             "type": "boolean"
           },
           "text_layer_match": {

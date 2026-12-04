@@ -680,6 +680,10 @@ def test_the_answer_has_a_result_and_a_count_and_no_time_at_every_step() -> None
         "less_than_a_revision",
         "later_changes",
         "sha1_digest_differs",
+        # Owner, 2026-12-04: a right digest under a signature that does not hold, and a
+        # signature that could not be tried for an error.
+        "sha1_signature_does_not_hold",
+        "signature_check_failed",
         "not_opened",
         "too_many_signatures",
         "readers_disagree",

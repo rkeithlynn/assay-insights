@@ -287,7 +287,9 @@ const STAGE_3B_CONTENT = {
     field(0, "applicant_address", "100 Example Street, Apartment 4B, Building C, Atlanta, GA 30301, United States of America", 1, 0.9),
     field(0, "loan_amount", "250000.00", 2, 0.55, { grounded: false }),
     field(0, "loan_number", "LN-2026-0000000000000000000000000000000000000000000000000000000000000123456789-ATL", 2, 0.93),
-    field(0, "application_date", "2026-10-28", 4, 0.99),
+    // Cited to page 1 by the model; its quote is on page 4, so the code shows it there
+    // (owner, 2026-12-04): a note on its own row.
+    field(0, "application_date", "2026-10-28", 4, 0.99, { page_cited: 1 }),
     // Stored as the page writes it: a unit is never taken off a number (owner, 2026-11-30).
     field(0, "loan_term_months", "360 months", 2, 0.92, { as_written: true }),
     field(0, "bank_account_number", "4411", 3, 0.88, { masked: true, text_layer_match: "absent" }),

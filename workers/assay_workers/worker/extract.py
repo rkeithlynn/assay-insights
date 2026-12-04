@@ -144,17 +144,24 @@ GROUNDED_LOOSELY = "grounded_loosely"
 # A note (`NOTE_CODES`): a long form was read in several windows, and they gave different
 # values for a field. The winning window's value is kept (`merged`).
 PARTS_DISAGREED = "parts_disagreed"
+# A note (`NOTE_CODES`; owner, 2026-12-04): a field's quote is not on the page it was
+# cited to and is on another page of the same form its call showed. Code sets the page
+# to the first such page (`_found`), and the value is then checked there as any other.
+PAGE_CORRECTED = "page_corrected"
 # The one sensitive name the whole-value exception applies to (owner, 2026-12-01).
 REFERENCE_NUMBER = "reference_number"
 
 # This step's field row. `grounded_by`: how a grounded value was found (migration 0017).
 # `not_grounded_why`: which rule refused one that is not (migration 0020).
+# `quote_by_words`: the quote is on its page by its words; `page_cited`: the page the
+# model gave, where code set another (migration 0021).
 FIELD_ROW = sql(
     "INSERT INTO assay.extracted_fields (tenant_id, document_id, attempt, part_id, field, "
     "value, page_no, confidence, schema_version, model_version, grounded, text_layer_match, "
-    "masked, grounded_by, parts_disagreed, not_grounded_why) VALUES (:tenant, :document, "
+    "masked, grounded_by, parts_disagreed, not_grounded_why, quote_by_words, page_cited) "
+    "VALUES (:tenant, :document, "
     ":attempt, :part, :field, CAST(:value AS jsonb), :page, :confidence, :schema, :version, "
-    ":grounded, :layer, :masked, :by, :disagreed, :why)"
+    ":grounded, :layer, :masked, :by, :disagreed, :why, :by_words, :cited)"
 )
 
 FORMATS = (
@@ -281,6 +288,9 @@ class Found:
     # The windows of a long form gave different values for this field, and this is the first
     # window's (`merged`; migration 0018).
     disagreed: bool = False
+    # The page the model cited, where code set another (`_found`; owner, 2026-12-04).
+    # None: `page` is the page that was cited.
+    page_cited: int | None = None
 
     @property
     def field(self) -> str:
@@ -321,16 +331,33 @@ def _check(spec: FormSpec, pages: Sequence[int], given: Mapping[str, Any]) -> Ch
 
 
 def _found(
-    spec: FormSpec, texts: PageTexts, raw: Any, date_order: str | None = None
+    spec: FormSpec,
+    texts: PageTexts,
+    raw: Any,
+    date_order: str | None = None,
+    shown: Sequence[int] = (),
 ) -> Found | None:
     """One returned field, cleaned and checked against its page. None if nothing is left of
     its value once it is cleaned. `date_order`: the stack's default order for a date written
-    in numbers alone, if it has one."""
+    in numbers alone, if it has one.
+
+    `shown`: the pages its call showed. **A quote that is not on the page the field was
+    cited to, and is on another page the call showed, puts the field on the first such
+    page** (owner, 2026-12-04; `page_cited` keeps the page the model gave). A model that
+    reads a form of two pages sometimes cites a value of page 2 to page 1. The value is
+    then checked against that page as any other is. A quote on no page shown stays on
+    its cited page, and is not grounded by it."""
     value = clean(raw.value, MAX_VALUE_CHARS)
     quote = clean(raw.quote, MAX_QUOTE_CHARS)
     if value is None:
         return None
-    page = texts.page(raw.page)
+    number, cited = raw.page, None
+    if quote is not None and not grounding.quote_on_page(quote, texts.page(number).text):
+        for other in sorted(shown):
+            if other != raw.page and grounding.quote_on_page(quote, texts.page(other).text):
+                number, cited = other, raw.page
+                break
+    page = texts.page(number)
     label = clean(getattr(raw, "label", "") or "", MAX_LABEL_CHARS)
     kind = spec.kinds[raw.name]
     kept = normal.stored(kind, value, quote or "", date_order)
@@ -355,7 +382,8 @@ def _found(
         name=raw.name,
         label=label if spec.form_type == GENERAL_FORM else None,
         value=kept.value,
-        page=raw.page,
+        page=number,
+        page_cited=cited,
         confidence=float(raw.confidence),
         quote=quote or "",
         grounded=by is not None,
@@ -420,6 +448,7 @@ def merged(
 
 def stored_whole(
     results: Sequence[tuple[Part, Sequence[Found]]],
+    envelope_ids: Sequence[str] = (),
 ) -> tuple[list[tuple[Part, list[Found]]], int]:
     """The forms' fields with one exception to masking applied, and how many fields it
     changed (owner, 2026-12-01).
@@ -430,7 +459,13 @@ def stored_whole(
     the whole document, so the order of the forms does not matter. Decided from the values
     alone, never from a label a model gave. It reaches a general form's reference numbers
     and no other sensitive name: a tax ID, an identity document number and a bank number
-    stay masked whatever they equal."""
+    stay masked whatever they equal.
+
+    `envelope_ids` (owner, 2026-12-04): the envelope IDs the signers step stored whole,
+    an audit trail's that is on its own pages and each envelope stamp read by rule. The
+    extract step reads no audit-trail page, so without them a reference number that is
+    the document's envelope ID stayed masked beside the same ID stored whole. With none
+    handed on, nothing is stored whole for them."""
     whole = {
         code
         for part, fields in results
@@ -439,6 +474,7 @@ def stored_whole(
         and FORMS[part.form_type].kinds[f.name] == CODE
         and (code := grounding.code(f.value))
     }
+    whole |= {code for value in envelope_ids if (code := grounding.code(value))}
     changed = 0
     out: list[tuple[Part, list[Found]]] = []
     for part, fields in results:
@@ -488,6 +524,9 @@ def write_fields_object(
                         "label": f.label,
                         "value": f.value,
                         "page": f.page,
+                        # The page the model cited, where code set another: the
+                        # quote is on `page` and was not on this one.
+                        "page_cited": f.page_cited,
                         "confidence": f.confidence,
                         "quote": f.quote,
                         "grounded": f.grounded,
@@ -527,7 +566,8 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
 
     # One question a window; `asked` says which part and pages each belongs to.
     questions: list[ask.Question[Checked]] = []
-    asked: list[tuple[int, FormSpec]] = []
+    # With each: the pages its call showed, for a field cited to the wrong one of them.
+    asked: list[tuple[int, FormSpec, tuple[int, ...]]] = []
     for index, part in enumerate(forms):
         spec = FORMS[part.form_type]
         pages = list(range(part.start_page, part.end_page + 1))
@@ -553,7 +593,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
                     check=check,
                 )
             )
-            asked.append((index, spec))
+            asked.append((index, spec, tuple(window.pages)))
     answers = ask.ask(deps, doc, source, questions) if questions else []
 
     per_part: list[list[list[Found]]] = [[] for _ in forms]
@@ -564,7 +604,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
     empty = 0
     # Fields left out because they named a page their call was not shown.
     outside = 0
-    for (index, spec), answer in zip(asked, answers, strict=True):
+    for (index, spec, shown), answer in zip(asked, answers, strict=True):
         if answer.value is None:
             answered[index] = False
             review.add(EXTRACTION_INCOMPLETE if answer.skipped else VALIDATION_FAILED)
@@ -572,7 +612,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         outside += answer.value.page_not_shown
         given = [raw for raw in answer.value.fields if raw.value.strip()]
         empty += len(answer.value.fields) - len(given)
-        found = [_found(spec, texts, raw, deps.extract.date_order) for raw in given]
+        found = [_found(spec, texts, raw, deps.extract.date_order, shown) for raw in given]
         per_part[index].append([f for f in found if f is not None])
         dropped += sum(1 for f in found if f is None)
     if dropped:
@@ -590,11 +630,13 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         if part.form_type == GENERAL_FORM and not fields and answered[index]:
             review.add(EMPTY_FORM)
     # Every form is read: a reference number the document already stores whole stays whole.
-    results, unmasked = stored_whole(results)
+    results, unmasked = stored_whole(results, source.envelope_ids)
     every = [f for _part, fields in results for f in fields]
     ungrounded = sum(1 for f in every if not f.grounded)
     loosely = sum(1 for f in every if f.grounded_by == grounding.BY_PAGE)
     low = sum(1 for f in every if f.confidence < threshold)
+    # Fields whose page code set, because their quote is on another page of the form.
+    corrected = sum(1 for f in every if f.page_cited is not None)
     if ungrounded:
         review.add(UNGROUNDED_VALUE)
     if loosely:
@@ -608,6 +650,9 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         review.add(LOW_CONFIDENCE)
     if disagreed:
         review.add(PARTS_DISAGREED)
+    # A note of its own (owner, 2026-12-04): the row says which field and which page.
+    if corrected:
+        review.add(PAGE_CORRECTED)
 
     with deps.engine.begin() as conn:
         current = conn.execute(
@@ -662,6 +707,10 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
             "disagreed": f.disagreed,
             # Which rule refused a value that is not grounded: a code, never a quote.
             "why": not_grounded_why(f.grounded, f.quote_on_page, f.value_in_quote),
+            # The quote is on its page by its words; and the page the model cited, where
+            # code set another. A true or false and a page number: never a quote.
+            "by_words": f.quote_by_words,
+            "cited": f.page_cited,
         }
         for part, fields in results
         for f in fields
@@ -687,6 +736,9 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         "fields_empty": empty,
         # Fields left out because they named a page their call was not shown.
         "fields_page_not_shown": outside,
+        # Fields cited to a page that does not print their quote, and put on the first
+        # page of the form that does (owner, 2026-12-04).
+        "fields_page_corrected": corrected,
         # Amounts and whole numbers confirmed by a number in brackets read as a
         # restatement of the words before it, not as a negative (owner, 2026-12-01).
         "fields_restated": sum(1 for f in every if f.restated),

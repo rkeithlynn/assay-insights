@@ -250,6 +250,15 @@ class FieldOut(BaseModel):
     # `quote_and_value`. Never a quote or any text. None for a grounded value, and for a
     # field written before this was recorded.
     not_grounded_why: str | None = None
+    # The value's quote is on its page by its words (the same words and numbers in the
+    # same order) and not character for character (owner, 2026-12-04; migration 0021).
+    # False for a quote found as written, one not on the page, and a field written
+    # before this was recorded.
+    quote_by_words: bool = False
+    # The page the model cited, where the quote was not on it and is on `page`, another
+    # page of the same form (owner, 2026-12-04; migration 0021). A note, never a reason
+    # for review. None: `page` is the page that was cited.
+    page_cited: int | None = None
 
 
 class SignerOut(BaseModel):
@@ -781,7 +790,7 @@ def _content(
         text(
             "SELECT f.part_id, f.field, f.value, f.masked, f.page_no, f.confidence, "
             "f.grounded, f.text_layer_match, f.grounded_by, f.parts_disagreed, "
-            "f.not_grounded_why, p.form_type "
+            "f.not_grounded_why, f.quote_by_words, f.page_cited, p.form_type "
             "FROM assay.extracted_fields f "
             "JOIN assay.document_parts p ON p.tenant_id = f.tenant_id AND p.id = f.part_id "
             "WHERE f.document_id = :id AND f.attempt = :attempt "
@@ -883,6 +892,12 @@ def _content(
                 parts_disagreed=f.parts_disagreed is True,
                 not_grounded_why=(
                     f.not_grounded_why if f.not_grounded_why in NOT_GROUNDED_WHYS else None
+                ),
+                quote_by_words=f.quote_by_words is True,
+                page_cited=(
+                    f.page_cited
+                    if isinstance(f.page_cited, int) and f.page_cited != f.page_no
+                    else None
                 ),
             )
             for f in fields

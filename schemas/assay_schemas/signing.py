@@ -50,6 +50,7 @@ SIGNATURE_STATE_WHYS: dict[str, frozenset[str]] = {
             "less_than_a_revision",
             "later_changes",
             "sha1_digest_differs",
+            "sha1_signature_does_not_hold",
         }
     ),
     "unchecked": frozenset(
@@ -64,15 +65,17 @@ SIGNATURE_STATE_WHYS: dict[str, frozenset[str]] = {
             "error",
             "content_after_signed_range",
             "range_leaves_bytes_unsigned",
+            "byte_range_not_read",
+            # Owner, 2026-12-04: malformed, or its test raised an error.
+            "structure_not_read",
+            "signature_check_failed",
         }
     ),
     "older_method": frozenset(
         {
             "method_not_checked",
             "not_the_only_signature",
-            "byte_range_not_read",
             "signed_attributes",
-            "structure_not_read",
             "signature_not_confirmed",
         }
     ),

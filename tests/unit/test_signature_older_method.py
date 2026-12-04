@@ -193,7 +193,9 @@ def test_a_range_that_leaves_a_second_gap_could_not_be_checked(
     assert checked(tmp_path, made.sealed(numbers=numbers)) == ("unchecked", 1, why)
 
 
-def test_a_range_that_points_outside_the_file_is_not_checked(made: Made, tmp_path: Path) -> None:
+def test_a_range_that_points_outside_the_file_could_not_be_checked(
+    made: Made, tmp_path: Path
+) -> None:
     size = len(made.body)
     for numbers in (
         (0, made.before, made.after, size),
@@ -209,19 +211,19 @@ def test_a_range_that_points_outside_the_file_is_not_checked(made: Made, tmp_pat
         )
         path.write_bytes(bytes(body))
         found = jobs.signature(path)
-        assert found["result"] in ("modified", OLDER) and found["result"] != "unchanged_sha1"
-        if found["result"] == OLDER:
-            assert found["why"] == "byte_range_not_read"
+        # Owner, 2026-12-04: a range that cannot be read is "could not be checked".
+        assert (found["result"], found["why"]) == ("unchecked", "byte_range_not_read")
 
 
-def test_the_right_digest_under_a_signature_made_with_another_key_is_not_checked(
+def test_the_right_digest_under_a_signature_made_with_another_key_is_modified(
     made: Made, tmp_path: Path, script: ModuleType
 ) -> None:
     """The message holds the file's true SHA-1 digest and names the signer's certificate,
-    but the signature over it was made with a key that is not that certificate's."""
+    but the signature over it was made with a key that is not that certificate's. Owner,
+    2026-12-04: answered as the stronger check answers a signature that does not hold."""
     other_key, _other = script.new_signer()
     forged = made.sealed(key=other_key)
-    assert checked(tmp_path, forged) == (OLDER, 1, "signature_not_confirmed")
+    assert checked(tmp_path, forged) == ("modified", 1, "sha1_signature_does_not_hold")
 
 
 def test_two_signatures_are_not_checked(made: Made, tmp_path: Path, tools: Tools) -> None:
@@ -250,7 +252,8 @@ def test_a_second_signature_that_fails_still_says_so(
 
 def test_a_signature_with_signed_attributes_is_not_checked(made: Made, tmp_path: Path) -> None:
     """A form of the method in which the signer signs a set of attributes and not the
-    digest itself. Not judged: the rule here is for the plain form only."""
+    digest itself. The digest and the range tests are made first (owner, 2026-12-04); the
+    signature over the attributes is not tested."""
     assert checked(tmp_path, made.sealed(attributes=True)) == (OLDER, 1, "signed_attributes")
 
 
@@ -278,12 +281,13 @@ def test_the_other_older_method_is_not_checked_and_pyhanko_is_not_loaded_for_it(
     assert checked(tmp_path, body) == (OLDER, 1, "method_not_checked")
 
 
-def test_contents_that_are_not_the_methods_message_are_not_checked(
+def test_contents_that_are_not_the_methods_message_could_not_be_checked(
     made: Made, tmp_path: Path
 ) -> None:
     from asn1crypto import cms
 
-    not_read = (OLDER, 1, "structure_not_read")
+    # Owner, 2026-12-04: malformed goes to review.
+    not_read = ("unchecked", 1, "structure_not_read")
     assert checked(tmp_path, made.with_contents(b"not a message at all")) == not_read
     # A message whose content is not a 20-byte digest.
     path = tmp_path / "source.pdf"
@@ -298,7 +302,7 @@ def test_contents_that_are_not_the_methods_message_are_not_checked(
     assert checked(tmp_path, made.with_contents(other.dump())) == not_read
 
 
-def test_a_changed_signature_value_is_not_confirmed_and_a_changed_digest_is_modified(
+def test_a_changed_signature_value_and_a_changed_digest_are_each_modified(
     made: Made, tmp_path: Path
 ) -> None:
     from asn1crypto import cms
@@ -313,10 +317,11 @@ def test_a_changed_signature_value_is_not_confirmed_and_a_changed_digest_is_modi
     value = bytearray(signer["signature"].native)
     value[5] ^= 1
     signer["signature"] = bytes(value)
+    # Owner, 2026-12-04: the digest is right and the signature does not hold.
     assert checked(tmp_path, made.with_contents(message.dump(force=True))) == (
-        OLDER,
+        "modified",
         1,
-        "signature_not_confirmed",
+        "sha1_signature_does_not_hold",
     )
 
     # The stated digest changed and the file left as it was: the two no longer agree.
@@ -332,7 +337,7 @@ def test_a_changed_signature_value_is_not_confirmed_and_a_changed_digest_is_modi
     )
 
 
-def test_whatever_the_parser_raises_is_not_checked_and_memory_is_the_parents_to_name(
+def test_whatever_the_parser_raises_could_not_be_checked_and_memory_is_the_parents_to_name(
     made: Made, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import pyhanko.sign.validation.generic_cms as generic_cms
@@ -344,7 +349,8 @@ def test_whatever_the_parser_raises_is_not_checked_and_memory_is_the_parents_to_
         return call
 
     monkeypatch.setattr(generic_cms, "validate_sig_integrity", raises(RuntimeError))
-    assert checked(tmp_path, made.body) == (OLDER, 1, "signature_not_confirmed")
+    # Owner, 2026-12-04: a signature that could not be tried could not be checked.
+    assert checked(tmp_path, made.body) == ("unchecked", 1, "signature_check_failed")
     monkeypatch.setattr(generic_cms, "validate_sig_integrity", raises(MemoryError))
     path = tmp_path / "memory.pdf"
     path.write_bytes(made.body)
@@ -386,7 +392,7 @@ def test_the_gap_must_be_exactly_the_contents_in_hexadecimal() -> None:
 # --- The answer, its codes and the runner's model -------------------------------------------------
 
 
-def test_the_codes_are_the_thirteen_and_nine_for_the_older_method() -> None:
+def test_the_codes_are_the_thirteen_and_eleven_for_the_older_method() -> None:
     assert (jobs.SIGNATURE_OLDER_METHOD, jobs.SIGNATURE_UNCHANGED_SHA1) == (
         "older_method",
         "unchanged_sha1",
@@ -397,12 +403,19 @@ def test_the_codes_are_the_thirteen_and_nine_for_the_older_method() -> None:
         == {
             "method_not_checked",
             "not_the_only_signature",
-            "byte_range_not_read",
             "signed_attributes",
-            "structure_not_read",
             "signature_not_confirmed",
         }
     )
+    # Owner, 2026-12-04: a byte range or contents that cannot be read, and a signature that
+    # could not be tried, could not be checked; a right digest under a signature that does
+    # not hold is modified.
+    assert {
+        "byte_range_not_read",
+        "structure_not_read",
+        "signature_check_failed",
+    } <= set(runner.SIGNATURE_UNCHECKED_WHYS)
+    assert "sha1_signature_does_not_hold" in runner.SIGNATURE_MODIFIED_WHYS
     assert set(jobs.MODIFIED_WHYS) == set(runner.SIGNATURE_MODIFIED_WHYS)
     assert "sha1_digest_differs" in runner.SIGNATURE_MODIFIED_WHYS
     # Two more for `unchecked` (owner, 2026-12-03, night): a signature of the older
@@ -411,7 +424,7 @@ def test_the_codes_are_the_thirteen_and_nine_for_the_older_method() -> None:
         "content_after_signed_range",
         "range_leaves_bytes_unsigned",
     } <= set(jobs.UNCHECKED_WHYS)
-    assert len(runner.SIGNATURE_WHYS) == len(set(runner.SIGNATURE_WHYS)) == 22
+    assert len(runner.SIGNATURE_WHYS) == len(set(runner.SIGNATURE_WHYS)) == 24
     # The codes the API and the master view know are the runner's, state by state.
     assert set(runner.SIGNATURE_WHYS) == SIGNATURE_WHY_CODES
     assert dict(SIGNATURE_STATE_WHYS) == {
@@ -562,7 +575,7 @@ def test_the_older_methods_rule_reads_no_time_and_validates_no_certificate() -> 
     assert "FPDFSignatureObj_GetTime" not in inspect.getsource(jobs)
 
 
-def test_the_libraries_are_imported_inside_the_childs_two_functions_only() -> None:
+def test_the_libraries_are_imported_inside_the_childs_three_functions_only() -> None:
     child_only = tuple(runner.CHILD_ONLY_MODULES)
 
     def inside(function: Any) -> list[str]:
@@ -571,14 +584,19 @@ def test_the_libraries_are_imported_inside_the_childs_two_functions_only() -> No
         names += [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
         return sorted(name for name in names if name.split(".")[0] in child_only)
 
+    # Owner, 2026-12-04: one signature is read in a function of its own, which the rule
+    # for several signatures uses too.
+    assert inside(jobs._sha1_signature) == ["asn1crypto", "pyhanko.sign.general"]
     assert inside(jobs._older_judged) == [
-        "asn1crypto",
         "pyhanko.sign.general",
         "pyhanko.sign.validation.generic_cms",
     ]
     for function in (
         jobs.signature,
         jobs._with_older,
+        jobs._sha1_of,
+        jobs._left_out,
+        jobs._a_range_reaches_the_end,
         jobs._methods,
         jobs._method,
         jobs._one_signature,
@@ -586,8 +604,9 @@ def test_the_libraries_are_imported_inside_the_childs_two_functions_only() -> No
         jobs._signature_count,
     ):
         assert inside(function) == [], function.__name__
-    # In the whole module, three functions import any of the child's libraries: the two
-    # that judge a signed file, and the one that names the kind of a parser's refusal.
+    # In the whole module, four functions import any of the child's libraries: the two
+    # that judge a signed file, the one that reads a signature of the older method, and
+    # the one that names the kind of a parser's refusal.
     module = ast.parse(Path(inspect.getsourcefile(jobs) or "").read_text(encoding="utf-8"))
     importing: set[str] = set()
     for node in ast.walk(module):
@@ -596,7 +615,7 @@ def test_the_libraries_are_imported_inside_the_childs_two_functions_only() -> No
             names += [a.name for n in ast.walk(node) if isinstance(n, ast.Import) for a in n.names]
             if any(name.split(".")[0] in child_only for name in names):
                 importing.add(node.name)
-    assert importing == {"_judged", "_older_judged", "_refusal"}
+    assert importing == {"_judged", "_older_judged", "_sha1_signature", "_refusal"}
     # Both are among the libraries the task's main process must never load.
     assert {"asn1crypto", "pyhanko"} <= set(child_only)
     # Nothing new is installed for it: the three are in the image since the first check.

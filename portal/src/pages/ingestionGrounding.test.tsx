@@ -68,9 +68,9 @@ describe("the fields table", () => {
     parts: [{ start_page: 1, end_page: 1, form_type: "loan_application", method: "rule", confidence: null }],
     low_confidence_below: 0.7,
     fields: [
-      { part: 0, field: "applicant_name", value: "Jane Testperson", masked: false, page: 1, confidence: 0.98, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false },
-      { part: 0, field: "applicant_address", value: "200 Sample Avenue Suite 9, Sampletown, EX 00001", masked: false, page: 1, confidence: 0.9, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: true, parts_disagreed: false },
-      { part: 0, field: "employer_name", value: "Acme Corp", masked: false, page: 1, confidence: 0.9, grounded: false, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false },
+      { part: 0, field: "applicant_name", value: "Jane Testperson", masked: false, page: 1, confidence: 0.98, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false, quote_by_words: false },
+      { part: 0, field: "applicant_address", value: "200 Sample Avenue Suite 9, Sampletown, EX 00001", masked: false, page: 1, confidence: 0.9, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: true, parts_disagreed: false, quote_by_words: false },
+      { part: 0, field: "employer_name", value: "Acme Corp", masked: false, page: 1, confidence: 0.9, grounded: false, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false, quote_by_words: false },
     ],
   };
 

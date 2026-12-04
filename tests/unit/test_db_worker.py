@@ -624,6 +624,10 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             # Migration 0020 (owner, 2026-12-03): which rule refused a value that is not
             # grounded, as a code.
             "not_grounded_why",
+            # Migration 0021 (owner, 2026-12-04): whether the quote was found by its words,
+            # and the page the model cited where code put the field on another.
+            "quote_by_words",
+            "page_cited",
         },
         ("signing_events", "INSERT"): {
             "tenant_id",

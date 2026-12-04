@@ -143,6 +143,21 @@ const SCREENS: Screen[] = [
     },
   },
   {
+    // The same panel, scrolled to a field whose page the code set (owner, 2026-12-04): its
+    // row says which page the value was cited to, as a note.
+    id: "tenant-admin-ingestion-page-cited",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-2.pdf",
+    setup: async (page) => {
+      const dialog = await openExtracted(page);
+      const row = dialog.locator("tr").filter({ hasText: "Application date" });
+      await row.scrollIntoViewIfNeeded();
+      await expect(row.getByTestId("field-notes")).toBeInViewport();
+      await expect(row.getByTestId("field-notes")).toHaveText("Cited to page 1; found on this page");
+    },
+  },
+  {
     // The same panel, scrolled to the audit trail's signers, signing events and the signature
     // line, which claims no check that was not made.
     id: "tenant-admin-ingestion-signing",
@@ -395,6 +410,12 @@ async function checkExtracted(dialog: Locator): Promise<void> {
   await expect(loosely).toHaveCount(1);
   await expect(loosely.getByTestId("field-notes").getByText("Found by a looser check", { exact: true })).toBeVisible();
   await expect(loosely.getByTestId("field-checks")).toHaveCount(0);
+  // A value cited to the wrong page of its form says so on its own row, as a note (owner,
+  // 2026-12-04), and its words wrap only between words.
+  const cited = dialog.locator("tr").filter({ hasText: "Application date" });
+  await expect(cited).toHaveCount(1);
+  await expect(cited.getByTestId("field-notes").getByText("Cited to page 1; found on this page", { exact: true })).toBeVisible();
+  await expect(cited.getByTestId("field-checks")).toHaveCount(0);
   // Notes are kept apart from what is to check (owner, 2026-11-30): a group of their own in
   // the cell, under the one warning, and not drawn in the warning's colour.
   const checks = dialog.getByTestId("field-checks");

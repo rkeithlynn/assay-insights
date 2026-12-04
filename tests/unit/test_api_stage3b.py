@@ -144,6 +144,9 @@ def test_the_tenants_panel_shows_each_forms_fields_with_page_and_confidence(
         "parts_disagreed": False,
         # Owner, 2026-12-03: which rule refused a value that is not grounded. None here.
         "not_grounded_why": None,
+        # Owner, 2026-12-04: the quote was found as written, on the page the model cited.
+        "quote_by_words": False,
+        "page_cited": None,
     }
     # A sensitive value: its last four characters, and marked as such. The whole value is in
     # no response at all.

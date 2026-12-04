@@ -1165,6 +1165,8 @@ export interface components {
             not_grounded_why?: string | null;
             /** Page */
             page: number | null;
+            /** Page Cited */
+            page_cited?: number | null;
             /** Part */
             part: number;
             /**
@@ -1172,6 +1174,11 @@ export interface components {
              * @default false
              */
             parts_disagreed: boolean;
+            /**
+             * Quote By Words
+             * @default false
+             */
+            quote_by_words: boolean;
             /** Text Layer Match */
             text_layer_match: string | null;
             /** Value */

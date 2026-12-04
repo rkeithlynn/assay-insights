@@ -89,6 +89,9 @@ TEST_EMBED_TEXT = "ok"
 EMBED_JOB = worker_embedding.JOB
 # One retry, as a step allows (decision 2).
 TEST_TRIES = 2
+# How long a test call waits for its answer (owner, 2026-12-04; 60 before): as long as the
+# worker's own model client waits. The embedding model's test call uses the same client.
+TEST_READ_TIMEOUT_SECONDS = 120
 POLL_SECONDS = 15
 PROVISION_TIMEOUT_SECONDS = 45 * 60
 
@@ -210,7 +213,9 @@ def check_embedding_model(bedrock: Any, model: dict[str, Any], dimensions: int) 
 def check_models(
     session: boto3.Session, models: list[dict[str, Any]], dimensions: int | None = None
 ) -> None:
-    bedrock = session.client("bedrock-runtime", config=Config(read_timeout=60))
+    bedrock = session.client(
+        "bedrock-runtime", config=Config(read_timeout=TEST_READ_TIMEOUT_SECONDS)
+    )
     for model in models:
         if model.get("jobs") == [EMBED_JOB]:
             if dimensions is None:

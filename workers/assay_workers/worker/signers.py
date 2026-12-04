@@ -515,6 +515,11 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
 
     version = None if source.model is None else source.model.profile_id
     fields: list[dict[str, Any]] = []
+    # The envelope IDs this step stores whole, for the extract step (owner, 2026-12-04):
+    # each envelope stamp read by rule, and below each audit trail's that is on its pages.
+    envelope_ids = [
+        s.envelope_id for s in compared.stamps if s.kind == ENVELOPE and s.envelope_id is not None
+    ]
     for trail in read:
         if trail.envelope_id is None:
             continue
@@ -527,6 +532,8 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
             ),
             None,
         )
+        if on_page is not None:
+            envelope_ids.append(trail.envelope_id)
         fields.append(
             {
                 "tenant": doc.tenant_id,
@@ -615,6 +622,9 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
 
     # For `embed`, which makes the final status from every step's reasons for review.
     source.review.update(review)
+    # For `extract`: a general form's reference number that equals one of these is stored
+    # whole too (`extract.stored_whole`). Handed on only once the rows are written.
+    source.envelope_ids = tuple(envelope_ids)
     # For the fields object (the tenant's bucket): what the trail said, whole.
     source.trail = {
         "signature_check": detail["signature_check"],

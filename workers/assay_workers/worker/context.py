@@ -230,6 +230,11 @@ class Source:
     parts: tuple[Part, ...] | None = None
     # - what the audit trail said, for the fields object (the signers step);
     trail: dict[str, Any] | None = field(default=None, repr=False)
+    # - the envelope IDs the signers step stored whole (owner, 2026-12-04): an audit
+    #   trail's, where it is on the trail's own pages, and each envelope stamp read by rule
+    #   from the pages. For the extract step's one exception to masking. Empty when the
+    #   signers step handed none on: nothing is then stored whole for them;
+    envelope_ids: tuple[str, ...] = field(default=(), repr=False)
     # - the S3 version of the fields object (the extract step);
     fields_version: str | None = None
     # - every reason for review a step of this attempt recorded, as codes, never a note

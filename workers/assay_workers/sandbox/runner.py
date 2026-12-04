@@ -171,6 +171,7 @@ SignatureModifiedWhy = Literal[
     # A signature of the older method `adbe.pkcs7.sha1` (owner, 2026-12-03): the SHA-1
     # digest it holds is not that of the bytes it covers.
     "sha1_digest_differs",
+    "sha1_signature_does_not_hold",
 ]
 SignatureUncheckedWhy = Literal[
     "not_opened",
@@ -185,6 +186,11 @@ SignatureUncheckedWhy = Literal[
     # whole file (owner, 2026-12-03, night).
     "content_after_signed_range",
     "range_leaves_bytes_unsigned",
+    "byte_range_not_read",
+    # Owner, 2026-12-04: a signature of the older method that is malformed, or whose
+    # test raised an error, could not be checked.
+    "structure_not_read",
+    "signature_check_failed",
 ]
 # The thirteenth (owner, 2026-12-03), and the only one a `not_modified` answer may carry: the
 # file was read with the one tolerance (`jobs._Tolerating`).
@@ -194,9 +200,7 @@ SignatureNotModifiedWhy = Literal["tolerated_free_entry"]
 SignatureOlderMethodWhy = Literal[
     "method_not_checked",
     "not_the_only_signature",
-    "byte_range_not_read",
     "signed_attributes",
-    "structure_not_read",
     "signature_not_confirmed",
 ]
 SIGNATURE_MODIFIED_WHYS: tuple[str, ...] = get_args(SignatureModifiedWhy)

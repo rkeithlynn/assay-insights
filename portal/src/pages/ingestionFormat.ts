@@ -524,6 +524,10 @@ const REVIEW_TEXT: Record<string, string> = {
   // different values for a field. The row says which field.
   parts_disagreed:
     "A long form was read in several parts, and the parts gave different values for a field",
+  // A note (owner, 2026-12-04): a value was cited to the wrong page of its form. The row
+  // says which field and which page.
+  page_corrected:
+    "Some values were cited to a page of their form that does not print them. Each is shown on the first page of the form that does",
 };
 
 /** The pipeline's last step (stage 4b): it writes the search index and sets the final status. */
@@ -782,6 +786,10 @@ export interface ExtractedField {
   /** A long form was read in several parts and they gave different values for this field
    * (owner, 2026-12-01). A note; absent on older answers. */
   parts_disagreed?: boolean | null;
+  /** The page the value was cited to, where its quote was not on it and is on this row's
+   * page, another page of the same form (owner, 2026-12-04). A note; absent on older
+   * answers. */
+  page_cited?: number | null;
 }
 
 export const NOT_GROUNDED = "Not found on the page";
@@ -790,6 +798,10 @@ export const NOT_IN_TEXT_LAYER = "Not in the page's text layer";
 export const AS_WRITTEN = "Kept as the page writes it";
 export const GROUNDED_LOOSELY = "Found by a looser check";
 export const PARTS_DISAGREED = "Read differently elsewhere";
+/** The row's note for a value whose page the code set (owner, 2026-12-04). */
+export function pageCitedNote(cited: number): string {
+  return `Cited to page ${String(cited)}; found on this page`;
+}
 
 /** What to check about a field (owner, 2026-11-30): only that its value was not found on
  * the page. Every other mark is a note (`fieldNotes`). */
@@ -818,6 +830,8 @@ export function fieldNotes(field: ExtractedField, threshold: number | null | und
   if (field.grounded !== false && field.grounded_loosely === true) notes.push(GROUNDED_LOOSELY);
   // Another part of a long form gave another value for this field.
   if (field.parts_disagreed === true) notes.push(PARTS_DISAGREED);
+  // Its quote is on this page and was cited to another page of the same form.
+  if (typeof field.page_cited === "number" && field.page_cited >= 1) notes.push(pageCitedNote(field.page_cited));
   return notes;
 }
 
@@ -853,6 +867,12 @@ export const SIGNATURE_TEXT: Record<string, string> = {
  * answers. Like the line itself, none may say "valid", "trusted" or "verified".
  */
 export const SIGNATURE_WHY_TEXT: Record<string, Record<string, string>> = {
+  // One reason of a changed file has a sentence of its own (owner, 2026-12-04): the
+  // digest matches, and it is the signature over it that fails.
+  modified: {
+    sha1_signature_does_not_hold:
+      "The file's digest is the one its signature states, but the signature does not hold with the certificate it carries.",
+  },
   unchecked: {
     not_opened: "The PDF could not be opened to look for its signatures.",
     too_many_signatures: "The PDF has more signatures than are checked.",
@@ -866,14 +886,17 @@ export const SIGNATURE_WHY_TEXT: Record<string, Record<string, string>> = {
       "The PDF has content after the part its signature covers: it was added after signing, or was never signed.",
     range_leaves_bytes_unsigned:
       "The signature leaves part of the PDF unsigned, besides the signature itself.",
+    byte_range_not_read: "The part of the PDF the signature covers could not be read.",
+    // Owner, 2026-12-04: malformed, or its test raised an error. Could not be checked.
+    structure_not_read: "The signature's contents could not be read.",
+    signature_check_failed: "The signature could not be tested with the certificate it carries.",
   },
   older_method: {
     method_not_checked: "This signing method is not one that is checked.",
     not_the_only_signature: "The PDF has more than one signature.",
-    byte_range_not_read: "The part of the PDF the signature covers could not be read.",
     signed_attributes: "The signature is in a form of the older method that is not checked.",
-    structure_not_read: "The signature's contents could not be read.",
-    signature_not_confirmed: "The signature could not be confirmed with the certificate it carries.",
+    // Only for a signer's digest of a kind that is not judged (owner, 2026-12-04).
+    signature_not_confirmed: "The signature uses a digest of a kind that is not checked.",
   },
 };
 
@@ -891,8 +914,9 @@ export const SIGNATURE_NOT_FINISHED = "The check did not finish for this file.";
 
 /**
  * The reason under the signature line, or nothing: only for a signature that could not be
- * checked or is of an older method, and only a reason this portal has words for. A code is
- * never shown as it is stored.
+ * checked or is of an older method, and for the one reason of a changed file that has a
+ * sentence; and only a reason this portal has words for. A code is never shown as it is
+ * stored.
  */
 export function signatureWhyText(
   signature: { state: string; why?: string | null } | null | undefined,

@@ -105,6 +105,9 @@ NOTE_CODES = frozenset(
         "grounded_loosely",
         # The windows of a long form gave different values for a field (owner, 2026-12-01).
         "parts_disagreed",
+        # A value was cited to a page of its form that does not print its quote, and is
+        # shown on the first page of the form that does (owner, 2026-12-04).
+        "page_corrected",
     }
 )
 

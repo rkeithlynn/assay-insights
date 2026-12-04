@@ -67,8 +67,8 @@ describe("the fields table", () => {
       parts: [{ start_page: 1, end_page: 100, form_type: "general_form", method: "model", confidence: 0.9 }],
       low_confidence_below: 0.7,
       fields: [
-        { part: 0, field: "title: Form Title", value: "Master Services Agreement - Package 900", masked: false, page: 1, confidence: 0.95, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: true },
-        { part: 0, field: "party: Provider", value: "Example Services, LLC", masked: false, page: 1, confidence: 0.95, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false },
+        { part: 0, field: "title: Form Title", value: "Master Services Agreement - Package 900", masked: false, page: 1, confidence: 0.95, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: true, quote_by_words: false },
+        { part: 0, field: "party: Provider", value: "Example Services, LLC", masked: false, page: 1, confidence: 0.95, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false, quote_by_words: false },
       ],
     };
     render(<FormsFound detail={detail} />);
