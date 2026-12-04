@@ -148,6 +148,7 @@ section is the record: read the part a task touches.
     mark as a setting for each model, on for the three there today and off for the two
     new ones; the two new models; one alarm for each model and the worker's total; a
     ceiling on a request's size only for a model with a higher price for long prompts.
+    **Built** (2026-12-04, night; migration `0022`; a patch on top of the next deploy's).
 - **The guard against a list cut short is dropped** (owner, 2026-12-04). No further calls.
 - **The next deploy: apply nothing yet** (owner, 2026-12-04, evening): the owner is
   reading its assertion list and the four things found on the way.
@@ -775,6 +776,161 @@ worktree failed on them.
 - **Tested:** the whole Python suite, with the test PostgreSQL and the image tests
   required, nothing skipped: **4,013 passed, none failed** (4,012 before; 1 new test).
   Ruff, the format check, mypy and line endings pass. No billed call.
+
+**The catalog deploy, as built in a scratch worktree** (2026-12-04, night; a patch outside
+the repository, on top of the next deploy's patch; **nothing applied, no billed call**; one
+read-only preview). Migration `0022`. Where "The catalog deploy, planned", above, differs,
+this is the present state.
+
+- **Stack config.** Each `aiModels` entry says `strictTools`, with no default: a missing
+  one stops the program by name. `true` for the three models there today. Two new entries
+  on their `us.` profiles, jobs `ingest` and `query` each, `strictTools: false`: Claude
+  Haiku 5.5 (0.11 and 0.55, **`longPromptTokens: 100000`**) and Claude Sonnet 5.5 (2.20
+  and 11.00). The two defaults and `bedrockDailySpendAlarm` are unchanged.
+  - **Added by the build:** the program requires each entry's `name` and refuses two names
+    that read alike, because each alarm is named after its model.
+- **The ceiling, only for a model that has `longPromptTokens`** (the owner's change). A
+  request (instructions, tool, text, and the budget's 2,048 of overhead) is held to 90% of
+  the threshold, in bytes (`ask.LONG_PROMPT_SHARE_PERCENT`): about 84,000 bytes of text a
+  call for Claude Haiku 5.5, so an English form of 12 long pages is read in 4 windows
+  where it is 3 today. **A model without the value keeps today's windows and the split's
+  40 pages a call, byte for byte** (tests).
+  - Applied in `ask.windows` (extract and signers) and in the split's batching.
+  - A page over the ceiling: cut at a whole character and flagged `page_text_truncated`
+    in extract and signers; shown as far as fits and not flagged in the split, like its
+    1,500-character cut today. At a threshold of 100,000 no page is cut by it (the
+    20,000-character cut is at most 80,000 bytes).
+  - A threshold that leaves under 1,024 bytes for text fails the step by name
+    (`NoRoomUnderLongPromptThreshold`); not reachable at 10,000 or more.
+  - A reply that reports more input tokens than the threshold logs "a call was billed
+    above the model's long-prompt threshold" at ERROR, numbers only (`worker-errors`).
+- **The worker.** `WorkerModel` carries both values. `model.request` sets `strict` only
+  when the model says so; a request without the mark has no `strict` key, which is the
+  request that was measured. The probe, `seed.py`'s test call and
+  `check_extraction_tools.py` use the model's own mark. No request has a thinking field
+  (a test). The probe still makes 199 checks.
+- **Migration `0022`** (additive; its docstring is the authority):
+  1. `ai_models.strict_tools`, true or false, never empty, no default afterwards. Every
+     chat row there is becomes true. **The embedding row is false, held by a check**: it
+     is sent no tool. (A departure from "existing rows true", for the owner.)
+  2. `ai_models.long_prompt_tokens`: empty, or at least 10,000; empty for the embedding
+     model.
+  3. `pipeline.worker_model()` answers both after its four columns. Same owner, grants,
+     search path and body otherwise. **PostgreSQL cannot change a function's result
+     columns in place, so the function is dropped and made again; the worker's
+     restrictive usage policy (`app_worker_model_rows` on `ai_usage`) names it, so the
+     policy is dropped first and made again last, word for word, in the same
+     transaction.** The migration reads the policy from the catalog before and after and
+     stops if anything differs. `ai_usage` is locked for the change.
+  4. `platform.ai_models_v` shows both after its seven columns; same owner and grant.
+  5. Column grants on the two columns: `pipeline_lookup`, `platform_view_owner`.
+  - A worker from before it names the function's first four columns, which are as they
+    were. **Until `0022` is in, the new worker's split step and the master's Models panel
+    fail.**
+- **Grants, permissions and read paths.** Approved on 2026-12-04: `strict_tools` to the
+  worker through `worker_model()` and to both master roles through the view; the two
+  profiles and their models for the worker task's role and the isolation role, and in
+  the Bedrock endpoint's policy; one alarm a model and the worker's total. **New, for the
+  owner's decision:**
+
+  | # | What | Who |
+  | --- | --- | --- |
+  | 1 | `worker_model()` also answers `long_prompt_tokens`: a second value, which the ceiling needs | `app_worker` |
+  | 2 | `platform.ai_models_v` also shows `long_prompt_tokens`: a second column | Both master roles |
+  | 3 | SELECT on the two new columns of `ai_models` | `pipeline_lookup`, `platform_view_owner` |
+  | 4 | `GET` and `PUT /admin/tenants/{id}/models` answer each catalog model's `strict_tools` and `long_prompt_tokens`. No route takes either | Both master roles |
+  | 5 | The worker's INFO line "billed call" (service, operation, step, cost; no content, no tenant, no document), its metric (`Assay/Pipeline`, `worker-billed-cost`) and its alarm. No IAM change | The worker's log group |
+  | 6 | The usage policy dropped and made again inside the migration: no grant, but it touches the worker's guard | - |
+  | 7 | Stack config: `strictTools` (required), `longPromptTokens` (optional), `name` required by the program | - |
+
+  `app_tenant` and `platform_writer` hold SELECT on the whole of `ai_models` since `0001`,
+  which covers the new columns; no route answers them. No change to the tenant role, any
+  bucket, key, queue, topic or tenant stack.
+- **The Bedrock statements.** None is written by hand: the same functions build them from
+  `aiModels` and Bedrock's listing. Each role: one `...ThroughProfiles` statement naming
+  the five profiles, and `...InRegionsOfProfile1` to `5`, each naming that profile's model
+  in the three Regions Bedrock lists; every one `bedrock:InvokeModel` only, with
+  `aws:SourceVpce`, the Regions statements also with `bedrock:InferenceProfileArn`.
+  **Statements are numbered by ARN order, so three existing ones are renumbered
+  in the same in-place update.** The endpoint's `WorkerTaskCallsIngestModels` goes from 12
+  resources to 20, for the same one role and action.
+
+  | Policy | Characters | Limit |
+  | --- | --- | --- |
+  | Worker task policy | 3,956 | 10,240 |
+  | Isolation policy | 5,475 | 10,240 |
+  | The largest total of one role's inline policies (27 roles) | 5,691 | 10,240 |
+  | Bedrock endpoint policy | 2,203 | 20,480 |
+
+  A new test holds every role and every endpoint policy under its limit.
+- **Alarms.** One for each model, `assay-dev-pipeline-bedrock-spend-day-<model>` (five
+  chat models and the embedding model), each at `bedrockDailySpendAlarm`; the limit of four
+  chat models and its refusal are gone. The worker's total: the "billed call" line is
+  written just before each usage row (a model call, an embedding, a Textract page), so it
+  counts whether or not the row can be written; a metric filter makes its cost a metric,
+  and `assay-dev-pipeline-worker-spend-day` watches the 24-hour sum at the same value.
+  **The old alarm, `assay-dev-pipeline-bedrock-spend-day`, is deleted** (it has never
+  fired). 12 alarm metrics and one custom metric: **$1.50 a month** ($0.70 today). Not in
+  the worker's total: `seed.py`, scripts run with the owner's credentials, a call whose
+  task died before it returned.
+- **The Models panel** (admin portal) shows under each model's prices "Strict tools: on",
+  or "Strict tools: off · Long-prompt threshold: 100,000 tokens". The tenant's Settings
+  shows nothing new (tested).
+- **The existing assertions it would change** (`tests/unit/`):
+
+  | # | Where | Was | Would be |
+  | --- | --- | --- | --- |
+  | D1 | `pgtest.py` | `HEAD_REVISION = "0021"` | `"0022"` |
+  | D2 | `test_db_step6.py`, the lookup owner's columns | `ai_models`: six | and `strict_tools`, `long_prompt_tokens` |
+  | D3 | `test_db_step5.py`, `test_platform_reader_reads_models_only_through_the_views` | the view's seven columns | and the two |
+  | C1 | `test_catalog_stage4a.py`, the embedding entry | `CatalogModel(...)` | and `strict_tools=False, long_prompt_tokens=None` |
+  | I1 | `test_infra_pipeline.py`, `test_every_alarm_notifies_the_alarm_topic` | `...-bedrock-spend-day` among the names | the per-model names and `...-worker-spend-day`; the old name absent |
+  | I2 | the same file, `test_the_spend_guard_prices_the_catalogs_tokens...` | one alarm, seven metrics, one expression | four alarms, each with its own metrics, expression, threshold 20 and the topic |
+  | I3 | the same file, `test_the_catalog_and_the_spend_alarm_come_from_stack_config_only` | six models refused with "at most 5 models" | that case removed; six models build |
+  | J1 | `test_infra_stage4a.py`, `test_the_spend_alarm_has_room_for_four_models_and_the_embedding_model` | four fit, a fifth refused | renamed `test_the_spend_alarms_do_not_limit_the_catalog`: five build; metrics 2, 2, 2, 2, 2, 1 |
+  | J2 | the same file, `test_the_spend_alarm_prices_the_embedding_models_tokens_in` | `len(metrics) == 7 <= SPEND_ALARM_MAX_METRICS` | `== 7`, and the embedding model's own alarm reads one metric |
+  | J3 | the same file, `test_the_deployed_worker_has_the_statement_the_size_and_the_alarm` | one alarm reads the embedding model once and the three profiles | the embedding alarm reads only it; over all spend alarms it appears once beside the three |
+  | J4 | the same file's imports | `SPEND_ALARM_MAX_METRICS`, `spend_alarm_metrics` | removed |
+  | W1 | `test_worker_stage3.py`, `test_only_source_text_goes_to_the_model...` | `model.request(...)` | and `strict=call.strict`, with `assert call.strict is True` |
+  | W2 | `test_worker_probe.py`, the cost test | `WorkerModel(...)` of four values | and `strict_tools=True` |
+  | W3, W4 | the same file, the output-cap test; the helper `converse(model)` | `request(...)` | and `strict=True` |
+  | W5 | the same file, `test_a_model_lookup_that_is_not_bound...` (three cases) | the stand-in function returns four columns | six; the expected problem strings are unchanged |
+  | S1 | `test_seed_script.py`, `MODELS` | name and profile | and `"strict_tools": True` |
+  | S2 | the same file, the expected request | `model.request(...)` | and `strict=True` |
+
+  - Test setup extended, no assertion changed: the model's stand-in records `strict`;
+    catalog inserts in six test files gain `strict_tools`; the two infra test files'
+    `entry()` helpers gain a name and `strictTools`; the extraction script's three loaders
+    set the mark; the portal's catalog fixture; three added expectations on the rendered
+    check's existing Models screen.
+  - **Found on the way, not changed:**
+    `test_the_embedding_model_may_not_also_be_a_catalog_profile` is a bare
+    `pytest.raises(ValueError)`, and the refusal it meets is "must be the model's own ID,
+    not an inference profile's", not the one its name says.
+- **Tested in the worktree**, with its own test PostgreSQL and the image tests required,
+  nothing skipped: with every existing assertion untouched, 22 failed on the assertions
+  above (and one file could not be collected, J4); with the list applied, **4,332 passed,
+  none failed** (4,142 at its base; 189 new tests and one new case). Ruff, the format
+  check, mypy, Bandit and line endings pass. Portal: **323 of 323**; the rendered check
+  **107 passed**, 3 skipped.
+- **The preview** (read-only, from the worktree, the stack asleep; it includes the next
+  deploy): **8 to create, 24 to update, 1 to delete, 12 to replace, 331 unchanged.**
+  Create: the six model alarms, the worker's alarm, the metric filter. Delete: the old
+  spend alarm. Replace: the eight image builds, the portal build, the API, worker and
+  provisioning task definitions. Update: the worker task's policy, the isolation policy
+  and the Bedrock endpoint's policy (in place), nine functions, the API service, two state
+  machines. Nine of the 24 updates come from running in another folder: from the main
+  folder expect about 15.
+- **The order of a deploy:** the AI services check; wake (the update, migration `0022`,
+  isolation 88, 28, 199 and 28, the deployment check; upload nothing in between);
+  `uv run scripts/seed.py` (**billed:** five chat-model test calls and one embedding call,
+  about a cent); then the owner's check on Infinity Loans with Claude Haiku 5.5.
+- **It is a patch on top of the next deploy's** (its migration follows `0021`). It
+  overlaps deploy 3's patch in one place, the import block of `worker/text.py`.
+- **Not verified:** nothing ran in AWS; whether CloudWatch reads `$.cost` from the line as
+  written; whether Bedrock accepts the unmarked request from the worker's role for the
+  new models (measured only with the owner's credentials); the ceiling on a real long
+  document; the seed's six test calls.
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 
