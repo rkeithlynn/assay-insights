@@ -113,6 +113,15 @@ only thing taken from a real one.
     36-signed-restricted-aes.pdf     the same kind of file, encrypted with AES in place of
                                      RC4: not modified
 
+37 is an audit trail in another form (owner, 2026-12-03):
+
+    37-audit-trail-history.pdf       the package under an e-signature service's notice line,
+                                     with its audit trail written as a history table (a
+                                     status, a date with its time on the line under it, an
+                                     IP address, a location and the action taken) for two
+                                     signers. Placed by rule. The service's signatures are
+                                     pictures, so no page carries a stamp, and none is read
+
 19 and 34 are drawn with PDFium (`pypdfium2`, which the worker's own tests already use), so
 their bytes can differ from one machine to another: nothing pins them. It is a harder picture than
 08's clean capitals and an easier one than a real scan: print a file and scan it for that.
@@ -1435,6 +1444,113 @@ def stamp_files(run: str | None = None) -> dict[str, bytes]:
     }
 
 
+# --- An audit trail written as a history table ----------------------------------------------------
+
+# 37 (owner, 2026-12-03): the form of audit trail an e-signature service writes as a history
+# table, so that a trail of this form stays placed by rule and read. Made up from the form
+# alone: a page titled as an audit trail; labelled lines for a campaign, a document ID and a
+# status; a table with a status, a date and time, an IP address, a location and the action
+# taken; each date with its time on the line under it, the time with AM or PM and a zone;
+# and a notice line at the top of every page. **The service puts signatures on the pages as
+# pictures, so the pages carry no stamp text**, and none is drawn here.
+HISTORY_TRAIL_NAME = "37-audit-trail-history.pdf"
+HISTORY_DAY = "11/20/2026"
+HISTORY_ROWS: tuple[tuple[str, str, str, str, str, str], ...] = (
+    # (status, time, IP address, location, action taken, the action's second line)
+    (
+        "Sent",
+        "09:01:12 AM EST",
+        "192.0.2.44",
+        "Atlanta, GA",
+        "Sent for signature to Kai Testperson",
+        "(kai@example.test)",
+    ),
+    (
+        "Sent",
+        "09:01:13 AM EST",
+        "192.0.2.44",
+        "Atlanta, GA",
+        "Sent for signature to Lia Testperson",
+        "(lia@example.test)",
+    ),
+    (
+        "Agreed",
+        "09:14:40 AM EST",
+        "198.51.100.7",
+        "Decatur, GA",
+        "Agreed to a consent agreement by",
+        "Kai Testperson",
+    ),
+    ("Viewed", "09:14:52 AM EST", "198.51.100.7", "Decatur, GA", "Viewed by Kai Testperson", ""),
+    ("Signed", "09:17:05 AM EST", "198.51.100.7", "Decatur, GA", "Signed by Kai Testperson", ""),
+    (
+        "Agreed",
+        "02:30:11 PM EST",
+        "203.0.113.9",
+        "Macon, GA",
+        "Agreed to a consent agreement by",
+        "Lia Testperson",
+    ),
+    ("Viewed", "02:30:25 PM EST", "203.0.113.9", "Macon, GA", "Viewed by Lia Testperson", ""),
+    ("Signed", "02:33:48 PM EST", "203.0.113.9", "Macon, GA", "Signed by Lia Testperson", ""),
+    ("Completed", "02:33:49 PM EST", "", "", "The document has been completed.", ""),
+    (
+        "Sent",
+        "02:33:50 PM EST",
+        "192.0.2.44",
+        "Atlanta, GA",
+        "Sent completed document to",
+        "Kai Testperson and Lia Testperson",
+    ),
+)
+
+
+def history_trail_document_id() -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "TEST-037"))
+
+
+# The line the service prints at the top of every page it signs (made-up words).
+HISTORY_NOTICE = "Signed electronically through Example Sign. Keep this copy for your records."
+
+
+def history_trail_page() -> list[str]:
+    """The audit trail, as a history table: two lines a row, the time under its date."""
+    lines = [
+        NOTE,
+        HISTORY_NOTICE,
+        "",
+        "AUDIT TRAIL",
+        "Campaign: Example Loan Package 037",
+        f"Document ID: {history_trail_document_id()}",
+        "Status: Completed",
+        "",
+        "History",
+        f"{'Status':<9} {'Date/time':<10} {'IP address':<13} {'Location':<11} Action taken",
+    ]
+    for status, time, address, location, action, more in HISTORY_ROWS:
+        lines.append(f"{status:<9} {HISTORY_DAY:<10} {address:<13} {location:<11} {action}")
+        lines.append(f"{'':<9} {time}" + (f"   {more}" if more else ""))
+    return lines
+
+
+def history_trail_pages() -> list[list[str]]:
+    """A loan application, a paystub and the audit trail, each under the service's notice
+    line. No page carries a stamp: the service's signatures are pictures."""
+    application, paystub, _certificate = _package(NOTE, "Package 037", "Kai Testperson", "TEST-037")
+    return [
+        [application[0], HISTORY_NOTICE, *application[1:]],
+        [paystub[0], HISTORY_NOTICE, *paystub[1:]],
+        history_trail_page(),
+    ]
+
+
+def history_trail_files(run: str | None = None) -> dict[str, bytes]:
+    """File 37. The same bytes on every call without `run`."""
+    return {
+        HISTORY_TRAIL_NAME: pdf(_with_run(history_trail_pages(), run), seed=f"history-trail:{run}")
+    }
+
+
 # --- A PDF with a digital signature ---------------------------------------------------------------
 
 SIGNED_NAME = "12-signed.pdf"
@@ -1717,6 +1833,7 @@ def main() -> int:
         | split_files(run)
         | review_files(run)
         | stamp_files(run)
+        | history_trail_files(run)
     )
     if args.pages_1000:
         written |= large(run)
