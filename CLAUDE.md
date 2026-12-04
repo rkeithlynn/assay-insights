@@ -51,6 +51,10 @@ change. Where this file and the spec differ, the spec wins.
   on retention the rule rests on:** neither model is on AWS's full list of models
   requiring retention; a model that requires it is refused under mode `none`; all 550
   calls to the two were answered under `none`.
+- **A billed call is told to the owner before it is made** (owner, 2026-12-04): how many
+  calls, to which model, and about what they cost. The owner's own message may set the
+  limit ("measure it, up to $0.50"). Afterwards every billed call is reported with its
+  cost; "none" when none.
 - **Zero data retention** (owner, 2026-12-01). The account's Bedrock data-retention mode
   reads `none` in the stack's Regions (`zeroDataRetentionRegions`), and the AI services
   check fails if it does not. **The owner sets the mode; no code and no script does.** A
@@ -126,10 +130,10 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** Deploy 3 (a page's text placed where it is printed) is built in a worktree and not applied; the two new models are measured and nothing is built for them. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** **The next deploy and deploy 3 (migration `0021`) are deployed and verified in dev (owner, 2026-12-04), with two regressions to fix before anything else is applied: two parts merged under a notice line drawn last, and a stamp name cut short.** The catalog deploy (the two new models, migration `0022`) is final in a scratch worktree and not applied. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: deploy 2 is deployed and verified; the next deploy and deploy 3 are applied, committed and pushed, and wait for one wake (state on 2026-12-04, night)
+## Start here: the next deploy and deploy 3 are deployed and verified, with two regressions to fix before the catalog deploy (state on 2026-12-04, after the wake of `0021`)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
@@ -142,10 +146,10 @@ section is the record: read the part a task touches.
   2026-12-03 (339b38b, eaa64c5, test files 37 and 38), on the owner's real documents
   (owner, 2026-12-04; the section below).
 - **Deployed and verified on the owner's documents:** deploy 2 (owner, 2026-12-04; f7c57d3
-  to d201dd5; "Deploy 2 as applied", below). The database is at migration `0020`.
-- **Applied, committed and pushed; not deployed** (owner's approval, 2026-12-04, night;
-  "The next deploy and deploy 3, as applied", below). **One wake carries both**, with
-  migration `0021`:
+  to d201dd5; "Deploy 2 as applied", below).
+- **Deployed and verified in dev** (owner, 2026-12-04; "After `0021`", below, has what was
+  seen). **The database is at migration `0021`.** What it was ("The next deploy and
+  deploy 3, as applied", below):
   - the next deploy (5c6fc9b, d002bd3, 24ca5c2): every test that can be made on an older
     method's signature, a page corrected from where a quote is, the diagnostic file's
     by-words flag, an envelope ID counted among the identifiers a document stores whole,
@@ -163,8 +167,19 @@ section is the record: read the part a task touches.
     deploy 3 are deployed and the owner has verified them.** Since then (2026-12-04,
     night, later; "The catalog deploy: the owner's answers, the long statement and the
     caps", below): moved onto the current head in its worktree, with the output caps and
-    one try in all for `scripts/check_extraction_tools.py`. **The assertions those two
-    change are shown to the owner and wait.**
+    one try in all for `scripts/check_extraction_tools.py`. **Final in its worktree**
+    (owner's approvals of 2026-12-04: K1 to K4, W6, the chance failure, test file 42;
+    "After `0021`", below): a patch of 64 files against c9016fe, 4,558 passed there.
+    **It is applied only after items 1 and 2**, and is moved onto that head first.
+- **Two regressions since deploy 3, to fix before the catalog deploy** (owner,
+  2026-12-04; "After `0021`", below), in a second scratch worktree, nothing applied:
+  - **item 1, two parts merged** on a document whose pages carry a notice line drawn
+    last: test file 41 is built, and code shows that the model's quoted title decides.
+    **It waits for the owner's go-ahead for a billed measurement**, and for the choice
+    of rule;
+  - **item 2, a stamp name cut short**: reproduced, fixed (late words side by side go
+    together; the rules' version 4), test file 43. **Its assertions (V1 to V3, H1) wait
+    for the owner.**
 - **The guard against a list cut short is dropped** (owner, 2026-12-04). No further calls.
 - The loan number proposal still waits.
 - **Nothing is raised with AWS until step 6 is complete** (owner, 2026-12-04). The one
@@ -1514,6 +1529,308 @@ worktree.
 applied**, after the owner has deployed and verified the next deploy and deploy 3: the
 session owed (the wake, the seed run and what it bills, Claude Haiku 5.5 on Infinity Loans
 alone with the made-up set first, what to compare).
+
+### After `0021`: verified in dev, the catalog deploy final in its worktree, and four items (owner, 2026-12-04)
+
+Where the sections above say the next deploy and deploy 3 are not deployed, or that the
+catalog deploy's assertions wait, this section is the present state. **Nothing below is
+applied to the main folder.** No billed call was made in this round.
+
+**Verified in dev after the wake that carried the next deploy and deploy 3** (owner,
+2026-12-04; migration `0021` is in; counts and kinds only).
+
+| What | Seen |
+| --- | --- |
+| File 38 | Ready, no flags. Both amounts under their own labels. Page 2 reads the borrower name, the co-borrower name and both signature dates under their own labels, all grounded. (This answers what the model reads of the text as it is now written) |
+| The six-page e-signature document | Ready, no flags. About six of nine filled values right, none under a wrong label, three missed (after deploy 1: four right, one under a wrong label and flagged, four missed). **The envelope stamp is now found on its pages** |
+| The five-page document | Page correction works: rows carry `page_cited` |
+| Files 37, 39 and 40, and the first partner sample | Unchanged |
+| **A seven-page partner document** | **A regression (item 1):** a one-page payment table and an unrelated one-page receipt were two parts and are now one |
+| **A signature stamp on one page of three** | **A regression (item 2):** a stamp whose name is drawn as two pieces reads without its first word |
+| Two values of a header table (a date and an amount) | Flagged `quote_not_on_page` on pages placement did not change (item 3) |
+| One field of a partner sample | Flagged `quote_not_on_page` on every attempt, with `quote_by_words` false; the cause is not known (item 4) |
+
+**The owner's answers on the catalog deploy** (2026-12-04).
+
+| What | Decision |
+| --- | --- |
+| K1 to K4 and W6 | Approved as listed |
+| The chance failure | Approved, on condition that it uses the helper of e0fe26a and skips only IDs and times; anything wider is shown first |
+| `check_extraction_tools.py` with no retry of its own | It is what the owner meant. **Recorded: a call with no answer may still be billed, at most one a run** |
+| The caps and the larger reserve a call | Accepted: 8,192 for extract and signers, 1,024 for the probe's call and the seed's test call |
+| The long statement | **A known gap, no guard built:** "The model in use leaves out the repeated lines of a long list without a note, and the document ends Ready. Measured 9 of 10 on a made-up statement of 41 values; Haiku 5.5 returned all 41, 10 of 10." |
+| Test file 42 | The made-up long statement joins the made-up set, so it is part of the comparison when Claude Haiku 5.5 is tried |
+| The preview | Made again from the worktree on the current head when the patch is final |
+| The order | **Items 1 and 2 are regressions and come before the catalog deploy is applied** |
+
+**The catalog deploy, final in its worktree** (a patch of 64 files against c9016fe; migration
+`0022`; not applied).
+
+- **The chance failure** (`test_a_sensitive_value_is_whole_only_in_the_tenants_fields_object`):
+  the helper of e0fe26a moved unchanged to `tests/unit/ids_and_times.py`, which both tests
+  import; the assertion is `"4329" not in outside_ids_and_times(repr(record.__dict__))`.
+  It skips only what reads as an ID or as a time with its date.
+  - **What that leaves, for the owner (nothing widened):** a log record also holds logging's
+    own numbers. `created` (seconds, about 17 digits) and `relativeCreated` can hold the
+    four digits by chance, about 1% of runs together by their digit counts (an estimate,
+    not measured over runs); `thread` and `process` under 0.1%. The IDs that are now
+    skipped were about a tenth of the chance. **Proposed:** also leave out logging's own
+    five numbers (`created`, `msecs`, `relativeCreated`, `thread`, `process`), each
+    required to be a number, and search everything the code itself put in the record.
+- **Test file 42, `42-long-statement.pdf`** (`long_statement_files`): the measured statement
+  under the note line every test file carries. One typed page of 44 lines; 41 values (a
+  title, three parties, four dates, thirty fee lines each on a line of its own, a total,
+  two numbers). No rule places it. Six tests, one of which states the known gap: a
+  stand-in that drops the fee lines gives 11 fields, no note, no reason for review, Ready.
+  - The file-set assertion gains it (the standing approval). The walk of
+    `test_of_the_commands_test_files_only_file_38_is_changed` gains it too (setup; its
+    assertions then cover file 42).
+  - **Its panel:** 1 page from the text layer; a general form "By the model"; **41 fields
+    is the whole answer** (31 amounts: thirty fees and the total; two reference numbers
+    masked to their last four); no signers; Ready either way. Measured on the statement
+    itself: Claude Haiku 4.5 sent 11 of 41 in 9 answers of 10; Claude Haiku 5.5 all 41.
+- **Tested there:** the whole Python suite, nothing skipped, **4,558 passed, none failed**
+  (4,552 before this round). Ruff, the format check, mypy, Bandit and line endings pass.
+  The portal is unchanged since 323 of 323 and 107 passed, 3 skipped.
+- **The preview from the worktree, as on wake** (read-only): **8 to create, 27 to update,
+  1 to delete, 12 to replace, 328 unchanged.**
+
+  | Operation | Resources |
+  | --- | --- |
+  | Create (8) | The six per-model spend alarms, the worker's spend alarm, the "billed call" metric filter |
+  | Delete (1) | The old spend alarm |
+  | Replace (12) | Eight image builds, the portal build, the API, worker and provisioning task definitions |
+  | Update (27) | The Bedrock endpoint's policy, the worker task's policy and the isolation policy; 13 functions; the API service; two state machines; the two schedules; the `api-5xx` alarm; five local commands |
+
+  - Against the earlier preview (8, 24, 1, 12 and 331, made asleep): the same resources,
+    and the three every wake changes.
+  - **Nine of the 27 updates come only from running in another folder** (three Cognito
+    trigger image commands, two IAM propagation commands, and the four functions that
+    depend on those images). **From the main folder expect 8 to create, 18 to update, 1 to
+    delete, 12 to replace, 337 unchanged**: worked out, not previewed.
+- **It will be moved once more** before it is applied: onto the head that has items 1 and
+  2. Both add a test file to the same script and the same file-set assertion.
+
+**Item 1: two parts merged on a partner sample. Reproduced as far as code goes; which line
+the model quotes needs a billed call, and none was made.**
+
+- **Test file 41, `41-notice-drawn-last.pdf`** (in the regressions worktree;
+  `notice_last_files`): five one-page forms, each under a title of its own that no split
+  rule knows (a payment authorization, an insurance acknowledgment, a payment schedule of
+  twelve rows, a receipt that names another person and company, a contact update). Every
+  page carries the same one-line notice, drawn last in the page's content and positioned
+  above everything else on the page.
+- **What code decides, with no model** (`tests/unit/test_make_test_files_notice_last.py`, 7):
+  - As drawn the notice is each page's last line. As written since deploy 3 it is each
+    page's first line (15 words moved a page), and the rest of the page is byte for byte
+    as drawn.
+  - No split rule places any page, either way: all five go to the model, which is shown
+    each page whole.
+  - **The merge rules give the same parts for the same answer either way.** What decides
+    is the line the model quotes as each page's title:
+
+    | The line quoted for each page | Parts, as drawn | Parts, as written |
+    | --- | --- | --- |
+    | The page's own title | 5 | 5 |
+    | The first line it is shown | 5 | **1** |
+    | The notice line, or nothing | 1 | 1 |
+
+  - A quoted line that is also a line of the page before begins nothing (a running title,
+    or a notice that repeats): that rule is why a page whose quoted line is the notice
+    goes on in the part before it.
+- **So, of the owner's two candidates: the merge rules do what they were built to do; the
+  model's titles decide.** If placement merged the two parts, it is because the model now
+  quotes the notice where it used to quote the title. **Whether the deployed model does
+  that on file 41 is not known: no call was made.** (A model's answers also differ from
+  call to call: on 2026-12-03 a table under a title-shaped heading was its own form in 2
+  answers of 5.)
+- **The measurement that would show it, ready and not run** (a scratch driver, dry-run
+  with a stand-in): file 41 through the split's own request, ten answers each as drawn,
+  as written, and as written with the running line left out of what the split shows the
+  model. About 30 calls and 9 cents on Claude Haiku 4.5; with the multi-page made-up
+  files whose view would change (24, 26, 38, 43 and the hundred-page file) about 60 cents
+  at the most.
+- **The owner's suggested rule, looked at with no model** (a prototype in a scratch
+  script: a late piece put on a line of its own whose words and place are the same on
+  most pages, two at least, is left where it was drawn):
+  - On file 41 every page is then as drawn. Of the 38 PDFs of the test-file command (202
+    pages) it changes the text of file 41 alone.
+  - **It also undoes what was just verified: an envelope stamp drawn last on every page is
+    a running line by the same rule.** On a made-up document of three filled pages with
+    the stamp drawn last, the stamp is found on all three pages as written today and on
+    none with the rule (it is then each page's last line, outside the page's heading).
+- **Another rule, for the owner's decision** (Claude's proposal; not built): leave the
+  placement as it is, and **let the split not show the model a line that is the first
+  line, or the last line, of most pages of the document** (two at least), nor count it as
+  a title. The envelope stamp stays found, and the text every other step reads is
+  unchanged. It changes what the model is shown for the made-up files whose pages all
+  begin with the note line, so their parts have to be measured too. It needs no change to
+  the rules' version.
+- **If the measurement does not reproduce it**, what would help from the owner's copy, in
+  numbers only: for the two pages, the count of lines in the first 1,500 characters as
+  written, whether the first line is the same on every page, and how many characters
+  stand before each page's own first drawn line.
+
+**Item 2: a stamp name cut short. Reproduced, the cause found, fixed in the regressions
+worktree; its assertions wait.**
+
+- **Reproduced** on made-up pages: a stamp whose name is drawn as two pieces (the first
+  word, then the rest of the name with the date in brackets) reads whole at the left
+  margin, and **without its first word where a word of the page's own text begins between
+  the two pieces**: a seal label, or the next stretch of an underline.
+- **The cause** (`jobs.moves_of`, deploy 3): each late word was put after the main word
+  that begins nearest on its left. A main word that begins between the stamp's two pieces
+  took the rest of the stamp with it, and the row read "... first-word (Seal) rest (date)":
+  the name before the brackets was one word.
+- **The fix** (`jobs.pieces_of`): **late words that stand side by side on a row are one
+  piece, and go together to the place of the piece's first word.** Side by side: each
+  begins no more than the height of the row's tallest late word after the word on its
+  left ends, whatever order they were drawn in. Two values filled into two columns of a
+  row are far apart and still go each to its own label (file 38's rows, unchanged).
+- **Test file 43, `43-stamp-two-pieces.pdf`** (`stamp_pieces_files`): one agreement of
+  three pages, the same stamp on each, drawn last as two pieces. Pages 1 and 3: at the
+  left margin, over the underline. Page 2: in the right half of a row that holds an
+  underline and a seal label, which begins between the pieces.
+- **The owner's assertion** (`tests/unit/test_stamp_pieces.py`, 17 tests):
+  `test_the_same_stamp_reads_the_same_name_on_every_page`, on the pages as written and as
+  drawn, and through the pipeline against PostgreSQL (three stamp rows, one name, pages 1
+  to 3, each row's slice and words naming the same text). A test also shows the fault as
+  it was: with every late word a piece of its own the name on the seal row is its last
+  word alone.
+- **The rules' version goes from 3 to 4** (`quality.OCR_RULES_VERSION`): the order a
+  page's text is written in changes, so stored text is read afresh once at a document's
+  next "Process again" (Textract again for a page that still goes to OCR).
+- **The readout** (`scripts/page_numbers.py`): one more line a page, "pieces kept whole
+  that a word of the page's own text begins inside: N". **On the owner's copy the failing
+  page should read 1 or more and the two good pages 0**: that is the check that this is
+  the real page's cause, before anything is applied. Numbers only, as before.
+- **What it changes on the made-up set:** of the 38 PDFs of the command (202 pages), the
+  written text differs on one page: file 43's page 2. Every other page is byte for byte
+  what the deployed code writes.
+- **The existing assertions it would change** (`tests/unit/`):
+
+  | # | Where | Was | Would be |
+  | --- | --- | --- | --- |
+  | V1 | `test_worker_text_rules_version.py`, `test_the_rules_have_a_version_and_this_is_the_third` | `quality.OCR_RULES_VERSION == 3` | `== 4`; the name says fourth |
+  | V2 | `test_placed_text_step.py`, `test_file_38s_values_are_read_from_beside_their_labels_and_grounded` | `stored["ocr_rules"] == quality.OCR_RULES_VERSION == 3` | `== 4` |
+  | V3 | `test_placed_text_step.py`, `test_text_stored_in_the_order_it_was_drawn_is_read_afresh_once_and_changed` | `fresh["ocr_rules"] == 3` | `== 4` |
+  | H1 | `test_placed_text_pages.py`, `test_of_the_commands_test_files_only_file_38_is_changed` | its walk has neither new file, so **it passes as it is and would hold less than its name says** | renamed `..._only_files_38_41_and_43_are_changed`; the walk gains both files; file 41's five pages each have one late piece of 15 words, file 43's three one of 7; `read >= 194` (186) |
+  | - | `test_make_test_files.py`, the file set | - | and files 41 and 43 (the standing approval: both asked for by the owner) |
+
+- **No migration, grant, permission, read path or config key.** A deploy would change the
+  `pipeline` and `pipeline-worker` images and what depends on them.
+- **Tested in the worktree** (its own test PostgreSQL and the image tests required, nothing
+  skipped): with every existing assertion untouched, 4,363 passed and 4 failed (V1 to V3
+  and the file set); with the list applied there, ****4,367 passed, none failed** (4,343 at its base; 24 new tests)**. Ruff, the format check,
+  mypy, Bandit and line endings pass. The patch: `regressions-1.patch` in the scratchpad,
+  against 5487c27.
+- **Known limits:**
+  - A label with no punctuation before a stamp still joins its name (the limit of
+    2026-12-02): a bare seal label just before the name would read as part of it.
+  - Whether the real page fails for this reason is not seen: the readout above, or
+    "Process again" after a deploy, shows it.
+  - Two filled values printed less than a word's height apart are now one piece.
+
+**Item 3: the looser check extended to numbers. Measured with no call; nothing changed.**
+
+- **What it can mean.** Today a date, an amount or a whole number is grounded when its
+  quote is on the named page (as written, or by its words) and the quote confirms the
+  value; the looser check does nothing for these kinds. A number is one piece, so "two
+  runs" has to be about the quote. Each variant only adds to today:
+  - **A:** the quote's words and numbers are on the page as two unbroken runs, in order,
+    at most 25 of the page's words apart; the quote must still confirm the value.
+  - **A2:** as A, and the part of the quote that states the value is whole inside one run.
+  - **A3:** as A2, and the second run is the value alone and the first holds no number.
+  - **C** (for contrast): the quote's context is ignored; the value as the quote writes it
+    is on the page, whole.
+- **The saved real answers on made-up pages, judged again** (599 answers; 3,336 fields of
+  these three kinds):
+
+  | | Pages in reading order | Filled forms, text as drawn (before deploy 3) |
+  | --- | --- | --- |
+  | Fields | 2,441 | 895 |
+  | Flagged today | **0** | 132 (125 for the quote not on the page) |
+  | Of those: right value; under the wrong label | - | 120; 12 |
+  | Cleared by A, A2 or A3 | 0 | 15 each, all right |
+  | Cleared by C | 0 | 125: 114 right, **11 under the wrong label** |
+
+  - Every field grounded today stays grounded under every variant.
+  - **So on the saved answers the extension clears no flag of the owner's kind**: no saved
+    answer is on a header-table page.
+- **Constructed header tables** (made-up pages; **the quotes are constructed, no model was
+  asked**): a quote of "label, then value" across a row of labels and a row of values is
+  refused today and accepted by A, A2 and A3, also with the value row two rows down and
+  with a date rewritten with slashes. An amount whose currency sign or comma the quote
+  left off is refused by every variant. A label and a value 33 to 37 words apart: refused
+  by A.
+- **What it would let through** (constructed):
+
+  | Case | Today | A | A2 | A3 |
+  | --- | --- | --- | --- | --- |
+  | A label joined with the wrong column's value | no | **yes** | **yes** | **yes** |
+  | The same wrong value quoted alone, or with both rows whole | **yes** | yes | yes | yes |
+  | A date put together from two places | no | **yes** | no | no |
+  | A label joined with the next row's amount, or a total three rows down | no | **yes** | **yes** | **yes** |
+  | A label joined with another label's rate 14 words on | no | **yes** | **yes** | **yes** |
+  | Part of a longer number quoted with words; a bracketed negative as a positive | no | no | no | no |
+
+- **Reading:** A2 would clear the owner's two flags if their quotes are "label, then
+  value" within 25 words. **No text-only variant can tell the right column from the wrong
+  one**: A2 passes any label followed by any later value of the right kind. The new
+  exposure is the joined quote, which is the one form today's flag catches. What would
+  tell columns apart is position (the value printed under its label, from the word boxes
+  the text object holds): not built, not measured.
+- **Not known:** whether the owner's two quotes have that form at all; how often a real
+  model joins a label with the wrong column's value. A measurement that would say (not
+  made): five header-table pages, ten answers each, on Claude Haiku 4.5 and Claude Haiku
+  5.5, about 100 calls and 32 cents.
+
+**Item 4: seeing why a field was flagged. A plan; nothing built.** (The owner's message
+ends in the middle of this item; the plan is for what it says.)
+
+- **Why the cause cannot be seen today.** A field that is not grounded stores which rule
+  failed (`not_grounded_why`), `quote_by_words` and `page_cited`. The quote itself is only
+  in the tenant's fields object, which no route returns, and the worker's log has counts.
+  So "quote not on the page" is known, and how the quote differs from the page is not.
+- **Proposed: the worker records, for a field whose quote is not on its page, how the two
+  differ, in numbers and fixed codes and no text.** It has the quote and the page's text
+  in hand at that moment (`extract._found`):
+
+  | Recorded | What it says |
+  | --- | --- |
+  | The quote's pieces (words and numbers), and how many of them are on the page at all | A quote the model put together from elsewhere, against one that is nearly there |
+  | The longest run of its pieces found in order, and the piece the run breaks at | Where it stops matching |
+  | The kind of the break, one of a fixed set: a word that is not on the page; a number written another way (the same digits with another sign, separator or decimals); a piece that is on the page but elsewhere; a difference in characters only (a hyphen, an apostrophe, a ligature, a space that is not a plain space) | The cause, in kinds |
+  | Whether it fits as two runs, and how many words and lines lie between them | The header-table form of item 3 |
+  | How often the value's own writing is on the page, whole | Whether the value itself is printed there |
+  | Whether the page's text is from the text layer or OCR, and whether placement changed it | Which reading of the page it was compared with |
+
+  - **Where:** in the fields object, and one JSON column of numbers and codes on
+    `extracted_fields` so that the diagnostic file can carry it without reading an object.
+    A migration; the worker's INSERT on that column; the same in `GET /documents/{id}`
+    only if the owner wants it in the panel. Tenant admins see it in the diagnostic file.
+    No master role sees it. Each to be listed for decision with a build.
+  - **Cost:** nothing billed to compute. A document already processed gets it at its next
+    "Process again" (about two cents, by the owner).
+- **A second step, only if the codes do not settle it:** the quote itself in the
+  diagnostic file, for tenant admins, with a sensitive field's quote left out. It would
+  be the first route that reads the fields object: a read path for the owner's decision.
+- **Not proposed:** a script for the owner's copy. The quote is the model's answer, not in
+  the PDF, so a script on the PDF alone cannot see it.
+
+**Waiting for the owner.**
+
+1. Item 1: the go-ahead for the measurement (about 30 calls and 9 cents for file 41; up to
+   about 60 cents with the other multi-page files), and which rule to measure: the owner's
+   (a running line stays where it was drawn, which loses the envelope stamp), Claude's
+   (the split does not show the model a running line), or both.
+2. Item 2: V1 to V3 and H1; the readout's number on the owner's failing page; and the
+   word to apply it.
+3. The chance failure: whether to leave out logging's own five numbers too.
+4. Item 3: whether to measure header tables with a model (about 32 cents), or to leave
+   the check as it is.
+5. Item 4: whether to build the recorded evidence, and the rest of the item if the
+   message was cut short.
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 
@@ -9803,6 +10120,11 @@ Known gaps: things not proven, or proven only in part:
 - **The steps after `text` work from the task's memory** (stage 3b): a task repeated for the
   same attempt after its text step fails by name (`TextNotInHand`). Never seen: the state
   machine starts an attempt's task once.
+- **The model in use leaves out the repeated lines of a long list without a note, and the
+  document ends Ready** (owner, 2026-12-04). Measured 9 of 10 on a made-up statement of 41
+  values (Claude Haiku 4.5, as deployed: everything but the thirty fee lines); Claude
+  Haiku 5.5 returned all 41, 10 of 10. No guard is built for it. Test file 42 is that
+  statement.
 - **Instructions in a document can still give a wrong value for that document** (stage 3b):
   words that are on the page ground a value taken from them.
 - **The price on the probe's `ai_usage` rows since update 43** has not been read: no read

@@ -1900,3 +1900,22 @@ step 6**
 - **A measurement script tries every call once** (owner, 2026-12-04):
   `scripts/check_extraction_tools.py` has no retry of its own, so that its cost limit
   means what it says. (Built in the catalog deploy's worktree; not applied.)
+  Known: a call with no answer may still be billed, at most one a run.
+- **Known gap (step 8), in the owner's words:** "The model in use leaves out the repeated
+  lines of a long list without a note, and the document ends Ready. Measured 9 of 10 on a
+  made-up statement of 41 values; Haiku 5.5 returned all 41, 10 of 10." No guard is built
+  for it now. The statement is test file 42.
+- **Step 5, a page's text (regression, fix built and not applied):** late words that stand
+  side by side on a row are one piece and go together to the place of the piece's first
+  word. Without it a signature stamp whose name is drawn as two pieces lost its first
+  word where a word of the page's own text begins between them.
+- **Step 6, the split (regression, open):** on a document whose pages carry the same
+  notice line drawn last and printed at the top, that line is each page's first line
+  since deploy 3. The merge rules are unchanged; the parts depend on the line the model
+  quotes as a page's title. To be measured before a rule is chosen. **Known:** leaving
+  such a line where it was drawn would also leave an envelope stamp drawn last on every
+  page unfound.
+- **Step 8, grounding (measured, nothing changed):** accepting a quote of a number as two
+  runs within 25 words would ground a "label, then value" quote across a header table,
+  and would ground a label joined with the wrong column's value as readily. No text-only
+  rule tells the right column from the wrong one.
