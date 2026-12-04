@@ -75,6 +75,35 @@ const SCREENS: Screen[] = [
   // A tenant admin's table has the selection checkboxes ("Process again"), which take width.
   { id: "tenant-admin-ingestion", persona: "tenant-admin", path: "/ingestion", ready: "application-package-1.pdf", fileNames: true },
   {
+    // "Mark reviewed" for several documents (owner, 2026-12-03): the confirmation says how
+    // many will be marked, how many are skipped, and each reason with its count, in the
+    // panel's words; no stored code shows. Six of the page's ten rows can be selected (the
+    // table offers only documents an action applies to), and one of them needs review.
+    id: "tenant-admin-ingestion-mark-reviewed",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-1.pdf",
+    setup: async (page) => {
+      await page.getByRole("checkbox", { name: "Select every document on this page" }).check();
+      await page.getByRole("button", { name: "Mark reviewed" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByText("Mark this document as reviewed?", { exact: true })).toBeVisible();
+      await expect(dialog.getByTestId("review-plan-line")).toHaveText([
+        "1 document will be marked as reviewed and becomes Ready.",
+        "5 selected documents do not need review and will be skipped.",
+      ]);
+      await expect(dialog.getByTestId("review-plan-reasons").locator("li")).toHaveText([
+        "Some values were not found on the page they were read from: 1 document",
+        "Some pages could not be read: 1 document",
+        "A page had more text than can be read at once, so its end was left out: 1 document",
+      ]);
+      await expect(dialog.getByTestId("review-plan-refused")).toHaveCount(0);
+      await expect(dialog.getByText("Check each document against its PDF before you mark it.")).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Mark reviewed" })).toBeVisible();
+      expect(await dialog.getByText(/ungrounded_value|pages_unread|page_text_truncated|signature_modified/).count()).toBe(0);
+    },
+  },
+  {
     id: "tenant-admin-ingestion-detail",
     persona: "tenant-admin",
     path: "/ingestion",
@@ -639,6 +668,46 @@ async function unreachable(item: Locator): Promise<string | null> {
   });
 }
 
+/** A long list of options scrolls inside its own dropdown (the Reason filter has 17). Bring
+ * the option into view there, and nowhere else: only the scroller that belongs to the
+ * option's own listbox is moved, never the page, a table or a dialog, so a menu that a
+ * container clips still fails the hit test. Returns why the list itself cannot be used, or
+ * null. */
+async function showInOwnList(item: Locator, trigger: Locator): Promise<string | null> {
+  const opener = await trigger.elementHandle();
+  return item.evaluate((el, from) => {
+    const list = el.closest('[role="listbox"]');
+    if (!list) return null;
+    let box: HTMLElement | null = el.parentElement;
+    while (box && !(["auto", "scroll"].includes(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight + 1)) {
+      box = box.parentElement;
+    }
+    // No scroller, or one that is not the list's own (it also holds what opened the list).
+    if (!box || box === document.documentElement || box === document.body) return null;
+    if (box.contains(from)) return null;
+    if (!(box === list || list.contains(box) || box.contains(list))) return null;
+    const frame = box.getBoundingClientRect();
+    if (frame.top < 0 || frame.left < 0 || frame.bottom > window.innerHeight + 1 || frame.right > window.innerWidth + 1) {
+      return `scrolls in a box that is not wholly in the window (${Math.round(frame.top)} to ${Math.round(frame.bottom)})`;
+    }
+    const r = el.getBoundingClientRect();
+    if (r.bottom > frame.bottom) box.scrollTop += r.bottom - frame.bottom;
+    else if (r.top < frame.top) box.scrollTop -= frame.top - r.top;
+    return null;
+  }, opener);
+}
+
+/** Where the page stands, and every scroller that holds what opened a list (a table, a
+ * dialog, a panel): none of them may move while a dropdown's options are looked at. */
+async function scrollPositions(page: Page, trigger: Locator): Promise<number[]> {
+  const opener = await trigger.elementHandle();
+  return page.evaluate((from) => {
+    const at = [window.scrollX, window.scrollY];
+    for (let box = from.parentElement; box; box = box.parentElement) at.push(box.scrollLeft, box.scrollTop);
+    return at;
+  }, opener);
+}
+
 async function checkBanner(page: Page): Promise<void> {
   const banner = page.getByRole("banner");
   const title = banner.getByText("Assay Insights", { exact: true });
@@ -776,10 +845,15 @@ async function checkPopups(page: Page): Promise<number> {
     );
     await trigger.click();
     await expect(revealed.first(), `"${name}" opens`).toBeVisible();
+    // Only a dropdown's own list of options may scroll (owner, 2026-12-03): the page and
+    // every other scroller stay where they are while the options are looked at.
+    const before = await scrollPositions(page, trigger);
     for (const item of [revealed.first(), revealed.last()]) {
       const label = (await item.innerText()).trim() || ((await item.getAttribute("aria-label")) ?? "?");
+      expect.soft(await showInOwnList(item, trigger), `the list of "${name}" that holds "${label}"`).toBeNull();
       expect.soft(await unreachable(item), `"${label}" in "${name}" can be seen and clicked`).toBeNull();
     }
+    expect.soft(await scrollPositions(page, trigger), `nothing but the list of "${name}" scrolled`).toEqual(before);
     await page.keyboard.press("Escape");
     await expect(revealed).toHaveCount(0);
     await page.evaluate((seen) => {

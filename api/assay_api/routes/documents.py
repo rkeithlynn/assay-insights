@@ -134,11 +134,16 @@ Sort = Literal[
 if set(get_args(Sort)) != set(ingestion_read.TENANT_SORTS):
     raise RuntimeError("Sort must list every tenant sort order")
 
+# A reason for review as a query value: a code, whole (`ingestion_read.REVIEW_CODE`).
+REASON_PATTERN = f"^{ingestion_read.REVIEW_CODE.pattern}$"
+
 # A PDF can be viewed only once it is in originals/, and never once discarded.
 NOT_VIEWABLE = frozenset({"uploaded", "scanning", "quarantined", "discarded"})
 
 
-class DocumentRow(BaseModel):
+class DocumentFacts(BaseModel):
+    """What the history's row and the document's detail both say of a document."""
+
     id: uuid.UUID
     received_at: dt.datetime
     batch_id: uuid.UUID
@@ -153,6 +158,15 @@ class DocumentRow(BaseModel):
     completed_at: dt.datetime | None
     duration_seconds: int | None
     uploaded_by: str
+
+
+class DocumentRow(DocumentFacts):
+    # The attempt this row shows. A request to mark several documents as reviewed
+    # carries it back, so that a document whose attempt has moved on is skipped.
+    attempt: int
+    # Why the document needs review, as codes: its attempt's own reasons. Empty for a
+    # document that does not need review.
+    review: list[str] = Field(default_factory=list)
 
 
 class DocumentPage(BaseModel):
@@ -382,7 +396,7 @@ class CompanionFileOut(BaseModel):
     current: bool
 
 
-class DocumentDetail(DocumentRow):
+class DocumentDetail(DocumentFacts):
     duplicate_of: uuid.UUID | None
     pdf_available: bool
     attempt: int
@@ -457,6 +471,16 @@ def _row(r: Any) -> dict[str, Any]:
     }
 
 
+def _list_row(r: Any) -> DocumentRow:
+    """A row of the history: the document's facts, the attempt it shows, and why it needs
+    review, if it does (codes only, and only what looks like one)."""
+    return DocumentRow(
+        **_row(r),
+        attempt=int(r.row_attempt),
+        review=ingestion_read.review_codes(r.review_reasons),
+    )
+
+
 @router.get(
     "/documents",
     response_model=DocumentPage,
@@ -469,6 +493,8 @@ def list_documents(
     end: Annotated[dt.datetime | None, Query(alias="to")] = None,
     status: Annotated[list[DocumentStatus] | None, Query()] = None,
     batch_id: uuid.UUID | None = None,
+    # Documents that need review for this reason (a code; owner, 2026-12-03).
+    reason: Annotated[str | None, Query(pattern=REASON_PATTERN)] = None,
     sort: Sort = "-received",
     page: Annotated[int, Query(ge=1, le=10_000)] = 1,
     page_size: Annotated[
@@ -481,7 +507,11 @@ def list_documents(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     filters = ingestion_read.Filters(
-        start=start_at, end=end_at, statuses=tuple(status or ()), batch_id=batch_id
+        start=start_at,
+        end=end_at,
+        statuses=tuple(status or ()),
+        batch_id=batch_id,
+        reason=reason,
     )
     if format == "csv":
         _, rows = ingestion_read.tenant_page(
@@ -523,7 +553,7 @@ def list_documents(
         caller.conn, filters, sort=sort, number=page, size=page_size
     )
     return DocumentPage(
-        documents=[DocumentRow(**_row(r)) for r in rows],
+        documents=[_list_row(r) for r in rows],
         total=total,
         page=page,
         page_size=page_size,

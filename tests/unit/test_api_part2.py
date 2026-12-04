@@ -157,7 +157,7 @@ def test_mark_as_reviewed_names_the_user_and_works_once(
     document = ready_doc["id"]
     refused = w.req("POST", f"/api/documents/{document}/reviewed", "a-admin")
     assert (refused.status_code, refused.json()["detail"]) == (409, "not_needs_review")
-    previous = w.db.row("SELECT status FROM assay.documents WHERE id = %s", document)
+    previous = w.db.row("SELECT status, attempt FROM assay.documents WHERE id = %s", document)
     assert previous is not None
     w.db.execute("UPDATE assay.documents SET status = 'needs_review' WHERE id = %s", document)
     try:
@@ -167,7 +167,14 @@ def test_mark_as_reviewed_names_the_user_and_works_once(
         [(action, email, role, detail, *_)] = audit(w, document)[len(before) :]
         assert (action, role) == ("marked_reviewed", "tenant-admin")
         assert email
-        assert detail == {"before": {"status": "needs_review"}, "after": {"status": "ready"}}
+        # The attempt that was marked and its reasons' codes (owner, 2026-12-03). This
+        # document was made to need review by hand, so its attempt recorded no reason.
+        assert detail == {
+            "before": {"status": "needs_review"},
+            "after": {"status": "ready"},
+            "attempt": previous[1],
+            "reasons": [],
+        }
         second = w.req("POST", f"/api/documents/{document}/reviewed", "a-admin")
         assert second.json()["detail"] == "not_needs_review"
     finally:

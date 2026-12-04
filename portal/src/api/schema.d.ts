@@ -358,6 +358,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/reviewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Many Reviewed
+         * @description Mark several documents as reviewed, in one transaction. Of the documents named, those
+         *     that need review at the attempt the list showed are marked; the rest are skipped, each
+         *     with its cause. A document whose PDF was changed after signing is refused here, by the
+         *     server: it is marked in its own panel, one at a time.
+         */
+        post: operations["mark_many_reviewed_api_documents_reviewed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/{document_id}": {
         parameters: {
             query?: never;
@@ -1070,6 +1093,8 @@ export interface components {
         };
         /** DocumentRow */
         DocumentRow: {
+            /** Attempt */
+            attempt: number;
             /**
              * Batch Id
              * Format: uuid
@@ -1101,6 +1126,8 @@ export interface components {
              * Format: date-time
              */
             received_at: string;
+            /** Review */
+            review?: string[];
             /** Size Bytes */
             size_bytes: number | null;
             /**
@@ -1400,6 +1427,56 @@ export interface components {
              * Format: uuid
              */
             document_id: string;
+        };
+        /** ReviewManyIn */
+        ReviewManyIn: {
+            /** Documents */
+            documents: components["schemas"]["ReviewOne"][];
+        };
+        /** ReviewOne */
+        ReviewOne: {
+            /** Attempt */
+            attempt: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /**
+         * ReviewedCounts
+         * @description How many documents of the request ended each way.
+         */
+        ReviewedCounts: {
+            /** Attempt Changed */
+            attempt_changed: number;
+            /** Marked */
+            marked: number;
+            /** Not Found */
+            not_found: number;
+            /** Not Needs Review */
+            not_needs_review: number;
+            /** Signature Modified */
+            signature_modified: number;
+        };
+        /** ReviewedMany */
+        ReviewedMany: {
+            counts: components["schemas"]["ReviewedCounts"];
+            /** Documents */
+            documents: components["schemas"]["ReviewedOne"][];
+        };
+        /** ReviewedOne */
+        ReviewedOne: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "marked" | "not_needs_review" | "attempt_changed" | "signature_modified" | "not_found";
         };
         /** SelectionIn */
         SelectionIn: {
@@ -2520,6 +2597,7 @@ export interface operations {
                 to?: string | null;
                 status?: ("uploaded" | "scanning" | "processing" | "ready" | "needs_review" | "quarantined" | "on_hold" | "failed" | "duplicate" | "discarded")[] | null;
                 batch_id?: string | null;
+                reason?: string | null;
                 sort?: "received" | "-received" | "batch" | "-batch" | "file_name" | "-file_name" | "pages" | "-pages" | "size" | "-size" | "companion" | "-companion" | "status" | "-status" | "forms" | "-forms" | "duration" | "-duration" | "uploaded_by" | "-uploaded_by";
                 page?: number;
                 page_size?: number;
@@ -2539,6 +2617,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DocumentPage"];
                     "text/csv": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_many_reviewed_api_documents_reviewed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewManyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewedMany"];
                 };
             };
             /** @description Validation Error */

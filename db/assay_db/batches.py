@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -820,6 +821,69 @@ def reprocess(
     return attempt, str(row.status)
 
 
+# The step whose result holds every reason for review of its attempt: the ones that made the
+# document's final status (`embed`, the task's last step).
+FINAL_STEP = "embed"
+# A reason for review, as the worker writes it: a short code. At most this many are read.
+_REVIEW_CODE = re.compile(r"[a-z_]{1,40}")
+MAX_REVIEW_CODES = 20
+# A document whose PDF was changed after it was digitally signed is never marked reviewed
+# among several (owner, 2026-12-03): it is marked in its own panel, one at a time.
+NEVER_AMONG_SEVERAL = "signature_modified"
+
+# What happened to one document of a request to mark several (owner, 2026-12-03).
+MARKED = "marked"
+NOT_NEEDS_REVIEW = "not_needs_review"
+ATTEMPT_CHANGED = "attempt_changed"
+REFUSED_SIGNATURE = NEVER_AMONG_SEVERAL
+NOT_FOUND = "not_found"
+REVIEW_RESULTS = (MARKED, NOT_NEEDS_REVIEW, ATTEMPT_CHANGED, REFUSED_SIGNATURE, NOT_FOUND)
+
+
+def review_reasons(conn: Connection, document_id: uuid.UUID, attempt: int) -> list[str]:
+    """The reasons for review an attempt ended with, as codes: its final step's own list.
+    Only what looks like a code, and at most `MAX_REVIEW_CODES`. Empty for an attempt that
+    has no such event (one that ran before the final step existed)."""
+    row = conn.execute(
+        text(
+            "SELECT detail -> 'review' FROM assay.document_events "
+            "WHERE document_id = :id AND attempt = :attempt AND step = :step "
+            "AND jsonb_typeof(detail -> 'review') = 'array' ORDER BY at DESC LIMIT 1"
+        ),
+        {"id": document_id, "attempt": attempt, "step": FINAL_STEP},
+    ).first()
+    value = row[0] if row is not None else None
+    if not isinstance(value, list):
+        return []
+    codes = [v for v in value if isinstance(v, str) and _REVIEW_CODE.fullmatch(v)]
+    return codes[:MAX_REVIEW_CODES]
+
+
+def _reviewed_event(
+    conn: Connection,
+    *,
+    tenant_id: uuid.UUID,
+    document_id: uuid.UUID,
+    user_id: uuid.UUID,
+    user_email: str | None,
+    several: int | None = None,
+) -> None:
+    detail: dict[str, Any] = {"user_id": str(user_id)}
+    if user_email:
+        detail["viewer"] = user_email
+    if several is not None:
+        # Marked as one of this many documents in one request. A number.
+        detail["several"] = several
+    document_event(
+        conn,
+        tenant_id=tenant_id,
+        document_id=document_id,
+        step="review",
+        status="reviewed",
+        detail=detail,
+    )
+
+
 def mark_reviewed(
     conn: Connection,
     *,
@@ -827,8 +891,9 @@ def mark_reviewed(
     document_id: uuid.UUID,
     user_id: uuid.UUID,
     user_email: str | None = None,
-) -> None:
+) -> int:
     """`needs_review` becomes `ready` (owner decision 7). Refused for any other status.
+    Returns the attempt that was marked.
 
     The event names who marked it (owner, 2026-12-01), under the key a `viewed` event names
     who opened the PDF: the document's panel shows both to tenant admins. The event carries
@@ -837,7 +902,7 @@ def mark_reviewed(
     changed = conn.execute(
         text(
             "UPDATE assay.documents SET status = 'ready' "
-            "WHERE id = :id AND status = 'needs_review' RETURNING id"
+            "WHERE id = :id AND status = 'needs_review' RETURNING attempt"
         ),
         {"id": document_id},
     ).first()
@@ -846,14 +911,84 @@ def mark_reviewed(
             text("SELECT 1 FROM assay.documents WHERE id = :id"), {"id": document_id}
         ).first()
         raise BatchError("not_needs_review" if exists else "document_not_found")
-    document_event(
-        conn,
-        tenant_id=tenant_id,
-        document_id=document_id,
-        step="review",
-        status="reviewed",
-        detail={"user_id": str(user_id)} | ({"viewer": user_email} if user_email else {}),
+    _reviewed_event(
+        conn, tenant_id=tenant_id, document_id=document_id, user_id=user_id, user_email=user_email
     )
+    return int(changed.attempt)
+
+
+@dataclass(frozen=True)
+class Reviewed:
+    """What happened to one document of a request to mark several: one of `REVIEW_RESULTS`.
+    For a document that was marked or refused, the reasons for review its attempt had."""
+
+    document_id: uuid.UUID
+    attempt: int
+    result: str
+    reasons: tuple[str, ...] = ()
+
+
+def mark_reviewed_many(
+    conn: Connection,
+    *,
+    tenant_id: uuid.UUID,
+    documents: Sequence[tuple[uuid.UUID, int]],
+    user_id: uuid.UUID,
+    user_email: str | None = None,
+) -> list[Reviewed]:
+    """Mark several documents as reviewed in the caller's one transaction (owner,
+    2026-12-03). `documents`: each document's ID and the attempt its row showed when the list
+    was loaded. One answer a document, in the order given:
+
+    - `marked`: it needed review at that attempt, and is `ready` now, with its own event;
+    - `not_needs_review`: it does not need review (already marked, or any other status);
+    - `attempt_changed`: its attempt has moved on since the list was loaded. What the
+      person saw is no longer what would be marked, so nothing is;
+    - `signature_modified`: its PDF was changed after it was digitally signed. Never marked
+      among several: it is marked in its own panel;
+    - `not_found`: no such document in this tenant (row-level security shows no other's).
+
+    The rows are locked first, in ID order, so two requests cannot mark one document twice."""
+    wanted = [document_id for document_id, _attempt in documents]
+    rows = conn.execute(
+        text(
+            "SELECT id, status, attempt FROM assay.documents WHERE id = ANY(:ids) "
+            "ORDER BY id FOR UPDATE"
+        ),
+        {"ids": wanted},
+    ).all()
+    found = {row.id: row for row in rows}
+    several = len(documents)
+    out: list[Reviewed] = []
+    for document_id, attempt in documents:
+        row = found.get(document_id)
+        if row is None:
+            out.append(Reviewed(document_id, attempt, NOT_FOUND))
+            continue
+        if row.attempt != attempt:
+            out.append(Reviewed(document_id, attempt, ATTEMPT_CHANGED))
+            continue
+        if row.status != "needs_review":
+            out.append(Reviewed(document_id, attempt, NOT_NEEDS_REVIEW))
+            continue
+        reasons = tuple(review_reasons(conn, document_id, attempt))
+        if NEVER_AMONG_SEVERAL in reasons:
+            out.append(Reviewed(document_id, attempt, REFUSED_SIGNATURE, reasons))
+            continue
+        conn.execute(
+            text("UPDATE assay.documents SET status = 'ready' WHERE id = :id"),
+            {"id": document_id},
+        )
+        _reviewed_event(
+            conn,
+            tenant_id=tenant_id,
+            document_id=document_id,
+            user_id=user_id,
+            user_email=user_email,
+            several=several,
+        )
+        out.append(Reviewed(document_id, attempt, MARKED, reasons))
+    return out
 
 
 def replacement_target(conn: Connection, document_id: uuid.UUID) -> Row[Any]:

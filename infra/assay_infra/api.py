@@ -72,6 +72,8 @@ TASK_VARIABLES = (
     # The platform's own page ceiling (stack config `textMaxPages`): the most a master admin
     # may set as a tenant's ceiling.
     "TEXT_MAX_PAGES",
+    # The most documents one request may mark as reviewed (stack config `reviewManyMax`).
+    "REVIEW_MANY_MAX",
     *JWKS_VARIABLES,
 )
 LOG_RETENTION_DAYS = 30
@@ -284,6 +286,9 @@ class ApiService(pulumi.ComponentResource):
         alarm_topic_arn: pulumi.Input[str],
         # Stack config `textMaxPages`: the platform's page ceiling, for the limits routes.
         text_max_pages: int,
+        # Stack config `reviewManyMax`: the most documents one request may mark as
+        # reviewed.
+        review_many_max: int,
         aws_profile: str | None = None,
         # Sleep (stack config `sleep`, dev only; owner, 2026-11-28): no task runs, and the
         # 5xx alarm's actions are off, because a load balancer with no target answers 503.
@@ -473,6 +478,7 @@ class ApiService(pulumi.ComponentResource):
                 "AWS_REGION": region,
                 "DB_NAME": database_name,
                 "TEXT_MAX_PAGES": str(text_max_pages),
+                "REVIEW_MANY_MAX": str(review_many_max),
             }
         )
         self.task_definition = aws.ecs.TaskDefinition(

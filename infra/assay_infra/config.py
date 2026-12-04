@@ -152,6 +152,13 @@ class ChunkConfig:
 
 
 @dataclass(frozen=True)
+class ApiConfig:
+    # The most documents one request may mark as reviewed (`reviewManyMax`; owner,
+    # 2026-12-03). A stack setting: no such number is in the API's code.
+    review_many_max: int
+
+
+@dataclass(frozen=True)
 class TenancyConfig:
     # The only principal that may assume the break-glass role (an IAM role ARN).
     break_glass_principal_arn: str
@@ -240,6 +247,7 @@ class PlatformConfig:
     text: TextConfig
     extract: ExtractConfig
     chunks: ChunkConfig
+    api: ApiConfig
     pipeline: PipelineConfig = PipelineConfig()
     # Asleep (stack config `sleep`; owner, 2026-11-28): the API service has no task, the
     # sweeper's and the partition job's schedules are disabled and the API's 5xx alarm sends
@@ -464,6 +472,19 @@ def validate_chunks(cfg: ChunkConfig) -> ChunkConfig:
 # AWS WAF's lowest rate limit is 10; anything under 100 would lock out a normal user.
 WAF_RATE_LIMIT_RANGE = (100, 20_000_000)
 # Longer than the 2-minute warning; shorter than the 8-hour refresh token.
+# One request's worth of documents to mark as reviewed. The screen selects from one page
+# of the list, so a value above the list's page size is never reached from the portal;
+# the ceiling here only keeps one transaction's work bounded.
+REVIEW_MANY_MAX_RANGE = (1, 500)
+
+
+def validate_api(cfg: ApiConfig) -> ApiConfig:
+    low, high = REVIEW_MANY_MAX_RANGE
+    if not low <= cfg.review_many_max <= high:
+        raise ValueError(f"reviewManyMax must be between {low} and {high}")
+    return cfg
+
+
 PORTAL_IDLE_MINUTES_RANGE = (5, 480)
 _PROFILE_ID = re.compile(r"^us\.[a-z0-9][a-z0-9.:-]{2,200}$")
 
@@ -721,6 +742,7 @@ def load_config() -> PlatformConfig:
                 version=conf.require_int("chunkingVersion"),
             )
         ),
+        api=validate_api(ApiConfig(review_many_max=conf.require_int("reviewManyMax"))),
         edge=validate_edge(
             EdgeConfig(
                 waf_rate_limit=conf.require_int("wafRateLimit"),

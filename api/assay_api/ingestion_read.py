@@ -26,6 +26,7 @@ from pydantic import BaseModel
 from sqlalchemy import Connection, Row, text
 
 from assay_api.audit_read import csv_cell
+from assay_db import batches
 
 PAGE_SIZE = 50
 MAX_PAGE_SIZE = 50
@@ -309,6 +310,8 @@ class Filters:
     statuses: tuple[str, ...] = ()
     batch_id: uuid.UUID | None = None
     tenant_id: uuid.UUID | None = None  # master view only
+    # Tenant view only (owner, 2026-12-03): documents that need review for this reason.
+    reason: str | None = None
 
     def as_detail(self) -> dict[str, Any]:
         """The filters, for an export's audit row: times, statuses and IDs only."""
@@ -318,6 +321,7 @@ class Filters:
             "statuses": list(self.statuses),
             "batch_id": str(self.batch_id) if self.batch_id else None,
             "tenant_id": str(self.tenant_id) if self.tenant_id else None,
+            "reason": self.reason,
         }
 
 
@@ -342,8 +346,31 @@ def _where(filters: Filters, alias: str) -> tuple[str, dict[str, Any]]:
     if filters.tenant_id is not None:
         clauses.append(f"{alias}.tenant_id = :tenant_id")
         params["tenant_id"] = filters.tenant_id
+    if filters.reason is not None:
+        # The tenant view only: the master view has no reason, and never sets one.
+        clauses.append(_NEEDS_REVIEW_FOR)
+        params["reason"] = filters.reason
     return " AND ".join(clauses), params
 
+
+# The reasons for review of a document that needs review (owner, 2026-12-03): the list of
+# its attempt's final step, the one that made its status. As SQL over `assay.documents d`;
+# fixed text of this module. A document that does not need review has none here.
+FINAL_STEP = batches.FINAL_STEP
+NEEDS_REVIEW = "needs_review"
+_FINAL_EVENT = (
+    "FROM assay.document_events e WHERE e.tenant_id = d.tenant_id "
+    "AND e.document_id = d.id AND e.attempt = d.attempt "
+    f"AND e.step = '{FINAL_STEP}' AND jsonb_typeof(e.detail -> 'review') = 'array'"
+)
+_REVIEW = (
+    f"CASE WHEN d.status = '{NEEDS_REVIEW}' THEN "
+    f"(SELECT e.detail -> 'review' {_FINAL_EVENT} ORDER BY e.at DESC LIMIT 1) END"
+)
+_NEEDS_REVIEW_FOR = (
+    f"d.status = '{NEEDS_REVIEW}' AND EXISTS (SELECT 1 {_FINAL_EVENT} "
+    "AND e.detail -> 'review' @> jsonb_build_array(CAST(:reason AS text)))"
+)
 
 TENANT_FROM = (
     "FROM assay.documents d "
@@ -359,8 +386,12 @@ _TENANT_COLUMNS = (
     "WHERE p.tenant_id = d.tenant_id AND p.document_id = d.id "
     "AND p.attempt = d.content_attempt) AS forms_found"
 )
-# Two constants of this module joined; no request value is part of either.
-TENANT_SELECT = f"SELECT {_TENANT_COLUMNS}, {_STARTED} AS started_at "
+# Constants of this module joined; no request value is part of any. The last two columns:
+# the attempt the row shows, and why it needs review, if it does.
+TENANT_SELECT = (
+    f"SELECT {_TENANT_COLUMNS}, {_STARTED} AS started_at, "
+    f"d.attempt AS row_attempt, {_REVIEW} AS review_reasons "
+)
 _MASTER_COLUMNS = (
     "v.document_id, v.tenant_id, v.tenant_name, v.batch_id, v.status, v.error_code, "
     "v.page_count, v.size_bytes, v.has_companion, v.part_count, v.received_at, v.completed_at"

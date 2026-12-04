@@ -45,6 +45,8 @@ const MESSAGES: Record<string, string> = {
   too_many_pdfs: "A batch may hold at most 200 PDFs.",
   too_many_companion_files: "A batch may hold at most one companion file per PDF.",
   too_many_files_in_request: "Add at most 50 files at a time.",
+  // Marking several documents as reviewed: more were sent than the stack's limit allows.
+  too_many_documents: "Too many documents were selected to mark at once. Select fewer and try again.",
   no_files: "Choose at least one file.",
   storage_unavailable: "Storage did not respond. Try again in a minute.",
   pdf_not_available: "This document's PDF is not available to view.",

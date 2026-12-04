@@ -25,6 +25,7 @@ def environment(**overrides: str) -> dict[str, str]:
         "TSS_ENDPOINT_URL": "https://tss.execute-api.us-east-1.amazonaws.com/v1",
         "INGEST_QUEUE_URL": "https://sqs.us-east-1.amazonaws.com/000000000000/ingest",
         "TEXT_MAX_PAGES": "1000",
+        "REVIEW_MANY_MAX": "50",
     }
     for kind in ("tenant", "platform"):
         settings = make_issuer(kind).settings

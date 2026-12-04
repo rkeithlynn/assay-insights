@@ -29,6 +29,8 @@ function row(over: Partial<DocumentRow> = {}): DocumentRow {
     completed_at: "2026-11-29T16:21:00Z",
     duration_seconds: 60,
     uploaded_by: "Ada Lovelace",
+    attempt: 1,
+    review: [],
     ...over,
   };
 }

@@ -347,6 +347,7 @@ api = ApiService(
     access_logs_ready=edge_logs.policy,
     alarm_topic_arn=alerts.topic.arn,
     text_max_pages=config.text.max_pages,
+    review_many_max=config.api.review_many_max,
     aws_profile=aws_profile,
     sleeping=config.sleeping,
 )

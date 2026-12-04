@@ -33,6 +33,8 @@ function row(id: string, name: string): DocumentRow {
     completed_at: "2026-12-03T16:21:00Z",
     duration_seconds: 60,
     uploaded_by: "Ada Lovelace",
+    attempt: 1,
+    review: [],
   };
 }
 

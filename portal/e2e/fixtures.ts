@@ -166,6 +166,9 @@ const DOCUMENTS = Array.from({ length: 10 }, (_, i) => ({
   completed_at: i % 8 === 1 ? null : new Date(Date.UTC(2026, 10, 24, 15, 52 - i)).toISOString(),
   duration_seconds: i % 8 === 1 ? null : 120 + i,
   uploaded_by: "Alexandra Richardson-Whitfield",
+  // The attempt the row shows, and why it needs review, if it does (codes).
+  attempt: 1,
+  review: DOC_STATUSES[i % DOC_STATUSES.length] === "needs_review" ? ["ungrounded_value", "pages_unread", "page_text_truncated"] : [],
 }));
 const EVENTS = [
   { step: "scan", status: "clean", at: "2026-11-24T15:01:00Z", error_code: null, viewer: null, attempt: 1 },

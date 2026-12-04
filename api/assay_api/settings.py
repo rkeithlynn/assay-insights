@@ -78,6 +78,10 @@ class Settings:
     # The platform's own page ceiling (stack config `textMaxPages`): the most a master admin
     # may set as a tenant's ceiling. A number from the task's environment, never from code.
     text_max_pages: int
+    # The most documents one request may mark as reviewed (stack config
+    # `reviewManyMax`; owner, 2026-12-03). A number from the task's environment, never
+    # from code.
+    review_many_max: int
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -108,4 +112,5 @@ class Settings:
             tss_endpoint_url=_required(env, "TSS_ENDPOINT_URL"),
             ingest_queue_url=_required(env, "INGEST_QUEUE_URL"),
             text_max_pages=_whole_number(env, "TEXT_MAX_PAGES"),
+            review_many_max=_whole_number(env, "REVIEW_MANY_MAX"),
         )

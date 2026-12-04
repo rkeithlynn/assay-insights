@@ -103,6 +103,21 @@ import {
   pageLimitText,
   STATUS_OPTIONS,
   stepText,
+  ANY_REASON,
+  NEEDS_REVIEW,
+  NO_REVIEW_COUNTS,
+  REASON_OPTIONS,
+  REVIEW_CHECK_TEXT,
+  REVIEW_REFUSED_TEXT,
+  type ReviewCounts,
+  reviewOutcome,
+  reviewOutcomeIsMixed,
+  reviewOutcomeLines,
+  type ReviewPlan,
+  reviewPlan,
+  reviewPlanLines,
+  reviewReasonLine,
+  reviewTitle,
   textPagesText,
   type TextPages,
 } from "./ingestionFormat";
@@ -297,6 +312,64 @@ export function ReprocessResult({ outcome, onDismiss }: { outcome: ReprocessOutc
   );
 }
 
+/** What the confirmation says before several documents are marked as reviewed (owner,
+ * 2026-12-03): how many will be marked, how many are skipped, each reason involved with its
+ * count in the panel's words, and by name the documents that are never marked here. */
+export function reviewBody(plan: ReviewPlan): ReactNode {
+  return (
+    <SpaceBetween size="s">
+      {reviewPlanLines(plan).map((line) => (
+        <Box key={line} data-testid="review-plan-line">
+          {line}
+        </Box>
+      ))}
+      {plan.reasons.length > 0 && (
+        <div>
+          <Box variant="awsui-key-label">Why they need review</Box>
+          <ul data-testid="review-plan-reasons">
+            {plan.reasons.map((reason) => (
+              <li key={reason.code}>{reviewReasonLine(reason)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {plan.refused.length > 0 && (
+        <Alert type="warning">
+          {REVIEW_REFUSED_TEXT}
+          <ul data-testid="review-plan-refused">
+            {plan.refused.map((name) => (
+              <li key={name}>
+                <span style={WRAP_NAME}>{name}</span>
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+      {plan.mark.length > 0 && <Box color="text-body-secondary">{REVIEW_CHECK_TEXT}</Box>}
+    </SpaceBetween>
+  );
+}
+
+/** Ask the API to mark the plan's documents, each with the attempt its row showed. One
+ * request and one transaction. With nothing to send, nothing is sent. */
+export async function markReviewed(api: Api, plan: ReviewPlan): Promise<ReviewCounts> {
+  if (plan.mark.length === 0) return reviewOutcome(NO_REVIEW_COUNTS, plan);
+  const answer = await call(api.POST("/api/documents/reviewed", { body: { documents: plan.mark } }));
+  return reviewOutcome(answer.counts, plan);
+}
+
+export function ReviewResult({ counts, onDismiss }: { counts: ReviewCounts; onDismiss: () => void }) {
+  return (
+    <Alert type={reviewOutcomeIsMixed(counts) ? "warning" : "success"} dismissible onDismiss={onDismiss}>
+      {reviewOutcomeLines(counts).map((line) => (
+        <Box key={line} data-testid="review-result-line">
+          {line}
+        </Box>
+      ))}
+    </Alert>
+  );
+}
+
 /** A step's result in plain words, with what the step did in numbers. */
 export function resultLine(e: StepEvent, forMaster = false): string {
   const words = resultText(e.status);
@@ -466,6 +539,8 @@ interface Filters {
   range: DateRangePickerProps.Value | null;
   statuses: string[];
   batchId: string;
+  // Documents that need review for this reason (a code); empty for any.
+  reason: string;
 }
 
 // Size and Duration are hidden by default on narrower windows, and Companion file at every
@@ -494,6 +569,7 @@ function query(filters: Filters, sort: Sort, page: number) {
     to,
     status: filters.statuses.length ? (filters.statuses as DocumentStatus[]) : undefined,
     batch_id: filters.batchId || undefined,
+    reason: filters.reason || undefined,
     sort,
     page,
     page_size: PAGE_SIZE,
@@ -1188,8 +1264,11 @@ export function Ingestion() {
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [reprocessing, setReprocessing] = useState(false);
   const [outcome, setOutcome] = useState<ReprocessOutcome | null>(null);
+  const [marking, setMarking] = useState(false);
+  const [reviewed, setReviewed] = useState<ReviewCounts | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [params] = useSearchParams();
-  const initial: Filters = { range: DEFAULT_RANGE, statuses: [], batchId: params.get("batch") ?? "" };
+  const initial: Filters = { range: DEFAULT_RANGE, statuses: [], batchId: params.get("batch") ?? "", reason: "" };
   const [draft, setDraft] = useState<Filters>(initial);
   const [filters, setFilters] = useState<Filters>(initial);
   const [sort, setSort] = useState<Sort>("-received");
@@ -1236,6 +1315,32 @@ export function Ingestion() {
           await reload();
         } finally {
           setReprocessing(false);
+        }
+      },
+    });
+  };
+
+  // "Mark reviewed" (owner, 2026-12-03): of the selected documents, those that need review
+  // are marked, each with the attempt its row shows; the rest are skipped, and said.
+  const markSelected = () => {
+    const plan = reviewPlan(selected);
+    if (!selected.some((d) => d.status === NEEDS_REVIEW)) return;
+    setConfirm({
+      title: reviewTitle(plan),
+      body: reviewBody(plan),
+      action: plan.mark.length > 0 ? "Mark reviewed" : "Close",
+      run: async () => {
+        if (plan.mark.length === 0) return;
+        setMarking(true);
+        setReviewError(null);
+        try {
+          setReviewed(await markReviewed(api, plan));
+          setSelected([]);
+        } catch (caught) {
+          setReviewError(messageFor(caught));
+        } finally {
+          setMarking(false);
+          await reload();
         }
       },
     });
@@ -1311,6 +1416,11 @@ export function Ingestion() {
                   Process again
                 </Button>
               )}
+              {isAdmin && (
+                <Button disabled={!selected.some((d) => d.status === NEEDS_REVIEW)} loading={marking} onClick={markSelected}>
+                  Mark reviewed
+                </Button>
+              )}
               <Button iconName="download" loading={exporting} onClick={() => void exportCsv()}>
                 Export CSV
               </Button>
@@ -1333,6 +1443,12 @@ export function Ingestion() {
           </Alert>
         )}
         {outcome && <ReprocessResult outcome={outcome} onDismiss={() => setOutcome(null)} />}
+        {reviewError && (
+          <Alert type="error" dismissible onDismiss={() => setReviewError(null)}>
+            {reviewError}
+          </Alert>
+        )}
+        {reviewed && <ReviewResult counts={reviewed} onDismiss={() => setReviewed(null)} />}
         <Table
           // Tenant admins select documents to process again; one that cannot be is not
           // selectable.
@@ -1341,7 +1457,7 @@ export function Ingestion() {
           onSelectionChange={({ detail }) => setSelected(detail.selectedItems)}
           isItemDisabled={(d) => !canReprocess(d.status)}
           ariaLabels={{
-            selectionGroupLabel: "Documents to process again",
+            selectionGroupLabel: "Documents to process again or mark as reviewed",
             allItemsSelectionLabel: () => "Select every document on this page",
             itemSelectionLabel: (_, d) => `Select ${d.file_name}`,
           }}
@@ -1381,6 +1497,13 @@ export function Ingestion() {
                   onChange={({ detail }) => setDraft({ ...draft, batchId: detail.selectedOption.value ?? "" })}
                 />
               </FormField>
+              <FormField label="Reason for review">
+                <Select
+                  selectedOption={REASON_OPTIONS.find((o) => o.value === draft.reason) ?? ANY_REASON}
+                  options={REASON_OPTIONS}
+                  onChange={({ detail }) => setDraft({ ...draft, reason: detail.selectedOption.value ?? "" })}
+                />
+              </FormField>
             </FilterBar>
           }
           pagination={<Pagination currentPageIndex={page} pagesCount={pages} onChange={({ detail }) => setPage(detail.currentPageIndex)} />}
@@ -1402,7 +1525,7 @@ export function Ingestion() {
       />
       <Confirm
         request={confirm}
-        busy={reprocessing}
+        busy={reprocessing || marking}
         onCancel={() => setConfirm(null)}
         onConfirm={() => {
           const request = confirm;

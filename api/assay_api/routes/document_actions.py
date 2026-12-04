@@ -4,6 +4,8 @@ approved them on 2026-11-24.
 
     POST /documents/{id}/reprocess   "Process again": a new attempt of the pipeline
     POST /documents/{id}/reviewed    "Mark as reviewed": needs_review becomes ready
+    POST /documents/reviewed         the same for several documents at once (owner,
+                                     2026-12-03): each with the attempt its row showed
     POST /documents/{id}/companion   attach or replace the companion file
 
 Tenant admins only, own tenant (`app_tenant` and row-level security: another tenant's
@@ -25,11 +27,11 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import uuid
-from typing import Any
+from typing import Annotated, Any, Literal, cast, get_args
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi import status as http
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from assay_api.requestinfo import request_info
 from assay_api.routes.batches import (
@@ -139,7 +141,7 @@ def mark_reviewed(document_id: uuid.UUID, caller: TenantAdmin, request: Request)
     _refuse_reserved(document_id)
     account = caller.account
     try:
-        batches.mark_reviewed(
+        attempt = batches.mark_reviewed(
             caller.conn,
             tenant_id=account.tenant_id,
             document_id=document_id,
@@ -153,7 +155,14 @@ def mark_reviewed(document_id: uuid.UUID, caller: TenantAdmin, request: Request)
         request,
         action=REVIEWED,
         document_id=document_id,
-        detail={"before": {"status": "needs_review"}, "after": {"status": "ready"}},
+        detail={
+            "before": {"status": "needs_review"},
+            "after": {"status": "ready"},
+            # The attempt that was marked, and the reasons for review it had (owner,
+            # 2026-12-03): codes only.
+            "attempt": attempt,
+            "reasons": batches.review_reasons(caller.conn, document_id, attempt),
+        },
     )
     return Response(status_code=http.HTTP_204_NO_CONTENT)
 
@@ -232,3 +241,117 @@ def attach_companion(
         kind="companion",
         upload=UploadOut(url=link.url, headers=link.headers, expires_at=link.expires_at),
     )
+
+
+# --- Mark several documents as reviewed (owner, 2026-12-03) --------------------------------------
+
+
+def review_many_max(request: Request) -> int:
+    """The most documents one request may mark as reviewed (stack config `reviewManyMax`),
+    from the task's settings. No number in code."""
+    value: int | None = getattr(request.app.state, "review_many_max", None)
+    if value is None:
+        raise RuntimeError("the limit for marking several documents is not configured")
+    return value
+
+
+ReviewManyMax = Annotated[int, Depends(review_many_max)]
+ReviewResult = Literal[
+    "marked", "not_needs_review", "attempt_changed", "signature_modified", "not_found"
+]
+if set(get_args(ReviewResult)) != set(batches.REVIEW_RESULTS):
+    raise RuntimeError("ReviewResult must list every result of marking several documents")
+
+
+class ReviewOne(BaseModel):
+    id: uuid.UUID
+    # The attempt the list's row showed. A document whose attempt has moved on is skipped.
+    attempt: Annotated[int, Field(ge=1, le=1_000_000)]
+
+
+class ReviewManyIn(BaseModel):
+    documents: Annotated[list[ReviewOne], Field(min_length=1)]
+
+
+class ReviewedOne(BaseModel):
+    id: uuid.UUID
+    result: ReviewResult
+
+
+class ReviewedCounts(BaseModel):
+    """How many documents of the request ended each way."""
+
+    # Marked as reviewed: `needs_review` became `ready`.
+    marked: int
+    # Skipped: it does not need review.
+    not_needs_review: int
+    # Skipped: its attempt has moved on since the list was loaded.
+    attempt_changed: int
+    # Refused: its PDF was changed after it was digitally signed. Marked in its own panel.
+    signature_modified: int
+    # No such document in this tenant.
+    not_found: int
+
+
+class ReviewedMany(BaseModel):
+    documents: list[ReviewedOne]
+    counts: ReviewedCounts
+
+
+@router.post("/documents/reviewed", response_model=ReviewedMany)
+def mark_many_reviewed(
+    body: ReviewManyIn, caller: TenantAdmin, request: Request, most: ReviewManyMax
+) -> ReviewedMany:
+    """Mark several documents as reviewed, in one transaction. Of the documents named, those
+    that need review at the attempt the list showed are marked; the rest are skipped, each
+    with its cause. A document whose PDF was changed after signing is refused here, by the
+    server: it is marked in its own panel, one at a time."""
+    if len(body.documents) > most:
+        raise HTTPException(status_code=422, detail="too_many_documents")
+    ids = [entry.id for entry in body.documents]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(status_code=422, detail="document_named_twice")
+    account = caller.account
+    # A reserved ID is no document: it is answered as not found and never reaches a row.
+    asked = [
+        (entry.id, entry.attempt) for entry in body.documents if not keys.is_reserved(entry.id)
+    ]
+    done = {
+        outcome.document_id: outcome
+        for outcome in (
+            batches.mark_reviewed_many(
+                caller.conn,
+                tenant_id=account.tenant_id,
+                documents=asked,
+                user_id=account.user_id,
+                user_email=account.email,
+            )
+            if asked
+            else []
+        )
+    }
+    several = len(body.documents)
+    results: list[ReviewedOne] = []
+    for entry in body.documents:
+        outcome = done.get(entry.id)
+        result = batches.NOT_FOUND if outcome is None else outcome.result
+        results.append(ReviewedOne(id=entry.id, result=cast(ReviewResult, result)))
+        if outcome is not None and outcome.result == batches.MARKED:
+            # Each document's own audit row, as the single route writes it.
+            _audit(
+                caller,
+                request,
+                action=REVIEWED,
+                document_id=entry.id,
+                detail={
+                    "before": {"status": "needs_review"},
+                    "after": {"status": "ready"},
+                    "attempt": outcome.attempt,
+                    "reasons": list(outcome.reasons),
+                    "several": several,
+                },
+            )
+    counted = dict.fromkeys(batches.REVIEW_RESULTS, 0)
+    for one in results:
+        counted[one.result] += 1
+    return ReviewedMany(documents=results, counts=ReviewedCounts(**counted))

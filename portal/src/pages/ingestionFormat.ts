@@ -554,6 +554,158 @@ export function reviewLines(codes: string[] | null | undefined): string[] {
   return (codes ?? []).map(reviewText);
 }
 
+/** The status of a document that waits for a person to look at it. */
+export const NEEDS_REVIEW = "needs_review";
+/** A document whose PDF was changed after it was digitally signed is never marked reviewed
+ * among several (owner, 2026-12-03): it is marked in its own panel, one at a time. The API
+ * refuses it too. */
+export const NEVER_AMONG_SEVERAL = "signature_modified";
+
+/** The reasons a document can need review for, as the pipeline records them: what the
+ * "Reason for review" filter offers. Notes are not among them: a note never makes a document
+ * need review. Each has its words in `REVIEW_TEXT`. */
+export const REVIEW_REASONS: readonly string[] = [
+  "ungrounded_value",
+  "validation_failed",
+  "value_dropped",
+  "page_not_shown",
+  "extraction_incomplete",
+  "page_text_truncated",
+  "low_split_confidence",
+  "pages_unread",
+  "no_text",
+  "no_signer_read",
+  "no_signing_event_read",
+  "signers_disagree",
+  "signing_times_disagree",
+  "envelope_ids_disagree",
+  "signature_modified",
+  "signature_unchecked",
+];
+
+export const ANY_REASON = { value: "", label: "Any reason" };
+export const REASON_OPTIONS = [ANY_REASON, ...REVIEW_REASONS.map((code) => ({ value: code, label: reviewText(code) }))];
+
+/** What the history's row says of a document, for marking several as reviewed. */
+export interface ReviewRow {
+  id: string;
+  file_name: string;
+  status: string;
+  attempt: number;
+  review?: string[];
+}
+
+/** What "Mark reviewed" would do with the selected documents, before anything is sent. */
+export interface ReviewPlan {
+  /** Need review, and may be marked here: each goes with the attempt its row shows. */
+  mark: { id: string; attempt: number }[];
+  /** Selected, and do not need review: skipped. */
+  skipped: number;
+  /** Need review because the PDF was changed after signing: never marked here. Named. */
+  refused: string[];
+  /** Each reason for review among the documents to be marked, with how many have it. */
+  reasons: { code: string; text: string; count: number }[];
+}
+
+export function reviewPlan(rows: ReviewRow[]): ReviewPlan {
+  const plan: ReviewPlan = { mark: [], skipped: 0, refused: [], reasons: [] };
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.status !== NEEDS_REVIEW) {
+      plan.skipped += 1;
+    } else if ((row.review ?? []).includes(NEVER_AMONG_SEVERAL)) {
+      plan.refused.push(row.file_name);
+    } else {
+      plan.mark.push({ id: row.id, attempt: row.attempt });
+      for (const code of new Set(row.review ?? [])) counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+  }
+  plan.reasons = [...counts].map(([code, count]) => ({ code, text: reviewText(code), count }));
+  // The most common reason first; reasons with the same count in the order they were met.
+  plan.reasons.sort((a, b) => b.count - a.count);
+  return plan;
+}
+
+function documents(count: number): string {
+  return count === 1 ? "1 document" : `${count} documents`;
+}
+
+/** The confirmation's title. */
+export function reviewTitle(plan: ReviewPlan): string {
+  if (plan.mark.length === 0) return "No selected document can be marked here";
+  return plan.mark.length === 1 ? "Mark this document as reviewed?" : `Mark ${plan.mark.length} documents as reviewed?`;
+}
+
+/** The confirmation's lines: how many will be marked, and how many are skipped. */
+export function reviewPlanLines(plan: ReviewPlan): string[] {
+  const lines: string[] = [];
+  if (plan.mark.length > 0) {
+    lines.push(`${documents(plan.mark.length)} will be marked as reviewed and ${plan.mark.length === 1 ? "becomes" : "become"} Ready.`);
+  }
+  if (plan.skipped > 0) {
+    lines.push(
+      `${plan.skipped === 1 ? "1 selected document does" : `${plan.skipped} selected documents do`} not need review and will be skipped.`,
+    );
+  }
+  return lines;
+}
+
+/** One reason of the confirmation: its words, and how many documents have it. */
+export function reviewReasonLine(reason: { text: string; count: number }): string {
+  return `${reason.text}: ${documents(reason.count)}`;
+}
+
+export const REVIEW_REFUSED_TEXT =
+  "Not marked here: the PDF was changed after it was digitally signed. Open each of these documents and mark it in its own panel.";
+export const REVIEW_CHECK_TEXT = "Check each document against its PDF before you mark it.";
+
+/** What the API answered, by cause, with what the screen itself left out. */
+export interface ReviewCounts {
+  marked: number;
+  not_needs_review: number;
+  attempt_changed: number;
+  signature_modified: number;
+  not_found: number;
+}
+
+export const NO_REVIEW_COUNTS: ReviewCounts = { marked: 0, not_needs_review: 0, attempt_changed: 0, signature_modified: 0, not_found: 0 };
+
+/** The API's counts and the screen's own (what it skipped and what it did not send). */
+export function reviewOutcome(answer: ReviewCounts, plan: ReviewPlan): ReviewCounts {
+  return {
+    ...answer,
+    not_needs_review: answer.not_needs_review + plan.skipped,
+    signature_modified: answer.signature_modified + plan.refused.length,
+  };
+}
+
+/** The result's lines: what was marked, and what was skipped, by cause. */
+export function reviewOutcomeLines(counts: ReviewCounts): string[] {
+  const lines = [
+    counts.marked === 0
+      ? "No document was marked as reviewed."
+      : `${counts.marked === 1 ? "1 document was" : `${counts.marked} documents were`} marked as reviewed.`,
+  ];
+  if (counts.not_needs_review > 0) lines.push(`Skipped: ${documents(counts.not_needs_review)} did not need review.`);
+  if (counts.attempt_changed > 0) {
+    lines.push(
+      `Skipped: ${counts.attempt_changed === 1 ? "1 document was" : `${counts.attempt_changed} documents were`} processed again after this list was loaded. Look at ${counts.attempt_changed === 1 ? "it" : "them"} again before marking.`,
+    );
+  }
+  if (counts.signature_modified > 0) {
+    lines.push(
+      `Not marked: ${counts.signature_modified === 1 ? "1 document has a PDF" : `${counts.signature_modified} documents have a PDF`} that was changed after it was digitally signed. Mark ${counts.signature_modified === 1 ? "it" : "each"} in its own panel.`,
+    );
+  }
+  if (counts.not_found > 0) lines.push(`Not found: ${documents(counts.not_found)}.`);
+  return lines;
+}
+
+/** Whether anything of the result is other than a mark: the result is then a warning. */
+export function reviewOutcomeIsMixed(counts: ReviewCounts): boolean {
+  return counts.marked === 0 || counts.attempt_changed + counts.signature_modified + counts.not_found > 0;
+}
+
 /** A step's notes in plain words (owner, 2026-11-30). A note describes the document; it is
  * not something to check. The words are the code's own, as a reason for review's are, and a
  * code with no wording has its underscores replaced. The panel writes "Note: <words>.". */

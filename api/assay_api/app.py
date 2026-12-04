@@ -47,6 +47,10 @@ def create_app(
     # The platform's page ceiling (stack config `textMaxPages`). Left out only by tests that
     # never reach a limits route, which refuses to answer without it.
     text_max_pages: int | None = None,
+    # The most documents one request may mark as reviewed (stack config
+    # `reviewManyMax`). Left out only by tests that never reach that route, which
+    # refuses to answer without it.
+    review_many_max: int | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -69,6 +73,7 @@ def create_app(
     app.state.storage = storage
     app.state.ingest = ingest
     app.state.text_max_pages = text_max_pages
+    app.state.review_many_max = review_many_max
     for router in (
         health.router,
         me.router,
@@ -98,4 +103,5 @@ def app_from_env() -> FastAPI:
         storage=TssStorage(settings.tss_endpoint_url, region=region),
         ingest=SqsIngestQueue(settings.ingest_queue_url, region=region),
         text_max_pages=settings.text_max_pages,
+        review_many_max=settings.review_many_max,
     )

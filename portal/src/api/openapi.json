@@ -1360,6 +1360,10 @@
       },
       "DocumentRow": {
         "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
           "batch_id": {
             "format": "uuid",
             "title": "Batch Id",
@@ -1443,6 +1447,13 @@
             "title": "Received At",
             "type": "string"
           },
+          "review": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Review",
+            "type": "array"
+          },
           "size_bytes": {
             "anyOf": [
               {
@@ -1489,7 +1500,8 @@
           "forms_found",
           "completed_at",
           "duration_seconds",
-          "uploaded_by"
+          "uploaded_by",
+          "attempt"
         ],
         "title": "DocumentRow",
         "type": "object"
@@ -2275,6 +2287,124 @@
           "attempt"
         ],
         "title": "Reprocessed",
+        "type": "object"
+      },
+      "ReviewManyIn": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewOne"
+            },
+            "minItems": 1,
+            "title": "Documents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "documents"
+        ],
+        "title": "ReviewManyIn",
+        "type": "object"
+      },
+      "ReviewOne": {
+        "properties": {
+          "attempt": {
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "attempt"
+        ],
+        "title": "ReviewOne",
+        "type": "object"
+      },
+      "ReviewedCounts": {
+        "description": "How many documents of the request ended each way.",
+        "properties": {
+          "attempt_changed": {
+            "title": "Attempt Changed",
+            "type": "integer"
+          },
+          "marked": {
+            "title": "Marked",
+            "type": "integer"
+          },
+          "not_found": {
+            "title": "Not Found",
+            "type": "integer"
+          },
+          "not_needs_review": {
+            "title": "Not Needs Review",
+            "type": "integer"
+          },
+          "signature_modified": {
+            "title": "Signature Modified",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "marked",
+          "not_needs_review",
+          "attempt_changed",
+          "signature_modified",
+          "not_found"
+        ],
+        "title": "ReviewedCounts",
+        "type": "object"
+      },
+      "ReviewedMany": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ReviewedCounts"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewedOne"
+            },
+            "title": "Documents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "documents",
+          "counts"
+        ],
+        "title": "ReviewedMany",
+        "type": "object"
+      },
+      "ReviewedOne": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "marked",
+              "not_needs_review",
+              "attempt_changed",
+              "signature_modified",
+              "not_found"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "result"
+        ],
+        "title": "ReviewedOne",
         "type": "object"
       },
       "SelectionIn": {
@@ -4795,6 +4925,23 @@
           },
           {
             "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z_]{1,40}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          },
+          {
+            "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
@@ -4897,6 +5044,50 @@
           }
         ],
         "summary": "List Documents"
+      }
+    },
+    "/api/documents/reviewed": {
+      "post": {
+        "description": "Mark several documents as reviewed, in one transaction. Of the documents named, those\nthat need review at the attempt the list showed are marked; the rest are skipped, each\nwith its cause. A document whose PDF was changed after signing is refused here, by the\nserver: it is marked in its own panel, one at a time.",
+        "operationId": "mark_many_reviewed_api_documents_reviewed_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewManyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewedMany"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Many Reviewed"
       }
     },
     "/api/documents/{document_id}": {

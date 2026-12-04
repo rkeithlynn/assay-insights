@@ -89,6 +89,7 @@ def _stack(
         access_logs_ready=logs,
         alarm_topic_arn=ALARM_TOPIC,
         text_max_pages=1000,
+        review_many_max=50,
         sleeping=sleeping,
     )
     return auth, api, fetched
