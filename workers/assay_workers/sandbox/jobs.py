@@ -21,7 +21,10 @@ print only numbers on standard output. The child writes no file for either:
 
 - `text`: for each page of a range, the text of its text layer, where each word is on the
   page, and a few numbers the parent scores the page with (how much of the page images cover,
-  how many annotations draw something, how many objects it has).
+  how many annotations draw something, how many objects it has). The text and the words
+  are in the order the page was drawn. With them go the moves that would put the pieces
+  drawn out of place where they are printed (owner, 2026-12-04; `moves_of`): the parent
+  applies them or leaves the page as drawn.
 - `render`: each listed page drawn as a greyscale PNG, as a person would see it (form fields
   and annotations included), for the parent to send to Textract. The PNG is written with
   `zlib` alone; there is no image library here.
@@ -43,7 +46,7 @@ import socket
 import sys
 import time
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO, NamedTuple
 
@@ -1007,21 +1010,385 @@ class _Device:
         return low_x, low_y, high_x - low_x, high_y - low_y
 
 
-def _text_and_words(pdfium: Any, textpage: Any, device: _Device) -> tuple[str, list[list[Any]]]:
-    """The text layer's text, and each run of characters between spaces with its box."""
+# --- The pieces of a page's text that were drawn out of place (owner, 2026-12-04) ---------
+#
+# PDFium gives a page's text in the order its pieces were drawn. A form filled through an
+# e-signature service has its labels drawn first and each filled value afterwards, so in
+# that order every value comes after the form's last line, apart from its label: a model
+# shown such text put values under the wrong labels, and nothing flagged them.
+#
+# **The page's main text stays in the order its author drew it.** Nothing here sorts a page
+# into lines. This module only finds the pieces that were drawn late, over text already on
+# the page, and says where each is printed, as a list of moves. The parent applies them
+# (`worker/placed.py`) or leaves the page as drawn: a page a rule places as an e-signature
+# audit trail keeps its drawn order, and this module does not know that rule.
+#
+# **The rule, whole.** The page's upright words are taken in *drawn lines*: consecutive
+# words on one band of the page, going left to right. Each drawn line is main text or late,
+# decided in the order they were drawn:
+#
+# 1. A line that goes on down the page (the page's first line; a line whose middle is
+#    below the foot of the lowest line that went on down the page before it, counted from
+#    where the last column began) is main text.
+# 2. Otherwise, a line that goes back up the page (it is wholly above the line drawn before
+#    it) is:
+#    a. main text, if it begins a column: the lines from it to the next line that goes back
+#       up are on `COLUMN_LINES` rows or more and have `COLUMN_WORDS_A_LINE` words or more a
+#       row on average;
+#    b. main text, if the line before it is main text and it is near: going back through
+#       the main lines drawn before it, at most `NEAR_ROWS` of them lie wholly below it
+#       before one that does not (a table drawn cell by cell with a wrapped cell; an audit
+#       trail's date, the time under it, the action beside them);
+#    c. late, otherwise.
+# 3. Otherwise (it is beside or above text already there, and does not go back up) it is
+#    what the line drawn before it is.
+#
+# A word that is not written across the page (up, down, backwards) is main text and takes no
+# part: it is in no line.
+#
+# Each word of a late line is then given its place. If main words lie on its band (the
+# main words clustered into rows, `rows_of`), it goes into that row's text: after the main
+# word that begins nearest on its left, or before the row's first word when none does.
+# Otherwise it becomes a line of its own, with the other late words on its band, after the
+# last word of the nearest row of main text above it, or before the first word of the top
+# row. Late words that are next to each other in the drawing and share a place are one move.
+
+# How far up a line may go and still be its author's order: this many main lines.
+NEAR_ROWS = 3
+# The text from a line that goes back up to the next one is a column when it is on this many
+# rows or more, of this many words or more a row on average. A column's lines are main text.
+COLUMN_LINES = 5
+COLUMN_WORDS_A_LINE = 5
+# A page with more moves than this is sent with none (and says how many it had).
+MAX_MOVES = 2_000
+
+# A move is four numbers: `[first, count, to, how]`. `first` and `to` count the page's words
+# in drawn order from 0 (every run of characters between white space, also past
+# `MAX_WORDS`): `count` words from `first` are taken out and put at word `to`, which is main
+# text:
+MOVE_AFTER = 0  # after it, on its line
+MOVE_BEFORE = 1  # before it, on its line
+MOVE_LINE_AFTER = 2  # after it, as a line of their own
+MOVE_LINE_BEFORE = 3  # before it, as a line of their own
+MOVE_SAME_LINE = 4  # on the line the move before this one made (the same `to`)
+# Moves with the same `to` are applied in the order they are listed.
+
+# A word as this module holds it: left, top, width, height on the displayed page in `UNITS`,
+# then its text. The same form a page record's `words` have.
+_Placed = Sequence[Any]
+
+
+class _Line(NamedTuple):
+    """A drawn line: `words` consecutive upright words from word `first`, on one band."""
+
+    first: int
+    words: int
+    top: int
+    foot: int
+
+
+def steps_back_up(words: Sequence[_Placed]) -> int:
+    """How often the order of a page's words goes back up the page: a word printed wholly
+    above the word before it. A page typed from top to bottom: none. A page in two columns:
+    once. A form whose filled values were drawn after it: once for the first value, and
+    again for each value that is higher on the page than the one drawn before it."""
+    return sum(
+        1
+        for index in range(1, len(words))
+        if words[index][1] + words[index][3] < words[index - 1][1]
+    )
+
+
+def _same_line(word: _Placed, before: _Placed) -> bool:
+    """`word` goes on from `before` on its line: it begins no further left, and the middle
+    of one is inside the band of the other."""
+    if word[0] < before[0]:
+        return False
+    middle, other = 2 * word[1] + word[3], 2 * before[1] + before[3]
+    return bool(
+        2 * before[1] <= middle <= 2 * (before[1] + before[3])
+        or 2 * word[1] <= other <= 2 * (word[1] + word[3])
+    )
+
+
+def drawn_lines(words: Sequence[_Placed], turned: Sequence[bool]) -> list[_Line]:
+    """The page's upright words in drawn lines, in the order they were drawn. A turned word
+    is in no line, and ends the line before it."""
+    lines: list[_Line] = []
+    first, top, foot = -1, 0, 0
+    for index, word in enumerate(words):
+        if turned[index]:
+            if first >= 0:
+                lines.append(_Line(first, index - first, top, foot))
+            first = -1
+            continue
+        if first >= 0 and _same_line(word, words[index - 1]):
+            top, foot = min(top, word[1]), max(foot, word[1] + word[3])
+            continue
+        if first >= 0:
+            lines.append(_Line(first, index - first, top, foot))
+        first, top, foot = index, word[1], word[1] + word[3]
+    if first >= 0:
+        lines.append(_Line(first, len(words) - first, top, foot))
+    return lines
+
+
+def _goes_back_up(line: _Line, before: _Line) -> bool:
+    return line.foot < before.top
+
+
+def _begins_a_column(lines: Sequence[_Line], at: int) -> bool:
+    """The lines from `at` to the next one that goes back up read as a column of text."""
+    rows, words = 1, lines[at].words
+    for index in range(at + 1, len(lines)):
+        line, before = lines[index], lines[index - 1]
+        if _goes_back_up(line, before):
+            break
+        words += line.words
+        if line.top + line.foot > 2 * before.foot:
+            rows += 1
+    return rows >= COLUMN_LINES and words >= COLUMN_WORDS_A_LINE * rows
+
+
+def _is_near(line: _Line, main: Sequence[_Line]) -> bool:
+    """Going back through the main lines drawn before `line`, at most `NEAR_ROWS` lie wholly
+    below it before one that does not."""
+    for below, other in enumerate(reversed(main)):
+        if other.top <= line.foot:
+            return True
+        if below >= NEAR_ROWS:
+            return False
+    return True
+
+
+def late_lines(lines: Sequence[_Line]) -> list[bool]:
+    """For each drawn line, whether it was drawn late (the rule above)."""
+    return _lines_judged(lines)[0]
+
+
+def step_kinds(lines: Sequence[_Line]) -> tuple[int, int, int]:
+    """Of the lines that go back up the page: how many begin a column of text (clause 2a),
+    how many are near and stay as drawn (2b), and how many are late (2c). For the readout
+    of `scripts/page_numbers.py`: the rule's own count, never a second one."""
+    return _lines_judged(lines)[1]
+
+
+def _lines_judged(lines: Sequence[_Line]) -> tuple[list[bool], tuple[int, int, int]]:
+    """The rule, in one pass: a line looks back over at most `NEAR_ROWS` lines, and forward
+    only where it goes back up the page, as far as the next line that does."""
+    late: list[bool] = []
+    main: list[_Line] = []
+    columns = near = far = 0
+    # The foot of the lowest line that went on down the page, from where the last column
+    # began: the main text goes on below it.
+    reached = -1
+    was_late = False
+    for index, line in enumerate(lines):
+        if line.top + line.foot > 2 * reached:
+            is_late, reached = False, line.foot
+        elif index and _goes_back_up(line, lines[index - 1]):
+            if _begins_a_column(lines, index):
+                is_late, reached = False, line.foot
+                columns += 1
+            else:
+                is_late = was_late or not _is_near(line, main)
+                near, far = near + (not is_late), far + is_late
+        else:
+            is_late = was_late
+        late.append(is_late)
+        was_late = is_late
+        if not is_late:
+            main.append(line)
+    return late, (columns, near, far)
+
+
+def rows_of(words: Sequence[_Placed], which: Sequence[int]) -> list[list[int]]:
+    """The words `which` (indexes into `words`) in rows, from the top of the page down, each
+    row from left to right.
+
+    The words are taken by their middles, from the top. A word joins the row before it when
+    its middle is no lower than the foot of that row's first word; otherwise it begins a
+    row. One sort and one pass: the work grows with the words and no faster, whatever their
+    boxes say."""
+    rows: list[list[int]] = []
+    foot = 0
+    for index in sorted(which, key=lambda i: (2 * words[i][1] + words[i][3], words[i][0], i)):
+        word = words[index]
+        if rows and 2 * word[1] + word[3] <= 2 * foot:
+            rows[-1].append(index)
+        else:
+            rows.append([index])
+            foot = word[1] + word[3]
+    for row in rows:
+        row.sort(key=lambda i: (words[i][0], i))
+    return rows
+
+
+def _bands(words: Sequence[_Placed], rows: Sequence[Sequence[int]]) -> list[tuple[int, int, int]]:
+    """For each row: twice the middle of its highest word, twice its top, twice its foot."""
+    return [
+        (
+            min(2 * words[i][1] + words[i][3] for i in row),
+            2 * min(words[i][1] for i in row),
+            2 * max(words[i][1] + words[i][3] for i in row),
+        )
+        for row in rows
+    ]
+
+
+def _last_not_right_of(lefts: Sequence[int], left: int) -> int:
+    """How many of `lefts` (ascending) are no greater than `left`. A search by halves."""
+    low, high = 0, len(lefts)
+    while low < high:
+        middle = (low + high) // 2
+        if lefts[middle] <= left:
+            low = middle + 1
+        else:
+            high = middle
+    return low
+
+
+# The order moves that go to one word are applied in: lines of their own before it, words
+# before it on its line, words after it on its line, lines of their own after it.
+_LINE_BEFORE, _BEFORE, _AFTER, _LINE_AFTER = range(4)
+_HOW = {
+    _LINE_BEFORE: MOVE_LINE_BEFORE,
+    _BEFORE: MOVE_BEFORE,
+    _AFTER: MOVE_AFTER,
+    _LINE_AFTER: MOVE_LINE_AFTER,
+}
+
+
+def moves_of(words: Sequence[_Placed], turned: Sequence[bool]) -> tuple[list[list[int]], int]:
+    """(the moves, how many there are) for a page's words in drawn order.
+
+    The moves are listed by the word they go to, and those that go to one word in the order
+    they are to be applied. More than `MAX_MOVES`: none are listed, and the count says so.
+
+    Two sorts, and for each late word a search by halves in its row: the work grows with
+    the page's words (times the logarithm of their number) whatever their boxes say."""
+    lines = drawn_lines(words, turned)
+    late = late_lines(lines)
+    if not any(late):
+        return [], 0
+    main_words: list[int] = []
+    late_words: list[int] = []
+    for line, is_late in zip(lines, late, strict=True):
+        (late_words if is_late else main_words).extend(range(line.first, line.first + line.words))
+    rows = rows_of(words, main_words)
+    bands = _bands(words, rows)
+    lefts: dict[int, list[int]] = {}
+
+    # Each late word's place: (the word it goes to, its group, two numbers that order it
+    # among the others of that group, the word).
+    places: list[tuple[int, int, int, int, int]] = []
+    alone: list[int] = []  # late words with no main word on their band
+    at = 0
+    for index in sorted(late_words, key=lambda i: (2 * words[i][1] + words[i][3], i)):
+        middle = 2 * words[index][1] + words[index][3]
+        # The last row that begins no lower than this word's middle.
+        while at + 1 < len(rows) and bands[at + 1][0] <= middle:
+            at += 1
+        row = next(
+            (
+                candidate
+                for candidate in (at, at + 1)
+                if candidate < len(rows) and bands[candidate][1] <= middle <= bands[candidate][2]
+            ),
+            -1,
+        )
+        if row < 0:
+            alone.append(index)
+            continue
+        if row not in lefts:
+            lefts[row] = [words[i][0] for i in rows[row]]
+        left = words[index][0]
+        ahead = _last_not_right_of(lefts[row], left)
+        if ahead:
+            places.append((rows[row][ahead - 1], _AFTER, left, index, index))
+        else:
+            places.append((rows[row][0], _BEFORE, left, index, index))
+
+    at = 0
+    alone_rows = rows_of(words, alone)
+    for number, (middle, _top, _foot) in enumerate(_bands(words, alone_rows)):
+        while at + 1 < len(rows) and bands[at + 1][0] <= middle:
+            at += 1
+        if bands[at][0] <= middle:
+            to, group = max(rows[at]), _LINE_AFTER
+        else:
+            to, group = min(rows[0]), _LINE_BEFORE
+        places.extend((to, group, number, words[i][0], i) for i in alone_rows[number])
+
+    places.sort()
+    moves: list[list[int]] = []
+    before: tuple[int, int, int, int, int] | None = None
+    for place in places:
+        to, group, number, _left, index = place
+        own_line = group in (_LINE_BEFORE, _LINE_AFTER)
+        same = (
+            before is not None
+            and before[:2] == (to, group)
+            # Late words on a line of their own go on only on their own line.
+            and (not own_line or before[2] == number)
+        )
+        if same and before is not None and index == before[4] + 1:
+            moves[-1][1] += 1
+        elif same and own_line:
+            moves.append([index, 1, to, MOVE_SAME_LINE])
+        else:
+            moves.append([index, 1, to, _HOW[group]])
+        before = place
+    count = len(moves)
+    return (moves if count <= MAX_MOVES else []), count
+
+
+class _Read(NamedTuple):
+    """One page's text layer as the `text` job reports it."""
+
+    # The page's text, in the order PDFium gives it: the order it was drawn in.
+    text: str
+    # Each run of characters between spaces with its box, in that same order, at most
+    # `MAX_WORDS` of them.
+    words: list[list[Any]]
+    # The pieces drawn out of place, each with where it is printed, and how many there are
+    # (more than the list holds when there are over `MAX_MOVES`).
+    moves: list[list[int]]
+    late: int
+    # How often the order goes back up the page; and of the drawn lines that do, how many
+    # begin a column, how many are near and stay, how many are late (`step_kinds`).
+    steps: int
+    kinds: tuple[int, int, int]
+
+
+def _turned(first: tuple[int, int], last: tuple[int, int]) -> bool:
+    """A word is written across the page when its last character is to the right of its
+    first and no further up or down than across. Anything else is turned: written up or
+    down the page, at a slant steeper than a diagonal, or backwards."""
+    across, down = last[0] - first[0], last[1] - first[1]
+    return across < 0 or abs(down) > abs(across)
+
+
+def _drawn(pdfium: Any, textpage: Any, device: _Device) -> tuple[str, list[list[Any]], list[bool]]:
+    """The text layer's text as PDFium gives it, every run of characters between spaces with
+    its box (none left out: the moves count every one), and for each whether it is turned."""
     count = pdfium.FPDFText_CountChars(textpage.raw)
     if count > MAX_PAGE_CHARS:
         raise OverflowError("more text than a page record holds")
     characters: list[str] = []
     words: list[list[Any]] = []
+    turned: list[bool] = []
     word: list[str] = []
     bounds: list[float] = []
+    ends: list[tuple[float, float]] = []  # the middle of the word's first and last character
 
     def end_word() -> None:
-        if word and len(words) < MAX_WORDS:
-            words.append([*device.box(*bounds), "".join(word)[:MAX_WORD_CHARS]])
+        if word:
+            words.append([*device.box(*bounds), "".join(word)])
+            turned.append(len(word) > 1 and _turned(device.point(*ends[0]), device.point(*ends[1])))
         word.clear()
         bounds.clear()
+        ends.clear()
 
     for index in range(count):
         character = _character(pdfium.FPDFText_GetUnicode(textpage.raw, index))
@@ -1033,6 +1400,7 @@ def _text_and_words(pdfium: Any, textpage: Any, device: _Device) -> tuple[str, l
             continue
         word.append(character)
         left, bottom, right, top = textpage.get_charbox(index)
+        middle = ((left + right) / 2, (bottom + top) / 2)
         if bounds:
             bounds[:] = (
                 min(bounds[0], left),
@@ -1040,10 +1408,38 @@ def _text_and_words(pdfium: Any, textpage: Any, device: _Device) -> tuple[str, l
                 max(bounds[2], right),
                 max(bounds[3], top),
             )
+            ends[1:] = [middle]
         else:
             bounds[:] = (left, bottom, right, top)
+            ends[:] = [middle, middle]
     end_word()
-    return "".join(characters), words
+    return "".join(characters), words, turned
+
+
+def _capped(words: Sequence[_Placed]) -> list[list[Any]]:
+    return [[*word[:4], word[4][:MAX_WORD_CHARS]] for word in words[:MAX_WORDS]]
+
+
+def _read_layer(pdfium: Any, textpage: Any, device: _Device) -> _Read:
+    """The text layer's text, each run of characters between spaces with its box, and the
+    moves that would put the pieces drawn out of place where they are printed.
+
+    **The text and the words are PDFium's own, in the order the page was drawn**: nothing
+    here changes either. The moves are for the parent to apply or not.
+
+    A page whose boxes cannot be read (every word at one place) never goes back up the page,
+    so it has no move."""
+    text, words, turned = _drawn(pdfium, textpage, device)
+    moves, late = moves_of(words, turned)
+    kinds = step_kinds(drawn_lines(words, turned))
+    return _Read(text, _capped(words), moves, late, steps_back_up(words), kinds)
+
+
+def _text_and_words(pdfium: Any, textpage: Any, device: _Device) -> tuple[str, list[list[Any]]]:
+    """The text layer's text, and each run of characters between spaces with its box: both
+    in the order the page was drawn, as before."""
+    read = _read_layer(pdfium, textpage, device)
+    return read.text, read.words
 
 
 def _objects_and_image_coverage(page: Any, device: _Device) -> tuple[int, float]:
@@ -1126,22 +1522,26 @@ def _page_record(pdfium: Any, page: Any, number: int) -> dict[str, Any]:
         "oversize": False,
         "text": "",
         "words": [],
+        # The pieces drawn out of place and where each is printed, and how many there are.
+        "moves": [],
+        "late": 0,
     }
     textpage = page.get_textpage()
     try:
-        text, words = _text_and_words(pdfium, textpage, device)
+        read = _read_layer(pdfium, textpage, device)
     except OverflowError:
         return record | {"oversize": True}
     finally:
         textpage.close()
+    text, words = read.text, read.words
     if len(text.encode("utf-8")) > MAX_PAGE_TEXT_BYTES:
         return record | {"oversize": True}
-    record |= {"text": text, "words": words}
+    record |= {"text": text, "words": words, "moves": read.moves, "late": read.late}
     if len(json.dumps(record, separators=(",", ":"))) > MAX_PAGE_RECORD_BYTES:
         # The text is what matters: it goes without its word positions.
         record["words"] = []
     if len(json.dumps(record, separators=(",", ":"))) > MAX_PAGE_RECORD_BYTES:
-        return record | {"oversize": True, "text": ""}
+        return record | {"oversize": True, "text": "", "moves": [], "late": 0}
     return record
 
 

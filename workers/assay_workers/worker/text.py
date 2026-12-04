@@ -36,9 +36,10 @@ every page. Then this attempt's
 `pages` rows are rebuilt from it, its event names the same version, and nothing is read
 again: no sandbox child, no Textract call, no new version of the object. Anything else, and
 the text is read afresh. An object written before stage 3b does not say which PDF it came
-from, so it is not reused; one read under older rules for which pages go to Textract (or
-that names no rules) is not reused either, so "Process again" reads such a document's text
-afresh, once, and a scanned page pays Textract a second time.
+from, so it is not reused; one read under older rules for which pages go to Textract or
+for the order of a page's text (or that names no rules) is not reused either, so
+"Process again" reads such a document's text afresh, once, and a scanned page pays
+Textract a second time.
 
 **The cost cap** (`budget`): each Textract page is reserved at its price before it is sent.
 If the attempt's total would pass the cap, the page is not sent and the document fails
@@ -48,6 +49,25 @@ A page is `native` (its text is the text layer's) or `ocr` (its text is what Tex
 the page's picture, the typed parts included). When a page goes to Textract although its text
 layer reads well (an image covers part of it, or annotations draw on it), the text layer's
 text is kept too, as `text_layer`, marked `is_source: false` (owner, addition 1).
+
+**The pieces of a page's text layer that were drawn out of place are put where they are
+printed** (owner, 2026-12-04). A page's text is in the order it was drawn. Where pieces
+were drawn late, over text already on the page (a form's filled values, a stamp, a notice
+line or a header drawn last), the sandbox child sends, beside the drawn text, the moves
+that would put each where it is printed (`sandbox.jobs.moves_of`). The page's main text
+stays in the order its author drew it; nothing sorts a page into lines.
+
+- The moves are applied here (`placed.applied`), to the text the child sent, and the words
+  are listed in the new text's order. A list that does not fit the text leaves the page as
+  drawn (`pages_moves_refused`).
+- **A page a rule places as an e-signature audit trail keeps its drawn order**
+  (`placed.kept_as_drawn`, the split step's own rules, asked once every page's text is in
+  hand; `pages_kept_drawn`). The sandbox child does not know that rule.
+- A page written with its moves applied says `placed: true` in the text object (an `ocr`
+  page says it of its `text_layer`), and the step's event counts the pages whose own text
+  was changed (`pages_placed`).
+- The score is taken on the drawn text, and is the same either way: the text made has the
+  same words, every one, so the same characters.
 
 **Only a page's source text (`text`) is the page's text.** It alone may feed extraction,
 search and embedding in the later stages. `text_layer` is there to compare with, and nothing
@@ -94,7 +114,7 @@ from assay_workers.sandbox.runner import (
     SandboxLimit,
     SandboxNotStarted,
 )
-from assay_workers.worker import quality
+from assay_workers.worker import placed, quality
 from assay_workers.worker.budget import ATTEMPT_COST_CAP, Budget, CostCapReached
 from assay_workers.worker.context import (
     CONTINUE,
@@ -167,6 +187,15 @@ class PageFacts:
     confidence: float | None = None
     # Textract's error name, for a page it would not take.
     problem: str | None = None
+    # Where the text layer's text is with its moves applied: only for a page that has
+    # pieces drawn out of place, and whose moves fit its text.
+    moved_at: int | None = None
+    # The page had such pieces, and its list of moves did not fit its text.
+    moves_refused: bool = False
+    # Decided once every page is in hand (`_place`): the text layer's text is written with
+    # its moves applied; or it has moves and keeps its drawn order, as an audit trail.
+    placed: bool = False
+    kept_drawn: bool = False
 
     @property
     def source(self) -> str:
@@ -353,8 +382,34 @@ def _send_to_textract(
                     leftover.unlink(missing_ok=True)
 
 
+def _place(facts: dict[int, PageFacts], spool: Spool) -> None:
+    """Decide, for each page that has moves, whether its text layer's text is written with
+    them applied (owner, 2026-12-04): every such page, but one a rule places as an
+    e-signature audit trail. The rules read each page's text as the split step will: what
+    Textract read for a page that went there, the text layer's otherwise."""
+    candidates = [page for page, fact in facts.items() if fact.moved_at is not None]
+    if not candidates:
+        return
+    with spool.reader() as reader:
+
+        def read(page: int, moved: bool) -> str:
+            fact = facts[page]
+            if fact.to_textract:
+                return "" if fact.ocr_at is None else str(_line(reader, fact.ocr_at)["text"])
+            at = fact.moved_at if moved and fact.moved_at is not None else fact.layer_at
+            return str(_line(reader, at)["text"])
+
+        kept = placed.kept_as_drawn(
+            len(facts), lambda page: read(page, False), lambda page: read(page, True), candidates
+        )
+    for page in candidates:
+        facts[page].kept_drawn = page in kept
+        facts[page].placed = page not in kept
+
+
 def _page_object(fact: PageFacts, reader: BinaryIO) -> dict[str, Any]:
-    layer = _line(reader, fact.layer_at)
+    at = fact.moved_at if fact.placed and fact.moved_at is not None else fact.layer_at
+    layer = _line(reader, at)
     page: dict[str, Any] = {
         "page": fact.page,
         "source": fact.source,
@@ -366,19 +421,25 @@ def _page_object(fact: PageFacts, reader: BinaryIO) -> dict[str, Any]:
         "image_coverage": fact.image_coverage,
         "annotations": fact.annotations,
     }
+    # Said only of a page whose text layer's text has its moves applied.
+    moved: dict[str, Any] = {"placed": True} if fact.placed else {}
     if not fact.to_textract:
-        return page | {
-            "char_count": fact.layer_chars,
-            "text": layer["text"],
-            "words": layer["words"],
-        }
+        return (
+            page
+            | {
+                "char_count": fact.layer_chars,
+                "text": layer["text"],
+                "words": layer["words"],
+            }
+            | moved
+        )
     read = {"text": "", "words": []} if fact.ocr_at is None else _line(reader, fact.ocr_at)
     page |= {"char_count": fact.ocr_chars, "text": read["text"], "words": read["words"]}
     if fact.problem is not None:
         page["problem"] = fact.problem
     if fact.layer_usable:
         # Not the page's text: what the text layer said, kept to compare with (addition 1).
-        page["text_layer"] = {"is_source": False, "text": layer["text"]}
+        page["text_layer"] = {"is_source": False, "text": layer["text"]} | moved
     return page
 
 
@@ -463,6 +524,14 @@ def text(doc: Document, deps: Deps, source: Source) -> str:
             annotations=record.annotations,
             objects=max(record.objects, 1) if record.oversize else record.objects,
         )
+        layer_at = spool.add({"text": record.text, "words": record.words})
+        moved_at: int | None = None
+        if record.late:
+            # Pieces drawn out of place: the text with each put where it is printed, kept
+            # beside the drawn text until every page is in hand (`_place`).
+            moved = placed.applied(record.text, record.words, record.moves)
+            if moved is not None:
+                moved_at = spool.add({"text": moved[0], "words": moved[1]})
         facts[record.page] = PageFacts(
             page=record.page,
             width=record.width,
@@ -474,7 +543,9 @@ def text(doc: Document, deps: Deps, source: Source) -> str:
             layer_chars=result.chars,
             layer_usable=result.layer_usable(settings.threshold),
             to_textract=result.fails(settings.threshold),
-            layer_at=spool.add({"text": record.text, "words": record.words}),
+            layer_at=layer_at,
+            moved_at=moved_at,
+            moves_refused=record.late > 0 and moved_at is None,
         )
 
     try:
@@ -518,6 +589,7 @@ def text(doc: Document, deps: Deps, source: Source) -> str:
         ordered = [facts[page] for page in sorted(facts)]
         if [fact.page for fact in ordered] != list(range(1, total + 1)):
             raise RuntimeError("the text step did not get every page")
+        _place(facts, spool)
         target = source.private / "text.json"
         with spool.reader() as reader:
             fits = write_text_object(
@@ -599,6 +671,8 @@ def _stored_rows(
                 "confidence": None if confidence is None else float(confidence),
                 "chars": chars,
                 "unread": problem is not None,
+                # Only `true` says so, and only of a page whose own text it is.
+                "placed": source == NATIVE and page.get("placed") is True,
             }
         )
     return rows
@@ -636,6 +710,7 @@ def _reuse(
         "pages_native": sum(1 for r in rows if r["source"] == NATIVE),
         "pages_ocr": sum(1 for r in rows if r["source"] == OCR and not r["unread"]),
         "pages_unread": sum(1 for r in rows if r["unread"]),
+        "pages_placed": sum(1 for r in rows if r["placed"]),
     }
     with deps.engine.begin() as conn:
         current = conn.execute(
@@ -649,7 +724,10 @@ def _reuse(
             texts.close()
             log.warning("superseded while reusing text; nothing written", extra=doc.fields)
             return NOT_ELIGIBLE
-        conn.execute(PAGE_ROW, [{k: v for k, v in r.items() if k != "unread"} for r in rows])
+        conn.execute(
+            PAGE_ROW,
+            [{k: v for k, v in r.items() if k not in ("unread", "placed")} for r in rows],
+        )
         event(
             conn,
             doc,
@@ -693,6 +771,12 @@ def _store(
         "pages_native": sum(1 for f in facts if not f.to_textract),
         "pages_ocr": sum(1 for f in facts if f.to_textract and not f.unread),
         "pages_unread": sum(1 for f in facts if f.unread),
+        # Numbers, nothing more. Pages whose own text has its pieces drawn out of place put
+        # where they are printed; pages that have such pieces and keep their drawn order,
+        # as audit trails; pages whose list of moves did not fit their text.
+        "pages_placed": sum(1 for f in facts if f.placed and not f.to_textract),
+        "pages_kept_drawn": sum(1 for f in facts if f.kept_drawn),
+        "pages_moves_refused": sum(1 for f in facts if f.moves_refused),
     }
     rows = [
         {

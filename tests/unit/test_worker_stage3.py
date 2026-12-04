@@ -1377,6 +1377,9 @@ def test_process_again_reuses_the_stored_text_and_pays_no_textract(
         "pages_native": 0,
         "pages_ocr": 3,
         "pages_unread": 0,
+        # Owner, 2026-12-04: the pages a stored object says were changed, counted again.
+        # None here. (What was kept as drawn or refused is not in the object.)
+        "pages_placed": 0,
         "threshold": 0.9,
         "version_id": first[1],
         "reused": True,

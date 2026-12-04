@@ -76,6 +76,146 @@ def test_it_counts_how_often_the_text_goes_back_up_the_page(
     assert len(counts) == 2 and all(count >= 4 for count in counts)
 
 
+def page_of(lines: list[str], number: int) -> str:
+    return "\n".join(lines).split("\nPage ")[number]
+
+
+def test_the_readout_says_for_each_page_whether_it_would_be_changed_and_how_much(
+    numbers: ModuleType,
+    mixed: Path,
+    script: ModuleType,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """Owner, 2026-12-04: "Add a readout to the page-numbers script, numbers only: for each
+    page, whether it would be changed, how many words would move, and the legible share of
+    the text before and after, which must not fall." That readout, on made-up files."""
+    typed = page_of(numbers.report(mixed, 0.90), 1)
+    assert (
+        "of its lines that go back up the page: 0 begin a column of text, 0 go back up a "
+        "little and stay as drawn, 0 are drawn out of place"
+    ) in typed
+    assert "pieces of its text drawn out of place: 0" in typed
+    assert "a rule places it as an e-signature audit trail: no" in typed
+    assert "its text would be changed: no; 0 of " in typed
+    assert "FALLS" not in typed
+    # File 38: both pages would be changed, and each says how many of its words would move.
+    path = tmp_path / "filled.pdf"
+    path.write_bytes(script.filled_apart_files()[script.FILLED_APART_NAME])
+    first, second = "\n".join(numbers.report(path, 0.90)).split("\nPage ")[1:]
+    for page, steps, late, moving, words in ((first, 8, 15, 30, 104), (second, 5, 13, 15, 110)):
+        assert f"goes back up the page {steps} times" in page
+        assert f"pieces of its text drawn out of place: {late}" in page
+        assert "a rule places it as an e-signature audit trail: no" in page
+        assert f"its text would be changed: yes; {moving} of {words} words would move" in page
+        assert "legible share of its text: before 1.0000, after 1.0000" in page
+        assert "FALLS" not in page
+
+
+def test_the_readout_keeps_an_audit_trail_as_drawn(
+    numbers: ModuleType,
+    script: ModuleType,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """A page a rule places as an audit trail is said to be one, and would not be changed,
+    whatever pieces of it were drawn out of place. A filled form beside it would be."""
+    from tests.unit import placed_pages as pp
+
+    path = tmp_path / "made-up.pdf"
+    path.write_bytes(
+        pp.document(
+            script,
+            [pp.form_page(), pp.history_trail_page(notice_last=True), pp.history_second_page()],
+        )
+    )
+    form, trail, second = "\n".join(numbers.report(path, 0.90)).split("\nPage ")[1:]
+    assert "its text would be changed: yes; 10 of 41 words would move" in form
+    assert "pieces of its text drawn out of place: 1" in trail
+    assert "a rule places it as an e-signature audit trail: yes" in trail
+    assert (
+        "its text would be changed: no, an audit trail keeps the order it was drawn in; "
+        "0 of 103 words would move"
+    ) in trail
+    # The trail's second page has no title: no rule places it. Its rows go back up the
+    # page four times, each a little, and nothing of it is out of place.
+    assert "goes back up the page 4 times" in second
+    assert "0 begin a column of text, 4 go back up a little and stay as drawn, 0 are" in second
+    assert "pieces of its text drawn out of place: 0" in second
+    assert "a rule places it as an e-signature audit trail: no" in second
+    assert "its text would be changed: no; 0 of 55 words would move" in second
+
+
+def test_the_readout_says_falls_if_the_legible_share_falls(
+    numbers: ModuleType,
+    script: ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It cannot fall: the text made has the same words, every one. The line is there so
+    that it would be seen if it ever did. Here the measure is replaced by one that falls
+    for any text whose order changed."""
+    from tests.unit import placed_pages as pp
+
+    body = script.filled_apart_files()[script.FILLED_APART_NAME]
+    path = tmp_path / "filled.pdf"
+    path.write_bytes(body)
+    assert "FALLS" not in "\n".join(numbers.report(path, 0.90))
+    as_drawn = {page.drawn for page in pp.seen(body)}
+    real = numbers.quality.legibility
+
+    def falls(text: str) -> tuple[int, float]:
+        chars, share = real(text)
+        return chars, share if text in as_drawn else share - 0.2
+
+    monkeypatch.setattr(numbers.quality, "legibility", falls)
+    lines = numbers.report(path, 0.90)
+    wanted = "  legible share of its text: before 1.0000, after 0.8000"
+    assert lines.count(wanted) == 2
+    assert lines.count("  FALLS: the legible share after is below the share before") == 2
+
+
+def test_the_readout_is_made_by_the_pipelines_own_functions(
+    numbers: ModuleType,
+    script: ModuleType,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The script decides nothing itself: the sandbox job's reader finds the moves, the
+    worker's function applies them, the worker's function (the split step's rules) says
+    which pages keep their drawn order, and the quality score's own measure says how well a
+    text reads. Each is called here, and the script's source has no rule of its own."""
+    import assay_workers.sandbox.jobs as jobs
+    import assay_workers.worker.placed as placed
+    import assay_workers.worker.quality as quality
+
+    assert numbers.jobs is jobs and numbers.placed is placed and numbers.quality is quality
+    called: list[str] = []
+    for module, name in (
+        (jobs, "_read_layer"),
+        (placed, "applied"),
+        (placed, "kept_as_drawn"),
+        (placed, "audit_trails"),
+        (quality, "legibility"),
+    ):
+        real = getattr(module, name)
+
+        def spy(*args: object, _real: object = real, _name: str = name, **more: object) -> object:
+            called.append(_name)
+            return _real(*args, **more)  # type: ignore[operator]
+
+        monkeypatch.setattr(module, name, spy)
+    path = tmp_path / "filled.pdf"
+    path.write_bytes(script.filled_apart_files()[script.FILLED_APART_NAME])
+    numbers.report(path, 0.90)
+    assert {"_read_layer", "applied", "kept_as_drawn", "audit_trails", "legibility"} <= set(called)
+    assert called.count("_read_layer") == 2 == called.count("applied")
+    source = SCRIPT.read_text(encoding="utf-8")
+    for own_rule in ("NEAR_ROWS", "COLUMN_LINES", "by_rules", "re.compile", "sorted("):
+        assert own_rule not in source
+    # Its count of steps back up the page is the pipeline's too.
+    words = [[500, 2000, 300, 100, "a"], [500, 1000, 300, 100, "b"]]
+    assert numbers.back_up(words) == 1 == jobs.steps_back_up(words)
+
+
 def test_the_threshold_moves_the_line(numbers: ModuleType, mixed: Path) -> None:
     low = "\n".join(numbers.report(mixed, 0.50))
     # Page 2 scores about 0.58: above a threshold of 0.50 it stays with its text layer.

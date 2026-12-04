@@ -175,6 +175,12 @@ def test_a_typed_document_is_read_from_its_text_layer_and_nothing_goes_to_textra
         "pages_native": 3,
         "pages_ocr": 0,
         "pages_unread": 0,
+        # Owner, 2026-12-04: pages whose pieces drawn out of place were put where they are
+        # printed; pages that have such pieces and keep their drawn order, as audit trails;
+        # pages whose list of moves did not fit their text. None here.
+        "pages_placed": 0,
+        "pages_kept_drawn": 0,
+        "pages_moves_refused": 0,
         "threshold": 0.9,
         "version_id": version,
     }

@@ -41,10 +41,14 @@ from tests.unit.test_worker_step6 import deps_for, step
 pytestmark = requires_db
 
 
-def test_the_rules_have_a_version_and_this_is_the_second() -> None:
+def test_the_rules_have_a_version_and_this_is_the_third() -> None:
     """1: any form field sent its page to Textract. 2: one that draws nothing does not.
-    Whoever changes what sends a page to Textract raises it, and changes this test."""
-    assert quality.OCR_RULES_VERSION == 2
+    3 (owner, 2026-12-03 and 2026-12-04): which pages go to Textract is as under 2; the
+    pieces of a page's text that were drawn out of place are put where they are printed, so
+    stored text that is wholly in the order it was drawn is not reused. Whoever changes
+    what sends a page to Textract, or the order a page's text is written in, raises it, and
+    changes this test."""
+    assert quality.OCR_RULES_VERSION == 3
 
 
 def test_a_text_object_records_the_rules_it_was_read_under(

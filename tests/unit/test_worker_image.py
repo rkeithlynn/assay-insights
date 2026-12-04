@@ -405,6 +405,65 @@ def test_the_real_child_sends_each_pages_text_and_facts_down_the_page_channel(
     assert form[3] == 3 and form[1] > 100  # three form fields; the questions are typed
 
 
+PLACED = """
+import base64, json, os, sys
+from pathlib import Path
+from assay_workers.sandbox import runner
+from assay_workers.worker import placed
+from assay_workers.worker.__main__ import harden
+harden()
+directory = Path("/work/filled")
+directory.mkdir(mode=0o755)
+path = directory / "document.pdf"
+path.write_bytes(base64.b64decode(sys.argv[1]))
+os.chmod(path, 0o444)
+pages = []
+runner.read_text(path, 1, 2, pages.append)
+out = []
+for p in pages:
+    text, words = placed.applied(p.text, p.words, p.moves)
+    out.append([
+        p.page, p.late, len(p.moves),
+        p.text.split(chr(10))[3:5], [w[4] for w in p.words] == p.text.split(),
+        text.split(chr(10))[3:5], [w[4] for w in words] == text.split(),
+    ])
+print(json.dumps({"pages": out}))
+"""
+
+
+def test_the_real_child_sends_a_filled_forms_moves_and_the_parent_applies_them(image: str) -> None:
+    """Owner, 2026-12-04. File 38 through the real `text` job, under the sandbox's limits,
+    in the task's image: each page's record has the text as it was drawn and the moves for
+    its values; applied in the task's main process, each value is beside its label, and the
+    words are listed in the new text's order."""
+    script = REPO_ROOT / "scripts" / "make_test_files.py"
+    spec = importlib.util.spec_from_file_location("make_test_files_for_placed", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    body = module.filled_apart_files()[module.FILLED_APART_NAME]
+    result = as_the_task(image, PLACED, arguments=(base64.b64encode(body).decode(),))
+    first, second = result["pages"]
+    assert first == [
+        1,
+        15,
+        15,
+        ["Applicant name:", "Date of birth:"],
+        True,
+        ["Applicant name: Nia Testperson", "Date of birth: 04/09/1984"],
+        True,
+    ]
+    assert second == [
+        2,
+        13,
+        13,
+        ["Borrower name:", "Co-borrower name:"],
+        True,
+        ["Borrower name: Oto Testperson", "Co-borrower name: Pia Testperson"],
+        True,
+    ]
+
+
 def test_the_real_child_draws_each_page_as_a_png_and_writes_no_file(paged: dict[str, Any]) -> None:
     for name, pages in (("normal", 3), ("scanned", 3), ("mixed", 3), ("form", 1)):
         images = paged["results"][name]["images"]

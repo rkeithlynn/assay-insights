@@ -357,6 +357,20 @@ RENDER_PAGES_PER_CHILD = 8
 _Unit = Annotated[int, Field(ge=0, le=UNITS)]
 _Word = tuple[_Unit, _Unit, _Unit, _Unit, Annotated[str, Field(max_length=MAX_WORD_CHARS)]]
 
+# A move of a page's text: `[first, count, to, how]` (`jobs.moves_of`). `first` and `to`
+# count the page's words in drawn order from 0: `count` words from `first` are taken out and
+# put at word `to`. A word is a character at least, so no number passes the text's cap.
+MAX_MOVES = 2_000
+MOVE_AFTER = 0  # after word `to`, on its line
+MOVE_BEFORE = 1  # before it, on its line
+MOVE_LINE_AFTER = 2  # after it, as a line of their own
+MOVE_LINE_BEFORE = 3  # before it, as a line of their own
+MOVE_SAME_LINE = 4  # on the line the move before this one made (the same `to`)
+_Token = Annotated[int, Field(ge=0, lt=MAX_PAGE_TEXT_BYTES)]
+_Move = tuple[
+    _Token, Annotated[int, Field(ge=1, le=MAX_PAGE_TEXT_BYTES)], _Token, Literal[0, 1, 2, 3, 4]
+]
+
 
 class PageRecord(_Result):
     """One page's text layer, as the `text` job reports it."""
@@ -377,6 +391,12 @@ class PageRecord(_Result):
     text: str = Field(max_length=MAX_PAGE_TEXT_BYTES)
     # left, top, width, height, the word.
     words: list[_Word] = Field(max_length=MAX_WORDS)
+    # The pieces drawn out of place, each with where it is printed (`jobs.moves_of`; owner,
+    # 2026-12-04), and how many there are: more than the list holds when the page has over
+    # `MAX_MOVES`. Numbers only. Whether they fit this page's text is checked where they are
+    # applied (`worker/placed.py`): a list that does not leaves the page as it was drawn.
+    moves: list[_Move] = Field(default_factory=list, max_length=MAX_MOVES)
+    late: int = Field(default=0, ge=0, le=MAX_PAGE_TEXT_BYTES)
 
 
 class ImageRecord(_Result):
@@ -771,7 +791,7 @@ def _checked_text(record: PageRecord) -> PageRecord:
         raise RecordRefused from None
     if size > MAX_PAGE_TEXT_BYTES or "\x00" in record.text:
         raise RecordRefused
-    if record.oversize and (record.text or record.words):
+    if record.oversize and (record.text or record.words or record.moves or record.late):
         raise RecordRefused
     return record
 

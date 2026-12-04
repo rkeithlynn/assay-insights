@@ -53,13 +53,17 @@ MIN_WORDS_FOR_VOWELS = 30
 # again" reads a document's text afresh, once.
 #
 # **Raise it with every change that can send a page to Textract that was not sent before,
-# or keep one that was.** The threshold is not part of it: it is stack config, and a text
-# object records it by itself.
+# or keep one that was, and with every change to the order a page's text is written in**
+# (owner, 2026-12-03: stored text in the older order must not be reused either). The
+# threshold is not part of it: it is stack config, and a text object records it by itself.
 #
 #   1  The rules up to 2026-12-01: any form field sent its page to Textract. (A text object
 #      that names no version was read under these.)
 #   2  A form field with no area, or hidden, draws nothing and does not count.
-OCR_RULES_VERSION = 2
+#   3  Which pages go to Textract is as under 2. The pieces of a page's text that were
+#      drawn out of place are put where they are printed (`sandbox/jobs.py`, `moves_of`;
+#      `worker/placed.py`): a text object of 2 has such a page wholly as it was drawn.
+OCR_RULES_VERSION = 3
 
 
 @dataclass(frozen=True)
