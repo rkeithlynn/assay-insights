@@ -1905,7 +1905,7 @@ step 6**
   lines of a long list without a note, and the document ends Ready. Measured 9 of 10 on a
   made-up statement of 41 values; Haiku 5.5 returned all 41, 10 of 10." No guard is built
   for it now. The statement is test file 42.
-- **Step 5, a page's text (regression, fix built and not applied):** late words that stand
+- **Step 5, a page's text (regression; fixed in 1d0030a, 2026-12-04, not yet deployed):** late words that stand
   side by side on a row are one piece and go together to the place of the piece's first
   word. Without it a signature stamp whose name is drawn as two pieces lost its first
   word where a word of the page's own text begins between them.
@@ -1924,11 +1924,21 @@ step 6**
   **Known:** leaving such a line where it was drawn would also leave an envelope stamp
   drawn last on every page unfound (a test now holds that the stamp is found on every
   page).
-  **Known limit (owner's copies read in numbers, 2026-12-04):** the split starts a part
-  at a page's own title, which the model must quote. A page whose title is not in its
-  text (in a picture, say) and that follows an unrelated page of the same type has
-  nothing to start a part with: it begins one only if the model quotes some other short
-  line of it, which varies from attempt to attempt.
+  **Known limit, and its cause (owner, 2026-12-04):** the split starts a part at a
+  page's own title, which the model must quote and code must find written as a title:
+  at most 60 characters, no full stop, question mark or exclamation mark at its end, and
+  every word beginning with a capital or a digit but for ten small words. **A title in
+  sentence case ("Payment receipt") fails that**, so a page under such a title, after an
+  unrelated page of the same type, joins the page before it. Measured on a made-up
+  document of the real kind (test file 44, 30 answers): the model quoted the true title
+  every time and the split never counted it. **Proposed, not built:** a quoted line also
+  counts as a page's own title when it is short, in sentence case and letters only; on
+  184 saved answers it changes only that page, which then stands alone every time. The
+  rule for a specific form type's evidence stays as it is.
+- **Step 6, split evidence (owner, 2026-12-04: planned, to build after the catalog deploy
+  is applied):** for each page, in fixed codes and no text: whether the model gave a
+  title, whether code counted it or which rule refused it, and which rule or answer put
+  the page in its part. For tenant admins, in the diagnostic file.
 - **Step 8, grounding (measured, nothing changed; owner, 2026-12-04: no change):**
   accepting a quote of a number as two runs within 25 words would ground a "label, then
   value" quote across a header table, and would ground a label joined with the wrong
