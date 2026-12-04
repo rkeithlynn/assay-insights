@@ -43,9 +43,14 @@ change. Where this file and the spec differ, the spec wins.
   (`uv run scripts/check_deployment.py --ai-services`) first. **And measuring it with
   the steps' own request** (2026-12-03): Claude Sonnet 5.5 and Claude Haiku 5.5 return
   broken tool calls when the tool is marked `strict`, as every step marks it.
-- **Only made-up documents go to Claude Sonnet 5.5 and Claude Haiku 5.5** (owner,
-  2026-12-04), until the owner says otherwise. A tenant whose ingest model is one of them
-  processes no real document. Infinity Loans holds the owner's four.
+- **The made-up set goes to Claude Haiku 5.5 first; the owner's four documents go to it
+  only after the owner has compared the made-up set and said so** (owner, 2026-12-04,
+  night; it replaces "only made-up documents go to the two new models"). Until then a
+  tenant whose ingest model is Claude Haiku 5.5 processes no real document; Infinity Loans
+  holds the owner's four. Nothing moves to Claude Sonnet 5.5 until step 7. **The evidence
+  on retention the rule rests on:** neither model is on AWS's full list of models
+  requiring retention; a model that requires it is refused under mode `none`; all 550
+  calls to the two were answered under `none`.
 - **Zero data retention** (owner, 2026-12-01). The account's Bedrock data-retention mode
   reads `none` in the stack's Regions (`zeroDataRetentionRegions`), and the AI services
   check fails if it does not. **The owner sets the mode; no code and no script does.** A
@@ -155,7 +160,11 @@ section is the record: read the part a task touches.
     ceiling on a request's size only for a model with a higher price for long prompts.
     **Built** (2026-12-04, night; migration `0022`; a patch on top of the next deploy's).
     **Approved as built** (owner, 2026-12-04). **It goes in only after the next deploy and
-    deploy 3 are deployed and the owner has verified them.**
+    deploy 3 are deployed and the owner has verified them.** Since then (2026-12-04,
+    night, later; "The catalog deploy: the owner's answers, the long statement and the
+    caps", below): moved onto the current head in its worktree, with the output caps and
+    one try in all for `scripts/check_extraction_tools.py`. **The assertions those two
+    change are shown to the owner and wait.**
 - **The guard against a list cut short is dropped** (owner, 2026-12-04). No further calls.
 - The loan number proposal still waits.
 - **Nothing is raised with AWS until step 6 is complete** (owner, 2026-12-04). The one
@@ -976,6 +985,7 @@ applied. It goes in only after the next deploy and deploy 3 are deployed and ver
      - **The way to a policy that is never touched**, for the owner if wanted: leave
        `worker_model()` as it is and give the two values through a second function. That
        is one more function and one more EXECUTE grant for `app_worker`. Not built.
+       **The owner (2026-12-04, night): accepted as built; no second function.**
   2. **No sampling parameter** (`test_a_request_never_sets_a_sampling_parameter`,
      `test_no_code_that_asks_a_model_can_set_a_sampling_parameter`): question 1 below.
   3. **`test_the_embedding_model_may_not_also_be_a_catalog_profile`, tightened** (E1,
@@ -1060,7 +1070,9 @@ metric list and sums for the two models).
      5.5; (b) the probe's and the seed's 200: Anthropic's own example for a short answer
      moved from Claude Haiku 4.5 uses 1,024, "room for thinking plus the one-word
      answer". If a test call spends its 200 tokens thinking, the seed refuses the model
-     and loads nothing.
+     and loads nothing. **Decided the same night:** 8,192 for the extract and signers
+     steps, for every model, and 1,024 for the probe's and the seed's call, in the catalog
+     deploy.
    - **A correction to the guard's record.** "Every model sent its 40 or 41 entries" was
      wrong: **Claude Haiku 4.5, the deployed model, sent 9 of the 41 values in both of
      its calls** (the parties, dates, reference numbers and the total; none of the thirty
@@ -1120,6 +1132,9 @@ metric list and sums for the two models).
      GovCloud Region only. And the open question stands: which Region's setting governs a
      call a `us.` profile routes.
    - **The owner's rule until then:** only made-up documents go to the two new models.
+     **Replaced the same night:** this reading satisfies the rule; the made-up set goes to
+     Claude Haiku 5.5 first, and the owner's four documents only after the owner has
+     compared the made-up set and said so.
 6. **Where it says strict tools are supported on Converse.**
    - `structured-output.html`, "Supported APIs or features": the row "Converse and
      ConverseStream APIs | Yes". The same page, "Strict tool use", "Converse API": an
@@ -1141,8 +1156,10 @@ metric list and sums for the two models).
 
 **What this means for the owner's check on Infinity Loans.** Infinity Loans holds the four
 real documents. Once Claude Haiku 5.5 is its ingest model, "Process again" on any of them
-would send it to the new model. **So the check is on made-up files only, until the owner
-says otherwise**; the session owed with the deploy says so at the step where it matters.
+would send it to the new model. **So the check is on the made-up set first; the owner's
+four documents go to Claude Haiku 5.5 only after the owner has compared the made-up set
+and said so** (owner, 2026-12-04, night); the session owed with the deploy says so at the
+step where it matters.
 
 **The questions for AWS: one list, raised only when step 6 is complete** (owner,
 2026-12-04).
@@ -1240,6 +1257,11 @@ only).
      1`, two tries; their calls are refused by the endpoint and answered only while a
      policy is not yet in effect) and `scripts/check_extraction_tools.py` (botocore's
      default; billed calls with the owner's credentials, under `--max-cost`).
+     **Decided the same night:** the Lambda's two clients stay as they are; the script
+     makes one try in all, in the catalog deploy. **And "botocore's default" was wrong**:
+     the script's client has always been the worker's own (`model.CLIENT_CONFIG`), so it
+     made two tries at the SDK before 24ca5c2 and makes one since. What it still had was
+     the pipeline's own retry ("The catalog deploy: the owner's answers", below).
 2. **A code's meaning never changes once rows are stored under it** (d002bd3).
    - A signer's digest of a kind that is not judged is **`digest_kind_not_checked`**:
      "made by an older method that is not checked", no review, with the sentence "The
@@ -1343,6 +1365,155 @@ page that still goes to OCR, nothing for a typed page.
 7. As a master admin, Ingestion history (all tenants), file 40's Signers line: it ends
    "signature check · sha1_digest_differs", with no name, time or value.
 8. `uv run scripts/check_deployment.py`, then `uv run scripts/dev_sleep.py sleep`.
+
+### The catalog deploy: the owner's answers, the long statement and the caps (2026-12-04, night, later)
+
+**Nothing of the catalog deploy is applied.** It is in its scratch worktree, moved onto the
+current head (c9016fe: the next deploy, the code of its own, one try at the SDK and deploy
+3), with the two changes the owner asked for. Where "The catalog deploy, as built" and
+"approved as built", above, say it is a patch on top of the next deploy's, this is the
+present state.
+
+**The owner's answers** (2026-12-04, night).
+
+| What | Decision |
+| --- | --- |
+| The usage policy in `0022` | **Accepted as built.** The stored text differs only by the two result columns in the function's own list, the test pins both texts whole, and the probe lines listed are the owner's check after the deploy. **No second function** |
+| The output caps | **Into the catalog deploy.** The seed's test call and the probe's call: 1,024 tokens. The extract and signers caps: 8,192, as the split has, for every model. A reply cut at its cap stays what it is: asked once more, then review |
+| The long statement | Measured as deployed, without the guard's wording (below). Nothing built |
+| Retention for the two new models | **The reading satisfies the owner's rule.** The evidence: neither model is on AWS's full list of models requiring retention; a model that requires it is refused under mode `none`; all 550 calls were answered under `none`. **The working rule becomes: the made-up set goes to Claude Haiku 5.5 first, and the owner's four documents go only after the owner has compared the made-up set and said so** |
+| One try, the two left for the owner | The isolation Lambda's two clients stay as they are: their calls are refused and not billed. `scripts/check_extraction_tools.py` makes one try as well, so that a measurement's cost limit means what it says: into the catalog deploy |
+| A try inside the pipeline's own retry | Not reserved or recorded by itself: the correction is accepted. It stays filed under pilot, with the record written before each call |
+| Recorded as known | Tool choice is `auto` everywhere. No sampling setting is sent. Both new models are billed through AWS Marketplace. **Whether AWS credits cover a Marketplace charge is not known** |
+
+**The long statement, as deployed** (2026-12-04, night; one made-up page; the owner's
+credentials; **20 calls, 37,570 tokens in and 37,843 out, $0.08** of the $0.50; a scratch
+driver, not in the repository; nothing built).
+
+- **The page:** a made-up statement of 41 values a general form records: a title, three
+  parties, four dates, thirty fee lines, a total and two numbers. The extract step's own
+  request (its tool, instructions, frame and cap), with no count before the list.
+- **The requests:** Claude Haiku 4.5 as deployed (the tool marked `strict`); Claude Haiku
+  5.5 as it is to be deployed (no mark, thinking as it comes). Ten answers each.
+
+| What was counted | Claude Haiku 4.5 | Claude Haiku 5.5 |
+| --- | --- | --- |
+| Answers with all 41 values | **1 of 10** | **10 of 10** |
+| Answers with 11 of 41: everything but the thirty fee lines | **9 of 10** | 0 |
+| The amounts in those nine | The total alone | - |
+| Output tokens an answer, of the cap's 4,096 | 629 to 670; the whole answer 2,163 | 2,764 to 3,196 (67% to 78%) |
+| Stop reason | A finished tool call, 10 of 10 | The same |
+| Thinking | None | In every answer |
+| Seconds an answer | 2.4 to 5.6 | 8.3 to 9.6 |
+| A value not grounded, or any other flag | None | None |
+| Words in the reply beside its tool call | None | None |
+
+- **Nothing notes the lines left out.** Such an answer is one finished tool call that the
+  step's check accepts; each of its eleven values is grounded, at a confidence of 0.99 or
+  1; there is no note, no reason for review and no count. Every field is optional, so a
+  general form with eleven fields is a whole answer, and the document would end Ready.
+- **So the guard's wording was not the cause.** The deployed model leaves out the thirty
+  fee lines without it, in 9 answers of 10 (with it: 2 of 2).
+- **Not measured:** Claude Sonnet 4.6 on this page without the wording (with it: 40 or 41
+  entries); a statement of ten or twenty lines; a real statement; why.
+
+**The caps, as built in the worktree** (owner's decision 2).
+
+| Cap | Was | Is | Where |
+| --- | --- | --- | --- |
+| The extract step's output | 4,096 | 8,192 | `extract.MAX_OUTPUT_TOKENS` |
+| The signers step's output | 4,096 | 8,192 | `signers.MAX_OUTPUT_TOKENS` |
+| The split step's output | 8,192 | 8,192 | `split.MAX_OUTPUT_TOKENS` |
+| The isolation probe's one call | 200 | 1,024 | `probe.PROBE_MAX_TOKENS` |
+| The seed's test call of each chat model | 200 | 1,024 | `TEST_MAX_TOKENS` in `scripts/seed.py` |
+
+- One constant a step, for every model: no model's name and no setting of a model
+  decides a cap.
+- **A reply cut at its cap is what it was**: not one finished tool call, asked once more,
+  then that form has no fields and the document needs review (`validation_failed`). The
+  existing test holds it, unchanged ("cut off at the token cap" among the unusable
+  replies of `test_worker_stage3.py`).
+- **What it does to the cost reserved for a call.** A reservation is the request's size
+  in bytes (and 2,048 of overhead) at the price in, and the whole output cap at the
+  price out. So each extract and signers call reserves 4,096 more tokens at the model's
+  price out, whatever its size:
+
+  | Model | More reserved a call | A one-page form (4,439 bytes) | A full call (120,000 characters) |
+  | --- | --- | --- | --- |
+  | Claude Haiku 4.5 | $0.0225 | $0.0297 to $0.0522 | $0.1604 to $0.1829 |
+  | Claude Sonnet 4.6 | $0.0676 | $0.0890 to $0.1566 | $0.4812 to $0.5488 |
+  | Claude Opus 4.6 | $0.1126 | $0.1483 to $0.2610 | $0.8020 to $0.9147 |
+  | Claude Haiku 5.5 | $0.0023 | $0.0030 to $0.0052 | $0.0160 to $0.0183 |
+  | Claude Sonnet 5.5 | $0.0451 | $0.0593 to $0.1044 | $0.3208 to $0.3659 |
+
+  - **What is billed does not change**: a call is billed for the tokens it used, and its
+    reservation becomes that when it returns. Only a reply that really runs past 4,096
+    costs more, and it was cut before.
+  - **What changes is when the cost cap refuses a call**: a call is not sent if what is
+    spent, what is held for the calls in flight (two at most) and its own worst case
+    pass 3 dollars. With two calls in flight that is at most $0.045 sooner on Claude
+    Haiku 4.5 and $0.225 sooner on Claude Opus 4.6.
+  - A split call already reserved 8,192.
+- **The probe and the seed:** the most one call's output can cost goes from $0.0011 to
+  $0.0056 on Claude Haiku 4.5, and from $0.0055 to $0.0282 on Claude Opus 4.6. The
+  seed's five test calls together: at most 6 cents of output, where it was at most 1.2.
+  A model that does not think answers in a few tokens as before.
+
+**One try in all for `scripts/check_extraction_tools.py`, as built in the worktree**
+(owner's decision 5).
+
+- **A correction first.** The record said the script used "botocore's default". It never
+  did: its client is the worker's own (`model.CLIENT_CONFIG`), so it made two tries at
+  the SDK until 24ca5c2 and has made one since. **What it still had was the pipeline's
+  own retry**: its calls go through `BedrockModel.converse`, which tries again for five
+  minutes after a throttle, a service error or no answer. A try that got no answer may
+  have been billed, and the script's cost limit did not count it.
+- **Built:** the script's model is made in one place (`one_try`) with no retry of its
+  own (`RETRY_SECONDS = 0`). A call that is throttled, meets a service error or gets no
+  answer is sent once, ends the run as a refused call, and is said. Every mode.
+- **What a limit then means:** no call is made that the limit did not count. The one
+  thing left: a call that got no answer may still have been billed; that one call is
+  the most a run can cost beyond what it counted, and the run stops there.
+- **What it costs:** a throttled call ends a measurement, which is then run again.
+
+**The existing assertions the two changes touch** (shown to the owner; each waits. From the
+build, with every existing assertion left as it was):
+
+| # | Where (`tests/unit/`) | Was | Would be |
+| --- | --- | --- | --- |
+| K1 | `test_seed_script.py`, `test_the_test_call_has_the_shape_the_steps_use` | `request["inferenceConfig"] == {"maxTokens": 200}` | `== {"maxTokens": 1024}` |
+| K2 | `test_worker_probe.py`, `test_the_one_request_the_probe_sends_a_model_is_fixed_words_and_the_marker` | the expected request's `"inferenceConfig": {"maxTokens": 200}` | `{"maxTokens": 1024}` |
+| K3 | `test_worker_stage3.py`, `test_the_cap_reached_during_extraction_skips_the_remaining_forms_and_flags_the_document` | the test's cost cap, `Decimal("0.035")`, and `0 < spent < Decimal("0.035")` | `Decimal("0.07")` in both. The test gives an attempt room for one call's worst case and not for two: about 2.6 cents a call at the test catalog's prices with a cap of 4,096, about 4.7 with 8,192. Unchanged: one call sent, `extraction_incomplete`, Needs review |
+| K4 | `test_worker_stage3.py`, `test_only_source_text_goes_to_the_model_and_nothing_that_names_the_tenant_or_the_file` | `assert call.max_tokens in (4096, 8192)` | `== 8192`. **It passes as it is**, and would hold less than it can |
+| W6 | `test_one_try_at_the_sdk.py`, `test_the_pipelines_own_retry_tries_a_model_call_again` (four cases) | `asked.converse(..., max_tokens=10)` | and `strict=True`. **Not from the two changes**: from moving the catalog work onto the current head, where this test is new (24ca5c2) and the catalog's `converse` takes the mark from its caller. The kind of W3 and W4. Its assertions are unchanged |
+
+- One try for the script changed no existing assertion.
+- New tests: `test_output_caps.py` (8) and `test_check_extraction_one_try.py` (7): each
+  cap; what the larger cap adds to a reservation; the script's built client and model
+  send a throttled call, a service error and a call with no answer once, and wait for
+  nothing; the same failures through a step's own five minutes are tried again.
+- **A chance failure in an existing test, not the change** (the same kind as e0fe26a's):
+  `test_worker_stage3.py::test_a_sensitive_value_is_whole_only_in_the_tenants_fields_object`
+  requires that the four digits "4329" (the last four of a made-up number) are in no log
+  record, and a log record of that run held a random ID with those digits. It passed when
+  run again. It is in `main` as it is. **Not changed: an existing assertion, for the
+  owner.** Proposed, as before: look for the four digits outside IDs and times, each of
+  which must read as an ID or a time (the helper of `test_api_stage3b.py`, moved to
+  where both tests can use it).
+
+**Tested in the worktree** (2026-12-04, night; its own test PostgreSQL and the image tests
+required, nothing skipped). With every existing assertion untouched: **4,529 passed and
+8 failed**: K1 to K3 (three tests), W6 (four) and the chance failure (one). With
+the list applied there: **4,552 passed, none failed.** Ruff, the format check, mypy,
+Bandit and line endings pass. Portal: the generated types match, the type check and lint
+pass, **323 of 323** unit tests; the rendered check **107 passed, 3 skipped**. **No billed call** was
+made for the build. **Not made again on the current head:** the preview from the
+worktree.
+
+**The patch** is made again from the worktree against c9016fe (58 files). **When it is
+applied**, after the owner has deployed and verified the next deploy and deploy 3: the
+session owed (the wake, the seed run and what it bills, Claude Haiku 5.5 on Infinity Loans
+alone with the made-up set first, what to compare).
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 
@@ -7636,7 +7807,7 @@ items and known gaps" and in the build notes.
 | Pilot | **Create one tenant in dev** (owner, 2026-12-01): of the seven S3 Vectors calls that adding a tenant makes, six are read in the S3 Vectors endpoint's policy and have not gone through it. A new tenant shows whether the policy admits each |
 | Pilot | **Deploy order when the stack cannot be asleep: a migration is applied before the code that needs it serves a request** (owner, 2026-12-01, after migration `0017`: until it is in, the worker's field rows are refused and the tenant's document panel fails). Today `pulumi up` rolls the new code first and the migration follows, which is safe only because nothing is uploaded in between. "Deploy order for pilot", under "Open items and known gaps", has how it is to be handled. **Designed, not built** |
 | Pilot | **Whether opening a document's details writes an audit row, as opening its PDF does** (owner, 2026-11-29; not for now). Since stage 3b the panel shows extracted personal values (names, dates of birth, the last four characters of ID and account numbers) |
-| Pilot | **A record written before each AI call** (filed by the owner on 2026-11-29, for their decision at pilot; not built): so that a call whose task dies before it returns still has a row, at its worst-case cost. With the usage and cost view, which is also where `ai_usage` is first compared with CloudTrail and CloudWatch |
+| Pilot | **A record written before each AI call** (filed by the owner on 2026-11-29, for their decision at pilot; not built): so that a call whose task dies before it returns still has a row, at its worst-case cost. With the usage and cost view, which is also where `ai_usage` is first compared with CloudTrail and CloudWatch. **Filed with it** (owner, 2026-12-04): a try inside the pipeline's own retry is not reserved or recorded by itself; a try that got no answer may have been billed and has no usage row |
 | Pilot | **Build the cost safeguards that are designed and not built** (below): the monthly AI budget with its hard stop, the tenant's lower limit, the attempt limit, the two views of spend |
 | Pilot | Limits named and not designed: bytes uploaded per tenant, PDF views per user, an alarm on log volume |
 | Pilot | In each new account: the Lambda concurrency quota before the first deploy, then the two reservations; the Bedrock requests-per-minute and tokens-per-minute quotas |

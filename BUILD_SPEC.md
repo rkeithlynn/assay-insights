@@ -1857,8 +1857,11 @@ step 6**
   lists were seen only with the mark on the two new models, which run without it.
 - **A ceiling on a request's size applies only to a model that has a higher price for
   long prompts** (owner, 2026-12-04). The other models keep their windows as they are.
-- **Only made-up documents go to Claude Sonnet 5.5 and Claude Haiku 5.5** until the owner
-  says otherwise (owner, 2026-12-04).
+- **The made-up set goes to Claude Haiku 5.5 first, and real documents only after the
+  owner has compared the made-up set and said so** (owner, 2026-12-04, night; before
+  that: only made-up documents to the two new models). The evidence on retention: neither
+  model is on AWS's full list of models requiring retention, a model that requires it is
+  refused under mode `none`, and every call to the two was answered under `none`.
 - **No request sets a sampling parameter** (`temperature`, `top_p`, `top_k`): Claude Sonnet
   5.5 refuses a request that does. A request's inference settings are its cap on output
   tokens.
@@ -1882,3 +1885,18 @@ step 6**
 - **Step 5, a page's text (built):** a page is changed when it has at least one piece
   drawn out of place and no rule places it as an audit trail. On the owner's four real
   copies no page's legible share falls.
+- **Tool choice is `auto` in every request**, and exactly one call of the request's tool
+  is an answer (recorded as known; owner, 2026-12-04).
+- **Not known:** whether AWS credits cover a charge billed through AWS Marketplace.
+- **Requirement (steps 6 to 8, the cap on output tokens):** 8,192 for every step and
+  every model (owner, 2026-12-04; the signers and extract steps had 4,096). A reply cut
+  at its cap is not one finished tool call: asked once more, then a reason for review.
+  The isolation probe's call and the seed's test call have 1,024. (Built in the catalog
+  deploy's worktree; not applied.)
+- **Known (step 8):** on a made-up statement with thirty fee lines, the deployed model
+  (Claude Haiku 4.5) sent everything but the fee lines in 9 answers of 10, as one
+  finished and accepted tool call, and nothing notes the lines left out: every field is
+  optional. Claude Haiku 5.5 sent all 41 values in 10 of 10.
+- **A measurement script tries every call once** (owner, 2026-12-04):
+  `scripts/check_extraction_tools.py` has no retry of its own, so that its cost limit
+  means what it says. (Built in the catalog deploy's worktree; not applied.)
