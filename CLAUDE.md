@@ -87,7 +87,9 @@ change. Where this file and the spec differ, the spec wins.
   read.
 - **Dev holds four real documents, all the owner's own** (owner, 2026-12-01 and
   2026-12-03; Infinity Loans): a five-page and a six-page document, and two seven-page
-  samples signed through the Crypton Mobile e-signature service. **No value from any of
+  samples signed through the Crypton Mobile e-signature service. (A fifth document ID in
+  Infinity Loans is the owner's accidental upload of an unsigned template: not one of
+  them.) **No value from any of
   them goes into code, tests, this file or BUILD_SPEC.md.** Write about them in counts,
   page numbers and kinds of value; reproduce with made-up text. The retention acceptance
   of 2026-12-01 was made for synthetic files ("Two real documents in dev", in the
@@ -116,10 +118,10 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed (owner, 2026-12-03, late night; being verified). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence) is committed and pushed, not deployed (f7c57d3 to d201dd5).** Deploy 3 (a page's text placed where it is printed) is built in a worktree and not applied; the two new models are measured and nothing is built for them. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** Deploy 3 (a page's text placed where it is printed) is built in a worktree and not applied; the two new models are measured and nothing is built for them. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: deploy 2 (migration 0020) is committed and waits for a wake; deploy 1 is deployed and being verified (state on 2026-12-03, late night, after the owner's decisions on deploy 2)
+## Start here: deploy 2 is deployed and verified; the next deploy and deploy 3 are being built in scratch worktrees and nothing of them is applied (state on 2026-12-04)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
@@ -128,38 +130,25 @@ section is the record: read the part a task touches.
 
 ### Where the build stands
 
-- **Deployed and verified in dev:** everything through ae9fcff (deploy 1: the stamps and the
-  envelope stamp). The database is at migration `0019`. Isolation: 88, 28, 192 and 28.
-- **Committed, pushed, and not deployed** (one wake carries all three; no migration):
-
-  | Commit | What | What a deploy changes |
-  | --- | --- | --- |
-  | 01c005b | An audit trail's answer with a signer and no event is asked once more | The worker's image |
-  | 0ddd41b | A row's mark wraps only between words | The portal build |
-  | 1bb9626 | **The signature check** (below) | The lock, so all eight images; the portal build |
-  | 3dd3773 | A test fixture's folder made readable (CI's Linux runner) | Nothing: a test |
-
-- **All three were deployed and verified by the owner on 2026-12-03** (stack update 63).
-- **The owner's session of the evening of 2026-12-03 is done and verified** ("The
-  evening of 2026-12-03", below): everything committed through 6e8458d is deployed.
-- **The owner decided on that section the same night** ("The night of 2026-12-03",
-  below). **Committed and pushed, not deployed** (one wake; no migration): the merge
-  fix (339b38b), the quote compared by its words (eaa64c5), test files 37 and 38, and
-  `scripts/page_numbers.py`.
-- **Deploy 1 of the night is deployed** (owner, 2026-12-03, late night), and the owner is
-  verifying it on the real documents.
-- **Deploy 2 is committed and pushed, not deployed** ("Deploy 2 as applied", below): the
-  older signing method with the gap closed, the reason codes, migration `0020`, "Mark
-  reviewed" for many, the audit-trail sentence. One wake carries it.
-- **Next:** the owner's wake for deploy 2 and its session; the owner's word on the two
-  answers shown with the seven cases (case 5, and a byte range that cannot be read);
-  the owner's decisions on deploy 3 (L1 to L5 and the column guard; the numbers from
-  real copies) and on the models: **the `strict` mark breaks both new models' tool
-  calls** ("Deploy 3 ... and the two new models", below). The loan number proposal still
-  waits.
-- **The stack is awake** (the owner woke it for deploy 1): the `sleep` line of
-  `infra/Pulumi.dev.yaml` reads `"false"`, as committed. Asleep it reads `"true"` in the
-  working tree: **never commit that.** Wake is the deploy command
+- **Deployed and verified in dev:** everything through deploy 1 of the night of
+  2026-12-03 (339b38b, eaa64c5, test files 37 and 38), on the owner's real documents
+  (owner, 2026-12-04; the section below).
+- **Deployed and verified on the owner's documents:** deploy 2 (owner, 2026-12-04; f7c57d3
+  to d201dd5; "Deploy 2 as applied", below). The database is at migration `0020`.
+- **Being built in scratch worktrees, nothing applied** (the owner says when):
+  - the next deploy: the two signature answers as reasons for review, a page corrected
+    from where a quote is, the diagnostic file's by-words flag (migration `0021`), every
+    test that can be made on an older method's signature, and an envelope ID counted
+    among the identifiers a document stores whole;
+  - deploy 3: only the pieces drawn out of place are moved, an audit trail placed by
+    rule keeps its drawn order, and a readout in `scripts/page_numbers.py` for the
+    owner's own copies.
+- **The models:** nothing built. **The `strict` mark becomes a setting for each model in
+  the catalog** (owner, 2026-12-04): on for the three there today, off for the two new
+  ones. Planned, not built: a guard against a list cut short.
+- The loan number proposal still waits.
+- **The `sleep` line of `infra/Pulumi.dev.yaml`** reads `"false"` as committed. Asleep it
+  reads `"true"` in the working tree: **never commit that.** Wake is the deploy command
   (`uv run scripts/dev_sleep.py wake`), also with the stack awake; never `pulumi up`.
 - **Branch:** `build-step-6`, pull request #5. Step 6 and the pull request stay open until
   the signature check is verified in dev (owner, 2026-12-01).
@@ -167,6 +156,168 @@ section is the record: read the part a task touches.
   (deploy 2).
 - **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
   cap can be lifted on 2026-12-14.
+
+### 2026-12-04: deploy 1 verified on the real documents, deploy 2 deployed, and the owner's decisions for the next deploy
+
+**Deploy 1 of the night of 2026-12-03 is verified in dev on the owner's real documents**
+(owner, 2026-12-04; counts only):
+
+| Document | After deploy 1 |
+| --- | --- |
+| The five-page document | Three forms with 38 fields (17 fields in one form before) |
+| One Crypton Mobile sample | Exactly its four parts; no field flagged |
+| The other Crypton Mobile sample | Four parts, its payment table a form of its own; no field flagged |
+
+**Deploy 2 is deployed and verified on the owner's documents** (owner, 2026-12-04; counts
+only). The database is at migration `0020`.
+
+| What | After deploy 2 |
+| --- | --- |
+| Both Crypton Mobile samples | Ready, with no reason for review; each signature "unchanged since signing, checked by an older method" |
+| File 39 | Reads the same |
+| File 40 | Reads "modified after signing", and is refused by "Mark reviewed" for many |
+| The six-page document | All nine rows of its certificate |
+| One Crypton Mobile sample | 10 of its 11 history rows. The one missing is a second "sent completed" row with the same time, on the trail's second page |
+
+- **Small faults seen, no fix now** (owner, 2026-12-04): a delivery method and a
+  consent's name stored as the sign-in method; "sent for signature" rows that name a
+  signer stored without one; a row of table headings merged into one field label; an
+  email address and a phone number stored as masked reference numbers; and the "Mark
+  reviewed" dialog shows "Cancel" and "Close" when nothing can be marked.
+- **File 38 in dev shows the fault deploy 3 is for**: two amounts stored under each
+  other's labels at 95% with no note.
+- **The fifth document ID in Infinity Loans is the owner's accidental upload of an
+  unsigned template.** It is not one of the real documents: the count stays four.
+- **Documents from 2026-11-27 to 2026-12-01 that still read "Processing"** were uploaded
+  before all the steps were built. Nothing is stuck.
+
+**Recorded** (owner, 2026-12-04).
+
+- **Before deploy 2, on one Crypton Mobile sample 6 of the 11 history rows were stored**:
+  the five rows about the document as a whole were left out. The audit-trail sentence
+  (a189f17) is the fix, and the owner's samples are the check.
+- **A signer's phone number on the audit trail is not stored** (no place in the tool, no
+  column), as its location is not.
+- **The owner's six-page document after deploy 1 is the real case for deploy 3**: of about
+  nine filled values, four are right, one is under the wrong label and was flagged, and
+  four were missed. It is the check after deploy 3.
+- **On the same document a footer line was stored as a party field.** No fix now: a
+  defined form type with its own field list is the answer (form types as data).
+
+**The owner's decisions** (2026-12-04).
+
+| What | Decision |
+| --- | --- |
+| The two signature answers shown with the seven cases | **Both are a reason for review.** A right digest under a signature that does not hold with its certificate is answered as the stronger check answers it; a byte range that cannot be read is "could not be checked". Each with a code and a sentence of its own |
+| The rule | **"Made by an older method that is not checked", with no review, is only for a well-formed signature of a kind the check does not judge. Anything malformed or failing a test goes to review** |
+| A wrong page number | A quote that is not on its cited page and is on another page of the same form: code sets the page to the first page that has it, the value is grounded, with a note of its own and a count on the `extract` event |
+| The diagnostic file | Each field says whether its quote was matched by its words, beside the reason a field was not grounded |
+| Deploy 3 | **Three is not settled, and the whole page is not sorted into lines.** A page placed by rule as an audit trail keeps its drawn order. On any other page only the pieces drawn out of place are moved to where they are printed; the main text stays in the order its author drew it. A readout in the page-numbers script, which the owner runs on real copies before anything is applied |
+| The `strict` mark | **Stays on the models in the catalog today.** Nothing is decided for the two new models (decided the same day: the last table of this section) |
+
+**The owner's answers to the interim report** (2026-12-04, later).
+
+| What | Decision |
+| --- | --- |
+| The rule, again | **Every test that can be made is made, so a changed file is called changed. "Not checked", with no review, is left only for a well-formed signature on which no test could be made** |
+| `structure_not_read`, all four cases | "Could not be checked", a reason for review, with a sentence of its own |
+| `signature_not_confirmed` | Where the certificate or the check raised an error: "could not be checked", a reason for review. Where the signer's digest is of a kind not judged: as it is |
+| Signed attributes | The digest and range tests run first. A digest that differs is "modified after signing"; a range that is not whole is the "content added after signing" answer; if both pass, "older method that is not checked" stands, with no review. **Recorded: the signature over the attributes is not tested** |
+| A second signature | The digest test runs on each signature's own range. Any that differs is "modified after signing". Otherwise as today |
+| The other older method (`adbe.x509.rsa_sha1`) | Left as it is. **Recorded: a changed file of that kind is not detected** |
+| The method of a mixed part | Accepted as it is: "model" when any page of the part was placed by the model. No build |
+| The envelope ID | The fix goes into the next deploy: an envelope ID the signers step stored counts among the identifiers a document stores whole |
+| The `strict` mark | **A setting for each model in the catalog.** On for the three models there today. The two new models run without it |
+| A list cut short | Plan a guard that needs no mark (for instance the tool also returns how many entries it is sending, before the list, and code refuses an answer whose list is another length and asks again). Not built |
+| Slow first calls | Bedrock's grammar compile is recorded as the likely cause, not proven |
+
+**The owner's numbers from `scripts/page_numbers.py` on the four real copies** (times a
+page's text goes back up the page): the two filled pages 5 and 7; three pages that carry
+signature stamps 3, 7 and 3; a signing service's agreement text pages 2 to 4; its audit
+trail pages 7 and 11; another service's certificate 4; plain text pages 0 to 1. **No
+count separates the filled form from pages that read correctly today.** On an audit trail
+of the top-priority service each row's date and time are drawn together and the action
+beside them.
+
+**Two questions answered** (2026-12-04; no build).
+
+- **What a part's method shows.** `split.parts_of`: a part reads "model" when any page of
+  it was placed by the model, and "rule" only when every page was placed by a rule; its
+  confidence is the lowest of its model-placed pages. So "model" says that a model's
+  judgement is in the part's shape, which is what the confidence and
+  `low_split_confidence` go with. It does not say which pages: an audit trail whose first
+  page a rule placed and whose untitled second page the model added reads "model", and
+  nothing stored says the first page was the rule's. Showing a mixed part as such ("By
+  rule, page 3; by the model, page 4") needs each page's method stored: a migration.
+  Not built.
+- **Why an identifier stored whole as the envelope ID was masked as a general form's
+  reference number.** The rule that stores such a number whole (`extract.stored_whole`)
+  looks only at the fields the extract step read from the forms, and the extract step
+  never sees an audit trail: the envelope ID is read and stored by the signers step. So
+  the set of "identifiers this document already stores whole" does not hold it.
+  **The fix proposed:** the signers step hands on the envelope IDs it stored (the audit
+  trail's, where it is on the trail's pages, and an envelope stamp read by rule from the
+  pages), and the rule counts them among the document's whole identifiers, compared as
+  codes. It reaches a general form's reference number and nothing else, as today. No
+  migration, grant or read path: the same value is already whole in the tenant's rows.
+  Not built.
+
+**The `strict` mark and the two new models: what was shown to the owner** (2026-12-04;
+nothing built, nothing decided).
+
+- **What a broken tool call looked like, in kinds and counts** (the measurement's saved
+  answers; made-up pages). With the tool marked `strict`: 53 of 220 calls to the two new
+  models. Without it: none of 176. The two models in the catalog, with the mark: none of
+  110.
+
+  | Kind | Haiku 5.5, thinking on | Haiku 5.5, thinking off | Sonnet 5.5, thinking on | Sonnet 5.5, no thinking before the call |
+  | --- | --- | --- | --- | --- |
+  | Calls | 55 | 55 | 55 | 55 |
+  | The list cut after its first entry or two | 3 | 7 | 10 | 13 |
+  | Signers and an empty list of events | 6 | 5 | 1 | 2 |
+  | The list sent as one string of garbled text | 1 | 3 | 0 | 0 |
+  | A value that runs on into the list's own punctuation | 2 | 3 | 0 | 0 |
+  | An entry with empty strings where a value belongs | 0 | 1 | 0 | 9 |
+  | Two calls of the tool in one reply | 0 | 0 | 1 | 1 |
+  | **Calls with any of these** | 10 | 15 | 12 | 16 |
+  | Of those, accepted by the step's own check | 9 | 9 | 11 | 6 |
+
+  - Every one of them stopped as a finished tool call (`tool_use`); none was cut off at
+    the output cap.
+- **Code checks every tool answer against its schema whether or not the mark is set**:
+  each step validates the answer with the tool's own class (no unknown key, types, the
+  name lists, lengths, ranges, list sizes), then its own rules (exactly one call, the pages
+  shown). The mark is set in one place (`model.request`) for every model.
+  **But the check cannot see a list that is cut short**: every field is optional, so a
+  form with one field is a valid answer. 35 of the 53 broken answers passed it. What the
+  check refused were the garbled string, the empty strings, the two calls, and a page
+  assignment cut short (it must name every page it was shown).
+- **AWS's documentation** (read 2026-12-04: the structured outputs page, the Claude page
+  on it, the two model cards, the adaptive thinking page).
+  - Strict tools: "Add `strict: true` to a tool definition to validate tool names and
+    inputs against the schema." Both model cards mark structured outputs as supported on
+    `bedrock-runtime` with Converse. Every object must set `additionalProperties` to
+    `false` (ours do); string lengths and number ranges are not supported keywords (ours
+    are left out and checked in code).
+  - "If the response reaches the token limit first, the model stops with a `max_tokens`
+    stop reason and returns incomplete JSON, even when structured outputs is enabled."
+    That is not what was seen: no reply reached the limit.
+  - **No page says anything about strict tools together with thinking, about a list being
+    cut short, or about a known issue.**
+  - Thinking: "Adaptive thinking is on by default on Claude 5 and later models."
+    Haiku 5.5: "adaptive thinking is on by default and can be turned off ... default:
+    medium". Sonnet 5.5: "`thinking.type: \"disabled\"` is not supported, so use
+    `\"between_tools\"` to turn off up-front thinking at `high` effort or below ...
+    default: high". "Thinking tokens are billed as output tokens", and "Because thinking
+    counts toward `max_tokens`, set `max_tokens` high enough for both the reasoning and
+    the answer."
+- **Found in the same pages, about slow calls:** "For new schemas, Amazon Bedrock compiles
+  the grammar, which can take up to approximately 90 seconds", cached for 24 hours, with a
+  client read timeout of at least 120 seconds advised (the worker's is 120). In the
+  measurement the first use of each tool by Claude Sonnet 4.6 took 8 to 13 seconds a
+  call, against 2 to 4 afterwards. It may also be why one call took 60.5 seconds on
+  2026-11-30. **A call with a schema Bedrock has not seen for a day can be slow.** Not
+  proven: nothing in a reply says a grammar was compiled.
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 

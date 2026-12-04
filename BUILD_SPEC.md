@@ -1826,3 +1826,26 @@ step 6**
     size in bytes** (a token is never shorter than a byte): about 90,000 bytes a
     request. Today's largest request is 120,000 characters of page text, about 35,000
     tokens for English text.
+
+**Recorded on 2026-12-04 (owner)**
+
+- **The rule for a signature of an older method:** "made by an older method that is not
+  checked", with no review, is only for a well-formed signature of a kind the check does
+  not judge. Anything malformed or failing a test is a reason for review. (Being built:
+  a right digest under a signature that does not hold with its certificate, and a byte
+  range that cannot be read.)
+- **Requirement (step 8, a field's page):** a quote that is not on its cited page and is
+  on another page of the same form puts the field on the first page that has it, with a
+  note. A quote on no page of the form is flagged. (Being built.)
+- **Requirement (step 5, a page's text):** the whole page is never sorted into lines.
+  Only the pieces drawn out of place are moved to where they are printed; the main text
+  stays in the order its author drew it; a page placed by rule as an audit trail keeps
+  its drawn order. No count of how often a page's text goes back up separates a filled
+  form from a page that reads correctly (the owner's numbers from real copies).
+- **Not stored:** a signer's phone number on an audit trail, as its location is not.
+- **Known (step 8):** a footer line can be stored as a party of a general form. A
+  defined form type with its own field list is the answer.
+- **The `strict` mark on a tool stays for the models in the catalog.** With it the two new
+  models returned a broken tool call in 53 of 220 measured calls, most of them a list cut
+  after its first entry, which the step's own check cannot see (every field is
+  optional). AWS's pages mark strict tools as supported for both and say nothing of it.
