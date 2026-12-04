@@ -319,6 +319,86 @@ nothing built, nothing decided).
   2026-11-30. **A call with a schema Bedrock has not seen for a day can be slow.** Not
   proven: nothing in a reply says a grammar was compiled.
 
+**The models after the owner's decision on the `strict` mark** (2026-12-04; nothing built).
+
+- **The mark becomes a setting for each model in the catalog**: on for Claude Haiku 4.5,
+  Claude Sonnet 4.6 and Claude Opus 4.6, off for Claude Sonnet 5.5 and Claude Haiku 5.5.
+  When it is built it is a value of each `aiModels` entry and a column of `ai_models` that
+  `pipeline.worker_model()` hands the worker: a migration and one more value the worker
+  learns of its tenant's model. To be listed for decision then.
+- **The measurement by step** (made-up pages; the catalog's models with the mark, the new
+  models without it; five runs, three for Sonnet 5.5; time is Bedrock's answers one after
+  another). "Thinking off" for Sonnet 5.5 is `between_tools`: it cannot be turned off.
+
+  | Step, and what was counted | Haiku 4.5 | Haiku 5.5, thinking on | Haiku 5.5, thinking off |
+  | --- | --- | --- | --- |
+  | Split, 5 pages: page types right of 5 | 5.0; $0.0035; 1.9 s | 5.0; $0.0006; 2.5 s | 5.0; $0.0004; 1.7 s |
+  | Signers, a certificate: read whole | 5 of 5; $0.0029; 1.7 s | 5 of 5; $0.0003; 1.2 s | 5 of 5; $0.0003; 1.2 s |
+  | Extract, four forms: printed values right of 28 | 28.0; $0.0159; 7.1 s | 28.0; $0.0018; 7.2 s | 28.0; $0.0018; 7.2 s |
+  | **A document: all six calls** | **$0.0223; 10.8 s** | **$0.0027; 11.0 s** | **$0.0025; 10.1 s** |
+  | Signers, the history table: all ten rows | 4 of 5 | 5 of 5 | 5 of 5 |
+  | Extract, a letter and an invoice: right of 16 | 16.0 | 15.8 | 16.0 |
+  | Extract, the filled forms as deployed, of 27: right; wrong label; left out | 17.8; 6.2; 2.2 | 22.6; 2.0; 1.4 | 21.8; 3.2; 1.0 |
+
+  | Step, and what was counted | Sonnet 4.6 | Sonnet 5.5, thinking on | Sonnet 5.5, no thinking before the call |
+  | --- | --- | --- | --- |
+  | Split, 5 pages: page types right of 5 | 5.0; $0.0106; 3.0 s | 5.0; $0.0087; 2.3 s | 5.0; $0.0097; 2.9 s |
+  | Signers, a certificate: read whole | 5 of 5; $0.0088; 3.7 s | 3 of 3; $0.0062; 1.5 s | 3 of 3; $0.0062; 1.5 s |
+  | Extract, four forms: printed values right of 28 | 28.0; $0.0478; 17.2 s | 28.0; $0.0352; 9.9 s | 28.0; $0.0352; 10.2 s |
+  | **A document: all six calls** | **$0.0672; 23.8 s** | **$0.0501; 13.7 s** | **$0.0510; 14.6 s** |
+  | Signers, the history table: all ten rows | 5 of 5 | 3 of 3 | 3 of 3 |
+  | Extract, a letter and an invoice: right of 16 | 16.0 | 16.0 | 16.0 |
+  | Extract, the filled forms as deployed, of 27: right; wrong label; left out | 24.0; 2.0; 1.0 | 21.0; 2.0; 3.7 | 20.3; 3.0; 3.7 |
+
+  - Sonnet 4.6's times hold its first use of each tool (8 to 13 seconds a call, 2 to 4
+    afterwards): without it a document is about 14 seconds.
+  - On the filled forms Sonnet 4.6 flagged 14.6 of its fields an answer; no other model
+    flagged more than 1.8.
+- **Planned, not built: a guard against a list cut short, which needs no mark.** A cut
+  list passes the step's own check on any model, because every field is optional.
+  - **The guard:** each tool gives, before its list, how many entries it is about to send
+    (the forms' fields, the audit trail's signers and events). After the class's check,
+    code compares the number with the list's length; an answer whose list is another
+    length is refused like any unusable answer: asked once more, and after a second
+    refusal the form has no fields and the document needs review. The page assignment
+    needs none: it must already name every page it was shown.
+  - **What it catches:** a list cut after the model had said how many it would send.
+    **What it does not:** a model that says one and sends one; an audit trail's signers
+    with no event at all, which is asked once more already.
+  - **What it costs:** about ten output tokens and one sentence of instructions a call; a
+    new schema for every tool (one grammar compile for each tool and model); a second
+    call for every refused answer. **The risk is a miscount on a long list**, which would
+    refuse a whole good answer. It changes the six tools and their words, so the
+    extraction has to be measured again.
+  - **How it would be measured** (made-up pages, about $1.50, the tools changed in the
+    script only): the two new models with the mark, where a list is cut in about one call
+    in four: of the cut lists, how many carry another number (caught) and how many the
+    same (missed); the catalog's two models with the mark and the new two without: how
+    often a whole list carries a wrong number (must be none in some 200 calls), and that
+    the printed values right stay 28.0 of 28; and one long list (a form of about forty
+    entries) for the miscount.
+- **Slow first calls: Bedrock's grammar compile is the likely cause, not proven** (AWS:
+  "For new schemas, Amazon Bedrock compiles the grammar, which can take up to
+  approximately 90 seconds", cached for 24 hours; a client read timeout of at least 120
+  seconds advised).
+  - **The pipeline's own model calls wait 120 seconds** for an answer
+    (`model.CLIENT_CONFIG`) and then try again for up to five minutes: not shorter than 90.
+  - **Two model calls outside the document pipeline have a shorter timeout:** the
+    isolation probe's one call (20 seconds, two tries; `probe.CLIENT_CONFIG`) and
+    `scripts/seed.py`'s test call of each catalog model (60 seconds). A first call in a
+    day, or the first with a changed tool or a new model, could time out there while
+    Bedrock compiles: the isolation run would fail on a check that passes when run again,
+    and a call that timed out can still be billed. Never seen; in the measurement a first
+    use took up to 13 seconds. Raising both to 120 seconds is two constants. Not changed.
+- **A second signature, "tell me if that is not sound"** (answered 2026-12-04). The digest
+  test on each older-method signature's own range is sound: it shows whether the bytes
+  that signature covers changed. What "otherwise as today" still leaves: content added
+  after an older-method signature in a file with several signatures is seen only if a
+  later signature of a method that is checked covers it; where the older-method signature
+  is the last, nothing tests what follows it. A test that can be made: whichever
+  signature's range ends last must reach the file's end. For the owner's decision; not
+  built.
+
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 
 **Deploy 1 of that night is deployed** (owner, 2026-12-03, late night; the owner is
