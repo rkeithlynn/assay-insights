@@ -9,6 +9,7 @@ stand-in model (`tests/unit/stage3.py`) that returns values carrying a marker.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import uuid
 from typing import Any
 
@@ -283,6 +284,36 @@ def test_another_tenant_cannot_see_the_document(
     assert w.req("GET", f"/api/documents/{extracted['id']}", "b-admin").status_code == 404
 
 
+# An ID and a time, as the API writes them: random digits, where four of them can read like
+# anything.
+_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+_TIME = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?")
+
+
+def outside_ids_and_times(text: str) -> str:
+    """`text` with every ID and every time taken out (owner, 2026-12-04). Each one that is
+    skipped must read as an ID or as a time: nothing else is left out of the search."""
+    for found in _ID.findall(text):
+        assert str(uuid.UUID(found)) == found.lower(), found
+    for found in _TIME.findall(text):
+        moment = dt.datetime.fromisoformat(found.replace(" ", "T"))
+        assert 2020 <= moment.year <= 2100, found
+    return _TIME.sub(" ", _ID.sub(" ", text))
+
+
+def test_only_an_id_or_a_time_is_left_out_of_the_search() -> None:
+    known = str(uuid.uuid4())
+    said = f'{{"id": "{known}", "at": "2026-12-04T03:38:31.432967+00:00", "size": 4329}}'
+    kept = outside_ids_and_times(said)
+    assert known not in kept and "432967" not in kept
+    # A number that is neither stays, and is found.
+    assert "4329" in kept
+    assert outside_ids_and_times("2026-12-04 03:38:31Z,432967") == " ,432967"
+    # Something shaped like a time that is no time is not skipped quietly.
+    with pytest.raises(ValueError):
+        outside_ids_and_times("2026-13-45T03:38:31")
+
+
 @pytest.mark.parametrize("sub", ["m-admin", "m-user"])
 def test_no_master_route_shows_an_extracted_value(
     w: World,  # noqa: F811
@@ -330,9 +361,12 @@ def test_no_master_route_shows_an_extracted_value(
     for response in responses:
         assert response.status_code == 200, (response.request.url, response.text)
         text = response.text
+        # The last four characters of a made-up number: looked for outside IDs and times
+        # (owner, 2026-12-04). One run's response held those four digits in an ID or a
+        # time, and the test failed by chance. Every other value is looked for everywhere.
+        assert "4329" not in outside_ids_and_times(text), (str(response.request.url), "4329")
         for hidden in (
             MARKER,
-            "4329",
             "signer@example.test",
             "applicant_name",
             "loan_application",
