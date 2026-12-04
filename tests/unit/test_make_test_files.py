@@ -450,6 +450,11 @@ def test_the_command_writes_every_file_and_no_key(
         # approval above).
         script.OLDER_NAME,
         script.OLDER_CHANGED_NAME,
+        # 41, one-page forms under a notice line that is drawn last, and 43, a signature
+        # stamp whose name is drawn as two pieces (both asked for by the owner on
+        # 2026-12-04; joined under the standing approval above).
+        script.NOTICE_LAST_NAME,
+        script.STAMP_PIECES_NAME,
     }
     assert set(written) == expected
     assert all(name.endswith((".pdf", ".json")) for name in written)

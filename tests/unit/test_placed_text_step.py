@@ -167,7 +167,7 @@ def test_file_38s_values_are_read_from_beside_their_labels_and_grounded(
         0,
     )
     stored = text_object(w, b, doc_id)
-    assert stored["ocr_rules"] == quality.OCR_RULES_VERSION == 3
+    assert stored["ocr_rules"] == quality.OCR_RULES_VERSION == 4
     for page in stored["pages"]:
         assert page["placed"] is True and page["source"] == "native"
         # The words are listed in the text's order, each found after the one before.
@@ -626,7 +626,7 @@ def test_text_stored_in_the_order_it_was_drawn_is_read_afresh_once_and_changed(
     event = text_event(w, doc_id)
     assert "reused" not in event and event["pages_placed"] == 2
     fresh = text_object(w, b, doc_id)
-    assert fresh["ocr_rules"] == 3 and all(page["placed"] is True for page in fresh["pages"])
+    assert fresh["ocr_rules"] == 4 and all(page["placed"] is True for page in fresh["pages"])
     assert "Applicant name: Nia Testperson" in fresh["pages"][0]["text"].split("\n")
     assert ("applicant_name", "Nia Testperson", 1, True, False) in [
         row[1:6] for row in field_rows(w, doc_id, 2)

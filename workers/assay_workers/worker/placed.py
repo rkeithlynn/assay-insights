@@ -220,6 +220,12 @@ class _Texts(PageTexts):
         return None
 
 
+def by_rule(total: int, text_of: Callable[[int], str]) -> set[int]:
+    """The pages of a document the split's rules place, as any form, given each page's text.
+    The other pages go to the model. For the readout of `scripts/page_numbers.py`."""
+    return set(split.by_rules(_Texts(total, text_of)))
+
+
 def audit_trails(total: int, text_of: Callable[[int], str]) -> set[int]:
     """The pages of a document the split's rules place as an e-signature audit trail, given
     each page's text. The rules are `split.by_rules`, as the split step runs them."""

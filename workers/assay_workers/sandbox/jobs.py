@@ -1248,6 +1248,32 @@ def _last_not_right_of(lefts: Sequence[int], left: int) -> int:
     return low
 
 
+def pieces_of(words: Sequence[_Placed], late: Sequence[int]) -> dict[int, int]:
+    """For each late word, the first word of its piece (owner, 2026-12-04).
+
+    **Late words that stand side by side on a row are one piece**: each begins no more than
+    the height of the row's tallest late word after the word on its left ends. A piece is
+    put where it is printed as a whole, at the place of its first word. A signature stamp whose
+    name is drawn as two pieces of text ("Ava", then "Testperson (Nov 2, 2026 09:05 EST)")
+    used to be parted by a main word that begins between the two (a seal label, the next
+    stretch of an underline), and the stamp then read without its first word.
+
+    Two values filled into two columns of one row are far apart, and stay two pieces: each
+    still goes after its own label."""
+    lead: dict[int, int] = {}
+    for row in rows_of(words, late):
+        first = row[0]
+        lead[first] = first
+        tall = max(words[index][3] for index in row)
+        for at in range(1, len(row)):
+            before, index = row[at - 1], row[at]
+            gap = words[index][0] - (words[before][0] + words[before][2])
+            if gap > tall:
+                first = index
+            lead[index] = first
+    return lead
+
+
 # The order moves that go to one word are applied in: lines of their own before it, words
 # before it on its line, words after it on its line, lines of their own after it.
 _LINE_BEFORE, _BEFORE, _AFTER, _LINE_AFTER = range(4)
@@ -1260,7 +1286,15 @@ _HOW = {
 
 
 def moves_of(words: Sequence[_Placed], turned: Sequence[bool]) -> tuple[list[list[int]], int]:
-    """(the moves, how many there are) for a page's words in drawn order.
+    """(the moves, how many there are) for a page's words in drawn order (`_moves`)."""
+    moves, count, _kept_whole = _moves(words, turned)
+    return moves, count
+
+
+def _moves(words: Sequence[_Placed], turned: Sequence[bool]) -> tuple[list[list[int]], int, int]:
+    """(the moves, how many there are, how many pieces were kept whole) for a page's words
+    in drawn order. The last: the pieces of two words or more that a word of the main text
+    would have parted, had each late word gone by itself (`pieces_of`).
 
     The moves are listed by the word they go to, and those that go to one word in the order
     they are to be applied. More than `MAX_MOVES`: none are listed, and the count says so.
@@ -1270,7 +1304,7 @@ def moves_of(words: Sequence[_Placed], turned: Sequence[bool]) -> tuple[list[lis
     lines = drawn_lines(words, turned)
     late = late_lines(lines)
     if not any(late):
-        return [], 0
+        return [], 0, 0
     main_words: list[int] = []
     late_words: list[int] = []
     for line, is_late in zip(lines, late, strict=True):
@@ -1279,10 +1313,9 @@ def moves_of(words: Sequence[_Placed], turned: Sequence[bool]) -> tuple[list[lis
     bands = _bands(words, rows)
     lefts: dict[int, list[int]] = {}
 
-    # Each late word's place: (the word it goes to, its group, two numbers that order it
-    # among the others of that group, the word).
-    places: list[tuple[int, int, int, int, int]] = []
-    alone: list[int] = []  # late words with no main word on their band
+    # Where each late word would go by itself: (the main word, before or after it), or
+    # None for a word with no main word on its band.
+    goes: dict[int, tuple[int, int] | None] = {}
     at = 0
     for index in sorted(late_words, key=lambda i: (2 * words[i][1] + words[i][3], i)):
         middle = 2 * words[index][1] + words[index][3]
@@ -1298,16 +1331,27 @@ def moves_of(words: Sequence[_Placed], turned: Sequence[bool]) -> tuple[list[lis
             -1,
         )
         if row < 0:
-            alone.append(index)
+            goes[index] = None
             continue
         if row not in lefts:
             lefts[row] = [words[i][0] for i in rows[row]]
-        left = words[index][0]
-        ahead = _last_not_right_of(lefts[row], left)
-        if ahead:
-            places.append((rows[row][ahead - 1], _AFTER, left, index, index))
+        ahead = _last_not_right_of(lefts[row], words[index][0])
+        goes[index] = (rows[row][ahead - 1], _AFTER) if ahead else (rows[row][0], _BEFORE)
+
+    # Each late word's place: (the word it goes to, its group, two numbers that order it
+    # among the others of that group, the word). **Every word of a piece goes where the
+    # piece's first word goes** (`pieces_of`), so a main word that begins inside a piece
+    # does not part it.
+    lead = pieces_of(words, late_words)
+    kept_whole = len({lead[index] for index in late_words if goes[index] != goes[lead[index]]})
+    places: list[tuple[int, int, int, int, int]] = []
+    alone: list[int] = []  # late words with no main word on their band
+    for index in late_words:
+        spot = goes[lead[index]]
+        if spot is None:
+            alone.append(index)
         else:
-            places.append((rows[row][0], _BEFORE, left, index, index))
+            places.append((spot[0], spot[1], words[index][0], index, index))
 
     at = 0
     alone_rows = rows_of(words, alone)
@@ -1340,7 +1384,7 @@ def moves_of(words: Sequence[_Placed], turned: Sequence[bool]) -> tuple[list[lis
             moves.append([index, 1, to, _HOW[group]])
         before = place
     count = len(moves)
-    return (moves if count <= MAX_MOVES else []), count
+    return (moves if count <= MAX_MOVES else []), count, kept_whole
 
 
 class _Read(NamedTuple):
@@ -1359,6 +1403,9 @@ class _Read(NamedTuple):
     # begin a column, how many are near and stay, how many are late (`step_kinds`).
     steps: int
     kinds: tuple[int, int, int]
+    # The pieces of two words or more that a word of the main text would have parted, and
+    # that were kept whole (`pieces_of`). For the readout of `scripts/page_numbers.py`.
+    kept_whole: int = 0
 
 
 def _turned(first: tuple[int, int], last: tuple[int, int]) -> bool:
@@ -1430,9 +1477,9 @@ def _read_layer(pdfium: Any, textpage: Any, device: _Device) -> _Read:
     A page whose boxes cannot be read (every word at one place) never goes back up the page,
     so it has no move."""
     text, words, turned = _drawn(pdfium, textpage, device)
-    moves, late = moves_of(words, turned)
+    moves, late, kept_whole = _moves(words, turned)
     kinds = step_kinds(drawn_lines(words, turned))
-    return _Read(text, _capped(words), moves, late, steps_back_up(words), kinds)
+    return _Read(text, _capped(words), moves, late, steps_back_up(words), kinds, kept_whole)
 
 
 def _text_and_words(pdfium: Any, textpage: Any, device: _Device) -> tuple[str, list[list[Any]]]:

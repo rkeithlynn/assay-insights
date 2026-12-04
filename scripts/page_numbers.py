@@ -19,6 +19,17 @@ The readout, for each page: how many pieces of its text were drawn out of place;
 rule places the page as an e-signature audit trail (such a page keeps the order it was drawn
 in); whether its text would be changed; how many of its words would move; and the legible
 share of the text before and after, which must not fall (a line says FALLS if it does).
+**And how many pieces are kept whole** (owner, 2026-12-04): pieces of two words or more,
+drawn side by side, that a word of the page's own text begins inside. Such a piece used to
+be parted there (a signature stamp then read without the first word of its name).
+
+**And what the split step is shown of each page** (owner, 2026-12-04, after two forms of a
+document were read as one): whether a rule places the page or it goes to the model; how
+many lines the model would be shown; whether the page's first line and its last line are
+also lines of the page before (a notice or a running title that repeats), and whether such
+a line is written as a title; which of the lines shown are written as a title, by their
+numbers; and the first of those the split would count as the page's own title if a model
+quoted it (never a line that is also a line of the page before).
 
 (Written on 2026-12-03, when the owner asked why a page gave fewer fields from its text layer
 than from OCR. The answer for that page was in these numbers: its largest picture covers
@@ -36,7 +47,7 @@ import pypdfium2
 import pypdfium2.raw as pdfium
 
 from assay_workers.sandbox import jobs
-from assay_workers.worker import placed, quality
+from assay_workers.worker import placed, quality, split
 
 DEFAULT_THRESHOLD = 0.90
 
@@ -73,6 +84,8 @@ class Read(NamedTuple):
     # Pieces drawn out of place, and how many words they are.
     late: int
     words_moving: int
+    # Pieces of two words or more that the page's own text would have parted, kept whole.
+    kept_whole: int
     # Of its lines that go back up the page: those that begin a column of text, those that
     # go back up a little and stay as drawn, those that are late.
     kinds: tuple[int, int, int]
@@ -94,6 +107,11 @@ def readout(pages: list[Read]) -> list[list[str]]:
         lambda number: pages[number - 1].moved,
         candidates,
     )
+    written = [
+        page.moved if page.fits and number not in kept else page.drawn
+        for number, page in enumerate(pages, start=1)
+    ]
+    shown_to_split = split_view(written)
     out: list[list[str]] = []
     for number, page in enumerate(pages, start=1):
         columns, near, far = page.kinds
@@ -101,6 +119,8 @@ def readout(pages: list[Read]) -> list[list[str]]:
             f"  of its lines that go back up the page: {columns} begin a column of text, "
             f"{near} go back up a little and stay as drawn, {far} are drawn out of place",
             f"  pieces of its text drawn out of place: {page.late}",
+            f"  pieces kept whole that a word of the page's own text begins inside: "
+            f"{page.kept_whole}",
         ]
         if number in as_drawn:
             lines.append("  a rule places it as an e-signature audit trail: yes")
@@ -142,6 +162,62 @@ def readout(pages: list[Read]) -> list[list[str]]:
                 "and only the copy of its text layer kept beside that would change; here "
                 "the text layer stands in)"
             )
+        lines += shown_to_split[number - 1]
+        out.append(lines)
+    return out
+
+
+def yes(value: bool) -> str:
+    return "yes" if value else "no"
+
+
+def split_view(texts: list[str]) -> list[list[str]]:
+    """For each page as the pipeline writes it, what the split step is shown, in numbers.
+    Every answer is the split's own: which pages its rules place (`placed.by_rule`), the
+    characters of a page a model is shown, what it takes for a line written as a title, and
+    whether it would count a line as the page's own title if a model quoted it
+    (`split.own_title`: never a line that is also a line of the page before)."""
+    total = len(texts)
+    by_rule = placed.by_rule(total, lambda number: texts[number - 1])
+    out: list[list[str]] = []
+    for number, text in enumerate(texts, start=1):
+        shown = text[: split.MODEL_PAGE_CHARS]
+        before = None if number == 1 else texts[number - 2][: split.MODEL_PAGE_CHARS]
+        on_page_before = (
+            set()
+            if before is None
+            else {" ".join(line.split()).casefold() for line in before.splitlines() if line.strip()}
+        )
+        raw = [line for line in shown.splitlines() if line.strip()]
+        titled = [
+            index for index, line in enumerate(raw, start=1) if split.written_as_a_title(line)
+        ]
+        own = [
+            index for index in titled if split.own_title(shown, raw[index - 1], before) is not None
+        ]
+        lines = [
+            f"  the split: a rule places it: {yes(number in by_rule)}; "
+            f"a model would be shown {len(raw)} lines of it in {len(shown)} characters"
+        ]
+        whole = [line for line in text.splitlines() if line.strip()]
+        for which, line in (("first", whole[:1]), ("last", whole[-1:])):
+            if not line:
+                continue
+            words = line[0].split()
+            repeats = " ".join(words).casefold() in on_page_before
+            lines.append(
+                f"  its {which} line is also a line of the page before: {yes(repeats)}; that line "
+                f"is written as a title: {yes(split.written_as_a_title(line[0]))}, "
+                f"{len(words)} words, {len(' '.join(words))} characters"
+            )
+        numbers = ", ".join(str(index) for index in titled[:20]) or "none"
+        lines.append(
+            f"  lines shown that are written as a title: {len(titled)}, at lines: {numbers}"
+        )
+        lines.append(
+            f"  of those, lines the split would count as the page's own title if a model quoted "
+            f"them: {len(own)}, the first at line: {own[0] if own else 'none'}"
+        )
         out.append(lines)
     return out
 
@@ -225,6 +301,7 @@ def report(path: Path, threshold: float) -> list[str]:
                     moved=text if moved is None else moved[0],
                     late=read.late,
                     words_moving=sum(move[1] for move in read.moves),
+                    kept_whole=read.kept_whole,
                     kinds=read.kinds,
                     fits=moved is not None,
                     by_ocr=scored.fails(threshold),

@@ -724,10 +724,14 @@ def test_the_legible_share_and_the_score_do_not_move(script: ModuleType) -> None
 # --- Every other made-up test file ----------------------------------------------------------------
 
 
-def test_of_the_commands_test_files_only_file_38_is_changed(script: ModuleType) -> None:  # noqa: F811
+def test_of_the_commands_test_files_only_files_38_41_and_43_are_changed(
+    script: ModuleType,  # noqa: F811
+) -> None:
     """Every PDF the command writes, the hundred-page one and the two signed by the older
-    method too. No page of them has a piece drawn out of place but file 38's two, so every
-    other page's text is PDFium's own, byte for byte, with its words in PDFium's order."""
+    method too. No page of them has a piece drawn out of place but file 38's two, file
+    41's five (the notice drawn last) and file 43's three (the stamp drawn last), so
+    every other page's text is PDFium's own, byte for byte, with its words in PDFium's
+    order."""
     made: dict[str, bytes] = (
         script.files(uuid.UUID(int=1))
         | script.signed_files()
@@ -742,6 +746,8 @@ def test_of_the_commands_test_files_only_file_38_is_changed(script: ModuleType) 
         | script.stamp_files()
         | script.history_trail_files()
         | script.filled_apart_files()
+        | script.notice_last_files()
+        | script.stamp_pieces_files()
         | script.hundred_pages()
     )
     not_a_document = {
@@ -759,8 +765,14 @@ def test_of_the_commands_test_files_only_file_38_is_changed(script: ModuleType) 
         if name == script.FILLED_APART_NAME:
             assert [counts(page) for page in pages] == [(8, 15, 30), (5, 13, 15)]
             continue
+        if name == script.NOTICE_LAST_NAME:
+            assert [counts(page)[1:] for page in pages] == [(1, 15)] * 5
+            continue
+        if name == script.STAMP_PIECES_NAME:
+            assert [counts(page) for page in pages] == [(1, 1, 7)] * 3
+            continue
         for page in pages:
             assert counts(page) == (0, 0, 0), name
             assert unchanged(page), name
     assert len(not_a_document & set(made)) == 3
-    assert read >= 186
+    assert read >= 194

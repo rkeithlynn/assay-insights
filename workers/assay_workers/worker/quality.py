@@ -63,7 +63,9 @@ MIN_WORDS_FOR_VOWELS = 30
 #   3  Which pages go to Textract is as under 2. The pieces of a page's text that were
 #      drawn out of place are put where they are printed (`sandbox/jobs.py`, `moves_of`;
 #      `worker/placed.py`): a text object of 2 has such a page wholly as it was drawn.
-OCR_RULES_VERSION = 3
+#   4  Pieces drawn side by side go to their place together (`jobs.pieces_of`): a text
+#      object of 3 can have such a piece parted by a word of the page's own text.
+OCR_RULES_VERSION = 4
 
 
 @dataclass(frozen=True)

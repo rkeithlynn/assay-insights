@@ -1778,6 +1778,261 @@ def filled_apart_files(run: str | None = None) -> dict[str, bytes]:
     return {FILLED_APART_NAME: builder.build()}
 
 
+# --- One-page forms under a notice line that is drawn last (owner, 2026-12-04) --------------------
+
+NOTICE_LAST_NAME = "41-notice-drawn-last.pdf"
+# Where the notice is printed: at the very top of the page, above the page's own first line.
+NOTICE_LAST_Y = 770
+NOTICE_LAST_SIZE = 8
+# One printed line of a page: its pieces, each with where it begins across the page.
+PrintedLine = tuple[tuple[float, str], ...]
+SCHEDULE_X = (60.0, 110.0, 210.0, 300.0, 390.0, 480.0)
+
+
+def notice_last_line(run: str | None = None) -> str:
+    """The one line every page of file 41 carries, as a signing service puts its notice on
+    every page it handles. It holds the made-up mark the other files have as their first
+    line, and the run."""
+    line = (
+        "SYNTHETIC TEST DOCUMENT - not a real record - sent through Example Sign, "
+        "reference TEST-F41-0007"
+    )
+    return line if run is None else f"{line}, run {run}"
+
+
+def _printed(*pieces: tuple[float, str] | str) -> PrintedLine:
+    return tuple((FILLED_LEFT, piece) if isinstance(piece, str) else piece for piece in pieces)
+
+
+def notice_last_schedule() -> list[PrintedLine]:
+    """The table page: a payment schedule of twelve rows, drawn a row at a time."""
+    lines = [
+        _printed("PAYMENT SCHEDULE"),
+        _printed("Example Lending Company - Loan TEST-F41-0101"),
+        _printed(),
+        _printed(
+            *zip(
+                SCHEDULE_X,
+                ("No.", "Due date", "Payment", "Principal", "Interest", "Balance"),
+                strict=True,
+            )
+        ),
+    ]
+    balance = 3_219_00
+    for number in range(1, 13):
+        interest = 31_00 - 2_50 * (number - 1)
+        principal = 285_50 - interest
+        balance -= principal
+        cells = (
+            str(number),
+            f"2026-{number:02d}-05",
+            "285.50",
+            f"{principal / 100:.2f}",
+            f"{interest / 100:.2f}",
+            f"{balance / 100:,.2f}",
+        )
+        lines.append(_printed(*zip(SCHEDULE_X, cells, strict=True)))
+    lines += [_printed(), _printed("Total of payments: $3,426.00")]
+    return lines
+
+
+def notice_last_pages() -> list[list[PrintedLine]]:
+    """File 41's five pages: five one-page forms, each under a title of its own that no
+    split rule knows. The third is a table; the fourth has nothing to do with it."""
+    return [
+        [
+            _printed("AUTOMATIC PAYMENT AUTHORIZATION"),
+            _printed("Example Lending Company - Form TEST-F41-A"),
+            _printed(),
+            _printed("Borrower name: Rae Testperson"),
+            _printed("Loan number: TEST-F41-0101"),
+            _printed("Payment amount: $285.50"),
+            _printed("First payment date: 2026-01-05"),
+            _printed("Bank name: Example Community Bank"),
+            _printed(),
+            _printed("I authorize Example Lending Company to debit my account on each payment"),
+            _printed("date until the loan is paid in full or I revoke this authorization."),
+            _printed(),
+            _printed("Borrower signature: ____________________", (340, "Date: 2025-12-18")),
+        ],
+        [
+            _printed("INSURANCE ACKNOWLEDGMENT"),
+            _printed("Example Lending Company - Form TEST-F41-B"),
+            _printed(),
+            _printed("Borrower name: Rae Testperson"),
+            _printed("Vehicle: 2019 Example Motors Sedan"),
+            _printed("Insurer: Example Mutual Insurance Company"),
+            _printed("Policy number: TEST-F41-POL-5521"),
+            _printed("Policy period: 2025-12-01 to 2026-11-30"),
+            _printed(),
+            _printed("I will keep the vehicle insured for as long as the loan is unpaid."),
+            _printed(),
+            _printed("Borrower signature: ____________________", (340, "Date: 2025-12-18")),
+        ],
+        notice_last_schedule(),
+        [
+            _printed("RECEIPT FOR ORIGINAL DOCUMENTS"),
+            _printed("Example Title Services, LLC - Receipt TEST-F41-R-0033"),
+            _printed(),
+            _printed("Received from: Sol Testperson"),
+            _printed("Received by: Example Title Services, LLC"),
+            _printed("Date received: 2025-12-19"),
+            _printed("Items received: vehicle title; proof of insurance"),
+            _printed("Storage fee paid: $40.00"),
+            _printed(),
+            _printed("Keep this receipt. Documents are returned only against it."),
+        ],
+        [
+            _printed("CONTACT INFORMATION UPDATE"),
+            _printed("Example Lending Company - Form TEST-F41-C"),
+            _printed(),
+            _printed("Borrower name: Rae Testperson"),
+            _printed("New mailing address: 88 Sample Row, Sampletown, EX 00041"),
+            _printed("New phone: +1 404 555 0141"),
+            _printed("Effective date: 2026-01-15"),
+            _printed(),
+            _printed("Borrower signature: ____________________", (340, "Date: 2025-12-22")),
+        ],
+    ]
+
+
+def notice_last_content(lines: list[PrintedLine], notice: str) -> str:
+    """One page's content: its own lines from the top down, each piece a piece of text of its
+    own, and **the notice last of all, positioned above them at the top of the page**."""
+    ops: list[str] = []
+    for index, pieces in enumerate(lines):
+        for x, piece in pieces:
+            ops += _placed(x, filled_row_y(index), piece)
+    ops += [
+        "BT",
+        f"/F1 {NOTICE_LAST_SIZE} Tf",
+        f"1 0 0 1 {FILLED_LEFT} {NOTICE_LAST_Y} Tm",
+        f"({_text(notice)}) Tj",
+        "ET",
+    ]
+    return "\n".join(ops)
+
+
+def notice_last_files(run: str | None = None) -> dict[str, bytes]:
+    """File 41. The same bytes on every call without `run`."""
+    builder = Pages(f"notice-last:{run}")
+    notice = notice_last_line(run)
+    for lines in notice_last_pages():
+        contents = builder.add(_stream("", notice_last_content(lines, notice).encode("latin-1")))
+        number = builder.add(
+            (
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                f"/Resources << /Font << /F1 3 0 R >> >> /Contents {contents} 0 R >>"
+            ).encode()
+        )
+        builder.kids.append(number)
+    return {NOTICE_LAST_NAME: builder.build()}
+
+
+# --- A signature stamp whose name is drawn as two pieces (owner, 2026-12-04) ----------------------
+
+STAMP_PIECES_NAME = "43-stamp-two-pieces.pdf"
+STAMP_PIECES_SIGNER = ("Gia", "Testperson")
+STAMP_PIECES_TIME = "Nov 2, 2026 09:05 EST"
+STAMP_PIECES_SIZE = 9
+# How far after the first piece begins the second does: the first word and a space.
+STAMP_PIECES_STEP = 18
+# Where the stamp begins on each page: at the left margin, over the underline; and in the
+# right half of its row, so that the row's seal label begins between its two pieces.
+STAMP_AT_MARGIN, STAMP_IN_RIGHT_HALF = 80, 290
+SEAL_X = 306
+STAMP_BELOW = (
+    "Lender use only",
+    "Received by: Example Lending Company, Branch 12",
+    "Checked against the loan file by the officer named below.",
+    "Officer: Q. Zed",
+    "Funds are sent on the next business day after this page is checked.",
+    "Questions: Example Lending Company, 77 Sample Plaza, Sampletown, EX 00043",
+)
+
+
+def stamp_pieces_pages(run: str | None = None) -> list[tuple[list[PrintedLine], int, float]]:
+    """File 43's three pages, one agreement: each page's own lines, which of them is the
+    signature row, and where the stamp begins on that row. Pages 1 and 3 are signed at the
+    left margin; page 2 in the right half of a row that holds an underline and a seal label."""
+    head = [_printed(NOTE)] + ([_printed(f"Test run: {run}")] if run is not None else [])
+    margin_row = _printed("X", (74, "______________________________________"))
+    seal_row = _printed("______________________________________", (SEAL_X, "(Seal)"))
+    below = [_printed("Borrower"), _printed(), *(_printed(line) for line in STAMP_BELOW)]
+    first = [
+        *head,
+        _printed("VEHICLE LOAN AGREEMENT"),
+        _printed("Example Lending Company - Agreement TEST-F43"),
+        _printed(),
+        _printed("Borrower: Gia Testperson"),
+        _printed("Vehicle: 2019 Example Motors Sedan"),
+        _printed("Amount financed: $9,400.00"),
+        _printed(),
+        _printed("1. PROMISE TO PAY. I promise to pay the amount financed, with interest, as"),
+        _printed("set out in the payment schedule given to me with this agreement."),
+        _printed(),
+    ]
+    second = [
+        *head,
+        _printed("2. LATE CHARGE. A payment more than ten days late bears a charge of $15.00."),
+        _printed("3. SECURITY. The vehicle named on the first page secures this agreement."),
+        _printed("4. INSURANCE. I will keep the vehicle insured until the loan is paid."),
+        _printed(),
+        _printed("I have read this page. Signed and sealed:"),
+        _printed(),
+    ]
+    third = [
+        *head,
+        _printed("5. DEFAULT. If I miss two payments the whole balance may be called due."),
+        _printed("6. NOTICES. Notices to me go to the address I gave on my application."),
+        _printed("7. WHOLE AGREEMENT. These three pages are the whole of the agreement."),
+        _printed(),
+    ]
+    return [
+        ([*first, margin_row, *below], len(first), STAMP_AT_MARGIN),
+        ([*second, seal_row, *below], len(second), STAMP_IN_RIGHT_HALF),
+        ([*third, margin_row, *below], len(third), STAMP_AT_MARGIN),
+    ]
+
+
+def stamp_pieces_content(lines: list[PrintedLine], row: int, x: float) -> str:
+    """One page's content: its own lines from the top down, and **the stamp last of all, as
+    two pieces of text on its row**: the first word of the signer's name, then the rest of
+    the name with the date and time in brackets."""
+    ops: list[str] = []
+    for index, pieces in enumerate(lines):
+        for across, piece in pieces:
+            ops += _placed(across, filled_row_y(index), piece)
+    name_first, name_rest = STAMP_PIECES_SIGNER
+    for across, piece in (
+        (x, name_first),
+        (x + STAMP_PIECES_STEP, f"{name_rest} ({STAMP_PIECES_TIME})"),
+    ):
+        ops += [
+            "BT",
+            f"/F1 {STAMP_PIECES_SIZE} Tf",
+            f"1 0 0 1 {across} {filled_row_y(row) + 1} Tm",
+            f"({_text(piece)}) Tj",
+            "ET",
+        ]
+    return "\n".join(ops)
+
+
+def stamp_pieces_files(run: str | None = None) -> dict[str, bytes]:
+    """File 43. The same bytes on every call without `run`."""
+    builder = Pages(f"stamp-pieces:{run}")
+    for lines, row, x in stamp_pieces_pages(run):
+        contents = builder.add(_stream("", stamp_pieces_content(lines, row, x).encode("latin-1")))
+        number = builder.add(
+            (
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                f"/Resources << /Font << /F1 3 0 R >> >> /Contents {contents} 0 R >>"
+            ).encode()
+        )
+        builder.kids.append(number)
+    return {STAMP_PIECES_NAME: builder.build()}
+
+
 # --- A PDF with a digital signature ---------------------------------------------------------------
 
 SIGNED_NAME = "12-signed.pdf"
@@ -2214,6 +2469,8 @@ def main() -> int:
         | stamp_files(run)
         | history_trail_files(run)
         | filled_apart_files(run)
+        | notice_last_files(run)
+        | stamp_pieces_files(run)
     )
     if args.pages_1000:
         written |= large(run)
