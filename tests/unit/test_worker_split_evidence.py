@@ -58,7 +58,16 @@ def test_the_tool_and_the_words_are_the_measured_ones() -> None:
         "forms above.\n",
         "For every type but general_form, also give evidence: the page's own title line that "
         "names the form, copied exactly as the page writes it. A page with no such line is a "
-        "general_form. For general_form, give an empty evidence.\n",
+        "general_form, unless it has no title of its own and continues the form on the page "
+        "before it: such a page takes that form's type, with an empty evidence.\n",
+        "For general_form, give as evidence the page's own title line, copied exactly as the "
+        "page writes it, if the page begins a document with a title of its own. Give an empty "
+        "evidence for a page that has no title of its own and continues the document on the "
+        "page before it.\n",
+        "These are not titles: a section, article or clause heading inside a document; the "
+        "heading of a schedule, exhibit, table or signature page that belongs to the document "
+        "before it; a notice, header or footer line that repeats from page to page; a page "
+        "number.\n",
     ):
         assert words in split.INSTRUCTIONS
 
@@ -180,6 +189,7 @@ def test_a_type_with_no_title_on_the_page_becomes_a_general_form_and_is_counted(
         "pages_by_rule": 0,
         "pages_by_model": 3,
         "pages_made_general": 1,
+        "pages_titled": 3,
         "model_calls": 1,
         "model_retries": 0,
         "review": [],

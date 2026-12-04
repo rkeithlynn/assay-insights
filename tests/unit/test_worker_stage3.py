@@ -213,6 +213,7 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "pages_by_rule": 3,
         "pages_by_model": 0,
         "pages_made_general": 0,
+        "pages_titled": 0,
         "model_calls": 0,
         "model_retries": 0,
         "review": [],
@@ -717,6 +718,7 @@ def test_the_model_assigns_the_pages_no_rule_places(
         "pages_by_rule": 1,
         "pages_by_model": 2,
         "pages_made_general": 0,
+        "pages_titled": 0,
         "model_calls": 1,
         "model_retries": 0,
         "review": ["low_split_confidence"],  # 0.55 is below the threshold of 0.7

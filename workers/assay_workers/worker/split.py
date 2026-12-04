@@ -17,8 +17,15 @@ document, the e-signature audit trail, or a general form (the fixed set in
    the page as a title (`kept_type`); otherwise the page is a general form, which loses
    fewer values than a wrong specific type. Such a page is counted
    (`pages_made_general`), and is no reason for review.
-3. **Parts.** Pages that follow each other in the same form are one part. A titled page
-   starts a new part, so two paystubs in a row are two parts.
+3. **Parts** (`continues`; owner, 2026-12-03). A page a rule placed by its title starts a
+   part, so two paystubs in a row are two parts. **A page a model placed starts a part when
+   it has a title of its own that differs from the title of the part before it**: the
+   model quotes the page's title line, and code keeps it only if it is on the page as a
+   title, is not a line the page before also has, is not numbered like a section, and is
+   not the heading of a schedule, an exhibit or the like (`own_title`). So three general
+   forms in a row are three parts. A page with no title of its own goes on in the part
+   before it when the model gave it the type it gave the page before; a page of another
+   type starts a part. Every attempt splits afresh: nothing here reads an earlier split.
 
 The step writes one `document_parts` row a part, for this attempt, and its event: counts and
 review codes. It hands the parts on to the steps after it in the task's memory: the task can
@@ -160,7 +167,16 @@ INSTRUCTIONS = (
     "forms above.\n"
     "For every type but general_form, also give evidence: the page's own title line that "
     "names the form, copied exactly as the page writes it. A page with no such line is a "
-    "general_form. For general_form, give an empty evidence.\n"
+    "general_form, unless it has no title of its own and continues the form on the page "
+    "before it: such a page takes that form's type, with an empty evidence.\n"
+    "For general_form, give as evidence the page's own title line, copied exactly as the "
+    "page writes it, if the page begins a document with a title of its own. Give an empty "
+    "evidence for a page that has no title of its own and continues the document on the "
+    "page before it.\n"
+    "These are not titles: a section, article or clause heading inside a document; the "
+    "heading of a schedule, exhibit, table or signature page that belongs to the document "
+    "before it; a notice, header or footer line that repeats from page to page; a page "
+    "number.\n"
     "Record every page you are shown exactly once, with its page number, and no other "
     "page. For each, give your confidence between 0 and 1."
 )
@@ -182,6 +198,14 @@ class Placed:
     starts: bool = False
     # The model gave a specific type and its evidence was not on the page as a title.
     made_general: bool = False
+    # The type the model itself gave the page, before any gate. None: a rule placed it.
+    said: str | None = None
+    # The page's own title line, case-folded: the line a rule placed it by, or the line
+    # a model quoted, confirmed on the page (`own_title`). None: it has no title of its own.
+    title: str | None = None
+    # The line a model quoted is on the page as a title, and begins as a schedule, an
+    # exhibit or the like does (`ATTACHED_LEAD`): the heading of something attached.
+    attached: bool = False
 
 
 def _folded(text: str) -> str:
@@ -275,7 +299,9 @@ def by_rules(texts: PageTexts) -> dict[int, Placed]:
                 and named is not None
                 and title_lines.get(number - 1) == named[1]
             )
-            placed[number] = Placed(title, RULE, starts=not (numbered_on or running))
+            placed[number] = Placed(
+                title, RULE, starts=not (numbered_on or running), title=title_lines.get(number)
+            )
         elif before is not None and (not folded or (marker is not None and marker[0] > 1)):
             # No title: an empty page, or a later numbered page, goes on from the one before.
             placed[number] = Placed(before.form_type, RULE)
@@ -337,9 +363,88 @@ def kept_type(shown: str, form_type: str, evidence: str) -> str:
     return GENERAL_FORM
 
 
-def _check(shown: Mapping[int, str], given: Mapping[str, Any]) -> dict[int, Placed]:
-    """The model's answer for one call: exactly the pages it was shown, each once, and a
-    specific type only where its evidence is on the page (`kept_type`)."""
+# A line that is numbered like a section (owner, 2026-12-03). Matched against the start
+# of a case-folded line; bounded repeats only, because it runs over document text.
+#
+# - a number of one to three digits, then a full stop or a closing bracket: "4. Payments",
+#   "12) Notices";
+# - a dotted number: "4.1 Late charges", "4.1. Late charges";
+# - a roman numeral or a single letter, then a full stop or a closing bracket, with or
+#   without an opening bracket: "iv. Default", "(b) Notices";
+# - the word section, article, part or clause, then a number, a roman numeral or a
+#   single letter: "Section 9 - Termination", "Article III", "Part A";
+# - a section sign.
+#
+# **A title that begins with a form's number or code is none of these**: "1003 Uniform
+# Residential Loan Application", "Form 4506-C", "W-9 Request ...", "I-9 Employment
+# Eligibility Verification", "Part-Time Employment Agreement" (a test has each).
+SECTION_LEAD = re.compile(
+    r"^(?:\d{1,3}[.)](?:\s|$)"
+    r"|\d{1,3}(?:\.\d{1,3}){1,3}[.)]?(?:\s|$)"
+    r"|\(?(?:[ivxlc]{1,7}|[a-z])[.)](?:\s|$)"
+    r"|(?:section|article|part|clause)\s{1,3}(?:\d{1,4}|[ivxlc]{1,7}|[a-z])\b"
+    r"|\u00a7)"
+)
+# What begins the heading of something that belongs to the document before it.
+ATTACHED_LEAD = re.compile(r"^(?:schedule|exhibit|appendix|annex|attachment|addendum|rider)\b")
+
+
+def own_line(shown: str, evidence: str, before: str | None) -> str | None:
+    """The line of the page a model quoted as its title, case-folded, if code finds it
+    there as a title: a whole line of the text the model was shown, or whole words in a
+    row of one; short and written as a title (`written_as_a_title`); and not also a
+    line of the page before (a running title, or a notice line that repeats from page
+    to page, begins nothing). None otherwise."""
+    said = _folded(evidence)
+    if not said:
+        return None
+    for line in shown.splitlines():
+        here = _folded(line)
+        if not here or not (here == said or _run_of(said, here)):
+            continue
+        if not written_as_a_title(line):
+            continue
+        if before is not None and here in {_folded(other) for other in before.splitlines()}:
+            return None
+        return here
+    return None
+
+
+def own_title(shown: str, evidence: str, before: str | None) -> str | None:
+    """The page's own title, case-folded, or None (owner, 2026-12-03). The line a model
+    quoted counts as the page's own title only if code finds all of this:
+
+    - it is a whole line of the text the model was shown, or whole words in a row of a
+      line of it;
+    - that line is short and written as a title (`written_as_a_title`);
+    - the page before does not have the same line (a running title, or a notice line that
+      repeats from page to page, begins nothing);
+    - it is not numbered or named as a section, an article, a part or a clause;
+    - it does not begin as a schedule, an exhibit, an appendix, an annex, an attachment,
+      an addendum or a rider does: those belong to the document before them."""
+    here = own_line(shown, evidence, before)
+    if here is None or SECTION_LEAD.match(here) or ATTACHED_LEAD.match(here):
+        return None
+    return here
+
+
+def attached_heading(shown: str, evidence: str, before: str | None) -> bool:
+    """Whether the line a model quoted is on the page as a title and is the heading of
+    something attached: a schedule, an exhibit, an appendix, an annex, an attachment,
+    an addendum or a rider."""
+    here = own_line(shown, evidence, before)
+    return here is not None and ATTACHED_LEAD.match(here) is not None
+
+
+def _check(
+    shown: Mapping[int, str],
+    given: Mapping[str, Any],
+    before: Mapping[int, str] | None = None,
+) -> dict[int, Placed]:
+    """The model's answer for one call: exactly the pages it was shown, each once, a
+    specific type only where its evidence is on the page (`kept_type`), and each page's
+    own title where code finds one (`own_title`). `before`: the top of the page before
+    each page shown."""
     answer = PageAssignments.model_validate(dict(given))
     named = [entry.page for entry in answer.pages]
     if sorted(named) != sorted(shown):
@@ -348,7 +453,15 @@ def _check(shown: Mapping[int, str], given: Mapping[str, Any]) -> dict[int, Plac
     for entry in answer.pages:
         kept = kept_type(shown[entry.page], entry.form_type, entry.evidence)
         placed[entry.page] = Placed(
-            kept, MODEL, confidence=entry.confidence, made_general=kept != entry.form_type
+            kept,
+            MODEL,
+            confidence=entry.confidence,
+            made_general=kept != entry.form_type,
+            said=entry.form_type,
+            title=own_title(shown[entry.page], entry.evidence, (before or {}).get(entry.page)),
+            attached=attached_heading(
+                shown[entry.page], entry.evidence, (before or {}).get(entry.page)
+            ),
         )
     return placed
 
@@ -358,10 +471,15 @@ def _questions(texts: PageTexts, pages: Sequence[int]) -> list[ask.Question[dict
     for start in range(0, len(pages), MAX_PAGES_PER_CALL):
         chunk = tuple(pages[start : start + MAX_PAGES_PER_CALL])
         shown = {n: texts.page(n).text[:MODEL_PAGE_CHARS] for n in chunk}
+        before = {n: texts.page(n - 1).text[:MODEL_PAGE_CHARS] for n in chunk if n > 1}
         block = ask.frame(list(shown.items()))
 
-        def check(given: Mapping[str, Any], shown: Mapping[int, str] = shown) -> dict[int, Placed]:
-            return _check(shown, given)
+        def check(
+            given: Mapping[str, Any],
+            shown: Mapping[int, str] = shown,
+            before: Mapping[int, str] = before,
+        ) -> dict[int, Placed]:
+            return _check(shown, given, before)
 
         questions.append(
             ask.Question(
@@ -377,17 +495,51 @@ def _questions(texts: PageTexts, pages: Sequence[int]) -> list[ask.Question[dict
     return questions
 
 
+def continues(here: Placed, before: Placed, kind: str, title: str | None, said: str | None) -> bool:
+    """Whether a page goes on in the part before it (owner, 2026-12-03). `before`: the
+    page before it. `kind`, `title` and `said`: that part's form type, its title, and
+    the type the model itself gave its last page.
+
+    - A page a rule placed: as before, the same form and not marked as a start.
+    - A page a model placed with a title of its own: only the same form under the very
+      same title (a running title). **A different title starts a new part**, so three
+      general forms in a row are three parts.
+    - A page a model placed with no title of its own: when the model gave it the type
+      it gave the page before, whatever a gate then made of that type. A page of another
+      type starts a part.
+    - **The heading of something attached (a schedule, an exhibit) joins a page a model
+      placed, never a page a rule placed**: after an audit trail or a form placed by its
+      title it starts a part of its own."""
+    if here.method == RULE:
+        return here.form_type == kind and not here.starts
+    if here.attached and before.method == RULE:
+        return False
+    if here.title is not None:
+        return here.form_type == kind and here.title == title
+    if here.form_type != GENERAL_FORM:
+        return here.form_type == kind
+    # A page with no answer of a model's (it had none that could be used) is taken at
+    # the type it was given.
+    return (here.said or here.form_type) == said
+
+
 def parts_of(placed: Mapping[int, Placed], total: int) -> list[Part]:
-    """Pages that follow each other in the same form are one part; a page that starts a part
-    is never joined to the one before it."""
+    """The pages as parts (`continues`): a page that does not go on in the part before it
+    begins the next. A page that goes on takes its part's form."""
     parts: list[Part] = []
     first = 1
+    kind = title = said = None
     for number in range(1, total + 2):
         here = placed.get(number)
         before = placed[number - 1] if number > 1 else None
         if before is None:
+            if here is not None:
+                kind, title = here.form_type, here.title
+                said = here.said or here.form_type
             continue
-        if here is not None and here.form_type == before.form_type and not here.starts:
+        if here is not None and kind is not None and continues(here, before, kind, title, said):
+            if here.method == MODEL:
+                said = here.said or here.form_type
             continue
         pages = [placed[n] for n in range(first, number)]
         scores = [p.confidence for p in pages if p.method == MODEL and p.confidence is not None]
@@ -396,12 +548,15 @@ def parts_of(placed: Mapping[int, Placed], total: int) -> list[Part]:
                 id=uuid.uuid4(),
                 start_page=first,
                 end_page=number - 1,
-                form_type=before.form_type,
+                form_type=kind if kind is not None else before.form_type,
                 method=MODEL if any(p.method == MODEL for p in pages) else RULE,
                 confidence=min(scores) if scores else None,
             )
         )
         first = number
+        if here is not None:
+            kind, title = here.form_type, here.title
+            said = here.said or here.form_type
     return parts
 
 
@@ -449,6 +604,10 @@ def split(doc: Document, deps: Deps, source: Source) -> str:
         "pages_by_rule": by_rule,
         "pages_by_model": total - by_rule,
         "pages_made_general": sum(1 for p in placed.values() if p.made_general),
+        # Pages a model placed that have a title of their own, as code found it.
+        "pages_titled": sum(
+            1 for p in placed.values() if p.method == MODEL and p.title is not None
+        ),
         "model_calls": sum(answer.calls for answer in answers),
         "model_retries": sum(answer.retries for answer in answers),
         "review": sorted(review),
