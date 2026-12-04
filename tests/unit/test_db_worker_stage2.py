@@ -11,6 +11,7 @@ tried as each role against a real PostgreSQL. Never only as a superuser.
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from typing import Any
 
@@ -514,15 +515,25 @@ def test_the_master_step_view_shows_a_text_events_counts_and_nothing_else_of_it(
             "FROM platform.ingestion_events_v WHERE document_id = %s ORDER BY at",
             (document,),
         ).fetchall()
-        everything = conn.execute(
+        cursor = conn.execute(
             "SELECT * FROM platform.ingestion_events_v WHERE document_id = %s", (document,)
-        ).fetchall()
+        )
+        everything = cursor.fetchall()
+        assert cursor.description is not None
+        names = [column.name for column in cursor.description]
     assert rows == [
         ("text", 12, 9, 2, 1),
         ("inspect", None, None, None, None),
         ("text", None, None, None, None),
     ]
-    shown = " ".join(str(value) for row in everything for value in row)
+    # The time column reads as a time, and is left out of the search (owner, 2026-12-03):
+    # a clock's digits can read like any number. One run's time read "...:10.947767",
+    # which holds "0.9", and failed this test by chance.
+    at = names.index("at")
+    assert all(isinstance(row[at], dt.datetime) and row[at].tzinfo for row in everything)
+    shown = " ".join(
+        str(value) for row in everything for index, value in enumerate(row) if index != at
+    )
     assert "abc123" not in shown and "secret" not in shown and "0.9" not in shown
 
 
