@@ -827,9 +827,12 @@ def test_the_real_child_judges_a_signature_made_by_an_older_method(
     assert results["older_then_appended"] == ["unchecked", 1]
     assert whys["older_then_appended"] == "content_after_signed_range"
     # No file checked the stronger way reads as the older method, and none of the older
-    # method's reads "not modified".
+    # method's reads "not modified". "Could not be checked" is for the one whose signed
+    # range does not reach the file's end, and for no other.
     for name, result in results.items():
-        if name.startswith("older"):
+        if name == "older_then_appended":
+            assert result[0] == "unchecked", name
+        elif name.startswith("older"):
             assert result[0] in ("unchanged_sha1", "modified", "older_method"), name
         elif isinstance(result, list):
             assert result[0] not in ("unchanged_sha1", "older_method"), name
