@@ -154,6 +154,12 @@ INSTRUCTIONS = (
     "signer it is about (1 for the first entry of signers, 2 for the second; 0 if it names "
     "none), what happened in a few words, occurred_at, ip_address and auth_method (how the "
     "signer was authenticated).\n"
+    # Owner, 2026-12-03, as measured: on a trail written as a history table every row
+    # came back in 19 answers of 20 with this sentence, in 5 of 10 without it.
+    "A trail that lists its history as a table has one event for each row of the table: "
+    "record every row, in the trail's order, and leave none out. A row about the document "
+    "as a whole and not about one signer (the document was completed, the completed "
+    "document was sent) is an event too, with signer 0.\n"
     "A signer's signed time is one event, even when the trail has no list of events: if the "
     "trail gives a signer's signed time and lists no signing event for that signer, record "
     'one event for it, "Signed", with that signer, the signed time as occurred_at, and the '
