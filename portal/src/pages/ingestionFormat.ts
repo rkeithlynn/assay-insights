@@ -895,8 +895,11 @@ export const SIGNATURE_WHY_TEXT: Record<string, Record<string, string>> = {
     method_not_checked: "This signing method is not one that is checked.",
     not_the_only_signature: "The PDF has more than one signature.",
     signed_attributes: "The signature is in a form of the older method that is not checked.",
-    // Only for a signer's digest of a kind that is not judged (owner, 2026-12-04).
-    signature_not_confirmed: "The signature uses a digest of a kind that is not checked.",
+    // No longer answered by the check: a code's meaning never changes once rows are stored
+    // under it (owner, 2026-12-04). Documents processed before keep this code and sentence.
+    signature_not_confirmed: "The signature could not be confirmed with the certificate it carries.",
+    // A signer's digest of a kind that is not judged (owner, 2026-12-04).
+    digest_kind_not_checked: "The signature uses a digest of a kind that is not checked.",
   },
 };
 

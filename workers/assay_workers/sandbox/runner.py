@@ -201,7 +201,10 @@ SignatureOlderMethodWhy = Literal[
     "method_not_checked",
     "not_the_only_signature",
     "signed_attributes",
+    # No longer answered (owner, 2026-12-04): rows stored before keep it.
     "signature_not_confirmed",
+    # A signer's digest of a kind that is not judged.
+    "digest_kind_not_checked",
 ]
 SIGNATURE_MODIFIED_WHYS: tuple[str, ...] = get_args(SignatureModifiedWhy)
 SIGNATURE_UNCHECKED_WHYS: tuple[str, ...] = get_args(SignatureUncheckedWhy)

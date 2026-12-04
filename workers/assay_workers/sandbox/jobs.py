@@ -251,12 +251,20 @@ WHY_SIGNED_ATTRIBUTES = "signed_attributes"
 #   is not judged (`OLDER_SIGNER_DIGESTS`): the signature over the digest is not tried.
 #   (Tried and failing is `modified`, `sha1_signature_does_not_hold`; one that cannot
 #   be tried for an error is `unchecked`, `signature_check_failed`.)
+WHY_DIGEST_KIND_NOT_CHECKED = "digest_kind_not_checked"
+# - **No longer answered by the check.** A code's meaning never changes once rows are
+#   stored under it (owner, 2026-12-04). Until the deploy of that day this code was
+#   answered for a signature that could not be confirmed with the certificate it carries:
+#   one that did not hold, one whose test raised an error, and a signer's digest of a kind
+#   not judged. Each of the three has a code of its own now. Rows stored before keep this
+#   one, with its sentence of then, so it stays among the codes that are shown.
 WHY_SIGNATURE_NOT_CONFIRMED = "signature_not_confirmed"
 OLDER_METHOD_WHYS = (
     WHY_METHOD_NOT_CHECKED,
     WHY_NOT_THE_ONLY_SIGNATURE,
     WHY_SIGNED_ATTRIBUTES,
     WHY_SIGNATURE_NOT_CONFIRMED,
+    WHY_DIGEST_KIND_NOT_CHECKED,
 )
 # A signature of the older method that could not be checked (`unchecked`, a reason for
 # review).
@@ -576,7 +584,7 @@ def _older_judged(path: Path) -> tuple[str, str | None]:
        file's digest, and leaves the attributes and the signature as they were, is not
        caught.
     6. The signer's digest is of a kind that is judged. If not: (`older_method`,
-       `signature_not_confirmed`), with no review: the signature is not tried.
+       `digest_kind_not_checked`), with no review: the signature is not tried.
     7. The signature over the digest holds with the signer's certificate, which the
        message itself carries. If trying it raises an error: (`unchecked`,
        `signature_check_failed`). If it does not hold: (`modified`,
@@ -617,7 +625,7 @@ def _older_judged(path: Path) -> tuple[str, str | None]:
         # Well-formed, and every test but the signature's own was made and passed.
         return SIGNATURE_OLDER_METHOD, WHY_SIGNED_ATTRIBUTES
     if read.digest_name not in OLDER_SIGNER_DIGESTS:
-        return SIGNATURE_OLDER_METHOD, WHY_SIGNATURE_NOT_CONFIRMED
+        return SIGNATURE_OLDER_METHOD, WHY_DIGEST_KIND_NOT_CHECKED
     try:
         certificate = extract_certificate_info(read.signed).signer_cert
         # With no signed attributes the signature is over the content itself: the digest

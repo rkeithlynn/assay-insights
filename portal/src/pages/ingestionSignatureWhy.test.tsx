@@ -80,15 +80,17 @@ describe("why, in words", () => {
       method_not_checked: "This signing method is not one that is checked.",
       not_the_only_signature: "The PDF has more than one signature.",
       signed_attributes: "The signature is in a form of the older method that is not checked.",
-      // Only for a signer's digest of a kind that is not judged (owner, 2026-12-04).
-      signature_not_confirmed: "The signature uses a digest of a kind that is not checked.",
+      // As deployed on 2026-12-04, for the documents that have it: its meaning does not change.
+      signature_not_confirmed: "The signature could not be confirmed with the certificate it carries.",
+      // A signer's digest of a kind that is not judged (owner, 2026-12-04).
+      digest_kind_not_checked: "The signature uses a digest of a kind that is not checked.",
     });
     expect(SIGNATURE_NOT_FINISHED).toBe("The check did not finish for this file.");
   });
 
   it('never says "valid", "trusted" or "verified", and is a sentence, not a code', () => {
     const sentences = [...Object.values(SIGNATURE_WHY_TEXT).flatMap((words) => Object.values(words)), SIGNATURE_NOT_FINISHED];
-    expect(sentences).toHaveLength(19);
+    expect(sentences).toHaveLength(20);
     for (const sentence of sentences) {
       expect(sentence).not.toMatch(/valid|trusted|verified/i);
       expect(sentence).not.toContain("_");

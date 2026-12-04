@@ -9,7 +9,7 @@ review.
   `structure_not_read`.
 - B. The signature could not be tried with the certificate it carries, for an error:
   `unchecked`, `signature_check_failed`. A signer's digest of a kind that is not judged
-  stays `older_method`, `signature_not_confirmed`.
+  stays `older_method`, with a code of its own (`digest_kind_not_checked`).
 - C. Signed attributes: the digest and the range tests are made first. Only a file that
   passes them reads `older_method`, `signed_attributes`. The signature over the attributes
   is not tested, and a test here says what that leaves open.
@@ -186,7 +186,7 @@ def test_a_signers_digest_of_a_kind_not_judged_is_still_not_checked(
     message = message_of(made, tmp_path)
     [signer] = message["content"]["signer_infos"]
     signer["digest_algorithm"] = {"algorithm": "md5"}
-    assert checked(tmp_path, rewritten(made, message)) == (OLDER, 1, "signature_not_confirmed")
+    assert checked(tmp_path, rewritten(made, message)) == (OLDER, 1, "digest_kind_not_checked")
     # The tests before it are still made: a changed file of that kind is called changed.
     changed = one_byte_changed(rewritten(made, message), b"Borrower")
     assert checked(tmp_path, changed) == ("modified", 1, DIFFERS)
@@ -511,8 +511,8 @@ def test_a_changed_file_of_the_other_older_method_is_not_detected(
 # --- The codes ------------------------------------------------------------------------------------
 
 
-def test_the_codes_are_twenty_four_and_the_older_methods_are_four() -> None:
-    assert len(runner.SIGNATURE_WHYS) == len(set(runner.SIGNATURE_WHYS)) == 24
+def test_the_codes_are_twenty_five_and_the_older_methods_are_five() -> None:
+    assert len(runner.SIGNATURE_WHYS) == len(set(runner.SIGNATURE_WHYS)) == 25
     assert set(runner.SIGNATURE_WHYS) == set(SIGNATURE_WHY_CODES)
     assert (
         set(jobs.OLDER_METHOD_WHYS)
@@ -522,6 +522,7 @@ def test_the_codes_are_twenty_four_and_the_older_methods_are_four() -> None:
             "not_the_only_signature",
             "signed_attributes",
             "signature_not_confirmed",
+            "digest_kind_not_checked",
         }
     )
     assert set(jobs.MODIFIED_WHYS) == set(runner.SIGNATURE_MODIFIED_WHYS)
@@ -540,6 +541,7 @@ def test_the_codes_are_twenty_four_and_the_older_methods_are_four() -> None:
         {"result": "unchecked", "signatures": 2, "why": "structure_not_read"},
         {"result": "unchecked", "signatures": 1, "why": "signature_check_failed"},
         {"result": "older_method", "signatures": 1, "why": "signature_not_confirmed"},
+        {"result": "older_method", "signatures": 1, "why": "digest_kind_not_checked"},
     ],
 )
 def test_the_runner_takes_each_answer(document: dict[str, Any]) -> None:

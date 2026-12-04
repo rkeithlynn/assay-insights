@@ -149,14 +149,20 @@ describe("a signature of the older method that is malformed, or could not be tes
     for (const sentence of [structure, failed, digest]) expect(sentence).not.toMatch(/valid|trusted|verified/i);
   });
 
-  it("leaves the older method four reasons, each for a well-formed signature", () => {
+  it("leaves the older method five reasons, each for a well-formed signature", () => {
     expect(Object.keys(SIGNATURE_WHY_TEXT.older_method ?? {}).sort()).toEqual([
+      "digest_kind_not_checked",
       "method_not_checked",
       "not_the_only_signature",
       "signature_not_confirmed",
       "signed_attributes",
     ]);
-    // Only a signer's digest of a kind that is not judged is left under this code.
-    expect(signatureWhyText({ state: "older_method", why: "signature_not_confirmed" })).toBe(digest);
+    // A signer's digest of a kind that is not judged has a code of its own.
+    expect(signatureWhyText({ state: "older_method", why: "digest_kind_not_checked" })).toBe(digest);
+    // A code's meaning never changes once rows are stored under it (owner, 2026-12-04): a
+    // document processed before still reads as it read.
+    expect(signatureWhyText({ state: "older_method", why: "signature_not_confirmed" })).toBe(
+      "The signature could not be confirmed with the certificate it carries.",
+    );
   });
 });

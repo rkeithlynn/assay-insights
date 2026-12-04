@@ -179,8 +179,8 @@ def test_the_code_goes_with_could_not_be_checked_and_no_longer_with_the_older_me
 # --- The codes, the runner, the step -------------------------------------------------------------
 
 
-def test_the_two_codes_are_among_the_twenty_four() -> None:
-    assert len(runner.SIGNATURE_WHYS) == len(set(runner.SIGNATURE_WHYS)) == 24
+def test_the_two_codes_are_among_the_twenty_five() -> None:
+    assert len(runner.SIGNATURE_WHYS) == len(set(runner.SIGNATURE_WHYS)) == 25
     assert set(runner.SIGNATURE_WHYS) == set(SIGNATURE_WHY_CODES)
     assert {NEW, UNREAD} <= set(runner.SIGNATURE_WHYS)
     assert not {NEW, UNREAD} & set(runner.SIGNATURE_OLDER_METHOD_WHYS)

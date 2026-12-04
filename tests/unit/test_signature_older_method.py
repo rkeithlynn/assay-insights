@@ -405,6 +405,7 @@ def test_the_codes_are_the_thirteen_and_eleven_for_the_older_method() -> None:
             "not_the_only_signature",
             "signed_attributes",
             "signature_not_confirmed",
+            "digest_kind_not_checked",
         }
     )
     # Owner, 2026-12-04: a byte range or contents that cannot be read, and a signature that
@@ -424,7 +425,7 @@ def test_the_codes_are_the_thirteen_and_eleven_for_the_older_method() -> None:
         "content_after_signed_range",
         "range_leaves_bytes_unsigned",
     } <= set(jobs.UNCHECKED_WHYS)
-    assert len(runner.SIGNATURE_WHYS) == len(set(runner.SIGNATURE_WHYS)) == 24
+    assert len(runner.SIGNATURE_WHYS) == len(set(runner.SIGNATURE_WHYS)) == 25
     # The codes the API and the master view know are the runner's, state by state.
     assert set(runner.SIGNATURE_WHYS) == SIGNATURE_WHY_CODES
     assert dict(SIGNATURE_STATE_WHYS) == {

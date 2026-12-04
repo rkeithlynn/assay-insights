@@ -260,7 +260,7 @@ def test_the_thirteenth_code_goes_with_not_modified_and_with_nothing_else() -> N
     assert jobs.NOT_MODIFIED_WHYS == (TOLERATED,) == runner.SIGNATURE_NOT_MODIFIED_WHYS
     # Twenty-two since a signature made by an older method (owner, 2026-12-03); one more
     # for a right digest under a signature that does not hold (owner, 2026-12-04).
-    assert len(runner.SIGNATURE_WHYS) == 24
+    assert len(runner.SIGNATURE_WHYS) == 25
     every = (
         runner.SIGNATURE_MODIFIED_WHYS
         + runner.SIGNATURE_UNCHECKED_WHYS

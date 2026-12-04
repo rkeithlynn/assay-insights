@@ -44,7 +44,7 @@ from tests.unit.test_db_worker_stage3 import world as world
 pytestmark = requires_db
 
 NEW_CODE = "sha1_signature_does_not_hold"
-NEW_CODES = (NEW_CODE, "signature_check_failed")
+NEW_CODES = (NEW_CODE, "signature_check_failed", "digest_kind_not_checked")
 # A field's row as the worker writes it: its page, whether it is grounded and why not, and the
 # two new columns.
 FIELD = (
@@ -235,7 +235,7 @@ def test_the_view_shows_the_new_reason_code_and_every_other_as_before(
     """Every fixed code is shown, each as itself: the view's list and the code's are one."""
     s = db.seed
     codes = sorted(SIGNATURE_WHY_CODES)
-    assert len(codes) == 24 and set(NEW_CODES) <= set(codes)
+    assert len(codes) == 25 and set(NEW_CODES) <= set(codes)
     query = "SELECT signature_why FROM platform.ingestion_events_v WHERE document_id = %s"
     with as_role(db, PLATFORM_READER) as conn:
         already = conn.execute(query, (world.a2,)).fetchall()

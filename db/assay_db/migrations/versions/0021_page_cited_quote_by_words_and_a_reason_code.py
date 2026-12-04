@@ -130,12 +130,16 @@ SIGNATURE_WHYS_0020 = (
     "structure_not_read",
     "signature_not_confirmed",
 )
-# As of this revision: 24. Two more, each for a signature of the older method: one whose
-# signature does not hold, and one whose signature could not be tried for an error.
+# As of this revision: 25. Three more, each for a signature of the older method: one whose
+# signature does not hold, one whose signature could not be tried for an error, and one
+# whose signer's digest is of a kind that is not judged. All three were answered as
+# `signature_not_confirmed` before; that code stays in the list for the rows that have it,
+# and means what it meant (owner, 2026-12-04).
 SIGNATURE_WHYS = (
     *SIGNATURE_WHYS_0020,
     "sha1_signature_does_not_hold",
     "signature_check_failed",
+    "digest_kind_not_checked",
 )
 
 

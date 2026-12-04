@@ -701,6 +701,8 @@ def test_the_answer_has_a_result_and_a_count_and_no_time_at_every_step() -> None
         "signed_attributes",
         "structure_not_read",
         "signature_not_confirmed",
+        # Owner, 2026-12-04: a signer's digest of a kind that is not judged has its own.
+        "digest_kind_not_checked",
     }
 
 

@@ -303,7 +303,7 @@ def test_the_thirteen_codes_are_the_ones_the_step_keeps() -> None:
     # Twenty-two since a signature made by an older method (owner, 2026-12-03): the nine
     # more are held by test_signature_older_method.py. One more since 2026-12-04, held
     # by test_signature_older_review.py.
-    assert len(runner.SIGNATURE_WHYS) == 24
+    assert len(runner.SIGNATURE_WHYS) == 25
     for why in runner.SIGNATURE_MODIFIED_WHYS:
         assert signers.signature_why(SignatureResult("modified", 1, why)) == why
         assert signers.signature_why(SignatureResult("unchecked", 1, why)) is None

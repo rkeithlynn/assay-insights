@@ -76,7 +76,11 @@ SIGNATURE_STATE_WHYS: dict[str, frozenset[str]] = {
             "method_not_checked",
             "not_the_only_signature",
             "signed_attributes",
+            # No longer answered (owner, 2026-12-04: a code's meaning never changes once
+            # rows are stored under it). Rows stored before keep it, and it is shown.
             "signature_not_confirmed",
+            # A signer's digest of a kind that is not judged.
+            "digest_kind_not_checked",
         }
     ),
     "unchanged_sha1": frozenset(),
