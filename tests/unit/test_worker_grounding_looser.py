@@ -70,16 +70,31 @@ def test_a_word_is_letters_and_digits_and_nothing_else() -> None:
 
 
 def test_today_two_rules_refuse_a_comma_the_page_does_not_have() -> None:
-    """What was seen: the lines of an address joined with a comma."""
+    """What was seen: the lines of an address joined with a comma.
+
+    W1 (owner, 2026-12-03): a comma between two words is punctuation, and such a quote
+    is on the page by its words. **Still refused: a comma inside a number that the page
+    prints without one.**"""
     quote = "100 Example Street Suite 4\nSpringfield, EX 00000"
     # In the value: the quote is on the page and does not hold the value.
     assert grounding.quote_on_page(quote, LINES) and not grounding.confirms(TEXT, ADDRESS, quote)
-    # In the quote: it holds the value and is not on the page.
-    assert grounding.confirms(TEXT, ADDRESS, ADDRESS) and not grounding.quote_on_page(
-        ADDRESS, LINES
-    )
     assert not grounding.grounded(TEXT, ADDRESS, quote, LINES)
-    assert not grounding.grounded(TEXT, ADDRESS, ADDRESS, LINES)
+    # In the quote: it holds the value, and is on the page by its words and not as written.
+    assert grounding.confirms(TEXT, ADDRESS, ADDRESS)
+    assert not grounding.quote_as_written(ADDRESS, LINES)
+    assert grounding.quote_by_words(ADDRESS, LINES) and grounding.quote_on_page(ADDRESS, LINES)
+    assert grounding.grounded(TEXT, ADDRESS, ADDRESS, LINES)
+    # The case that is still refused: the page prints the number with no comma, and the
+    # quote and the value put one inside it.
+    page = "Borrower: Example Holdings LLC\nUnits ordered 1000\nSpringfield, EX 00000\n"
+    with_comma = "Units ordered 1,000"
+    assert grounding.confirms(INTEGER, "1000", with_comma)
+    assert not grounding.quote_as_written(with_comma, page)
+    assert not grounding.quote_by_words(with_comma, page)
+    assert not grounding.quote_on_page(with_comma, page)
+    assert not grounding.grounded(INTEGER, "1000", with_comma, page)
+    # As the page writes it, with a comma between words that the page lacks: grounded.
+    assert grounding.grounded(INTEGER, "1000", "Units, ordered 1000", page)
 
 
 @pytest.mark.parametrize(

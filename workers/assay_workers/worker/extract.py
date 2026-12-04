@@ -264,6 +264,9 @@ class Found:
     # the quote confirms the value. Recorded so that "why was it flagged" can be answered.
     quote_on_page: bool = True
     value_in_quote: bool = True
+    # The quote is on the page by its words and not character for character (owner,
+    # 2026-12-03).
+    quote_by_words: bool = False
     # How a grounded value was found: `grounding.BY_QUOTE` (both rules held) or
     # `grounding.BY_PAGE` (the looser check). None for a value that is not grounded.
     grounded_by: str | None = None
@@ -355,6 +358,7 @@ def _found(
         quote=quote or "",
         grounded=by is not None,
         quote_on_page=on_page,
+        quote_by_words=on_page and not grounding.quote_as_written(quote or "", page.text),
         value_in_quote=confirmed,
         grounded_by=by,
         restated=confirmed
@@ -488,6 +492,7 @@ def write_fields_object(
                         # Which of the two rules held, and how a grounded value was found:
                         # by its quote, or on the page itself (the looser check).
                         "quote_on_page": f.quote_on_page,
+                        "quote_by_words": f.quote_by_words,
                         "value_in_quote": f.value_in_quote,
                         "grounded_by": f.grounded_by,
                         "text_layer_match": f.text_layer_match,
@@ -668,6 +673,8 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         # whether or not the looser check then grounded the value. Counts only.
         "fields_quote_not_on_page": sum(1 for f in every if not f.quote_on_page),
         "fields_value_not_in_quote": sum(1 for f in every if not f.value_in_quote),
+        # Quotes found on their page by their words and not as written. A count only.
+        "fields_quote_by_words": sum(1 for f in every if f.quote_by_words),
         "fields_grounded_loosely": loosely,
         # Reference numbers stored whole because the document already stores the value whole.
         "fields_unmasked": unmasked,

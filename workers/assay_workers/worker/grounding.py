@@ -6,6 +6,12 @@ for the value to count as grounded:
 1. **The quote is on the named page.** Both sides are Unicode-normalised (NFKC) and
    case-folded; runs of spacing and line breaks become one space; typographic quotes and
    dashes become plain ones; a hyphen at a line break is tried joined and not joined.
+   **As written, or by its words** (owner, 2026-12-03; `quote_by_words`): the quote's
+   words and numbers are, in the same order and with nothing between them, a run of
+   the page's. Only punctuation, the style of a quotation mark, a hyphen at a line's
+   end and spacing are ignored. **A number is compared exactly as it is written**:
+   "1,000.00" is not "1000.00", "9,75" is not "9.75", "$25.00" is not "25.00",
+   "9.75%" is not "9.75", and "(500)" is not "500".
 2. **The quote confirms the value.** A text value appears in the quote; a date, an amount or
    a whole number is read from the quote and equals the value; a code matches with spaces,
    hyphens, dots and brackets removed.
@@ -142,9 +148,55 @@ def page_forms(text: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(forms))
 
 
-def quote_on_page(quote: str, page_text: str) -> bool:
+def quote_as_written(quote: str, page_text: str) -> bool:
+    """Rule 1 as it was first built: the quote, character for character, in the form
+    both sides are compared in (`normalise`)."""
     wanted = normalise(quote)
     return bool(wanted) and any(wanted in form for form in page_forms(page_text))
+
+
+# A number as a page or a quote writes it, for the comparison by words: its minus or its
+# opening bracket, its currency sign, its digits with their commas and its decimal point,
+# its percent sign, its closing bracket. A minus counts only where it touches the number:
+# in "Total - 500" the dash is punctuation. No nested repeat: it runs over page text.
+_WRITTEN_NUMBER = r"(?<![\w.])[-(]?(?:\$\s?)?\d[\d,]*(?:\.\d+)?%?\)?"
+_PIECE = re.compile(f"(?P<number>{_WRITTEN_NUMBER})|(?P<word>{_WORD.pattern})")
+_TRAILING_COMMAS = re.compile(r",+(?=%?$)")
+
+
+def _number_piece(token: str) -> str:
+    """A number exactly as it is written, without what is punctuation around it: spacing
+    after a currency sign, a comma after its last digit, a bracket on one side only.
+    Everything else stays: its digits, the commas and the point inside it, a minus,
+    brackets on both sides (a negative), a currency sign and a percent sign. So
+    "1,000.00" is not "1000.00", "$25.00" is not "25.00", and "(500)" is not "500"."""
+    bare = token.replace(" ", "")
+    both = bare.startswith("(") and bare.endswith(")")
+    core = _TRAILING_COMMAS.sub("", bare.strip("()"))
+    return f"({core})" if both else core
+
+
+def pieces(text: str) -> list[str]:
+    """A text as it is compared by words (owner, 2026-12-03): its words, and each number
+    exactly as it is written. Punctuation, spacing, line breaks and the style of a
+    quotation mark are none."""
+    return [
+        _number_piece(match[0]) if match["number"] is not None else match[0]
+        for match in _PIECE.finditer(normalise(text))
+    ]
+
+
+def quote_by_words(quote: str, page_text: str) -> bool:
+    """The quote's words and numbers are, in the same order and with nothing between
+    them, a run of the page's. A quote with no word and no number is on no page.
+    A hyphen at a line's end is tried joined and not joined, as rule 1 tries it."""
+    said = pieces(quote)
+    return any(_is_run(said, pieces(form)) for form in page_forms(page_text))
+
+
+def quote_on_page(quote: str, page_text: str) -> bool:
+    """Rule 1: the quote is on the page as written, or by its words."""
+    return quote_as_written(quote, page_text) or quote_by_words(quote, page_text)
 
 
 def _decimal(text: str) -> Decimal | None:
@@ -557,4 +609,6 @@ def text_layer_match(quote: str, text_layer: str | None) -> str | None:
     for any other page. Stored and shown; never a reason for review (decision 5)."""
     if text_layer is None:
         return None
-    return SAME if quote_on_page(quote, text_layer) else ABSENT
+    # As written, as before the quote was also compared by words: this flag was not
+    # part of that decision.
+    return SAME if quote_as_written(quote, text_layer) else ABSENT
