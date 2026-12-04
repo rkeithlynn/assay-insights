@@ -8,9 +8,10 @@ its text, not its name, not a title. A test holds that.
 
 For each page: its size; how much text its text layer has and how well that reads; the share
 of the page its pictures cover; the annotations that draw; what the pipeline does with the
-page today (its text layer, or OCR, and why); and every picture on it with its size and its
-place. The numbers are the pipeline's own: the sandbox job's page reader and the quality
-score, called here in this process.
+page today (its text layer, or OCR, and why); how often the order of its text goes back up
+the page; and every picture on it with its size and its place. The numbers are the
+pipeline's own: the sandbox job's page reader and the quality score, called here in this
+process.
 
 (Written on 2026-12-03, when the owner asked why a page gave fewer fields from its text layer
 than from OCR. The answer for that page was in these numbers: its largest picture covers
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +42,18 @@ def why_ocr(scored: quality.Score, annotations: int) -> str:
     if scored.chars == 0:
         return "no text layer"
     return "pictures over too much of the page, or text that does not read as language"
+
+
+def back_up(words: list[list[Any]]) -> int:
+    """How often the order of a page's text goes back up the page: a word printed wholly
+    above the word before it. A page typed from top to bottom: none. A form whose filled
+    values were drawn after it: once for the first value, and again for each value that
+    is higher on the page than the one drawn before it."""
+    return sum(
+        1
+        for (_l, top, _w, _h, _t), (_nl, next_top, _nw, next_height, _nt) in pairwise(words)
+        if next_top + next_height < top
+    )
 
 
 def pictures_of(page: Any, device: Any, width: float, height: float) -> list[str]:
@@ -82,9 +96,9 @@ def report(path: Path, threshold: float) -> list[str]:
             annotations = jobs._drawn_annotations(pdfium, page)
             textpage = page.get_textpage()
             try:
-                text, _words = jobs._text_and_words(pdfium, textpage, device)
+                text, words = jobs._text_and_words(pdfium, textpage, device)
             except OverflowError:
-                text = ""
+                text, words = "", []
             finally:
                 textpage.close()
             scored = quality.score(
@@ -103,6 +117,10 @@ def report(path: Path, threshold: float) -> list[str]:
                 )
             else:
                 out.append(f"  quality {scored.quality:.2f}: today read from the text layer")
+            out.append(
+                f"  the order of its text goes back up the page {back_up(words)} times, "
+                f"in {len(words)} words"
+            )
             out.extend(pictures_of(page, device, float(width), float(height)) or ["  no picture"])
     finally:
         pdf.close()

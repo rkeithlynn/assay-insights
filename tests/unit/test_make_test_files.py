@@ -441,6 +441,10 @@ def test_the_command_writes_every_file_and_no_key(
         # 37, an audit trail written as a history table (asked for by the owner on
         # 2026-12-03; joined under the standing approval above).
         script.HISTORY_TRAIL_NAME,
+        # 38, a form filled through an e-signature service, its values apart from their
+        # labels (asked for by the owner on 2026-12-03; joined under the standing
+        # approval above).
+        script.FILLED_APART_NAME,
     }
     assert set(written) == expected
     assert all(name.endswith((".pdf", ".json")) for name in written)

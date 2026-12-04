@@ -59,6 +59,23 @@ def test_it_says_what_the_pipeline_does_with_each_page_and_sizes_each_picture(
     assert "picture 1: 8.50 x 11.00 in, 100.0% of the page" in third
 
 
+def test_it_counts_how_often_the_text_goes_back_up_the_page(
+    numbers: ModuleType,
+    mixed: Path,
+    script: ModuleType,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """A page typed from top to bottom: never. A form whose filled values were drawn
+    after it (file 38): for the first value, and for each drawn higher than the last."""
+    typed = "\n".join(numbers.report(mixed, 0.90)).split("\nPage ")[1]
+    assert "the order of its text goes back up the page 0 times, in " in typed
+    path = tmp_path / "filled.pdf"
+    path.write_bytes(script.filled_apart_files()[script.FILLED_APART_NAME])
+    pages = "\n".join(numbers.report(path, 0.90)).split("\nPage ")[1:]
+    counts = [int(page.split("goes back up the page ")[1].split(" times")[0]) for page in pages]
+    assert len(counts) == 2 and all(count >= 4 for count in counts)
+
+
 def test_the_threshold_moves_the_line(numbers: ModuleType, mixed: Path) -> None:
     low = "\n".join(numbers.report(mixed, 0.50))
     # Page 2 scores about 0.58: above a threshold of 0.50 it stays with its text layer.

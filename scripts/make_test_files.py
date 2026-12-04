@@ -113,7 +113,8 @@ only thing taken from a real one.
     36-signed-restricted-aes.pdf     the same kind of file, encrypted with AES in place of
                                      RC4: not modified
 
-37 is an audit trail in another form (owner, 2026-12-03):
+37 is an audit trail in another form, and 38 a form filled through an e-signature service
+(owner, 2026-12-03):
 
     37-audit-trail-history.pdf       the package under an e-signature service's notice line,
                                      with its audit trail written as a history table (a
@@ -121,6 +122,12 @@ only thing taken from a real one.
                                      IP address, a location and the action taken) for two
                                      signers. Placed by rule. The service's signatures are
                                      pictures, so no page carries a stamp, and none is read
+    38-filled-values-apart.pdf       two filled forms, a loan application (placed by rule)
+                                     and a payment authorization. The labels are the form's
+                                     own text; each filled value is a piece of text drawn
+                                     after the form. In the page's text every value comes
+                                     after the form's last line, not in the labels' order.
+                                     Ticked boxes are shapes; signatures are small pictures
 
 19 and 34 are drawn with PDFium (`pypdfium2`, which the worker's own tests already use), so
 their bytes can differ from one machine to another: nothing pins them. It is a harder picture than
@@ -1551,6 +1558,216 @@ def history_trail_files(run: str | None = None) -> dict[str, bytes]:
     }
 
 
+# --- A form filled through an e-signature service: its values apart from their labels ------------
+#
+# Owner, 2026-12-03: on a real form filled through an e-signature service the labels are the
+# form's own text, and each filled value is a separate piece of text drawn after the form. In
+# the page's text all the filled values come together after the form's last line, not in the
+# labels' order, and two values printed on one line come out as one text line. Ticked boxes
+# are drawn shapes and signatures are small pictures. This file is made up in that form.
+
+FILLED_APART_NAME = "38-filled-values-apart.pdf"
+FILLED_TOP, FILLED_LEADING, FILLED_LEFT = 730, 18, 60
+FILLED_SIGNATURE = (90, 20)  # a signature picture's size on the page, in points
+# One line of a form: its labels, each with where it is printed across the page; the values
+# filled in on that line, each with its place; the boxes drawn on it, ticked or not; and
+# where a signature picture is drawn, if one is.
+FilledRow = tuple[
+    tuple[tuple[float, str], ...],
+    tuple[tuple[float, str], ...],
+    tuple[tuple[float, bool], ...],
+    float | None,
+]
+
+
+def _row(
+    *labels: tuple[float, str] | str,
+    values: tuple[tuple[float, str], ...] = (),
+    boxes: tuple[tuple[float, bool], ...] = (),
+    signature: float | None = None,
+) -> FilledRow:
+    placed = tuple((FILLED_LEFT, item) if isinstance(item, str) else item for item in labels)
+    return (placed, values, boxes, signature)
+
+
+def filled_application_rows() -> list[FilledRow]:
+    """A loan application, filled: its title is one the split rules know."""
+    return [
+        _row(NOTE),
+        _row("LOAN APPLICATION"),
+        _row("Example Bank, N.A. - Consumer Lending - Application TEST-F38"),
+        _row(),
+        _row("Applicant name:", values=((230, "Nia Testperson"),)),
+        _row("Date of birth:", values=((230, "04/09/1984"),)),
+        _row(
+            "Phone:",
+            (340, "Email:"),
+            values=((230, "+1 404 555 0138"), (400, "nia@example.test")),
+        ),
+        _row("Mailing address:", values=((230, "410 Sample Court Apt 6"),)),
+        _row("City, State, ZIP:", values=((230, "Sampletown"), (360, "EX"), (410, "00038"))),
+        _row("Co-applicant name:"),
+        _row("Employer:", values=((230, "Example Freight Lines, Inc."),)),
+        _row(
+            "Annual income:",
+            (340, "Monthly income:"),
+            values=((230, "$84,000.00"), (440, "$7,000.00")),
+        ),
+        _row("Loan amount requested:", values=((230, "$18,500.00"),)),
+        _row("Loan term (months):", (340, "Interest rate:"), values=((230, "48"), (440, "7.25%"))),
+        _row("Purpose of loan:", values=((230, "Used vehicle purchase"),)),
+        _row(
+            "Account type:", (218, "Checking"), (313, "Savings"), boxes=((205, True), (300, False))
+        ),
+        _row("Bank name:"),
+        _row("Loan number:", values=((230, "TEST-F38-0044"),)),
+        _row(),
+        _row("Applicant signature:", (340, "Date:"), values=((440, "11/20/2026"),), signature=230),
+        _row(),
+        _row("Lender use only - Branch 12 - Officer initials: QZ"),
+    ]
+
+
+def filled_authorization_rows() -> list[FilledRow]:
+    """A payment authorization, filled: no split rule knows its title."""
+    return [
+        _row(NOTE),
+        _row("AUTOMATIC PAYMENT AUTHORIZATION"),
+        _row("Example Lending Company - Form TEST-F39"),
+        _row(),
+        _row("Borrower name:", values=((230, "Oto Testperson"),)),
+        _row("Co-borrower name:", values=((230, "Pia Testperson"),)),
+        _row(
+            "Loan number:",
+            (340, "Loan date:"),
+            values=((230, "TEST-F39-0071"), (440, "10/02/2026")),
+        ),
+        _row(
+            "Payment amount:",
+            (340, "First payment date:"),
+            values=((230, "$312.40"), (440, "11/05/2026")),
+        ),
+        _row("Payment day of month:", values=((230, "5"),)),
+        _row(
+            "Account type:", (218, "Checking"), (313, "Savings"), boxes=((205, False), (300, True))
+        ),
+        _row("Bank name:"),
+        _row(
+            "Routing number:",
+            (340, "Account number:"),
+            values=((230, "000000518"), (440, "0000447712")),
+        ),
+        _row(
+            "Late fee:",
+            (340, "Returned payment fee:"),
+            values=((230, "$15.00"), (470, "$25.00")),
+        ),
+        _row(),
+        _row("I authorize Example Lending Company to debit the account above on each"),
+        _row("payment date until the loan is paid in full or I revoke this authorization."),
+        _row(),
+        _row("Borrower signature:", (340, "Date:"), values=((440, "10/04/2026"),), signature=230),
+        _row(
+            "Co-borrower signature:", (340, "Date:"), values=((440, "10/06/2026"),), signature=230
+        ),
+        _row(),
+        _row("Questions: Example Lending Company, 77 Sample Plaza, Sampletown, EX 00039"),
+    ]
+
+
+def filled_apart_pages(run: str | None = None) -> list[list[FilledRow]]:
+    """File 38's two pages. `run` adds a line of the form's own text under the note."""
+    pages = [filled_application_rows(), filled_authorization_rows()]
+    if run is not None:
+        pages = [[rows[0], _row(f"Test run: {run}"), *rows[1:]] for rows in pages]
+    return pages
+
+
+def filled_row_y(index: int) -> int:
+    """The baseline of a form's row, in points from the page's foot."""
+    return FILLED_TOP - FILLED_LEADING * index
+
+
+def filled_draw_order(count: int) -> list[int]:
+    """The order the filled rows are drawn in: fixed, and not the labels' order."""
+    return sorted(range(count), key=lambda index: ((index * 7 + 21) % count, index))
+
+
+def _placed(x: float, y: float, text: str) -> list[str]:
+    return ["BT", "/F1 11 Tf", f"1 0 0 1 {x} {y} Tm", f"({_text(text)}) Tj", "ET"]
+
+
+def filled_content(rows: list[FilledRow]) -> tuple[str, list[tuple[float, float]]]:
+    """A filled page's content, and where each signature picture goes. First the form's own
+    text, row by row; then its boxes and their ticks, as lines; then the filled values, each
+    a piece of text of its own, the rows in another order than the form's (the values of
+    one row together); last the signature pictures."""
+    ops: list[str] = []
+    filled: list[list[tuple[float, float, str]]] = []
+    shapes: list[str] = []
+    pictures: list[tuple[float, float]] = []
+    for index, (labels, values, boxes, signature) in enumerate(rows):
+        y = filled_row_y(index)
+        for x, text in labels:
+            ops += _placed(x, y, text)
+        if values:
+            filled.append([(x, y, text) for x, text in values])
+        for x, ticked in boxes:
+            shapes.append(f"q 0.8 w {x} {y - 1} 9 9 re S Q")
+            if ticked:
+                shapes.append(
+                    f"q 1.2 w {x + 1.5} {y + 3} m {x + 4} {y + 0.5} l {x + 8} {y + 7.5} l S Q"
+                )
+        if signature is not None:
+            pictures.append((signature, y - 4))
+    ops += shapes
+    for index in filled_draw_order(len(filled)):
+        for across, up, text in filled[index]:
+            ops += _placed(across, up, text)
+    width, height = FILLED_SIGNATURE
+    for number, (across, up) in enumerate(pictures, 1):
+        ops.append(f"q {width} 0 0 {height} {across} {up} cm /Im{number} Do Q")
+    return "\n".join(ops), pictures
+
+
+def pen_stroke(width: int, height: int, which: int) -> bytes:
+    """A small picture of a pen stroke, a bit a pixel, compressed: a signature as an
+    e-signature service draws one. There is no text in it."""
+    row_bytes = (width + 7) // 8
+    rows = [bytearray(bytes([255]) * row_bytes) for _ in range(height)]
+    for x in range(4, width - 4):
+        swing = math.sin((x + 11 * which) / 9.0) * math.cos(x / 23.0)
+        y = int(height / 2 + (height / 2 - 4) * swing)
+        for down in (0, 1):
+            rows[min(height - 1, y + down)][x // 8] &= ~(0x80 >> (x % 8)) & 0xFF
+    return zlib.compress(b"".join(bytes(row) for row in rows), 6)
+
+
+def filled_apart_files(run: str | None = None) -> dict[str, bytes]:
+    """File 38. The same bytes on every call without `run`."""
+    builder = Pages(f"filled-apart:{run}")
+    pixels = (FILLED_SIGNATURE[0] * 2, FILLED_SIGNATURE[1] * 2)
+    for rows in filled_apart_pages(run):
+        stream, pictures = filled_content(rows)
+        resources = "/Font << /F1 3 0 R >>"
+        if pictures:
+            images = [
+                builder.add(_image(pen_stroke(*pixels, which), *pixels))
+                for which in range(len(pictures))
+            ]
+            named = " ".join(f"/Im{n} {image} 0 R" for n, image in enumerate(images, 1))
+            resources += f" /XObject << {named} >>"
+        contents = builder.add(_stream("", stream.encode("latin-1")))
+        number = builder.add(
+            (
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                f"/Resources << {resources} >> /Contents {contents} 0 R >>"
+            ).encode()
+        )
+        builder.kids.append(number)
+    return {FILLED_APART_NAME: builder.build()}
+
+
 # --- A PDF with a digital signature ---------------------------------------------------------------
 
 SIGNED_NAME = "12-signed.pdf"
@@ -1834,6 +2051,7 @@ def main() -> int:
         | review_files(run)
         | stamp_files(run)
         | history_trail_files(run)
+        | filled_apart_files(run)
     )
     if args.pages_1000:
         written |= large(run)
