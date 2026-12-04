@@ -2144,6 +2144,193 @@ def stamp_pieces_files(run: str | None = None) -> dict[str, bytes]:
     return {STAMP_PIECES_NAME: builder.build()}
 
 
+# --- A table, then a receipt whose title is in sentence case (owner, 2026-12-04) ---------------
+#
+# A partner's document of this kind: an agreement of three pages, a one-page table that
+# belongs to it, an unrelated one-page receipt, an audit trail and a consent form, every page
+# under the same notice line drawn last. The receipt's title is two words with only the first
+# capitalised, and the line after it holds only an identifier. Every name, number, date and
+# identifier here is made up.
+
+RECEIPT_TITLE_NAME = "44-table-then-receipt.pdf"
+RECEIPT_TITLE = "Payment receipt"
+RECEIPT_IDENTIFIER = "TEST-F44-20251219000417"
+RECEIPT_TABLE_TITLE = "Payment Schedule"
+RECEIPT_AGREEMENT_TITLE = "INSTALLMENT LOAN AGREEMENT"
+RECEIPT_CONSENT_TITLE = "CONSENT TO ELECTRONIC RECORDS AND SIGNATURES"
+RECEIPT_SIGNER = "Rae Testperson"
+RECEIPT_TRAIL_PAGE = 6
+
+
+def receipt_title_notice(run: str | None = None) -> str:
+    """The one line every page of file 44 carries, drawn last and printed at the top."""
+    line = (
+        "SYNTHETIC TEST DOCUMENT - not a real record - sent through Example Sign, "
+        "reference TEST-F44-0009"
+    )
+    return line if run is None else f"{line}, run {run}"
+
+
+def receipt_title_schedule() -> list[PrintedLine]:
+    """Page 4: a titled table of twelve rows of amounts, drawn a row at a time."""
+    lines = [
+        _printed(RECEIPT_TABLE_TITLE),
+        _printed("Installment Loan Agreement TEST-F44-0101 Between The Parties Named In It"),
+        _printed(),
+        _printed(
+            *zip(
+                SCHEDULE_X,
+                ("No.", "Due date", "Payment", "Principal", "Interest", "Balance"),
+                strict=True,
+            )
+        ),
+    ]
+    balance = 3_000_00
+    for number in range(1, 13):
+        interest = 31_00 - 2_50 * (number - 1)
+        principal = 250_00
+        balance -= principal
+        cells = (
+            str(number),
+            f"2026-{number:02d}-05",
+            f"{(principal + interest) / 100:.2f}",
+            f"{principal / 100:.2f}",
+            f"{interest / 100:.2f}",
+            f"{balance / 100:,.2f}",
+        )
+        lines.append(_printed(*zip(SCHEDULE_X, cells, strict=True)))
+    lines += [_printed(), _printed("Total of payments: $3,207.00")]
+    return lines
+
+
+def receipt_title_pages() -> list[list[PrintedLine]]:
+    """File 44's seven pages. Only the audit trail (page 6) is a page a split rule places."""
+    consent = (
+        "By choosing to sign with Example Sign you agree to receive the records of this",
+        "transaction in electronic form and to sign them electronically. This consent covers",
+        "every record that the sender gives you through Example Sign for this transaction.",
+        "You may ask the sender for a paper copy of any record at no charge to you. You may",
+        "withdraw this consent at any time before you sign by closing the signing page and",
+        "telling the sender that you want to sign on paper. Withdrawing your consent after you",
+        "have signed does not undo a signature that you have already made.",
+        "To read and keep the records you need a device that opens PDF files, an email address",
+        "that you can read, and room to store the files or a printer to print them.",
+        "If your email address changes before the transaction is complete, tell the sender, so",
+        "that the completed records reach you. The sender, and not Example Sign, decides what",
+        "the records say. Example Sign delivers them, records who opened and signed them and",
+        "when, and seals the completed file so that a later change to it can be seen.",
+        "The record of signing that is part of the completed file lists each signer's name and",
+        "email address, the time of each step and the network address it came from.",
+        "Keep the completed file. It is your copy of what you signed, and the sender may not",
+        "keep it for you. If you cannot open it, ask the sender for another copy.",
+        "This consent stays in effect for this transaction until it is complete or cancelled.",
+        "Questions about the records themselves go to the sender. Questions about signing go",
+        "to Example Sign at the address shown in the email that brought you to the signing page.",
+    )
+    return [
+        [
+            _printed(RECEIPT_AGREEMENT_TITLE),
+            _printed("Example Lending Company - Agreement TEST-F44-0101"),
+            _printed(),
+            _printed("Date of agreement: 2025-12-18"),
+            _printed("Borrower: Rae Testperson", (340, "Co-borrower: none")),
+            _printed("Lender: Example Lending Company, 77 Sample Plaza, Sampletown, EX 00044"),
+            _printed(),
+            _printed("1. Amount financed. The lender lends the borrower $3,000.00, paid to the"),
+            _printed("borrower on the date of this agreement."),
+            _printed("2. Finance charge. The annual percentage rate is 12.50%. The total finance"),
+            _printed("charge is $207.00 if every payment is made on its due date."),
+            _printed(
+                "3. Payments. The borrower pays 12 monthly payments, the first on 2026-01-05,"
+            ),
+            _printed("as listed in the payment schedule that is part of this agreement."),
+            _printed("4. Prepayment. The borrower may pay the loan in full at any time without a"),
+            _printed("penalty, and then owes no finance charge for the months that are left."),
+        ],
+        [
+            _printed("5. Late charge. A payment that is more than 10 days late adds a charge of"),
+            _printed("$15.00 to the amount that is due, once for each late payment."),
+            _printed(
+                "6. Default. The borrower is in default if a payment is more than 30 days late"
+            ),
+            _printed("or if a statement the borrower made to get this loan was not true."),
+            _printed(
+                "7. What the lender may do on default. The lender may ask for the whole unpaid"
+            ),
+            _printed("balance at once, after giving the borrower 15 days' notice in writing."),
+            _printed(
+                "8. Notices. A notice under this agreement is given in writing to the address"
+            ),
+            _printed("each party gave above, or to a newer address that party gave in writing."),
+            _printed("9. Changes. A change to this agreement counts only if it is in writing and"),
+            _printed("both parties signed it. Nobody's spoken promise changes it."),
+            _printed(
+                "10. Whole agreement. These pages and the payment schedule are everything the"
+            ),
+            _printed("parties agreed about this loan, and they replace what was said before."),
+            _printed("11. Governing law. The law of the place where the lender has its office"),
+            _printed("named above governs this agreement."),
+        ],
+        [
+            _printed(
+                "By signing below, each party agrees to the terms of this agreement, which is"
+            ),
+            _printed(
+                "made of this page, the two pages before it and the payment schedule after it."
+            ),
+            _printed(),
+            _printed("Borrower signature: ____________________", (340, "Date: 2025-12-18")),
+            _printed("Printed name: Rae Testperson"),
+            _printed(),
+            _printed("Lender signature: ____________________", (340, "Date: 2025-12-18")),
+            _printed("Printed name: Q. Zed, loan officer, for Example Lending Company"),
+        ],
+        receipt_title_schedule(),
+        [
+            _printed(RECEIPT_TITLE),
+            _printed(RECEIPT_IDENTIFIER),
+            _printed(),
+            _printed("Receipt no: 000417-88"),
+            _printed("Terminal ID: 00418822"),
+            _printed("Batch: 0031"),
+            _printed("Received from: Sol Testperson"),
+            _printed("Received by: Example Title Services, LLC"),
+            _printed("Amount: $40.00 for document storage"),
+            _printed("Paid by: debit card ending 0000"),
+        ],
+        [
+            _printed("CERTIFICATE OF COMPLETION (e-signature audit trail)"),
+            _printed(f"Envelope ID: {uuid.uuid5(uuid.NAMESPACE_URL, 'TEST-F44-0101')}"),
+            _printed("Signer: Rae Testperson <signer@example.test>   Signed: 2025-12-18T15:42:10Z"),
+            _printed("IP address: 198.51.100.7   Authentication: email"),
+            _printed("Signer: Q. Zed <officer@example.test>   Signed: 2025-12-18T16:05:31Z"),
+            _printed("IP address: 198.51.100.9   Authentication: email"),
+        ],
+        [
+            _printed(RECEIPT_SIGNER),
+            _printed(RECEIPT_CONSENT_TITLE),
+            _printed(),
+            *(_printed(line) for line in consent),
+        ],
+    ]
+
+
+def receipt_title_files(run: str | None = None) -> dict[str, bytes]:
+    """File 44. The same bytes on every call without `run`."""
+    builder = Pages(f"receipt-title:{run}")
+    notice = receipt_title_notice(run)
+    for lines in receipt_title_pages():
+        contents = builder.add(_stream("", notice_last_content(lines, notice).encode("latin-1")))
+        number = builder.add(
+            (
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                f"/Resources << /Font << /F1 3 0 R >> >> /Contents {contents} 0 R >>"
+            ).encode()
+        )
+        builder.kids.append(number)
+    return {RECEIPT_TITLE_NAME: builder.build()}
+
+
 # --- A PDF with a digital signature ---------------------------------------------------------------
 
 SIGNED_NAME = "12-signed.pdf"
@@ -2583,6 +2770,7 @@ def main() -> int:
         | notice_last_files(run)
         | long_statement_files(run)
         | stamp_pieces_files(run)
+        | receipt_title_files(run)
     )
     if args.pages_1000:
         written |= large(run)

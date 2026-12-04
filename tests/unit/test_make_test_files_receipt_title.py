@@ -1,0 +1,198 @@
+"""Test file 44 (owner, 2026-12-04): a made-up document of the kind a partner sends. Seven
+pages under the same notice line, drawn last and printed at the top:
+
+1 to 3. an agreement: a titled first page with numbered sections and filled values, a page
+        that continues it, and its signature block;
+4.      a titled table of twelve rows of amounts, which belongs to the agreement;
+5.      **an unrelated receipt whose title is two words with only the first capitalised**, a
+        line that holds only an identifier, then labelled identifiers;
+6.      an audit trail, which a split rule places;
+7.      a consent form whose first line is a person's name above its title.
+
+**What is held here is today's behaviour, on purpose**, as the owner's documents showed it and
+as it was measured on this file on 2026-12-04 (30 answers): the model quotes the receipt's
+true title every time, and the split does not count it, because a title must have every word
+begin with a capital. So the receipt begins a part only when the page before it is of
+another type. When the title rule changes, the tests named `..._today` change with it, and
+are shown to the owner first.
+
+No test calls a model. Every name, number, date and identifier is made up.
+"""
+
+from __future__ import annotations
+
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from assay_workers.worker import placed, split
+from tests.unit import placed_pages as pp
+from tests.unit.test_make_test_files import script  # noqa: F401
+
+RUN = "run-44"
+G = "general_form"
+LOAN = "loan_application"
+
+
+@pytest.fixture(scope="module")
+def body(script: ModuleType) -> bytes:  # noqa: F811
+    made: dict[str, bytes] = script.receipt_title_files(RUN)
+    assert tuple(made) == ("44-table-then-receipt.pdf",) == (script.RECEIPT_TITLE_NAME,)
+    return made[script.RECEIPT_TITLE_NAME]
+
+
+@pytest.fixture(scope="module")
+def pages(body: bytes) -> list[pp.Seen]:
+    return pp.seen(body)
+
+
+@pytest.fixture(scope="module")
+def written(pages: list[pp.Seen]) -> list[str]:
+    """Each page's text as the pipeline writes it: placed, but for a page a rule places as
+    an audit trail, which keeps the order it was drawn in."""
+    total = len(pages)
+    kept = placed.kept_as_drawn(
+        total,
+        lambda n: pages[n - 1].drawn,
+        lambda n: pages[n - 1].text,
+        [n for n, page in enumerate(pages, start=1) if page.read.moves],
+    )
+    return [page.drawn if n in kept else page.text for n, page in enumerate(pages, start=1)]
+
+
+def parts(texts: list[str], answer: dict[int, tuple[str, str]]) -> list[tuple[int, int]]:
+    """The parts the split's own code makes of the pages: the rules first, then an answer
+    that gives each other page a type and a quoted title."""
+    total = len(texts)
+    by_rule = placed.by_rule(total, lambda n: texts[n - 1])
+    left = [n for n in range(1, total + 1) if n not in by_rule]
+    assert sorted(left) == sorted(answer)
+    shown = {n: texts[n - 1][: split.MODEL_PAGE_CHARS] for n in left}
+    before = {n: texts[n - 2][: split.MODEL_PAGE_CHARS] for n in left if n > 1}
+    given: dict[str, Any] = {
+        "pages": [
+            {"page": n, "form_type": answer[n][0], "evidence": answer[n][1], "confidence": 0.9}
+            for n in left
+        ]
+    }
+    placed_pages = dict(split.by_rules(placed._Texts(total, lambda n: texts[n - 1])))
+    placed_pages.update(split._check(shown, given, before))
+    return [(p.start_page, p.end_page) for p in split.parts_of(placed_pages, total)]
+
+
+def test_the_file_is_the_same_on_every_call_and_a_run_changes_it(
+    script: ModuleType,  # noqa: F811
+    body: bytes,
+) -> None:
+    assert script.receipt_title_files(RUN)[script.RECEIPT_TITLE_NAME] == body
+    plain = script.receipt_title_files()[script.RECEIPT_TITLE_NAME]
+    assert plain == script.receipt_title_files()[script.RECEIPT_TITLE_NAME] != body
+    assert body.startswith(b"%PDF-")
+    assert script.receipt_title_notice(RUN).endswith(f", run {RUN}")
+
+
+def test_seven_pages_of_the_kind_each_with_the_notice_drawn_last(
+    script: ModuleType,  # noqa: F811
+    pages: list[pp.Seen],
+    written: list[str],
+) -> None:
+    notice = script.receipt_title_notice(RUN)
+    assert len(pages) == 7
+    for number, page in enumerate(pages, start=1):
+        # Drawn last on every page; written first on every page but the audit trail.
+        assert pp.lines_of(page.drawn)[-1] == notice
+        first = pp.lines_of(written[number - 1])[0]
+        assert (first == notice) is (number != script.RECEIPT_TRAIL_PAGE)
+    first_own = [pp.lines_of(page.drawn)[0] for page in pages]
+    assert first_own[0] == script.RECEIPT_AGREEMENT_TITLE
+    assert first_own[1].startswith("5. Late charge.")
+    assert first_own[2].startswith("By signing below")
+    assert first_own[3] == script.RECEIPT_TABLE_TITLE
+    assert first_own[4] == script.RECEIPT_TITLE
+    assert first_own[5].startswith("CERTIFICATE OF COMPLETION")
+    assert first_own[6] == script.RECEIPT_SIGNER
+    assert pp.lines_of(pages[6].drawn)[1] == script.RECEIPT_CONSENT_TITLE
+    # The table: twelve rows of six cells. The receipt: its title, then only an identifier.
+    table = pp.lines_of(pages[3].drawn)
+    assert [len(line.split()) for line in table[3:15]] == [6] * 12
+    receipt = pp.lines_of(pages[4].drawn)
+    assert receipt[1] == script.RECEIPT_IDENTIFIER and len(receipt[1].split()) == 1
+    # The receipt names another person and another company than the agreement.
+    assert "Sol Testperson" in pages[4].drawn and "Sol Testperson" not in pages[0].drawn
+    assert "Example Title Services" in pages[4].drawn
+    assert "Example Title Services" not in pages[0].drawn
+
+
+def test_a_rule_places_the_audit_trail_alone_and_the_model_is_shown_the_rest(
+    script: ModuleType,  # noqa: F811
+    pages: list[pp.Seen],
+    written: list[str],
+) -> None:
+    drawn = [page.drawn for page in pages]
+    assert placed.by_rule(len(drawn), lambda n: drawn[n - 1]) == {script.RECEIPT_TRAIL_PAGE}
+    assert placed.by_rule(len(written), lambda n: written[n - 1]) == {script.RECEIPT_TRAIL_PAGE}
+    # The audit trail keeps the order it was drawn in.
+    assert written[script.RECEIPT_TRAIL_PAGE - 1] == pages[script.RECEIPT_TRAIL_PAGE - 1].drawn
+
+
+def test_the_receipts_title_is_not_written_as_a_title_today_and_the_identifier_line_is(
+    script: ModuleType,  # noqa: F811
+    written: list[str],
+) -> None:
+    """Today's rule: every word of a title begins with a capital or a digit. The receipt's
+    true title fails it; the identifier under it passes. (Owner, 2026-12-04: when the model
+    quotes the true title the split does not count it.)"""
+    assert script.RECEIPT_TITLE == "Payment receipt"
+    assert not split.written_as_a_title(script.RECEIPT_TITLE)
+    assert split.written_as_a_title(script.RECEIPT_IDENTIFIER)
+    assert split.written_as_a_title(script.RECEIPT_TABLE_TITLE)
+    shown, before = written[4][: split.MODEL_PAGE_CHARS], written[3][: split.MODEL_PAGE_CHARS]
+    assert split.own_title(shown, script.RECEIPT_TITLE, before) is None
+    assert split.own_title(shown, script.RECEIPT_IDENTIFIER, before) is not None
+
+
+@pytest.mark.parametrize(
+    ("page_4", "agreement", "expected"),
+    [
+        # The three answers measured on 2026-12-04, each with the receipt's true title quoted.
+        # The table under its own title: the receipt joins it.
+        ((G, "Payment Schedule"), LOAN, [(1, 3), (4, 5), (6, 6), (7, 7)]),
+        # The table as one more page of the agreement, which the model called an application
+        # (made a general form by the evidence gate): the receipt, of another type, stands alone.
+        ((LOAN, ""), LOAN, [(1, 4), (5, 5), (6, 6), (7, 7)]),
+        # Every page a general form and the table untitled: pages 1 to 5 are one part.
+        ((G, ""), G, [(1, 5), (6, 6), (7, 7)]),
+    ],
+)
+def test_the_parts_today_when_the_model_quotes_the_receipts_true_title(
+    script: ModuleType,  # noqa: F811
+    written: list[str],
+    page_4: tuple[str, str],
+    agreement: str,
+    expected: list[tuple[int, int]],
+) -> None:
+    answer = {
+        1: (agreement, script.RECEIPT_AGREEMENT_TITLE),
+        2: (agreement, ""),
+        3: (agreement, ""),
+        4: page_4,
+        5: (G, script.RECEIPT_TITLE),
+        7: (G, script.RECEIPT_CONSENT_TITLE),
+    }
+    assert parts(written, answer) == expected
+
+
+def test_the_receipt_stands_alone_today_only_if_the_model_quotes_the_identifier_line(
+    script: ModuleType,  # noqa: F811
+    written: list[str],
+) -> None:
+    answer = {
+        1: (G, script.RECEIPT_AGREEMENT_TITLE),
+        2: (G, ""),
+        3: (G, ""),
+        4: (G, script.RECEIPT_TABLE_TITLE),
+        5: (G, script.RECEIPT_IDENTIFIER),
+        7: (G, script.RECEIPT_CONSENT_TITLE),
+    }
+    assert parts(written, answer) == [(1, 3), (4, 4), (5, 5), (6, 6), (7, 7)]
