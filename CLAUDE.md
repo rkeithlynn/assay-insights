@@ -319,6 +319,128 @@ nothing built, nothing decided).
   2026-11-30. **A call with a schema Bedrock has not seen for a day can be slow.** Not
   proven: nothing in a reply says a grammar was compiled.
 
+**The next deploy, as built in a scratch worktree** (2026-12-04; a patch outside the
+repository, against 9e5cb71; **nothing applied, no preview, no billed call**; the owner
+says when). Migration `0021`.
+
+- **What the stronger check answers** for a right digest under a signature value that does
+  not hold: `modified`, `signature_does_not_hold`, a reason for review. The older method
+  now answers the same result with a code of its own.
+- **One signature of `adbe.pkcs7.sha1`, every test in this order** (`jobs._older_judged`):
+
+  | # | Case | Result | Code | Sentence under the line | Review |
+  | --- | --- | --- | --- | --- | --- |
+  | 1 | The signature cannot be opened; contents missing or too large; not a signed-data message; content not a 20-byte digest | `unchecked` | `structure_not_read` | The signature's contents could not be read. | Yes |
+  | 2 | The byte range cannot be read as ranges of the file | `unchecked` | `byte_range_not_read` | The part of the PDF the signature covers could not be read. | Yes |
+  | 3 | The SHA-1 of the range is not the stated digest | `modified` | `sha1_digest_differs` | (the line alone) | Yes |
+  | 4 | The range ends before the file's end | `unchecked` | `content_after_signed_range` | as deployed | Yes |
+  | 5 | The range does not start at 0, or leaves out more than its own contents | `unchecked` | `range_leaves_bytes_unsigned` | as deployed | Yes |
+  | 6 | Signed attributes (tests 1 to 5 made and passed) | `older_method` | `signed_attributes` | as deployed | None |
+  | 7 | The signer's digest is of a kind not judged | `older_method` | `signature_not_confirmed` | **The signature uses a digest of a kind that is not checked.** (a new wording) | None |
+  | 8 | Trying the signature raised an error | `unchecked` | **`signature_check_failed`** (new) | The signature could not be tested with the certificate it carries. | Yes |
+  | 9 | The signature does not hold with the certificate it carries | `modified` | **`sha1_signature_does_not_hold`** (new) | The file's digest is the one its signature states, but the signature does not hold with the certificate it carries. | Yes |
+  | 10 | All passed | `unchanged_sha1` | none | as deployed | None |
+
+- **Several signatures, one of an older method**, the first that applies: a `modified`
+  answer for the signatures `pyHanko` knows; an older signature's digest over its own
+  range differs (`modified`, `sha1_digest_differs`); an older signature whose range or
+  contents cannot be read (`unchecked`); an `unchecked` answer for the signatures
+  `pyHanko` knows; **no signature's range reaches the file's end** (`unchecked`,
+  `content_after_signed_range`); then `older_method`, `not_the_only_signature`.
+  - The build put `pyHanko`'s `modified` before the older digest test: both are
+    "modified", and its code says more.
+- **What still answers "older method, not checked" with no review, and what is not
+  tested** (recorded as the owner asked):
+
+  | Code | What is not tested |
+  | --- | --- |
+  | `method_not_checked` (`adbe.x509.rsa_sha1`) | Nothing is tested: **a changed file of that kind is not detected** |
+  | `signed_attributes` | **The signature over the attributes is not tested**, nor the attributes' own digest of the content: a rewritten 20-byte content is not caught |
+  | `signature_not_confirmed` | The signature is not tried |
+  | `not_the_only_signature` | The older signatures' own signatures are not tried; nothing shows that what stands between an older signature and the next is an allowed addition, unless a later checked signature covers it |
+
+- **24 codes** (22 deployed, and the two new ones); **19 sentences** (17): one now under
+  "modified", thirteen under "could not be checked", four under "older method", and "The
+  check did not finish for this file."
+- **A wrong page number** (`extract._found`): a quote that is not on its cited page and is
+  on another page its call showed puts the field on the first such page. Note
+  `page_corrected`, count `fields_page_corrected`, the cited page kept as `page_cited` (the
+  row, the fields object, the API). Row note: "Cited to page N; found on this page". Step
+  note: "Some values were cited to a page of their form that does not print them. Each is
+  shown on the first page of the form that does." **Limit:** "the same form" is the pages
+  that call showed; a long form read in several calls is corrected within one call.
+- **The diagnostic file:** each field has `quote_by_words` beside `not_grounded_why`
+  (`extracted_fields.quote_by_words`). The portal shows no words for it.
+- **The envelope ID:** the signers step hands the extract step, in memory, the envelope IDs
+  it stored whole (an audit trail's only if it is on the trail's pages; each envelope stamp
+  read by rule). `stored_whole` counts them, for a general form's reference number only.
+- **Timeouts:** the probe's Bedrock client waits 120 seconds, one try
+  (`MODEL_CLIENT_CONFIG`); `seed.py`'s test call waits 120. The probe task's longest wait
+  is then 1,500 seconds of its 1,800. The isolation function (300 seconds) sends one plain
+  sentence with no tool, so there is no grammar to wait for: not changed.
+- **Migration `0021`** (additive): `extracted_fields.page_cited` (empty, or at least 1 and
+  not the row's own page) and `extracted_fields.quote_by_words` (never true where the
+  quote was not on the page); INSERT on both for `app_worker`;
+  `platform.ingestion_events_v` replaced with the same 23 columns, owner and grant, and
+  the 24 codes. **Until it is in, the worker's field rows are refused and the tenant's
+  panel and the diagnostic file fail.**
+- **New grants and read paths, for the owner's decision:** INSERT on the two columns
+  (`app_worker`); the same under its table grant (`app_tenant`); `quote_by_words` and
+  `page_cited` on each field of `GET /documents/{id}`, the note code `page_corrected` and
+  two more `signature.why` values (tenant members); the diagnostic file the same (tenant
+  admins); two more values of `signature_why` (both master roles); a general form's
+  reference number equal to the envelope ID whole in the database and the panel.
+- **The existing assertions it would change** (`tests/unit/` unless said):
+
+  | # | Where | Was | Would be |
+  | --- | --- | --- | --- |
+  | N1 | `pgtest.py` | `HEAD_REVISION = "0020"` | `"0021"` |
+  | N2 | `test_db_worker.py`, the worker's column grants | `extracted_fields` INSERT ends `"not_grounded_why"` | and `"quote_by_words"`, `"page_cited"` |
+  | N3 | `test_api_stage3b.py`, the tenant's panel test | a field ends `"not_grounded_why": None` | and `"quote_by_words": False, "page_cited": None` |
+  | N4 | `test_worker_stage3.py`, the package test | the `extract` event and the fields object's `loan_amount` as they are | the event gains `"fields_page_corrected": 0`; the field gains `"page_cited": None` |
+  | N5 | `test_worker_stage3.py`, the note codes | six | and `"page_corrected"`; the name says seven |
+  | X1 | `test_sandbox_signature.py`, the answer's test | the 22 codes | and the two new ones |
+  | X2, X3, X4 | `test_signature_tolerance.py`, `test_worker_signature_step.py`, `test_db_migration_0020.py` | `== 22` | `== 24` |
+  | X5 | `test_signature_older_method.py`, the codes' test | six older-method codes; `== 22` | four (without `byte_range_not_read`, `structure_not_read`); `== 24`; three codes under `unchecked`, one under `modified` |
+  | X6 | the same file, a range that points outside the file | `modified` or `older_method` | exactly `unchecked`, `byte_range_not_read` |
+  | X7, X8 | the same file, a signature made with another key; a changed signature value | `older_method`, `signature_not_confirmed` | `modified`, `sha1_signature_does_not_hold` |
+  | X9 | the same file, contents that are not the method's message | `older_method`, `structure_not_read` | `unchecked`, `structure_not_read` |
+  | X10 | the same file, whatever the parser raises | `older_method`, `signature_not_confirmed` | `unchecked`, `signature_check_failed` |
+  | X11 | the same file, where the libraries are imported | three functions of the child's jobs | four (`_sha1_signature` is new); the parent's own assertion is as it is |
+  | P1 | `portal/src/pages/ingestionSignatureWhy.test.tsx`, a sentence for each reason | sentences under "older method" and "could not be checked" | and one under "modified"; three more under "could not be checked"; two fewer under "older method", with the new wording |
+  | P2 | the same file, the count | 17 | 19 |
+
+  - The signed-attributes, several-signatures, envelope and timeout parts changed no
+    existing assertion.
+  - Test setup extended, no assertion changed: 14 portal field literals, one rendered-check
+    fixture and one new screen, eight files in the worker image test's fixture.
+- **Tested in the worktree**, with its own test PostgreSQL and the image tests required,
+  nothing skipped: with every existing assertion untouched, 16 and then 8 failed, exactly
+  those listed; with the lists applied, **4,142 passed, none failed** (4,012 and 130).
+  Ruff, the format check, mypy, Bandit and line endings pass. Portal: **320 of 320**; the
+  rendered check **107 passed**, 3 skipped.
+- **A deploy would change** every image that holds `assay_db` (all eight), their task
+  definitions and functions, and the portal build; migration `0021`.
+- **Found on the way, for the owner's decision** (nothing changed):
+  1. **`max_attempts` counts retries, not tries.** The worker's model client, the embedding
+     client and the OCR client are written as "one try" (`{"max_attempts": 1}`) and make
+     two (read from the built clients: `total_max_attempts: 2`). A model call that times
+     out at 120 seconds is sent again by the SDK, and the cost cap reserved one call.
+     `seed.py`'s client names no retries: three tries. A test pins the worker's setting.
+  2. **Rows stored under deploy 2** with `older_method` and `signature_not_confirmed` for
+     a signature that did not hold, or an error, would show the new sentence ("a digest of
+     a kind that is not checked"), which is untrue of them, until processed again. A new
+     code for the digest case would avoid it.
+  3. **A file with an older signature, a checked signature, and then validation data added
+     in a later revision reads "could not be checked"** under the end-of-file test; without
+     the older signature the same revision reads "not modified".
+  4. **One further test could be made and is not:** among several signatures, trying each
+     older signature's own signature (a rewritten digest there is caught only if a later
+     checked signature covers it).
+- **Not verified:** nothing ran in AWS; "an older signature last with content after it" is
+  tested with PDFium's count and names stood in for (the bytes, range and digest are
+  real); no call was timed out to see the retries.
+
 **The models after the owner's decision on the `strict` mark** (2026-12-04; nothing built).
 
 - **The owner's reading of the measurement** (2026-12-04):
