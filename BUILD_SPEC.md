@@ -1909,13 +1909,27 @@ step 6**
   side by side on a row are one piece and go together to the place of the piece's first
   word. Without it a signature stamp whose name is drawn as two pieces lost its first
   word where a word of the page's own text begins between them.
-- **Step 6, the split (regression, open):** on a document whose pages carry the same
-  notice line drawn last and printed at the top, that line is each page's first line
-  since deploy 3. The merge rules are unchanged; the parts depend on the line the model
-  quotes as a page's title. To be measured before a rule is chosen. **Known:** leaving
-  such a line where it was drawn would also leave an envelope stamp drawn last on every
-  page unfound.
-- **Step 8, grounding (measured, nothing changed):** accepting a quote of a number as two
-  runs within 25 words would ground a "label, then value" quote across a header table,
-  and would ground a label joined with the wrong column's value as readily. No text-only
-  rule tells the right column from the wrong one.
+- **Step 6, the split (reported as a regression; not reproduced, open):** on a document
+  whose pages carry the same notice line drawn last and printed at the top, that line is
+  each page's first line since deploy 3. The merge rules are unchanged; the parts depend
+  on the line the model quotes as a page's title. **Measured on 2026-12-04 on a made-up
+  file of that kind: the model quoted each page's own title every time (Claude Haiku 4.5
+  and Claude Haiku 5.5), and the parts were right as drawn, as deployed, and with a rule
+  that hides such a line from the model.** The worker's log has the same number of parts
+  for the real documents before and after deploy 3, and a different number in one
+  attempt before it: a document's parts can differ between attempts. No rule is built.
+  **Known:** leaving such a line where it was drawn would also leave an envelope stamp
+  drawn last on every page unfound (a test now holds that the stamp is found on every
+  page).
+- **Step 8, grounding (measured, nothing changed; owner, 2026-12-04: no change):**
+  accepting a quote of a number as two runs within 25 words would ground a "label, then
+  value" quote across a header table, and would ground a label joined with the wrong
+  column's value as readily. No text-only rule tells the right column from the wrong one.
+- **Step 8, why a field was flagged (owner, 2026-12-04: to be built after the catalog
+  deploy is applied):** for a field whose quote is not on its page, the worker records
+  how the two differ, in numbers and fixed codes and no text. A migration of its own.
+  The quote itself is shown to nobody.
+- **Known (steps 6 to 8): a model without the `strict` mark can still return a damaged
+  tool call.** One of 20 calls to Claude Haiku 5.5 on 2026-12-04 sent its list as one
+  garbled string (none of 176 before). The step's own check refuses such an answer and
+  asks once more.

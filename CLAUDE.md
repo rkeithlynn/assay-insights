@@ -169,17 +169,26 @@ section is the record: read the part a task touches.
     caps", below): moved onto the current head in its worktree, with the output caps and
     one try in all for `scripts/check_extraction_tools.py`. **Final in its worktree**
     (owner's approvals of 2026-12-04: K1 to K4, W6, the chance failure, test file 42;
-    "After `0021`", below): a patch of 64 files against c9016fe, 4,558 passed there.
-    **It is applied only after items 1 and 2**, and is moved onto that head first.
+    "After `0021`", below): a patch of 65 files against c9016fe, 4,581 passed there,
+    with the chance failure's test widened as the owner approved. **It is applied only
+    after items 1 and 2**, and is moved onto that head first. **Recorded for the wake:
+    8 to create, 18 to update, 1 to delete, 12 to replace, 337 unchanged from the main
+    folder.**
 - **Two regressions since deploy 3, to fix before the catalog deploy** (owner,
   2026-12-04; "After `0021`", below), in a second scratch worktree, nothing applied:
   - **item 1, two parts merged** on a document whose pages carry a notice line drawn
     last: test file 41 is built, and code shows that the model's quoted title decides.
-    **It waits for the owner's go-ahead for a billed measurement**, and for the choice
-    of rule;
+    **Measured (owner's approval; $0.1994 of $0.70): the made-up file does not
+    reproduce it** on either model, and the worker's log has the same number of parts
+    before and after `0021`. **No fix is built: it waits for numbers from the owner's
+    copy** ("The owner's decisions on the five questions", below);
   - **item 2, a stamp name cut short**: reproduced, fixed (late words side by side go
-    together; the rules' version 4), test file 43. **Its assertions (V1 to V3, H1) wait
-    for the owner.**
+    together; the rules' version 4), test file 43. **V1 to V3 and H1 are approved. It
+    waits for the owner's readout numbers on the four real documents and the word to
+    apply it.**
+- **Item 4 (why a field was flagged, in numbers and fixed codes) is built after both
+  deploys are applied**, with a migration of its own after `0022` (owner, 2026-12-04).
+  Item 3 (the looser check for numbers): no change.
 - **The guard against a list cut short is dropped** (owner, 2026-12-04). No further calls.
 - The loan number proposal still waits.
 - **Nothing is raised with AWS until step 6 is complete** (owner, 2026-12-04). The one
@@ -1182,7 +1191,9 @@ step where it matters.
 1. The damaged tool calls with the `strict` mark on Claude Sonnet 5.5 and Claude Haiku 5.5
    through Converse: 53 of 220 calls (a list cut after its first entry or two, a list sent
    as one garbled string, empty strings, two calls in one reply), none at the output cap;
-   none of 176 without the mark.
+   none of 176 without the mark. **Since (2026-12-04): one of 20 calls to Claude Haiku
+   5.5 without the mark was damaged the same way** (the split's tool: its list sent as
+   one garbled string, a finished tool call).
 2. Whether the `strict` mark on a Converse tool is supported for those two models.
 3. What "Abuse detection: supported" on a model's card means for retention under the
    account's mode `none`, for a model that is not on the abuse detection page's list.
@@ -1536,6 +1547,11 @@ Where the sections above say the next deploy and deploy 3 are not deployed, or t
 catalog deploy's assertions wait, this section is the present state. **Nothing below is
 applied to the main folder.** No billed call was made in this round.
 
+**Decided and measured since** (the next section, "The owner's decisions on the five
+questions"): item 1 was measured and is not reproduced; V1 to V3 and H1 are approved; the
+chance failure leaves out logging's own five numbers; item 3 stays as it is; item 4 is
+built after both deploys.
+
 **Verified in dev after the wake that carried the next deploy and deploy 3** (owner,
 2026-12-04; migration `0021` is in; counts and kinds only).
 
@@ -1831,6 +1847,169 @@ ends in the middle of this item; the plan is for what it says.)
    the check as it is.
 5. Item 4: whether to build the recorded evidence, and the rest of the item if the
    message was cut short.
+
+### The owner's decisions on the five questions, and item 1 measured: not reproduced (2026-12-04, later)
+
+Where "After `0021`", above, says item 1 waits for a measurement, that item 2's assertions
+wait, or lists what waits for the owner, this section is the present state. **Nothing of it
+is applied to the main folder.**
+
+**The owner's decisions** (2026-12-04).
+
+| What | Decision |
+| --- | --- |
+| Item 1, the measurement | Approved, up to $0.70. **Claude's rule only** (placement stays; the split does not show the model a line that is the first or last line of most pages). **The owner's rule is dropped**: it loses the envelope stamp |
+| Item 2 | **V1, V2, V3 and H1 approved**, and the fix as described. The owner runs the readout on the four real documents and sends the numbers |
+| The chance failure | Approved: logging's own five numbers are left out as well. Everything the application sets (the message, its arguments, any extra field) stays searched |
+| Item 3 | **No measurement, no change.** The check stays as it is. Looked at again when item 4's codes show what kind of break the two flags have |
+| Item 4 | **Build Claude's version, after both deploys are applied**: numbers and fixed codes only, no text. Its own migration after `0022`. The JSON column, the worker's INSERT on it and the diagnostic file's change are listed for decision with the build. **Showing the quote itself to a tenant admin is not built now** |
+| The catalog deploy | A2, A6 and A7 accepted. **Recorded for the wake: 8 to create, 18 to update, 1 to delete, 12 to replace, 337 unchanged from the main folder** |
+| The order | Item 1's measurement, then its fix reported for approval. Items 1 and 2 are then applied as their own commits, and the catalog deploy moved on top as its own commits. **The owner says when, and whether they share one wake.** Item 4 is built after that |
+
+**Small records, no work now** (owner, 2026-12-04; seen after `0021`).
+
+- A bank-name field was grounded although the form's own line is blank.
+- Audit-trail event names now carry the status text.
+- The originator's IP address is attached to the "Sent" event.
+- The signer step was asked twice on one document.
+
+**Item 1, measured: the made-up file does not reproduce the merge** (made-up pages only; the
+owner's credentials; a scratch driver, not in the repository; the split's own request, one
+try a call).
+
+- **Billed: 80 calls, $0.1994 of the $0.70.** Claude Haiku 4.5 (as deployed, the tool marked
+  `strict`): 60 calls, 118,795 tokens in and 10,233 out, $0.1870. Claude Haiku 5.5 (no
+  mark, thinking as it comes): 20 calls, 52,430 in and 12,015 out, $0.0124.
+- **Three views of a page.** "As drawn": the text before deploy 3. "As deployed": the text
+  as it is written today. "With the rule": the text as deployed with the rule below
+  applied to what the model is shown.
+
+  | File, and model | View | Answers | Parts | The repeated line quoted as a page's title |
+  | --- | --- | --- | --- | --- |
+  | 41 (five one-page forms; true parts 5), Haiku 4.5 | As drawn | 10 | 5 in 10 of 10 | 0 of 50 page answers |
+  | | As deployed | 10 | 5 in 10 of 10 | 0 of 50 |
+  | | With the rule | 10 | 5 in 10 of 10 | 0 of 50 |
+  | 41, Haiku 5.5 | As deployed | 10 | 5 in 10 of 10 | 0 of 50 |
+  | | With the rule | 10 | 5 in 9 of 9 usable answers | 0 of 45 |
+  | 43 (one three-page agreement; true parts 1), Haiku 4.5 | As deployed; with the rule | 5; 5 | 1 in 5 of 5; 1 in 5 of 5 | 0 of 15; 0 of 15 |
+  | 24 (three parts; one page to the model), Haiku 4.5 | As deployed; with the rule | 5; 5 | 3 in 5 of 5; 3 in 5 of 5 | 0 of 5; 0 of 5 |
+  | 38 (two parts; one page to the model), Haiku 4.5 | As deployed; with the rule | 5; 5 | 2 in 5 of 5; 2 in 5 of 5 | 0 of 5; 0 of 5 |
+
+  - On file 41 every page answer quoted the page's own title (50 of 50 in each view, on
+    both models). **The model never quoted the notice line, though it is the first line
+    it is shown of every page.**
+  - **So the rule changed nothing that could be counted, because there was nothing to
+    fix on these files.** The parts were right before it and after it.
+- **One damaged tool call from Claude Haiku 5.5 without the `strict` mark** (1 of 20): the
+  list of pages sent as one garbled string, a finished tool call (`tool_use`), 413 output
+  tokens. The step's own check refuses such an answer and asks once more. The first
+  measurement had none of 176 without the mark.
+- **Not measured:** `27-hundred-pages.pdf`, the one other file whose view the rule
+  changes (all 100 pages; about 6 cents an answer set). Of the 32 multi-page made-up
+  PDFs, 25 send no page to the model as read without OCR (three of those are scans,
+  which have no text layer), and seven do. The rule changes what the model is shown
+  for five of the seven: 24, 27, 38, 41 and 43.
+- **The rule, exactly as measured (a prototype in the driver; nothing built).**
+  - A **running line** is a line that is the first line or the last line of **more than
+    half of the document's pages, and of at least two pages** (of `n` pages:
+    `max(2, n // 2 + 1)`). Lines are compared with case folded and spacing made single.
+    Blank lines are not counted as a first or last line.
+  - **A two-page document:** the line must be the first or last line of both pages. **A
+    one-page document:** nothing is hidden.
+  - What the split shows the model of a page leaves out a running line where it is that
+    page's first or last line, and nowhere else on the page.
+  - **The hidden line stays in the stored text and in the text every other step reads**:
+    the split's own rules, the stamps, the signers, the extraction, grounding, the search
+    index. No rules version changes.
+- **The envelope stamp is held by a test** (the owner's condition; in the regressions
+  worktree): `test_an_envelope_stamp_drawn_last_on_every_page_is_found_on_every_page`, on
+  three filled pages with the stamp drawn last on each: found on all three as written,
+  and on none as drawn.
+
+**What the worker's log has for the two seven-page documents** (read-only, free; counts
+only; the log does not have the parts' page ranges).
+
+| Document | Attempts, in order: parts found |
+| --- | --- |
+| One sample | 4 (2026-12-04 03:23 UTC); **3 (09:08 UTC, before placement existed: 2 pages titled, 5 made general)**; 4 (17:54 UTC, after `0021`: 6 pages placed, 1 kept as drawn, 3 pages titled) |
+| The other sample | 3 (2026-12-03); 4; 4; 4; 4 (the last after `0021`: 3 pages titled) |
+
+- **The number of parts did not fall after `0021` on either document**, and one of them
+  gave three parts in an attempt before placement was deployed. So the same document's
+  parts differ from attempt to attempt with no placement involved.
+- A merge of two parts with the number unchanged means another part was split elsewhere
+  in the same attempt. Which, the log cannot say.
+
+**So item 1 stops here, as the owner said for this case. No fix is built and no rule is
+proposed.** What is needed from the owner's copy, in numbers only:
+
+1. For the seven-page document in question, the forms found in its current attempt: each
+   form's pages, its method ("By rule" or "By the model") and its confidence. And the same
+   as the owner remembers it from before `0021`.
+2. The new readout lines for each of its pages (below): whether the page's first line is
+   also a line of the page before, whether that line is written as a title, which lines
+   shown are written as a title, and the first line the split would count as the page's
+   own title.
+3. If the owner chooses (about two cents each): "Process again" on that document once or
+   twice more, and the forms found each time. It shows whether the merge comes every time
+   or by chance.
+
+**The readout** (`scripts/page_numbers.py` in the regressions worktree; numbers only, no
+AWS call, nothing written). It now prints, for each page, item 2's line and five lines on
+what the split is shown:
+
+- "pieces kept whole that a word of the page's own text begins inside: N". **A page whose
+  N is 1 or more is a page the fix changes**; every other page's text is what the deployed
+  code writes.
+- "the split: a rule places it: yes/no; a model would be shown N lines of it in C
+  characters".
+- "its first line is also a line of the page before: yes/no; that line is written as a
+  title: yes/no, W words, C characters", and the same for its last line.
+- "lines shown that are written as a title: N, at lines: ...".
+- "of those, lines the split would count as the page's own title if a model quoted them:
+  K, the first at line: i".
+- Every answer is the split's own function (`placed.by_rule`, `split.written_as_a_title`,
+  `split.own_title`); a test holds that the script decides nothing itself.
+- **The command, until the patch is applied** (PowerShell, one line; tried on made-up file
+  43 on 2026-12-04; a reboot can clear the scratchpad):
+  `$wt = "<scratchpad>\wt-regress"; $env:PYTHONPATH = "$wt\workers;$wt\schemas;$wt\db;$wt\tss;$wt\api;$wt\infra;$wt"; & "C:\Dev\Pilar\assay-insights\.venv\Scripts\python.exe" "$wt\scripts\page_numbers.py" "<file.pdf>"; Remove-Item Env:PYTHONPATH`
+
+**Item 2, as approved** (in the regressions worktree; not applied). V1 to V3 and H1 are
+applied there. With the readout's new lines and the envelope-stamp test: the whole Python
+suite, its own test PostgreSQL and the image tests required, nothing skipped,
+**4,371 passed, none failed (4,367 before; 4 new tests)**. Ruff, the format check, mypy, Bandit and line endings pass. The patch:
+`regressions-2.patch` in the scratchpad, 11 files against 5487c27. **It waits for
+the owner's readout numbers and the word to apply it.**
+
+**The chance failure, as it will read** (in the catalog worktree; not applied).
+
+- Was, in `main`: `assert "4329" not in repr(record.__dict__)`.
+- Is: `assert "4329" not in outside_ids_and_times(repr(set_by_the_application(record)))`.
+- `set_by_the_application` (`tests/unit/ids_and_times.py`) is the record's fields without
+  logging's own five numbers: `created`, `msecs`, `relativeCreated`, `thread`, `process`.
+  **Each one left out must be a number** (a text, nothing, true or false, or a list fails
+  the test; a record that lacks one fails too). The message, its arguments, every extra
+  field and logging's other fields (the line number, the thread's name) are searched.
+- `tests/unit/test_ids_and_times.py` (23 tests) holds it: the four digits planted in each
+  of the five numbers are not found; planted in the message, an argument, an extra field,
+  the line number or the thread's name they are found.
+- The catalog deploy with it: the whole Python suite there, nothing skipped,
+  **4,581 passed, none failed (4,558 before; 23 new tests)**. Ruff, the format check, mypy and line endings pass. The patch:
+  `catalog-deploy-4.patch` in the scratchpad, 65 files against c9016fe.
+
+**Item 3, recorded as decided: no change.** Offline, on 599 saved answers: extending the
+looser check to numbers clears no flag on pages in reading order (none is flagged there),
+and it grounds a label joined with the wrong column's value as readily as the right one.
+
+**Item 4, to be built after both deploys are applied.** As planned under "After `0021`":
+for a field whose quote is not on its page, numbers and fixed codes that say how the two
+differ. A migration of its own after `0022`.
+
+**Waiting for the owner.**
+
+1. Item 1: the three things listed above, from the owner's copy and panel.
+2. Item 2: the readout's numbers on the four real documents, and the word to apply it.
+3. When items 1 and 2 and the catalog deploy are applied, and whether they share one wake.
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 
