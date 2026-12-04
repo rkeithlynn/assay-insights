@@ -1772,3 +1772,39 @@ step 6**
   the catalog; no tenant's model and no default changes until the owner says so. Claude Haiku
   5.5 has a second price for a prompt over 100,000 tokens, which the catalog's one price a
   model does not hold yet.
+
+**Recorded on 2026-12-03, late night (owner): the older signing method, and marking many reviewed**
+
+- **Applied (step 7, signature check): a signature made by an older method.** One
+  `adbe.pkcs7.sha1` signature is judged by its SHA-1 digest, in the sandbox child. It
+  replaces the known limit above (such a signature read "could not be checked").
+  - A digest that matches, under a range that covers the whole file but the signature,
+    with a signature that holds: "Digital signature: unchanged since signing, checked by
+    an older method (SHA-1) that gives weaker assurance." No review.
+  - **The exact limit:** SHA-1 cannot rule out a file that whoever built it prepared in
+    advance, so that two versions share one digest. Nobody can change an already signed
+    file they did not prepare that way. The panel says so under the line.
+  - A digest that differs: "modified after signing", a reason for review.
+  - **A digest that matches under a range that stops before the file's end, does not
+    start at its beginning or leaves a second gap: "could not be checked"**, with a
+    reason of its own, and a reason for review. Content outside the signed range was
+    added after signing or was never signed.
+  - Any other signature of an older method (`adbe.x509.rsa_sha1`, signed attributes, a
+    second signature, contents that cannot be read, a signature that does not hold with
+    its certificate): "Digital signature: made by an older method that is not checked."
+    No review.
+  - The reason is a code from a fixed set of 22, shown in words in the tenant's panel
+    and as its code in the master step view. No time of a signature is read, and no
+    line says who signed.
+- **Applied (step 8): a field that is not grounded records which rule failed**
+  (`quote_not_on_page`, `value_not_in_quote`, `quote_and_value`), on its row.
+- **Applied: "Mark reviewed" for several documents** (tenant admins), in one request of
+  at most `reviewManyMax` documents (stack config), each named with the attempt its row
+  showed. A document whose attempt has moved on is skipped; one whose PDF was changed
+  after signing is refused there and is marked only in its own panel. Each marked
+  document has its own event and audit row. The history gains a "Reason for review"
+  filter.
+- **Applied (step 7, audit trail): a trail written as a history table has one event for
+  each row**, the rows about the document as a whole among them (no signer). A cost to
+  watch: on a certificate with no history table the model more often answers with its
+  signers and no event, which is asked once more.
