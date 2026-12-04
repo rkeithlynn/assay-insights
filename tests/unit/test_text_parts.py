@@ -702,7 +702,9 @@ def test_any_other_refusal_fails_the_step_at_once_by_name(code: str) -> None:
 
 def test_botocore_retries_nothing_itself_so_the_five_minutes_are_the_limit() -> None:
     config = ocr.CLIENT_CONFIG
-    assert getattr(config, "retries") == {"max_attempts": 1, "mode": "standard"}  # noqa: B009
+    # `total_max_attempts` counts tries (owner, 2026-12-04). As `max_attempts: 1`, which
+    # counts retries, the client made two.
+    assert getattr(config, "retries") == {"total_max_attempts": 1, "mode": "standard"}  # noqa: B009
     assert (getattr(config, "connect_timeout"), getattr(config, "read_timeout")) == (5, 30)  # noqa: B009
 
 

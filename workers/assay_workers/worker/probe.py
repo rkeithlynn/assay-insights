@@ -200,6 +200,11 @@ ALLOWED, DENIED, REFUSED = "allowed", "denied", "refused"
 DENIED_CODES = frozenset({"AccessDenied", "AccessDeniedException", "403", "Forbidden"})
 # Fail fast: an unreachable endpoint must not look like a refusal.
 CLIENT_CONFIG = Config(connect_timeout=5, read_timeout=20, retries={"max_attempts": 2})
+# The Textract client makes the probe's one billed page: one try at the SDK, like every
+# client that makes a billed call (owner, 2026-12-04). A refusal needs no second try.
+TEXTRACT_CLIENT_CONFIG = Config(
+    connect_timeout=5, read_timeout=20, retries={"total_max_attempts": 1, "mode": "standard"}
+)
 # The Bedrock client alone waits longer for an answer (owner, 2026-12-04): 120 seconds, as
 # the worker's own model client waits. A model's answer to a request with a strict tool
 # can take longer than 20 seconds; a refusal still comes at once.
@@ -426,7 +431,7 @@ def _textract_client(region: str, ctx: StorageContext | None = None) -> Any:
     import boto3
 
     session: Any = boto3 if ctx is None else ctx.session()
-    return session.client("textract", region_name=region, config=CLIENT_CONFIG)
+    return session.client("textract", region_name=region, config=TEXTRACT_CLIENT_CONFIG)
 
 
 def _bedrock_client(region: str, ctx: StorageContext | None = None) -> Any:

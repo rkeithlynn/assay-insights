@@ -34,7 +34,7 @@ OPERATION = "DetectDocumentText"
 SERVICE = "textract"
 # One try a call: the backoff below is the only retry, so its limit is the limit.
 CLIENT_CONFIG = Config(
-    connect_timeout=5, read_timeout=30, retries={"max_attempts": 1, "mode": "standard"}
+    connect_timeout=5, read_timeout=30, retries={"total_max_attempts": 1, "mode": "standard"}
 )
 RETRY_SECONDS = 300.0
 FIRST_DELAY_SECONDS = 0.5

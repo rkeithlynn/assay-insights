@@ -57,14 +57,21 @@ def test_the_probes_model_client_waits_120_seconds_and_tries_once() -> None:
 def test_the_probes_other_clients_keep_20_seconds() -> None:
     """A refusal must come fast: an endpoint that cannot be reached must not look like one."""
     for client in (probe._textract_client(REGION), probe._vectors_client(REGION)):
-        connect, read, retries = settings(client)
+        connect, read, _ = settings(client)
         assert (connect, read) == (5, 20), client.meta.service_model.service_name
-        # `max_attempts: 2` in the client's config is two retries: three tries in all.
-        assert retries["total_max_attempts"] == 3
+    # The Textract client makes a billed call: one try (owner, 2026-12-04).
+    assert settings(probe._textract_client(REGION))[2] == {
+        "total_max_attempts": 1,
+        "mode": "standard",
+    }
+    # `max_attempts: 2` in a client's config is two retries: three tries in all. Not billed
+    # by the call: S3 Vectors and S3.
+    assert settings(probe._vectors_client(REGION))[2]["total_max_attempts"] == 3
     source = (ROOT / "workers/assay_workers/worker/probe.py").read_text(encoding="utf-8")
     # Only the Bedrock client is built with the longer wait.
     assert source.count("config=MODEL_CLIENT_CONFIG") == 1
-    assert source.count("config=CLIENT_CONFIG") == 3
+    assert source.count("config=TEXTRACT_CLIENT_CONFIG") == 1
+    assert source.count("config=CLIENT_CONFIG") == 2
     assert "model.CLIENT, region_name=region, config=MODEL_CLIENT_CONFIG" in source
 
 
@@ -110,20 +117,16 @@ def test_the_seeds_test_call_waits_120_seconds(capsys: pytest.CaptureFixture[str
     assert capsys.readouterr().out.count("ok") == len(MODELS)
 
 
-def test_the_seeds_retries_are_botocores_own_and_are_not_changed_here() -> None:
-    """Recorded for the owner, not changed: the seed's client names no retries, so botocore's
-    standard mode makes up to three tries of a call that times out. Each may be billed."""
+def test_the_seeds_test_call_tries_once() -> None:
+    """One try at the SDK (owner, 2026-12-04). With no retries named, as it was, botocore's
+    standard mode made up to three tries of a call that timed out, and each may be billed."""
     import boto3
 
     script = seed()
     source = (ROOT / "scripts" / "seed.py").read_text(encoding="utf-8")
-    assert "Config(read_timeout=TEST_READ_TIMEOUT_SECONDS)" in source
-    client = boto3.client(
-        "bedrock-runtime",
-        region_name=REGION,
-        config=script.Config(read_timeout=script.TEST_READ_TIMEOUT_SECONDS),
-    )
-    assert settings(client)[2] == {"mode": "standard"}
+    assert 'session.client("bedrock-runtime", config=TEST_CLIENT_CONFIG)' in source
+    client = boto3.client("bedrock-runtime", region_name=REGION, config=script.TEST_CLIENT_CONFIG)
+    assert settings(client)[1:] == (120, {"total_max_attempts": 1, "mode": "standard"})
     from botocore.retries import standard
 
     assert standard.DEFAULT_MAX_ATTEMPTS == 3

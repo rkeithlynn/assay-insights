@@ -42,9 +42,12 @@ from botocore.exceptions import BotoCoreError, ClientError
 SERVICE = "bedrock"  # ai_usage.service
 OPERATION = "Converse"
 CLIENT = "bedrock-runtime"
-# One try a call: the backoff below is the only retry, so its limit is the limit.
+# One try a call at the SDK (owner, 2026-12-04): `total_max_attempts` counts tries, where
+# botocore's `max_attempts` counts retries (as this was written until then, it made two).
+# The backoff below is the only retry, so its limit is the limit, and no call is sent a
+# second time without this code knowing.
 CLIENT_CONFIG = Config(
-    connect_timeout=5, read_timeout=120, retries={"max_attempts": 1, "mode": "standard"}
+    connect_timeout=5, read_timeout=120, retries={"total_max_attempts": 1, "mode": "standard"}
 )
 RETRY_SECONDS = 300.0
 FIRST_DELAY_SECONDS = 1.0
