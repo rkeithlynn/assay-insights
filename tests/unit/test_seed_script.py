@@ -67,9 +67,12 @@ class FakeSession:
         return self._bedrock
 
 
+# Each says whether its tool is marked strict, as every `aiModels` entry does since the
+# catalog deploy (owner, 2026-12-04). Both are marked here, as the three models were;
+# a model that is not is in tests/unit/test_catalog_model_settings.py.
 MODELS = [
-    {"name": "Small", "profile_id": "us.example.small-v1:0"},
-    {"name": "Large", "profile_id": "us.example.large-v1"},
+    {"name": "Small", "profile_id": "us.example.small-v1:0", "strict_tools": True},
+    {"name": "Large", "profile_id": "us.example.large-v1", "strict_tools": True},
 ]
 
 
@@ -86,11 +89,13 @@ def test_the_test_call_has_the_shape_the_steps_use(capsys: pytest.CaptureFixture
             text=script.TEST_PROMPT,
             tool=script.TEST_TOOL,
             max_tokens=script.TEST_MAX_TOKENS,
+            strict=True,
         )
         [tool] = request["toolConfig"]["tools"]
         assert tool["toolSpec"]["strict"] is True
         assert request["toolConfig"]["toolChoice"] == {"auto": {}}  # never forced
-        assert request["inferenceConfig"] == {"maxTokens": 200}
+        # Room to think before the one short call (owner, 2026-12-04; 200 before).
+        assert request["inferenceConfig"] == {"maxTokens": 1024}
         assert set(request) == {"modelId", "system", "messages", "inferenceConfig", "toolConfig"}
     assert capsys.readouterr().out.count("ok") == 2
 

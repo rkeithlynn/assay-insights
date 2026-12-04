@@ -36,6 +36,7 @@ from assay_workers.worker.budget import ATTEMPT_COST_CAP
 from assay_workers.worker.context import SignatureResult
 from assay_workers.worker.model import ModelFailed, Reply
 from assay_workers.worker.pagetext import PageTexts
+from tests.unit.ids_and_times import outside_ids_and_times, set_by_the_application
 from tests.unit.pgtest import requires_db
 from tests.unit.stage2 import SETTINGS, FakeOcr, InProcessPages, NoOcr, ocr_page
 from tests.unit.stage3 import (
@@ -440,12 +441,16 @@ def test_only_source_text_goes_to_the_model_and_nothing_that_names_the_tenant_or
     # The request Bedrock would get: one strict tool, tool choice `auto`, a cap on output,
     # and nothing else.
     for call in models.calls:
+        # The tenant's model's own setting (the catalog deploy): the test catalog's ingest
+        # model is marked, so every call a step made carried the mark.
+        assert call.strict is True
         request = model.request(
             profile_id=call.profile_id,
             system=call.system,
             text=call.text,
             tool=call.tool,
             max_tokens=call.max_tokens,
+            strict=call.strict,
         )
         assert set(request) == {"modelId", "system", "messages", "inferenceConfig", "toolConfig"}
         assert request["modelId"] == TEST_INGEST_PROFILE
@@ -453,7 +458,8 @@ def test_only_source_text_goes_to_the_model_and_nothing_that_names_the_tenant_or
         [tool] = request["toolConfig"]["tools"]
         assert tool["toolSpec"]["strict"] is True
         assert request["toolConfig"]["toolChoice"] == {"auto": {}}
-        assert call.max_tokens in (4096, 8192)
+        # Every step's cap, for every model (owner, 2026-12-04; 4,096 or 8,192 before).
+        assert call.max_tokens == 8192
 
 
 INJECTION = [
@@ -870,7 +876,11 @@ def test_a_sensitive_value_is_whole_only_in_the_tenants_fields_object(
         assert whole not in everything
         assert whole not in caplog.text
     for record in caplog.records:
-        assert "4329" not in repr(record.__dict__)
+        # Outside IDs and times, each of which must read as one (the helper of e0fe26a), and
+        # outside logging's own five numbers, each of which must be a number (owner,
+        # 2026-12-04): a random ID once held these four digits by chance. The message, its
+        # arguments and every extra field are searched.
+        assert "4329" not in outside_ids_and_times(repr(set_by_the_application(record)))
 
 
 def test_a_general_form_keeps_each_fields_own_label_and_an_empty_one_is_flagged(
@@ -1506,7 +1516,9 @@ def test_the_cap_reached_during_extraction_skips_the_remaining_forms_and_flags_t
         return {"fields": []}
 
     models = reads_the_package(record_paystub=slow, record_loan_application=slow)
-    tight = dataclasses.replace(EXTRACT, cost_cap=Decimal("0.035"))
+    # One call's worst case at the cap of 8,192 output tokens is about 4.7 cents at the
+    # test catalog's prices (owner, 2026-12-04; 0.035 at the cap of 4,096).
+    tight = dataclasses.replace(EXTRACT, cost_cap=Decimal("0.07"))
     deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=models, extract=tight)
     assert worker_run.run(job, deps) == "continue"
     sent = len(models.of("record_paystub")) + len(models.of("record_loan_application"))
@@ -1515,7 +1527,7 @@ def test_the_cap_reached_during_extraction_skips_the_remaining_forms_and_flags_t
     assert result["review"] == ["extraction_incomplete"] and result["model_calls"] == 1
     # Everything that was sent was recorded, and the total stayed under the cap.
     spent = sum(r[9] for r in model_rows(w, doc_id))
-    assert 0 < spent < Decimal("0.035")
+    assert 0 < spent < Decimal("0.07")
     assert doc(w, doc_id)[0] == "needs_review"
     assert review_reasons(w, doc_id) == ["extraction_incomplete"]
 

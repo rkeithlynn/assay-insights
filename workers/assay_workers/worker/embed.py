@@ -74,6 +74,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import text as sql
 
 from assay_workers.worker import ask, chunking, embedding
+from assay_workers.worker.billed import billed_call
 from assay_workers.worker.budget import ATTEMPT_COST_CAP, CostCapReached, worst_case
 from assay_workers.worker.context import (
     CONTINUE,
@@ -200,6 +201,8 @@ def _record(
         "cost": cost,
         "request": request_id,
     }
+    # Counted in the worker's own total, whether or not the row below can be written.
+    billed_call(service=embedding.SERVICE, operation=embedding.OPERATION, step=STEP, cost=cost)
     try:
         with deps.engine.begin() as conn:
             conn.execute(ask.USAGE, row)

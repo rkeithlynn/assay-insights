@@ -640,6 +640,31 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdminCatalogModel
+         * @description A catalog model as a master role sees it: also its two request settings.
+         */
+        AdminCatalogModel: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Jobs */
+            jobs: string[];
+            /** Long Prompt Tokens */
+            long_prompt_tokens: number | null;
+            /** Name */
+            name: string;
+            /** Price In */
+            price_in: string;
+            /** Price Out */
+            price_out: string;
+            /** Profile Id */
+            profile_id: string;
+            /** Strict Tools */
+            strict_tools: boolean;
+        };
         /** AdminList */
         AdminList: {
             /** Admins */
@@ -837,24 +862,6 @@ export interface components {
              * @enum {string}
              */
             status: "open" | "closed" | "discarded";
-        };
-        /** CatalogModel */
-        CatalogModel: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Jobs */
-            jobs: string[];
-            /** Name */
-            name: string;
-            /** Price In */
-            price_in: string;
-            /** Price Out */
-            price_out: string;
-            /** Profile Id */
-            profile_id: string;
         };
         /** CeilingIn */
         CeilingIn: {
@@ -1738,7 +1745,7 @@ export interface components {
                 [key: string]: string[];
             };
             /** Catalog */
-            catalog: components["schemas"]["CatalogModel"][];
+            catalog: components["schemas"]["AdminCatalogModel"][];
             /** Selected */
             selected: {
                 [key: string]: string | null;

@@ -120,7 +120,18 @@ def test_the_lookup_owner_reads_only_the_columns_the_lookups_need(db: TestDb) ->
         # Migration 0014 (P9): what `worker_model()` reads of the catalog and of which models
         # a tenant may use. No model name, no `enabled_by`.
         "tenant_models": {"tenant_id", "model_id", "job"},
-        "ai_models": {"id", "profile_id", "price_in", "price_out", "jobs", "status"},
+        # Migration 0022 (the catalog deploy; owner, 2026-12-04): a model's two request
+        # settings, which `worker_model()` now answers with.
+        "ai_models": {
+            "id",
+            "profile_id",
+            "price_in",
+            "price_out",
+            "jobs",
+            "status",
+            "strict_tools",
+            "long_prompt_tokens",
+        },
     }
     with psycopg.connect(db.url) as conn:
         rows = conn.execute(

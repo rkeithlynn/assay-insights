@@ -10,7 +10,10 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import secrets
 import sys
+from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 # Attributes every LogRecord has; anything else was passed through `extra=`.
@@ -21,6 +24,22 @@ _STANDARD = frozenset(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {
 }
 
 
+@dataclass(frozen=True)
+class Number:
+    """A number a log line carries as a JSON number, in plain decimal digits: `0.000012`,
+    never `1.2e-05` and never a string. For a value a metric filter reads from the line
+    (a billed call's cost)."""
+
+    value: Decimal
+
+    def __post_init__(self) -> None:
+        if not self.value.is_finite():
+            raise ValueError("a logged number must be finite")
+
+    def __str__(self) -> str:
+        return format(self.value, "f")
+
+
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         entry: dict[str, Any] = {
@@ -29,10 +48,23 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
         }
-        entry.update({k: v for k, v in vars(record).items() if k not in _STANDARD})
+        # A `Number` is written by its digits, after everything else is encoded: its place
+        # is held by a value made for this one line, which nothing else in it can be.
+        numbers: dict[str, str] = {}
+        for key, value in vars(record).items():
+            if key in _STANDARD:
+                continue
+            if isinstance(value, Number):
+                held = secrets.token_hex(16)
+                numbers[held] = str(value)
+                value = held
+            entry[key] = value
         if record.exc_info and record.exc_info[0] is not None:
             entry["error_type"] = record.exc_info[0].__name__
-        return json.dumps(entry, default=str)
+        line = json.dumps(entry, default=str)
+        for held, digits in numbers.items():
+            line = line.replace(f'"{held}"', digits)
+        return line
 
 
 def configure() -> None:

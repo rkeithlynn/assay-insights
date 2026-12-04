@@ -138,6 +138,15 @@ only thing taken from a real one.
                                      after the form's last line, not in the labels' order.
                                      Ticked boxes are shapes; signatures are small pictures
 
+42 is a long list (owner, 2026-12-04):
+
+    42-long-statement.pdf            one page, a general form: an itemized statement of 41
+                                     values (a title, three parties, four dates, thirty fee
+                                     lines each on a line of its own, a total and two
+                                     numbers). Measured on 2026-12-04: the model in use left
+                                     out the thirty fee lines without a note in 9 answers of
+                                     10; Claude Haiku 5.5 returned all 41 in 10 of 10
+
 19 and 34 are drawn with PDFium (`pypdfium2`, which the worker's own tests already use), so
 their bytes can differ from one machine to another: nothing pins them. It is a harder picture than
 08's clean capitals and an easier one than a real scan: print a file and scan it for that.
@@ -1568,6 +1577,108 @@ def history_trail_files(run: str | None = None) -> dict[str, bytes]:
     }
 
 
+# --- A long list: an itemized statement of 41 values ---------------------------------------------
+#
+# Owner, 2026-12-04: on a made-up statement with thirty fee lines the model in use returned
+# everything but the fee lines, as one finished and accepted tool call, in 9 answers of 10,
+# and nothing notes the lines left out (every field is optional). Claude Haiku 5.5 returned
+# all 41 values in 10 of 10. This file is that statement, so that it is part of the made-up
+# set a model is compared on.
+
+LONG_STATEMENT_NAME = "42-long-statement.pdf"
+STATEMENT_TITLE = "ITEMIZED STATEMENT OF CHARGES"
+STATEMENT_PARTIES = (
+    ("Prepared by", "Example Closing Services, LLC"),
+    ("Prepared for", "Ivo Testperson"),
+    ("Property owner", "Jo Testperson"),
+)
+STATEMENT_DATE, STATEMENT_DUE = "2026-10-12", "2026-11-11"
+STATEMENT_PERIOD = ("2026-09-01", "2026-09-30")
+STATEMENT_NUMBER, STATEMENT_REFERENCE = "TEST-LONG-0440", "TEST-LONG-REF-88"
+# Thirty fees, each a line of its own. No two amounts are the same, and none is the total.
+STATEMENT_FEES = (
+    "Appraisal",
+    "Title search",
+    "Recording",
+    "Survey",
+    "Courier",
+    "Notary",
+    "Flood check",
+    "Credit report",
+    "Document preparation",
+    "Wire",
+    "Inspection",
+    "Pest inspection",
+    "Tax service",
+    "Escrow setup",
+    "Archive",
+    "Copying",
+    "Postage",
+    "Certification",
+    "Translation",
+    "Messenger",
+    "Storage",
+    "Filing",
+    "Processing",
+    "Review",
+    "Closing",
+    "Endorsement",
+    "Release",
+    "Subordination",
+    "Payoff statement",
+    "Reconveyance",
+)
+
+
+def statement_fees() -> list[tuple[str, int]]:
+    """Each fee's name and its amount in whole dollars: 25, then 7 more for each line."""
+    return [(name, 25 + 7 * index) for index, name in enumerate(STATEMENT_FEES)]
+
+
+def statement_total() -> int:
+    return sum(amount for _name, amount in statement_fees())
+
+
+def long_statement_values() -> dict[str, list[str]]:
+    """What the page prints, by the kind of value a general form records: 41 in all."""
+    return {
+        "title": [STATEMENT_TITLE],
+        "party": [name for _label, name in STATEMENT_PARTIES],
+        "date": [STATEMENT_DATE, STATEMENT_DUE, *STATEMENT_PERIOD],
+        "fee": [f"{amount}.00" for _name, amount in statement_fees()],
+        "total": [f"{statement_total()}.00"],
+        "reference_number": [STATEMENT_NUMBER, STATEMENT_REFERENCE],
+    }
+
+
+def long_statement_page() -> list[str]:
+    """One typed page: the statement's head, then a line for each fee, then the total."""
+    return [
+        NOTE,
+        "",
+        STATEMENT_TITLE,
+        f"Statement number: {STATEMENT_NUMBER}",
+        *(f"{label}: {name}" for label, name in STATEMENT_PARTIES),
+        f"Statement date: {STATEMENT_DATE}",
+        f"Due date: {STATEMENT_DUE}",
+        f"Period from {STATEMENT_PERIOD[0]} to {STATEMENT_PERIOD[1]}",
+        "",
+        *(f"{name} fee: ${amount}.00" for name, amount in statement_fees()),
+        "",
+        f"Total due: ${statement_total()}.00",
+        f"Reference: {STATEMENT_REFERENCE}",
+    ]
+
+
+def long_statement_files(run: str | None = None) -> dict[str, bytes]:
+    """File 42. The same bytes on every call without `run`."""
+    return {
+        LONG_STATEMENT_NAME: pdf(
+            _with_run([long_statement_page()], run), seed=f"long-statement:{run}"
+        )
+    }
+
+
 # --- A form filled through an e-signature service: its values apart from their labels ------------
 #
 # Owner, 2026-12-03: on a real form filled through an e-signature service the labels are the
@@ -2470,6 +2581,7 @@ def main() -> int:
         | history_trail_files(run)
         | filled_apart_files(run)
         | notice_last_files(run)
+        | long_statement_files(run)
         | stamp_pieces_files(run)
     )
     if args.pages_1000:

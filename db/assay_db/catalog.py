@@ -36,6 +36,8 @@ _PROFILE_ID = re.compile(r"^us\.[a-z0-9][a-z0-9.:-]{2,200}$")
 # The named exception: the embedding model's own ID. Never a profile's (`us.`, `global.`).
 _MODEL_ID = re.compile(r"^(?!us\.)(?!global\.)[a-z0-9][a-z0-9.:-]{2,200}$")
 MAX_NAME = 100
+# The least a long-prompt threshold may be (`ai_models.long_prompt_tokens`; migration 0022).
+MIN_LONG_PROMPT_TOKENS = 10_000
 
 
 class CatalogError(ValueError):
@@ -49,6 +51,12 @@ class CatalogModel:
     jobs: tuple[str, ...]
     price_in: Decimal  # US dollars per million input tokens
     price_out: Decimal
+    # Whether a request to the model marks its one tool `strict`. Stack config says so
+    # for every chat model, with no default; the embedding model is sent no tool.
+    strict_tools: bool
+    # The prompt tokens above which AWS charges the model's higher price, for a model
+    # that has one. None: one price.
+    long_prompt_tokens: int | None = None
 
     @classmethod
     def parse(cls, raw: Any) -> CatalogModel:
@@ -68,8 +76,32 @@ class CatalogModel:
                 raise CatalogError(f"{name}: an embedding model has the {EMBED_JOB} job alone")
             if not _MODEL_ID.match(profile_id):
                 raise CatalogError(f"{name}: an embedding model is named by its model ID")
-        elif not _PROFILE_ID.match(profile_id):
-            raise CatalogError(f"{name}: profile_id must be a us. inference profile ID")
+            if raw.get("strict_tools") not in (None, False):
+                raise CatalogError(f"{name}: an embedding model is sent no tool")
+            if raw.get("long_prompt_tokens") is not None:
+                raise CatalogError(f"{name}: an embedding model has one price")
+            strict: bool = False
+            long_prompt: int | None = None
+        else:
+            if not _PROFILE_ID.match(profile_id):
+                raise CatalogError(f"{name}: profile_id must be a us. inference profile ID")
+            given = raw.get("strict_tools")
+            if not isinstance(given, bool):
+                raise CatalogError(
+                    f"{name}: strict_tools is not set; say true or false (whether a request "
+                    "to this model marks its tool strict)"
+                )
+            strict = given
+            long_prompt = raw.get("long_prompt_tokens")
+            if long_prompt is not None and (
+                isinstance(long_prompt, bool)
+                or not isinstance(long_prompt, int)
+                or long_prompt < MIN_LONG_PROMPT_TOKENS
+            ):
+                raise CatalogError(
+                    f"{name}: long_prompt_tokens must be a whole number of at least "
+                    f"{MIN_LONG_PROMPT_TOKENS}, or left out"
+                )
         prices = []
         for field in ("price_in", "price_out"):
             value = raw.get(field)
@@ -88,6 +120,8 @@ class CatalogModel:
             jobs=tuple(sorted(set(jobs))),
             price_in=prices[0],
             price_out=prices[1],
+            strict_tools=strict,
+            long_prompt_tokens=long_prompt,
         )
 
 
@@ -113,11 +147,15 @@ def seed_models(conn: Connection, models: list[CatalogModel]) -> dict[str, list[
     for model in models:
         was_inserted = conn.execute(
             text(
-                "INSERT INTO assay.ai_models (name, profile_id, jobs, price_in, price_out, status) "
-                "VALUES (:name, :profile_id, :jobs, :price_in, :price_out, :status) "
+                "INSERT INTO assay.ai_models (name, profile_id, jobs, price_in, price_out, "
+                "status, strict_tools, long_prompt_tokens) "
+                "VALUES (:name, :profile_id, :jobs, :price_in, :price_out, :status, "
+                ":strict_tools, :long_prompt_tokens) "
                 "ON CONFLICT (profile_id) DO UPDATE SET name = EXCLUDED.name, "
                 "jobs = EXCLUDED.jobs, price_in = EXCLUDED.price_in, "
-                "price_out = EXCLUDED.price_out, status = EXCLUDED.status "
+                "price_out = EXCLUDED.price_out, status = EXCLUDED.status, "
+                "strict_tools = EXCLUDED.strict_tools, "
+                "long_prompt_tokens = EXCLUDED.long_prompt_tokens "
                 "RETURNING (xmax = 0)"
             ),
             {
@@ -127,6 +165,8 @@ def seed_models(conn: Connection, models: list[CatalogModel]) -> dict[str, list[
                 "price_in": model.price_in,
                 "price_out": model.price_out,
                 "status": STATUS_ACTIVE,
+                "strict_tools": model.strict_tools,
+                "long_prompt_tokens": model.long_prompt_tokens,
             },
         ).scalar_one()
         (inserted if was_inserted else updated).append(model.profile_id)

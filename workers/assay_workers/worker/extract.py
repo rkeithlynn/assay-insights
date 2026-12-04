@@ -127,7 +127,10 @@ from assay_workers.worker.values import VALUE_DROPPED, clean, json_text, masked
 log = logging.getLogger("assay.worker")
 
 STEP = "extract"
-MAX_OUTPUT_TOKENS = 4_096
+# As the split's, for every model (owner, 2026-12-04; 4,096 before). A model that thinks
+# spends output tokens on it: a made-up statement of 41 values took up to 3,311. A reply
+# cut at the cap is what it was: not one finished call, asked once more, then review.
+MAX_OUTPUT_TOKENS = 8_192
 CONTENT_TYPE = "application/json"
 OBJECT_SCHEMA = 1
 
@@ -571,7 +574,14 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
     for index, part in enumerate(forms):
         spec = FORMS[part.form_type]
         pages = list(range(part.start_page, part.end_page + 1))
-        for window in ask.windows(texts, pages):
+        # For a model with a higher price for long prompts, a window is also sized in
+        # bytes (owner, 2026-12-04). For any other model: nothing, as before.
+        room = ask.text_room(
+            ask.model_in_hand(deps, source),
+            instructions=instructions(spec),
+            tool=TOOLS[part.form_type],
+        )
+        for window in ask.windows(texts, pages, max_bytes=room):
             if window.cut:
                 review.add(PAGE_TEXT_TRUNCATED)
 

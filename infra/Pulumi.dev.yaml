@@ -79,22 +79,45 @@ config:
   # The model catalog (ai_models), loaded by scripts/seed.py as migrator through the migration
   # Lambda. Bedrock `us.` inference profiles only. Prices are US dollars per million tokens;
   # seed.py refuses to load the catalog while any price is blank.
+  # strictTools (owner, 2026-12-04): whether a request to the model marks its tool
+  # `strict`. Every entry says true or false; there is no default, and a preview stops on
+  # an entry without it. The two newer models run without the mark (measured 2026-12-04).
+  # longPromptTokens: only for a model AWS charges a higher price above that many prompt
+  # tokens. The worker holds each request to such a model under the number, so its one
+  # price here stays true. A model without it keeps its requests as they are.
+  # Each model has a spend alarm of its own, named after it (bedrockDailySpendAlarm).
   assay-platform:aiModels:
     - name: Claude Haiku 4.5
       profileId: us.anthropic.claude-haiku-4-5-20251001-v1:0
       jobs: [ingest, query]
       priceIn: "1.10"
       priceOut: "5.50"
+      strictTools: true
     - name: Claude Sonnet 4.6
       profileId: us.anthropic.claude-sonnet-4-6
       jobs: [ingest, query]
       priceIn: "3.30"
       priceOut: "16.50"
+      strictTools: true
     - name: Claude Opus 4.6
       profileId: us.anthropic.claude-opus-4-6-v1
       jobs: [ingest, query]
       priceIn: "5.50"
       priceOut: "27.50"
+      strictTools: true
+    - name: Claude Haiku 5.5
+      profileId: us.anthropic.claude-haiku-5-5
+      jobs: [ingest, query]
+      priceIn: "0.11"
+      priceOut: "0.55"
+      strictTools: false
+      longPromptTokens: 100000
+    - name: Claude Sonnet 5.5
+      profileId: us.anthropic.claude-sonnet-5-5
+      jobs: [ingest, query]
+      priceIn: "2.20"
+      priceOut: "11.00"
+      strictTools: false
   # The embedding model (build step 6, second half, stage 4; BUILD_SPEC.md section 2): one
   # for the platform, never a tenant's choice, because every tenant's vector index has its
   # dimensions (vectorDimensions) for good. It has no `us.` inference profile, so it is

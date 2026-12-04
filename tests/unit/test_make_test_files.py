@@ -455,6 +455,9 @@ def test_the_command_writes_every_file_and_no_key(
         # 2026-12-04; joined under the standing approval above).
         script.NOTICE_LAST_NAME,
         script.STAMP_PIECES_NAME,
+        # 42, a long list: an itemized statement of 41 values (asked for by the owner
+        # on 2026-12-04; joined under the standing approval above).
+        script.LONG_STATEMENT_NAME,
     }
     assert set(written) == expected
     assert all(name.endswith((".pdf", ".json")) for name in written)

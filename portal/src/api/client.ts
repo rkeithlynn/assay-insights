@@ -18,7 +18,10 @@ export type AuditEvent = Schemas["AuditEvent"];
 export type AuditPage = Schemas["AuditPage"];
 export type TenantModels = Schemas["TenantModels"];
 export type SettingsModels = Schemas["SettingsModels"];
-export type CatalogModel = Schemas["CatalogModel"];
+// A catalog model as a tenant's Settings is answered with it: its name, jobs and prices.
+export type CatalogModel = Schemas["AvailableModel"];
+// As a master role is answered with it: also its two request settings.
+export type AdminCatalogModel = Schemas["AdminCatalogModel"];
 export type TenantLimits = Schemas["TenantLimits"];
 export type TenantLimitsForAdmins = Schemas["TenantLimitsForAdmins"];
 // Build step 6: batches, uploads and ingestion history.

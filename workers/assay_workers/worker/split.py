@@ -466,11 +466,53 @@ def _check(
     return placed
 
 
-def _questions(texts: PageTexts, pages: Sequence[int]) -> list[ask.Question[dict[int, Placed]]]:
+def calls_of(
+    texts: PageTexts, pages: Sequence[int], room: int | None = None
+) -> list[dict[int, str]]:
+    """The pages no rule placed, as calls: for each call, what it shows of each of its
+    pages. At most `MAX_PAGES_PER_CALL` pages a call, the first `MODEL_PAGE_CHARS`
+    characters of each.
+
+    `room` (`ask.text_room`; only for a model with a long-prompt threshold): the most bytes
+    a call's framed block may take. A call then also ends before the page that would take
+    it past that, and a page that alone does not fit is shown as far as it does, at a whole
+    character. With no `room` the calls are exactly what they were: forty pages each, by
+    count alone."""
+    if room is None:
+        return [
+            {
+                n: texts.page(n).text[:MODEL_PAGE_CHARS]
+                for n in pages[start : start + MAX_PAGES_PER_CALL]
+            }
+            for start in range(0, len(pages), MAX_PAGES_PER_CALL)
+        ]
+    calls: list[dict[int, str]] = []
+    shown: dict[int, str] = {}
+    for number in pages:
+        body = texts.page(number).text[:MODEL_PAGE_CHARS]
+        if ask.framed_bytes([(number, body)]) > room:
+            fits = room - ask.framed_bytes([(number, "")])
+            if fits < 1:
+                raise ask.NoRoomForText
+            body = body.encode("utf-8")[:fits].decode("utf-8", errors="ignore")
+        if shown and (
+            len(shown) >= MAX_PAGES_PER_CALL
+            or ask.framed_bytes([*shown.items(), (number, body)]) > room
+        ):
+            calls.append(shown)
+            shown = {}
+        shown[number] = body
+    if shown:
+        calls.append(shown)
+    return calls
+
+
+def _questions(
+    texts: PageTexts, pages: Sequence[int], room: int | None = None
+) -> list[ask.Question[dict[int, Placed]]]:
     questions: list[ask.Question[dict[int, Placed]]] = []
-    for start in range(0, len(pages), MAX_PAGES_PER_CALL):
-        chunk = tuple(pages[start : start + MAX_PAGES_PER_CALL])
-        shown = {n: texts.page(n).text[:MODEL_PAGE_CHARS] for n in chunk}
+    for shown in calls_of(texts, pages, room):
+        chunk = tuple(shown)
         before = {n: texts.page(n - 1).text[:MODEL_PAGE_CHARS] for n in chunk if n > 1}
         block = ask.frame(list(shown.items()))
 
@@ -565,12 +607,15 @@ def split(doc: Document, deps: Deps, source: Source) -> str:
     total = len(texts)
     # Asked for before anything else, so a tenant with no usable model fails here by name,
     # whether or not this document needs a call.
-    source.model = ask.worker_model(deps)
+    wm = ask.worker_model(deps)
+    source.model = wm
 
     placed = by_rules(texts)
     by_rule = len(placed)
     left = [number for number in range(1, total + 1) if number not in placed]
-    answers = ask.ask(deps, doc, source, _questions(texts, left)) if left else []
+    # For a model with a higher price for long prompts, a call is also sized in bytes.
+    room = ask.text_room(wm, instructions=INSTRUCTIONS, tool=TOOL)
+    answers = ask.ask(deps, doc, source, _questions(texts, left, room)) if left else []
     if any(answer.skipped for answer in answers):
         # The cap has no room for a call, and a document cannot go on half split.
         return finish(

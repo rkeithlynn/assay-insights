@@ -379,8 +379,8 @@ def test_a_usage_row_is_a_model_call_or_a_textract_call_never_a_mix(
     s = db.seed
     with psycopg.connect(db.url) as conn:
         model = conn.execute(
-            "INSERT INTO assay.ai_models (name, profile_id, jobs, price_in, price_out, status) "
-            "VALUES ('M', %s, '{ingest}', 1, 1, 'active') RETURNING id",
+            "INSERT INTO assay.ai_models (name, profile_id, jobs, price_in, price_out, status, "
+            "strict_tools) VALUES ('M', %s, '{ingest}', 1, 1, 'active', true) RETURNING id",
             (f"us.test.{uuid.uuid4().hex}",),
         ).fetchone()
     assert model is not None

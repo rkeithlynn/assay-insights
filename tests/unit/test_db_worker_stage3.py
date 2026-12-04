@@ -91,8 +91,8 @@ def add_model(
     model = uuid.uuid4()
     _admin(
         db,
-        "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, status) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, status, "
+        "strict_tools) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
         model,
         f"Model {model}",
         f"{profile}-{model.hex[:8]}",
@@ -100,6 +100,9 @@ def add_model(
         price_in,
         price_out,
         status,
+        # Migration 0022: a chat model's tool is marked strict here; an embedding model
+        # is sent no tool.
+        "embed" not in jobs,
     )
     return model
 

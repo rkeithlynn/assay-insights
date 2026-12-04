@@ -1,6 +1,66 @@
 {
   "components": {
     "schemas": {
+      "AdminCatalogModel": {
+        "description": "A catalog model as a master role sees it: also its two request settings.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "jobs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "long_prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Long Prompt Tokens"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price_in": {
+            "title": "Price In",
+            "type": "string"
+          },
+          "price_out": {
+            "title": "Price Out",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "strict_tools": {
+            "title": "Strict Tools",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "profile_id",
+          "jobs",
+          "price_in",
+          "price_out",
+          "strict_tools",
+          "long_prompt_tokens"
+        ],
+        "title": "AdminCatalogModel",
+        "type": "object"
+      },
       "AdminList": {
         "properties": {
           "admins": {
@@ -553,48 +613,6 @@
           "pdf_count"
         ],
         "title": "BatchSummary",
-        "type": "object"
-      },
-      "CatalogModel": {
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "jobs": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Jobs",
-            "type": "array"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "price_in": {
-            "title": "Price In",
-            "type": "string"
-          },
-          "price_out": {
-            "title": "Price Out",
-            "type": "string"
-          },
-          "profile_id": {
-            "title": "Profile Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "profile_id",
-          "jobs",
-          "price_in",
-          "price_out"
-        ],
-        "title": "CatalogModel",
         "type": "object"
       },
       "CeilingIn": {
@@ -3212,7 +3230,7 @@
           },
           "catalog": {
             "items": {
-              "$ref": "#/components/schemas/CatalogModel"
+              "$ref": "#/components/schemas/AdminCatalogModel"
             },
             "title": "Catalog",
             "type": "array"

@@ -10,8 +10,11 @@ Everything comes from the stack's config (`aiModels`, `defaultIngestModel`,
 1. **Models.** One short test call to each `aiModels` inference profile through Bedrock
    (section 7b: verify before seeding), with your credentials, from this machine. The prompt
    is fixed text; no tenant content goes to Bedrock. The call has the shape the pipeline's
-   steps use (owner's decision 2, 2026-11-28): one tool marked `strict`, tool choice `auto`,
-   a cap on output tokens, and the instruction to call the tool. A model that does not
+   steps use (owner's decision 2, 2026-11-28): one tool, tool choice `auto`, a cap on
+   output tokens, and the instruction to call the tool. **The tool is marked `strict` for
+   a model whose entry says `strictTools: true`, and not for one that says `false`**
+   (owner, 2026-12-04): each model is tested as the pipeline will call it. Every entry
+   says one or the other; the seed stops on one that does not. A model that does not
    answer with exactly one call of the tool is asked once more, and then the seed stops:
    such a model could not be used for ingestion. Then the catalog is loaded as
    `migrator` through the migration Lambda (`seed_models`). Refused while any price in
@@ -83,7 +86,9 @@ TEST_TOOL = worker_model.Tool(
         "additionalProperties": False,
     },
 )
-TEST_MAX_TOKENS = 200
+# Room for a model that thinks before its one short call (owner, 2026-12-04; 200 before):
+# thinking counts toward the cap, and a test call cut at its cap refuses the model.
+TEST_MAX_TOKENS = 1_024
 # The embedding model's test call: one fixed word.
 TEST_EMBED_TEXT = "ok"
 EMBED_JOB = worker_embedding.JOB
@@ -150,12 +155,17 @@ def embedding_from_config(raw: Any) -> dict[str, Any]:
 
 
 def catalog_from_config(raw: Any) -> list[dict[str, Any]]:
-    """aiModels as the migration Lambda's seed_models command takes it. Refuses blank prices."""
+    """aiModels as the migration Lambda's seed_models command takes it. Refuses blank prices,
+    and an entry that does not say whether its tool is marked `strict` (`strictTools`: true
+    or false, no default). `longPromptTokens`, where an entry has it, is passed on as it is
+    written: the catalog loader checks it."""
     if not isinstance(raw, list) or not raw:
         raise SeedFailed("aiModels must be a non-empty list")
-    models, blank = [], []
+    models, blank, unmarked = [], [], []
     for entry in raw:
         name = str(entry.get("name") or "")
+        if not isinstance(entry.get("strictTools"), bool):
+            unmarked.append(name)
         for field in ("priceIn", "priceOut"):
             if str(entry.get(field) or "").strip() == "":
                 blank.append(f"{name} {field}")
@@ -166,7 +176,15 @@ def catalog_from_config(raw: Any) -> list[dict[str, Any]]:
                 "jobs": list(entry.get("jobs") or []),
                 "price_in": str(entry.get("priceIn") or "").strip(),
                 "price_out": str(entry.get("priceOut") or "").strip(),
+                "strict_tools": entry.get("strictTools"),
+                "long_prompt_tokens": entry.get("longPromptTokens"),
             }
+        )
+    if unmarked:
+        raise SeedFailed(
+            "Say for every model in infra/Pulumi.dev.yaml (aiModels) whether a request to it "
+            "marks its tool strict: strictTools: true or strictTools: false. Not said for: "
+            + ", ".join(unmarked)
         )
     if blank:
         raise SeedFailed(
@@ -227,6 +245,12 @@ def check_models(
                 raise SeedFailed("vectorDimensions is not set: the embedding model needs it")
             check_embedding_model(bedrock, model, dimensions)
             continue
+        strict = model.get("strict_tools")
+        if not isinstance(strict, bool):
+            raise SeedFailed(
+                f"{model.get('name')}: strictTools is not set (true or false): the test call "
+                "is made as the pipeline will call the model"
+            )
         print(f"  test call: {model['name']} ({model['profile_id']}) ... ", end="", flush=True)
         arguments = worker_model.request(
             profile_id=model["profile_id"],
@@ -234,6 +258,8 @@ def check_models(
             text=TEST_PROMPT,
             tool=TEST_TOOL,
             max_tokens=TEST_MAX_TOKENS,
+            # The model's own setting, as the pipeline's steps will send it.
+            strict=strict,
         )
         for _ in range(TEST_TRIES):
             reply = worker_model.parse(bedrock.converse(**arguments), TEST_TOOL)
@@ -243,7 +269,9 @@ def check_models(
             print("no tool call")
             raise SeedFailed(
                 f"{model['name']} did not answer with one call of the request's tool, twice: "
-                "it cannot be used with a strict tool and tool choice auto"
+                "it cannot be used with "
+                + ("a strict tool" if strict else "a tool that is not strict")
+                + " and tool choice auto"
             )
         print("ok")
 

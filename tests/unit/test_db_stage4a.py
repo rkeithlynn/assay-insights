@@ -204,7 +204,7 @@ def test_an_embedding_model_is_that_alone_and_is_in_no_tenants_list(
         ):
             conn.execute(
                 "INSERT INTO assay.ai_models (name, profile_id, jobs, price_in, price_out, "
-                "status) VALUES ('Both', %s, %s, 1, 1, 'active')",
+                "status, strict_tools) VALUES ('Both', %s, %s, 1, 1, 'active', false)",
                 (f"example.both-{uuid.uuid4().hex[:8]}", jobs),
             )
     with (
@@ -220,8 +220,9 @@ def test_an_embedding_model_is_that_alone_and_is_in_no_tenants_list(
         pytest.raises(errors.CheckViolation, match="ck_ai_models_jobs"),
     ):
         conn.execute(
-            "INSERT INTO assay.ai_models (name, profile_id, jobs, price_in, price_out, status) "
-            "VALUES ('Other', 'example.other-job', ARRAY['translate'], 1, 1, 'active')"
+            "INSERT INTO assay.ai_models (name, profile_id, jobs, price_in, price_out, status, "
+            "strict_tools) VALUES ('Other', 'example.other-job', ARRAY['translate'], 1, 1, "
+            "'active', true)"
         )
 
 

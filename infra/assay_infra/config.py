@@ -187,12 +187,24 @@ class EdgeConfig:
 class CatalogModel:
     """One entry of the model catalog (`aiModels`). The profile ID is stack config's, never
     code's. Prices are US dollars per million tokens, as text; blank until the owner sets
-    them."""
+    them.
+
+    `strict_tools` (`strictTools`; owner, 2026-12-04): whether a request to the model marks
+    its tool `strict`. Every entry says so, true or false: there is no default, so a model
+    cannot be added without that decision. `long_prompt_tokens` (`longPromptTokens`): the
+    number of prompt tokens above which AWS charges the model a higher price, for a model
+    that has one; the worker then holds a request to it under that number. The program
+    checks both and uses neither: `scripts/seed.py` loads them into the catalog, and the
+    worker learns them from the database."""
 
     profile_id: str
     jobs: tuple[str, ...]
     price_in: str
     price_out: str
+    # The entry's name, which also names its spend alarm.
+    name: str
+    strict_tools: bool
+    long_prompt_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -501,13 +513,9 @@ def validate_edge(cfg: EdgeConfig) -> EdgeConfig:
 
 INGEST_JOB = "ingest"
 MODEL_JOBS = (INGEST_JOB, "query")  # assay_db.models.JOBS
-# A CloudWatch alarm on a math expression takes at most ten metrics. The spend alarm reads two
-# of each catalog model (tokens in, tokens out) and one of the embedding model (tokens in: an
-# embedding has no output tokens).
-SPEND_ALARM_MAX_METRICS = 10
-# With no embedding model: five catalog models. With one, as every stack has since stage 4a:
-# four.
-SPEND_ALARM_MAX_MODELS = SPEND_ALARM_MAX_METRICS // 2
+# The least a long-prompt threshold may be (`longPromptTokens`): a small number would leave
+# a request no room for its own instructions. assay_db.catalog.MIN_LONG_PROMPT_TOKENS.
+MIN_LONG_PROMPT_TOKENS = 10_000
 BEDROCK_DAILY_SPEND_RANGE = (Decimal("0.01"), Decimal("100000"))
 # The embedding model's own ID, as Bedrock names a foundation model: never an inference
 # profile's (`us.`, `global.`). assay_db.catalog._MODEL_ID.
@@ -515,9 +523,35 @@ _EMBEDDING_MODEL_ID = re.compile(r"^(?!us\.)(?!global\.)[a-z0-9][a-z0-9.:-]{2,20
 MAX_MODEL_NAME = 100  # assay_db.catalog.MAX_NAME
 
 
-def spend_alarm_metrics(models: int, *, embedding: bool) -> int:
-    """How many metrics the Bedrock spend alarm reads for this many catalog models."""
-    return 2 * models + (1 if embedding else 0)
+def model_slug(name: str) -> str:
+    """A model's name as part of a resource's name: its letters and digits in lower case,
+    everything else a hyphen ("Example Model 4.5" is `example-model-4-5`)."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def _strict_tools(entry: dict[str, object], profile: str) -> bool:
+    """`strictTools`: true or false, said for every entry. No default."""
+    value = entry.get("strictTools")
+    if not isinstance(value, bool):
+        raise ValueError(
+            f"aiModels strictTools of {profile!r} is not set: say true (a request to this "
+            "model marks its tool strict) or false (it does not). There is no default"
+        )
+    return value
+
+
+def _long_prompt_tokens(entry: dict[str, object], profile: str) -> int | None:
+    """`longPromptTokens`: left out, or a whole number of prompt tokens."""
+    value = entry.get("longPromptTokens")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < MIN_LONG_PROMPT_TOKENS:
+        raise ValueError(
+            f"aiModels longPromptTokens of {profile!r} must be a whole number of at least "
+            f"{MIN_LONG_PROMPT_TOKENS} (the prompt tokens above which AWS charges the model "
+            "a higher price), or left out"
+        )
+    return value
 
 
 def build_embedding(raw: object) -> EmbeddingModel:
@@ -562,7 +596,9 @@ def build_models(
     """Only `us.` inference profiles (section 2), and the defaults must be in the catalog.
 
     `daily_spend_alarm` (`bedrockDailySpendAlarm`) is required by `load_config`. Given, every
-    model's two prices must be set, because the alarm multiplies tokens by them.
+    model's two prices must be set, because each model's alarm multiplies its tokens by
+    them. Each model has an alarm of its own, named after it, so every entry has a name and
+    no two names read alike; the catalog's size is not limited by the alarms.
 
     `raw_embedding` (`embeddingModel`; stage 4a) is required by `load_config` too. It is no
     catalog entry of `aiModels`: it has no inference profile, and no tenant selects it. With
@@ -572,6 +608,7 @@ def build_models(
         raise ValueError("aiModels must be a non-empty list")
     profiles: list[str] = []
     catalog: list[CatalogModel] = []
+    slugs: list[str] = []
     for entry in raw_catalog:
         profile = str(entry.get("profileId", "")) if isinstance(entry, dict) else ""
         if not _PROFILE_ID.match(profile):
@@ -587,16 +624,29 @@ def build_models(
             raise ValueError(
                 f"aiModels jobs of {profile!r} must be a list of {' and '.join(MODEL_JOBS)}"
             )
+        name = " ".join(str(entry.get("name") or "").split())
+        if not name or len(name) > MAX_MODEL_NAME or not model_slug(name):
+            raise ValueError(
+                f"aiModels name of {profile!r} must be 1 to {MAX_MODEL_NAME} characters, "
+                "with a letter or a digit"
+            )
+        slugs.append(model_slug(name))
         catalog.append(
             CatalogModel(
                 profile_id=profile,
                 jobs=tuple(str(job) for job in jobs),
                 price_in=_price(entry, "priceIn", profile),
                 price_out=_price(entry, "priceOut", profile),
+                name=name,
+                strict_tools=_strict_tools(entry, profile),
+                long_prompt_tokens=_long_prompt_tokens(entry, profile),
             )
         )
     if len(set(profiles)) != len(profiles):
         raise ValueError("aiModels lists a profileId twice")
+    if len(set(slugs)) != len(slugs):
+        # Each model's spend alarm is named after it.
+        raise ValueError("aiModels has two names that read alike")
     for name, value in (
         ("defaultIngestModel", default_ingest),
         ("defaultQueryModel", default_query),
@@ -627,16 +677,11 @@ def build_models(
                 "bedrockDailySpendAlarm needs the priceIn of embeddingModel "
                 f"({embedding.model_id}): US dollars per million input tokens"
             )
-        most = (SPEND_ALARM_MAX_METRICS - (1 if embedding is not None else 0)) // 2
-        if spend_alarm_metrics(len(catalog), embedding=embedding is not None) > (
-            SPEND_ALARM_MAX_METRICS
-        ):
-            raise ValueError(
-                f"the Bedrock spend alarm reads at most {most} models "
-                f"(a CloudWatch alarm takes ten metrics); aiModels has {len(catalog)}"
-            )
     if embedding is not None and embedding.model_id in profiles:
         raise ValueError("embeddingModel modelId is also an aiModels profileId")
+    if embedding is not None and model_slug(embedding.name) in slugs:
+        # Its spend alarm is named after it too.
+        raise ValueError("embeddingModel name reads like an aiModels name")
     return ModelsConfig(
         default_ingest_model=default_ingest,
         default_query_model=default_query,

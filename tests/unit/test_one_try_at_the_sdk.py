@@ -158,7 +158,9 @@ def test_the_pipelines_own_retry_tries_a_model_call_again(failure: Exception) ->
     client = Counted(failure, 2, {"output": {"message": {"content": []}}, "usage": {}})
     asked = model.BedrockModel(client, sleep=slept.append, clock=lambda: 0.0, jitter=lambda: 1.0)
     tool = model.Tool(name="t", description="d", schema={"type": "object"})
-    asked.converse(profile_id="us.made-up", system="s", text="t", tool=tool, max_tokens=10)
+    asked.converse(
+        profile_id="us.made-up", system="s", text="t", tool=tool, max_tokens=10, strict=True
+    )
     assert client.calls == 3 and len(slept) == 2
 
 

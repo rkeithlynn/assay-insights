@@ -71,6 +71,14 @@ const CATALOG = [
   { id: SONNET, name: "Claude Sonnet", profile_id: "us.example.sonnet", jobs: ["ingest", "query"], price_in: "3.000000", price_out: "15.000000" },
   { id: OPUS, name: "Claude Opus", profile_id: "us.example.opus", jobs: ["query"], price_in: "15.000000", price_out: "75.000000" },
 ];
+// The catalog as a master role is answered with it (the catalog deploy): each model also says
+// whether its tool is marked strict, and one has a long-prompt threshold. A tenant's own
+// Settings is answered with neither.
+const ADMIN_CATALOG = CATALOG.map((model) => ({
+  ...model,
+  strict_tools: model.id !== SONNET,
+  long_prompt_tokens: model.id === SONNET ? 100000 : null,
+}));
 
 // Long, realistic addresses and the longest action names: the table must still fit at 1280 px.
 // Actor addresses up to about 33 characters (the longest here) fit at 1280 px on one line; a longer
@@ -429,7 +437,7 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
     };
   }
   if (/^\/api\/admin\/tenants\/[^/]+\/models$/.test(path)) {
-    return { catalog: CATALOG, available: { ingest: [HAIKU, SONNET], query: [HAIKU, SONNET, OPUS] }, selected: { ingest: HAIKU, query: SONNET } };
+    return { catalog: ADMIN_CATALOG, available: { ingest: [HAIKU, SONNET], query: [HAIKU, SONNET, OPUS] }, selected: { ingest: HAIKU, query: SONNET } };
   }
   if (path === "/api/batches") {
     const summary = { id: BATCH.id, name: BATCH.name, status: BATCH.status, opened_by: BATCH.opened_by, mine: true };

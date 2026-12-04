@@ -130,8 +130,8 @@ def world(db: TestDb) -> Iterator[World]:
             for model_id, model_name, profile in CATALOG:
                 conn.execute(
                     "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, "
-                    "price_out, status) VALUES (%s, %s, %s, ARRAY['ingest', 'query'], 1, 5, "
-                    "'active')",
+                    "price_out, status, strict_tools) VALUES (%s, %s, %s, "
+                    "ARRAY['ingest', 'query'], 1, 5, 'active', true)",
                     (model_id, model_name, profile),
                 )
             for key in ("a", "b"):

@@ -13,7 +13,8 @@ Usage (PowerShell, from the repository root):
 What it is for. Bedrock checks a `strict` tool's schema only when a request arrives, so a
 schema it would refuse is otherwise found by the first document after a deploy. This sends
 each tool once, in exactly the request the worker's steps build (`assay_workers.worker`: one
-strict tool, tool choice `auto`, the text as data in its own block), and runs the step's own
+tool, marked `strict` if the model's `aiModels` entry says `strictTools: true` and not if it
+says `false`, tool choice `auto`, the text as data in its own block), and runs the step's own
 checks on the answer: one call of the tool, valid against the same class, and for a form's
 fields the grounding check.
 
@@ -55,6 +56,12 @@ case the signers step asks once more), and the rest. 4 x N billed calls, about a
 cent each on the cheapest model. **`--max-cost` is required**, as for `--wording`: the
 measurement stops before a call that could take the cost over it. `--only LABEL` sends one
 page alone. Names and numbers only: no value of an answer is printed.
+
+**Every call is tried once** (owner, 2026-12-04), in every mode: once at the SDK, and with
+no retry of the script's own. A call that is throttled, meets a service error or gets no
+answer ends the run as a refused call, so a cost limit means what it says. (A call that
+got no answer may still have been billed: that one call is the most a run can cost beyond
+what it counted.)
 
 Exit status 0 if every tool was accepted and answered with one valid call; 1 otherwise. With
 `--repeat`: 0 if every call was accepted by Bedrock, whatever the answers were.
@@ -107,6 +114,9 @@ INFRA_DIR = ROOT / "infra"
 DEFAULT_STACK = "pilartech/assay-platform/dev"
 DEFAULT_PROFILE = "pilar-dev"
 REGION = "us-east-1"
+# How long this script tries a call again after a throttle, a service error or no answer:
+# not at all (owner, 2026-12-04). The worker's steps try for five minutes.
+RETRY_SECONDS = 0.0
 
 IDENTITY_PAGE = [
     "SYNTHETIC TEST DOCUMENT - not a real application. Assay Insights build checks.",
@@ -160,6 +170,31 @@ def stack_object(key: str, stack: str) -> Any:
 # The stack's `defaultDateOrder`, as the worker reads a date written in numbers alone. Set
 # by `main`; None: the stack has none, and such a date is kept as the page writes it.
 DATE_ORDER: str | None = None
+# Whether a request to the model marks its tool `strict`: the model's own setting, from its
+# `aiModels` entry (`strictTools`; owner, 2026-12-04). Set by `main`. There is no default:
+# a call made before it is set does not go out.
+STRICT_TOOLS: bool | None = None
+
+
+def strict_tools() -> bool:
+    """The model's own setting, for a request."""
+    if STRICT_TOOLS is None:
+        raise ValueError("the model's strictTools was not read from stack config")
+    return STRICT_TOOLS
+
+
+def model_strict(stack: str, profile_id: str) -> bool:
+    """`strictTools` of one profile's `aiModels` entry: true or false, said outright."""
+    for entry in stack_object("aiModels", stack):
+        if entry["profileId"] == profile_id:
+            value = entry.get("strictTools")
+            if isinstance(value, bool):
+                return value
+            break
+    raise ValueError(
+        "the stack's catalog does not say whether a request to its default ingest model "
+        "marks its tool strict (aiModels strictTools: true or false)"
+    )
 
 
 def made_up_files() -> Any:
@@ -284,12 +319,13 @@ def main() -> int:
         parser.error("--audit-trails needs --max-cost: every call is billed")
 
     profile_id = stack_config("defaultIngestModel", args.stack)
-    global DATE_ORDER  # one setting, read once
+    global DATE_ORDER, STRICT_TOOLS  # each one setting, read once
     DATE_ORDER = stack_config("defaultDateOrder", args.stack, required=False) or None
+    STRICT_TOOLS = model_strict(args.stack, profile_id)
     session = boto3.Session(profile_name=args.profile, region_name=REGION)
-    client: Any = session.client(model.CLIENT, config=model.CLIENT_CONFIG)  # type: ignore[call-overload]
-    bedrock = model.BedrockModel(client)
+    bedrock = one_try(session)
     print(f"The stack's default ingest model, through its profile: {profile_id}")
+    print(f"Its tool is {'marked strict' if STRICT_TOOLS else 'not marked strict'} (strictTools).")
 
     if args.wording is not None:
         return side_by_side(bedrock, profile_id, args)
@@ -337,6 +373,17 @@ def main() -> int:
             return 0 if good else 1
         finally:
             texts.close()
+
+
+def one_try(session: Any) -> model.BedrockModel:
+    """The model as this script asks it: every call tried once (owner, 2026-12-04).
+
+    The client is the worker's own, which makes one try at the SDK; and a call that is
+    throttled, meets a service error or gets no answer is not sent again here, where a
+    worker's step would try for five minutes. It ends the run and is said. So no call is
+    made that a cost limit did not count."""
+    client: Any = session.client(model.CLIENT, config=model.CLIENT_CONFIG)
+    return model.BedrockModel(client, retry_seconds=RETRY_SECONDS)
 
 
 def side_by_side(bedrock: model.BedrockModel, profile_id: str, args: argparse.Namespace) -> int:
@@ -1018,6 +1065,7 @@ def _ask_all(
                 text=case.block,
                 tool=case.tool,
                 max_tokens=case.max_tokens,
+                strict=strict_tools(),
             )
         except model.ModelFailed as failure:
             print(f"  {case.tool.name}: REFUSED ({failure.error_type})")
@@ -1767,6 +1815,7 @@ def _split_ask(
                 text=case.block,
                 tool=tool,
                 max_tokens=case.max_tokens,
+                strict=strict_tools(),
             )
         except model.ModelFailed as failure:
             print(f"  {tool.name}: REFUSED ({failure.error_type})")
@@ -1957,6 +2006,7 @@ def measure(
                     text=case.block,
                     tool=case.tool,
                     max_tokens=case.max_tokens,
+                    strict=strict_tools(),
                 )
             except model.ModelFailed as failure:
                 print(f"  {case.tool.name}: REFUSED ({failure.error_type})")
@@ -2034,6 +2084,7 @@ def run(bedrock: model.BedrockModel, profile_id: str, chosen: list[Case] | PageT
                 text=block,
                 tool=tool,
                 max_tokens=max_tokens,
+                strict=strict_tools(),
             )
         except model.ModelFailed as failure:
             # The service's own error name: a refused schema is a validation error.

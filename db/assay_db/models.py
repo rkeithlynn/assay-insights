@@ -210,6 +210,16 @@ class AiModel(Base):
         # An embedding model is that and nothing else: it answers no question and reads no form.
         CheckConstraint("NOT ('embed' = ANY (jobs)) OR cardinality(jobs) = 1", name="embed_alone"),
         CheckConstraint("price_in >= 0 AND price_out >= 0", name="prices"),
+        # Migration 0022. Empty (one price), or a threshold no smaller than any real one.
+        CheckConstraint(
+            "long_prompt_tokens IS NULL OR long_prompt_tokens >= 10000",
+            name="long_prompt_tokens",
+        ),
+        # The embedding model is sent no tool, and has one price.
+        CheckConstraint(
+            "NOT ('embed' = ANY (jobs)) OR (strict_tools IS FALSE AND long_prompt_tokens IS NULL)",
+            name="embed_no_tool_settings",
+        ),
     )
 
     id: Mapped[uuid_pk]
@@ -222,6 +232,13 @@ class AiModel(Base):
     price_in: Mapped[Decimal] = mapped_column(Numeric(12, 6))
     price_out: Mapped[Decimal] = mapped_column(Numeric(12, 6))
     status: Mapped[str]
+    # Whether a request to the model marks its one tool `strict` (migration 0022; stack
+    # config `strictTools`). No default: a model is loaded with the value its config gives.
+    strict_tools: Mapped[bool]
+    # The number of prompt tokens above which AWS charges the model's higher price, for a
+    # model that has one (stack config `longPromptTokens`). The worker holds a request to
+    # such a model under it. Empty: one price.
+    long_prompt_tokens: Mapped[int | None]
 
 
 # --- Tenants and users -----------------------------------------------------------------

@@ -747,6 +747,7 @@ def test_of_the_commands_test_files_only_files_38_41_and_43_are_changed(
         | script.history_trail_files()
         | script.filled_apart_files()
         | script.notice_last_files()
+        | script.long_statement_files()
         | script.stamp_pieces_files()
         | script.hundred_pages()
     )

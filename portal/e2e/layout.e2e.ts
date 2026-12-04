@@ -295,6 +295,11 @@ const SCREENS: Screen[] = [
       await expect(price).toBeVisible();
       await expect(page.getByText("$1.00 in / $5.00 out per million tokens \u00b7 selected by the tenant").first()).toBeVisible();
       expect(await page.getByText(SIX_PLACES).count(), "no price shows six decimal places").toBe(0);
+      // Each model's two request settings (the catalog deploy): the mark, and the threshold
+      // only for the model that has one.
+      await expect(page.getByText("Strict tools: on").first()).toBeVisible();
+      await expect(page.getByText("Strict tools: off · Long-prompt threshold: 100,000 tokens").first()).toBeVisible();
+      expect(await page.getByText("Long-prompt threshold").count(), "one model has a threshold, in two lists").toBe(2);
     },
   },
   {

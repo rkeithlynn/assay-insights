@@ -79,7 +79,13 @@ import pulumi
 import pulumi_aws as aws
 
 from assay_infra.api import _ecs_tasks_trust, execution_role_policy
-from assay_infra.config import CatalogModel, ChunkConfig, EmbeddingModel, schedule_state
+from assay_infra.config import (
+    CatalogModel,
+    ChunkConfig,
+    EmbeddingModel,
+    model_slug,
+    schedule_state,
+)
 from assay_infra.database import Database, db_user_arn
 from assay_infra.images import WORKSPACE_MANIFESTS, ContainerImage
 from assay_infra.network import Network
@@ -209,6 +215,11 @@ EXECUTION_TIMEOUT_SECONDS = 12 * 3600
 
 LOG_RETENTION_DAYS = 30
 METRIC_NAMESPACE = "Assay/Pipeline"
+# The worker's line for each call it was billed for (`assay_workers.worker.billed`), and
+# the number in it: the call's cost in US dollars. A test holds the two to the worker's.
+BILLED_CALL_LINES = '{ $.message = "billed call" }'
+BILLED_CALL_COST = "$.cost"
+WORKER_SPEND_METRIC = "worker-billed-cost"
 # Lambda's JSON log format puts the level in `level`.
 ERROR_LINES = '{ $.level = "ERROR" }'
 DLQ_RETENTION_SECONDS = 14 * 24 * 3600
@@ -533,7 +544,7 @@ def bedrock_endpoint_policy(
 def bedrock_spend_metrics(
     models: Sequence[CatalogModel], embedding: EmbeddingModel | None = None
 ) -> tuple[list[tuple[str, str, str]], str]:
-    """The spend alarm's inputs: each catalog model's tokens in and out as (query ID, metric
+    """A spend alarm's inputs: each catalog model's tokens in and out as (query ID, metric
     name, profile ID), and the expression that prices them, in US dollars. The embedding
     model (stage 4a) adds its tokens in, under its model ID: an embedding has no output
     tokens.
@@ -554,6 +565,52 @@ def bedrock_spend_metrics(
         metrics.append(("tokens_in_embedding", BEDROCK_TOKENS_IN, embedding.model_id))
         terms.append(f"FILL(tokens_in_embedding, 0) * {embedding.price_in}")
     return metrics, f"({' + '.join(terms)}) / {TOKENS_PER_PRICE}"
+
+
+@dataclass(frozen=True)
+class SpendAlarm:
+    """One model's spend alarm: what its name ends with, the model as a sentence names it,
+    its metrics as (query ID, metric name, the ID the model is called by) and the expression
+    that prices them, in US dollars."""
+
+    slug: str
+    label: str
+    metrics: tuple[tuple[str, str, str], ...]
+    expression: str
+
+
+def bedrock_spend_alarms(
+    models: Sequence[CatalogModel], embedding: EmbeddingModel | None = None
+) -> list[SpendAlarm]:
+    """One alarm for each catalog model, and one for the embedding model (owner, 2026-12-04).
+    Each prices its own model's tokens: two metrics a chat model, one for the embedding
+    model. So no alarm comes near the ten metrics an alarm on an expression may read,
+    however many models the catalog has."""
+    alarms: list[SpendAlarm] = []
+    for model in models:
+        metrics, expression = bedrock_spend_metrics([model])
+        alarms.append(
+            SpendAlarm(
+                slug=model_slug(model.name),
+                label=model.name,
+                metrics=tuple(metrics),
+                expression=expression,
+            )
+        )
+    if embedding is not None:
+        metrics, expression = bedrock_spend_metrics([], embedding)
+        alarms.append(
+            SpendAlarm(
+                slug=model_slug(embedding.name),
+                label=embedding.name,
+                metrics=tuple(metrics),
+                expression=expression,
+            )
+        )
+    slugs = [alarm.slug for alarm in alarms]
+    if not all(slugs) or len(set(slugs)) != len(slugs):
+        raise ValueError("two models' spend alarms would have the same name")
+    return alarms
 
 
 def textract_endpoint_policy(*, worker_role: str) -> str:
@@ -1727,49 +1784,93 @@ class Pipeline(pulumi.ComponentResource):
         )
         self.alarms.append(self.textract_pages_alarm)
 
-        # The Bedrock spend guard (owner, 2026-11-28; `bedrockDailySpendAlarm`): what the
-        # account's calls to the catalog's models cost in any 24 hours, whoever called, at
-        # the catalog's prices. An alert only: it stops nothing. It slides like the alarm
-        # above. Not counted: a model that is not in the catalog (no role here may call one).
-        spend_metrics, spend_expression = bedrock_spend_metrics(catalog, embedding)
-        self.bedrock_spend_alarm = aws.cloudwatch.MetricAlarm(
-            f"{name}-bedrock-spend-day-alarm",
-            name=f"{name}-bedrock-spend-day",
+        # The Bedrock spend guard (owner, 2026-11-28; `bedrockDailySpendAlarm`), since the
+        # catalog deploy (owner, 2026-12-04) **one alarm for each model**: what the account's
+        # calls to that model cost in any 24 hours, whoever called, at the catalog's prices.
+        # An alarm on an expression takes ten metrics; one alarm a model reads two (the
+        # embedding model's: one), so the alarms no longer limit the catalog's size. Alerts
+        # only: they stop nothing. Each slides like the alarm above. Not counted: a model
+        # that is not in the catalog (no role here may call one).
+        self.bedrock_spend_alarms: dict[str, aws.cloudwatch.MetricAlarm] = {}
+        for spend in bedrock_spend_alarms(catalog, embedding):
+            alarm = aws.cloudwatch.MetricAlarm(
+                f"{name}-bedrock-spend-day-{spend.slug}-alarm",
+                name=f"{name}-bedrock-spend-day-{spend.slug}",
+                alarm_description=(
+                    f"Bedrock calls to {spend.label} cost more than "
+                    f"{bedrock_daily_spend_alarm} US dollars in 24 hours (the whole account, "
+                    "at the catalog's prices)."
+                ),
+                alarm_actions=[self._alarm_topic_arn],
+                metric_queries=[
+                    *[
+                        aws.cloudwatch.MetricAlarmMetricQueryArgs(
+                            id=query_id,
+                            metric=aws.cloudwatch.MetricAlarmMetricQueryMetricArgs(
+                                namespace=BEDROCK_NAMESPACE,
+                                metric_name=metric_name,
+                                dimensions={BEDROCK_MODEL_DIMENSION: called_as},
+                                period=DAY_SECONDS,
+                                stat="Sum",
+                            ),
+                            return_data=False,
+                        )
+                        for query_id, metric_name, called_as in spend.metrics
+                    ],
+                    aws.cloudwatch.MetricAlarmMetricQueryArgs(
+                        id="spend",
+                        expression=spend.expression,
+                        label=f"Spend on {spend.label} in 24 hours (US dollars)",
+                        return_data=True,
+                    ),
+                ],
+                evaluation_periods=1,
+                threshold=float(bedrock_daily_spend_alarm),
+                comparison_operator="GreaterThanThreshold",
+                treat_missing_data="notBreaching",
+                opts=pulumi.ResourceOptions(parent=self),
+            )
+            self.bedrock_spend_alarms[spend.slug] = alarm
+            self.alarms.append(alarm)
+
+        # The worker's own total (owner, 2026-12-04): what watches the sum. The worker logs
+        # one line of numbers for each call it was billed for (`billed.BILLED_CALL`: a model
+        # call, an embedding, a Textract page), where it writes the call's usage row. This
+        # filter adds up their cost; the alarm is on that sum over any 24 hours, at the same
+        # number of dollars. Every model and Textract together, for what the worker itself
+        # called: not a call made outside the worker. An alert only.
+        aws.cloudwatch.LogMetricFilter(
+            f"{name}-worker-billed-cost",
+            name=f"{name}-worker-billed-cost",
+            log_group_name=self.worker_log_group.name,
+            pattern=BILLED_CALL_LINES,
+            metric_transformation=aws.cloudwatch.LogMetricFilterMetricTransformationArgs(
+                name=WORKER_SPEND_METRIC,
+                namespace=METRIC_NAMESPACE,
+                value=BILLED_CALL_COST,
+                default_value="0",
+            ),
+            opts=child,
+        )
+        self.worker_spend_alarm = aws.cloudwatch.MetricAlarm(
+            f"{name}-worker-spend-day-alarm",
+            name=f"{name}-worker-spend-day",
             alarm_description=(
-                f"Bedrock calls to the catalog's models cost more than "
-                f"{bedrock_daily_spend_alarm} US dollars in 24 hours (the whole account, at "
-                "the catalog's prices)."
+                f"The worker's billed calls (every model and Textract) cost more than "
+                f"{bedrock_daily_spend_alarm} US dollars in 24 hours, by the worker's own count."
             ),
             alarm_actions=[self._alarm_topic_arn],
-            metric_queries=[
-                *[
-                    aws.cloudwatch.MetricAlarmMetricQueryArgs(
-                        id=query_id,
-                        metric=aws.cloudwatch.MetricAlarmMetricQueryMetricArgs(
-                            namespace=BEDROCK_NAMESPACE,
-                            metric_name=metric_name,
-                            dimensions={BEDROCK_MODEL_DIMENSION: profile_id},
-                            period=DAY_SECONDS,
-                            stat="Sum",
-                        ),
-                        return_data=False,
-                    )
-                    for query_id, metric_name, profile_id in spend_metrics
-                ],
-                aws.cloudwatch.MetricAlarmMetricQueryArgs(
-                    id="spend",
-                    expression=spend_expression,
-                    label="Bedrock spend in 24 hours (US dollars)",
-                    return_data=True,
-                ),
-            ],
+            namespace=METRIC_NAMESPACE,
+            metric_name=WORKER_SPEND_METRIC,
+            statistic="Sum",
+            period=DAY_SECONDS,
             evaluation_periods=1,
             threshold=float(bedrock_daily_spend_alarm),
             comparison_operator="GreaterThanThreshold",
             treat_missing_data="notBreaching",
             opts=pulumi.ResourceOptions(parent=self),
         )
-        self.alarms.append(self.bedrock_spend_alarm)
+        self.alarms.append(self.worker_spend_alarm)
 
         self.register_outputs(
             {

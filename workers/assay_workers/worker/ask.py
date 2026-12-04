@@ -11,7 +11,17 @@ file name, a tenant's name or ID, a key or a path.
   it cannot know the value (and a value that happens to be in the text is never used).
   Nothing a model returns is executed or followed, or becomes a key, a path or SQL.
 - **One request shape** (`model.request`; owner's decision 2): the part's schema as the only
-  tool, marked `strict`, tool choice `auto`, a cap on output tokens, and nothing else.
+  tool, tool choice `auto`, a cap on output tokens, and nothing else. The tool is marked
+  `strict` for a model whose catalog row says so, and not otherwise (owner, 2026-12-04).
+- **A model with a higher price for long prompts never gets one** (owner, 2026-12-04;
+  `WorkerModel.long_prompt_tokens`). A request to such a model is held to
+  `LONG_PROMPT_SHARE_PERCENT` of that number, counted in bytes: its instructions, its
+  tool, its text and the request's own overhead (`text_room`, `windows`). A token is
+  never shorter than a byte, so the prompt is under the number, and the catalog's one
+  price for the model is the price that applies. A model without the number keeps its
+  requests exactly as they were. A reply that still reports more input tokens than the
+  number is said at ERROR, in numbers (`ABOVE_LONG_PROMPT`): it would mean the count in
+  bytes is no ceiling.
 - **Exactly one call of that tool** is an answer (`Reply.single_call`), and then only if the
   caller's own check accepts its input. Anything else (prose, two calls, another tool, a
   reply cut off at the cap, a decline, input the check refuses) is asked once more; after
@@ -58,7 +68,13 @@ from typing import Any
 from sqlalchemy import text as sql
 
 from assay_workers.worker import model
-from assay_workers.worker.budget import Budget, CostCapReached, worst_case
+from assay_workers.worker.billed import billed_call
+from assay_workers.worker.budget import (
+    REQUEST_OVERHEAD_TOKENS,
+    Budget,
+    CostCapReached,
+    worst_case,
+)
 from assay_workers.worker.context import Deps, Document, Source
 from assay_workers.worker.model import Reply, Tool, WorkerModel
 from assay_workers.worker.pagetext import NotInHand, PageTexts
@@ -78,6 +94,18 @@ NOT_RECORDED = "a billed call was not recorded"
 # One call's document text, and one page in it (the plan's limits).
 MAX_CALL_CHARS = 120_000
 MAX_PAGE_CHARS = 20_000
+# For a model with a higher price above a number of prompt tokens (owner, 2026-12-04): the
+# share of that number a whole request may take, counted in bytes. The rest is room for a
+# count that is not exactly ours.
+LONG_PROMPT_SHARE_PERCENT = 90
+# The least text a call must have room for under that ceiling, in bytes. Under it the
+# model's number leaves a request nothing to ask about: the step fails by name.
+MIN_TEXT_ROOM_BYTES = 1_024
+NO_ROOM_FOR_TEXT = "NoRoomUnderLongPromptThreshold"
+ABOVE_LONG_PROMPT = "a call was billed above the model's long-prompt threshold"
+# The random value a block's marker lines carry: this many bytes, written as twice as many
+# hexadecimal characters.
+NONCE_BYTES = 16
 
 BEGIN, END, PAGE = "BEGIN DOCUMENT TEXT", "END DOCUMENT TEXT", "PAGE"
 # The fixed rules every system prompt begins with. No tenant, file or document is named.
@@ -108,12 +136,22 @@ class NoIngestModel(Exception):
     error_type = NO_INGEST_MODEL
 
 
+class NoRoomForText(Exception):
+    """The model's long-prompt threshold leaves a request no room for a page's text beside
+    its own instructions and tool. Config's fault, never the document's."""
+
+    error_type = NO_ROOM_FOR_TEXT
+
+
 def worker_model(deps: Deps) -> WorkerModel:
     """The tenant's selected ingest model and its prices, from `pipeline.worker_model()` for
     the task's own grant. No model ID is written anywhere in the worker."""
     with deps.engine.begin() as conn:
         row = conn.execute(
-            sql("SELECT model_id, profile_id, price_in, price_out FROM pipeline.worker_model()")
+            sql(
+                "SELECT model_id, profile_id, price_in, price_out, strict_tools, "
+                "long_prompt_tokens FROM pipeline.worker_model()"
+            )
         ).one_or_none()
     if (
         row is None
@@ -121,6 +159,17 @@ def worker_model(deps: Deps) -> WorkerModel:
         or not row.profile_id
         or row.price_in is None
         or row.price_out is None
+        # Its two request settings, as the catalog holds them: a true or false, and a
+        # whole number or nothing. Anything else is no usable model.
+        or not isinstance(row.strict_tools, bool)
+        or not (
+            row.long_prompt_tokens is None
+            or (
+                isinstance(row.long_prompt_tokens, int)
+                and not isinstance(row.long_prompt_tokens, bool)
+                and row.long_prompt_tokens >= 1
+            )
+        )
     ):
         raise NoIngestModel
     return WorkerModel(
@@ -128,7 +177,39 @@ def worker_model(deps: Deps) -> WorkerModel:
         profile_id=row.profile_id,
         price_in=Decimal(row.price_in),
         price_out=Decimal(row.price_out),
+        strict_tools=row.strict_tools,
+        long_prompt_tokens=row.long_prompt_tokens,
     )
+
+
+def model_in_hand(deps: Deps, source: Source) -> WorkerModel:
+    """The tenant's ingest model, asked for once a task (the split step asks first)."""
+    if source.model is None:
+        source.model = worker_model(deps)
+    return source.model
+
+
+def _tool_bytes(tool: Tool) -> int:
+    schema = json.dumps(dict(tool.schema), separators=(",", ":"))
+    return sum(len(part.encode("utf-8")) for part in (tool.name, tool.description, schema))
+
+
+def text_room(wm: WorkerModel, *, instructions: str, tool: Tool) -> int | None:
+    """How many bytes the framed block of a call to this model may take, or None for a model
+    with one price: its calls are sized as they always were.
+
+    For a model with a long-prompt threshold: `LONG_PROMPT_SHARE_PERCENT` of the threshold,
+    less everything else the request holds (the system prompt, the tool) and the request's
+    own overhead, as the cost reservation counts it. A token is never shorter than a byte,
+    so a request built inside this room has fewer prompt tokens than the threshold."""
+    if wm.long_prompt_tokens is None:
+        return None
+    ceiling = wm.long_prompt_tokens * LONG_PROMPT_SHARE_PERCENT // 100
+    fixed = len((DATA_RULES + instructions).encode("utf-8")) + _tool_bytes(tool)
+    room = ceiling - fixed - REQUEST_OVERHEAD_TOKENS
+    if room < MIN_TEXT_ROOM_BYTES:
+        raise NoRoomForText
+    return room
 
 
 def texts_in_hand(source: Source) -> PageTexts:
@@ -163,10 +244,17 @@ def windows(
     page_chars: int | None = None,
     call_chars: int | None = None,
     overlap: int = 1,
+    max_bytes: int | None = None,
 ) -> list[Window]:
     """`pages` as calls: whole pages, at most `call_chars` of text a call, and `overlap`
     pages repeated between one call and the next. A page longer than `page_chars` is cut
-    there and named in `cut`. A window's text is still to be framed (`window_block`)."""
+    there and named in `cut`. A window's text is still to be framed (`window_block`).
+
+    `max_bytes` (`text_room`; only for a model with a long-prompt threshold): the most bytes
+    a window's framed block may take. A window then also ends before the page that would
+    take its block past that, and a page whose text alone does not fit is cut to what
+    does, at a whole character, and named in `cut` like a page cut at `page_chars`. With
+    nothing given, the windows are exactly what they were before the catalog deploy."""
     page_chars = MAX_PAGE_CHARS if page_chars is None else page_chars
     call_chars = MAX_CALL_CHARS if call_chars is None else call_chars
     cut_text: dict[int, str] = {}
@@ -176,16 +264,33 @@ def windows(
         if len(body) > page_chars:
             body = body[:page_chars]
             cut.add(number)
+        if max_bytes is not None and framed_bytes([(number, body)]) > max_bytes:
+            # Alone in a call it would still be too much: what fits, at a whole character.
+            room = max_bytes - framed_bytes([(number, "")])
+            if room < 1:
+                raise NoRoomForText
+            body = body.encode("utf-8")[:room].decode("utf-8", errors="ignore")
+            cut.add(number)
         cut_text[number] = body
     found: list[Window] = []
     start = 0
     ordered = list(pages)
     while start < len(ordered):
         size, end = 0, start
+        # The block's size in bytes so far: its two marker lines, then each page.
+        held = _FRAME_BYTES
         while end < len(ordered) and (
-            end == start or size + len(cut_text[ordered[end]]) <= call_chars
+            end == start
+            or (
+                size + len(cut_text[ordered[end]]) <= call_chars
+                and (
+                    max_bytes is None
+                    or held + _page_bytes(ordered[end], cut_text[ordered[end]]) <= max_bytes
+                )
+            )
         ):
             size += len(cut_text[ordered[end]])
+            held += _page_bytes(ordered[end], cut_text[ordered[end]])
             end += 1
         chosen = tuple(ordered[start:end])
         found.append(
@@ -207,7 +312,7 @@ def frame(pages: Sequence[tuple[int, str]]) -> str:
     call. A value that happens to be in the text is not used."""
     joined = "\n".join(body for _number, body in pages)
     while True:
-        nonce = secrets.token_hex(16)
+        nonce = secrets.token_hex(NONCE_BYTES)
         if nonce not in joined:
             break
     lines = [f"{BEGIN} {nonce}"]
@@ -215,6 +320,22 @@ def frame(pages: Sequence[tuple[int, str]]) -> str:
         lines += [f"{PAGE} {number} {nonce}", body]
     lines.append(f"{END} {nonce}")
     return "\n".join(lines)
+
+
+# What `frame` adds around the pages, and to each page, in bytes. Every marker line ends
+# with the block's value, which is always twice `NONCE_BYTES` characters.
+_FRAME_BYTES = len(f"{BEGIN} \n{END} ".encode()) + 4 * NONCE_BYTES
+
+
+def _page_bytes(number: int, body: str) -> int:
+    """One page inside a block: the line break before its marker line, that line, the line
+    break after it, and its text."""
+    return len(f"\n{PAGE} {number} \n".encode()) + 2 * NONCE_BYTES + len(body.encode("utf-8"))
+
+
+def framed_bytes(pages: Sequence[tuple[int, str]]) -> int:
+    """The size in bytes of `frame(pages)`, without making it."""
+    return _FRAME_BYTES + sum(_page_bytes(number, body) for number, body in pages)
 
 
 def window_block(window: Window) -> str:
@@ -291,6 +412,7 @@ def _send(deps: Deps, budget: Budget, wm: WorkerModel, question: Question[Any]) 
             text=question.block,
             tool=question.tool,
             max_tokens=question.max_tokens,
+            strict=wm.strict_tools,
         )
     except BaseException:
         # Not billed: the call was refused or never answered.
@@ -319,6 +441,10 @@ def _record(
         "cost": model.cost(sent.reply, wm),
         "request": sent.reply.request_id,
     }
+    # Counted in the worker's own total, whether or not the row below can be written.
+    billed_call(
+        service=model.SERVICE, operation=model.OPERATION, step=question.step, cost=row["cost"]
+    )
     try:
         with deps.engine.begin() as conn:
             conn.execute(USAGE, row)
@@ -381,6 +507,20 @@ def ask[T](
                     answer.skipped = True
                     continue
                 budget.settle(sent.worst, model.cost(sent.reply, wm))
+                if (
+                    wm.long_prompt_tokens is not None
+                    and sent.reply.input_tokens > wm.long_prompt_tokens
+                ):
+                    # Numbers only. It cannot happen by construction (`text_room`): it
+                    # would mean the call cost more than its usage row says.
+                    log.error(
+                        ABOVE_LONG_PROMPT,
+                        extra={
+                            "step": question.step,
+                            "input_tokens": sent.reply.input_tokens,
+                            "long_prompt_tokens": wm.long_prompt_tokens,
+                        },
+                    )
                 try:
                     _record(deps, doc, wm, question, sent)
                 except Exception as exc:

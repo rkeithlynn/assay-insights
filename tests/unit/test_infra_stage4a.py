@@ -13,13 +13,12 @@ import pulumi
 import pytest
 import yaml  # type: ignore[import-untyped]
 
+from assay_infra import config as infra_config
 from assay_infra import isolation, pipeline, vectors
 from assay_infra.config import (
-    SPEND_ALARM_MAX_METRICS,
     EmbeddingModel,
     build_embedding,
     build_models,
-    spend_alarm_metrics,
 )
 from assay_infra.provisioning import VECTOR_SETTINGS_ACTIONS
 from assay_tss import policies
@@ -33,6 +32,7 @@ from tests.unit.conftest import (
     foundation_model_arn,
     profile_arn,
     profile_models,
+    registered,
 )
 from tests.unit.test_infra_pipeline import (
     ANSWERS,
@@ -60,7 +60,16 @@ TENANT_INDEXES = f"{TENANT_VECTOR_BUCKETS}/index/*"
 
 
 def entry(profile: str = SMALL) -> dict[str, Any]:
-    return {"profileId": profile, "jobs": ["ingest", "query"], "priceIn": "1", "priceOut": "5"}
+    # Since the catalog deploy an entry has a name of its own (its spend alarm's) and says
+    # whether its tool is strict.
+    return {
+        "name": f"Model {profile}",
+        "profileId": profile,
+        "jobs": ["ingest", "query"],
+        "priceIn": "1",
+        "priceOut": "5",
+        "strictTools": True,
+    }
 
 
 EMBEDDING_ENTRY = {"name": "Example Embeddings", "modelId": EMBEDDING_MODEL_ID, "priceIn": "0.02"}
@@ -114,11 +123,11 @@ def test_the_program_stops_while_the_embedding_models_price_is_blank() -> None:
     assert models.catalog_profiles == (SMALL,) and EMBEDDING_MODEL_ID not in models.ingest_profiles
 
 
-def test_the_spend_alarm_has_room_for_four_models_and_the_embedding_model() -> None:
-    """A CloudWatch alarm on an expression takes ten metrics: two a catalog model, and one
-    for the embedding model's tokens in."""
-    assert spend_alarm_metrics(4, embedding=True) == 9 <= SPEND_ALARM_MAX_METRICS
-    assert spend_alarm_metrics(5, embedding=True) == 11 > SPEND_ALARM_MAX_METRICS
+def test_the_spend_alarms_do_not_limit_the_catalog() -> None:
+    """Until the catalog deploy one alarm read every model, and a CloudWatch alarm on an
+    expression takes ten metrics: four catalog models beside the embedding model, and a fifth
+    was refused. Each model has its own alarm now (owner, 2026-12-04): two metrics a catalog
+    model and one for the embedding model's tokens in, however many models there are."""
     four = [entry(f"us.example.model-{n}") for n in range(4)]
     assert (
         len(
@@ -129,13 +138,39 @@ def test_the_spend_alarm_has_room_for_four_models_and_the_embedding_model() -> N
         == 4
     )
     five = [*four, entry("us.example.model-4")]
-    with pytest.raises(ValueError, match="at most 4 models"):
-        build_models(five, five[0]["profileId"], five[0]["profileId"], "20", EMBEDDING_ENTRY)
+    built = build_models(five, five[0]["profileId"], five[0]["profileId"], "20", EMBEDDING_ENTRY)
+    assert len(built.catalog) == 5
+    alarms = pipeline.bedrock_spend_alarms(built.catalog, built.embedding)
+    assert [len(alarm.metrics) for alarm in alarms] == [2, 2, 2, 2, 2, 1]
+    assert len({alarm.slug for alarm in alarms}) == 6
 
 
-def test_the_embedding_model_may_not_also_be_a_catalog_profile() -> None:
-    with pytest.raises(ValueError):
-        build_models([entry()], SMALL, SMALL, "20", EMBEDDING_ENTRY | {"modelId": SMALL})
+def test_the_embedding_model_may_not_also_be_a_catalog_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two refusals stand in the way, and each is met by name (owner, 2026-12-04).
+
+    A catalog profile is a `us.` inference profile, and the embedding model's ID may not be
+    one: so the first rule already refuses a catalog profile as the embedding model, and no
+    stack config can reach the second. The second is the one this test is named for: with
+    the first taken away, the same config is refused as a catalog profile."""
+    same = EMBEDDING_ENTRY | {"modelId": SMALL}
+    with pytest.raises(ValueError) as first:
+        build_models([entry()], SMALL, SMALL, "20", same)
+    assert str(first.value) == (
+        "embeddingModel modelId must be the model's own ID, not an inference profile's"
+    )
+    # No ID is both: what the catalog admits, the embedding model's rule refuses.
+    assert infra_config._PROFILE_ID.match(SMALL) and not infra_config._EMBEDDING_MODEL_ID.match(
+        SMALL
+    )
+    assert infra_config._EMBEDDING_MODEL_ID.match(EMBEDDING_MODEL_ID)
+    assert not infra_config._PROFILE_ID.match(EMBEDDING_MODEL_ID)
+
+    monkeypatch.setattr(infra_config, "_EMBEDDING_MODEL_ID", infra_config._PROFILE_ID)
+    with pytest.raises(ValueError) as second:
+        build_models([entry()], SMALL, SMALL, "20", same)
+    assert str(second.value) == "embeddingModel modelId is also an aiModels profileId"
 
 
 def test_the_stacks_config_names_the_embedding_model_and_leaves_its_price_to_the_owner() -> None:
@@ -509,7 +544,12 @@ def test_the_spend_alarm_prices_the_embedding_models_tokens_in() -> None:
     assert expression == was.replace(
         ") / 1000000", f" + FILL(tokens_in_embedding, 0) * {EMBEDDING_PRICE}) / 1000000"
     )
-    assert len(metrics) == 7 <= SPEND_ALARM_MAX_METRICS
+    assert len(metrics) == 7
+    # The catalog deploy: the embedding model has an alarm of its own, which reads that
+    # one metric.
+    assert pipeline.bedrock_spend_alarms(CATALOG, EMBEDDING)[-1].metrics == (
+        ("tokens_in_embedding", "InputTokenCount", EMBEDDING_MODEL_ID),
+    )
     # No output tokens: an embedding has none.
     assert ("OutputTokenCount", EMBEDDING_MODEL_ID) not in {(m, model) for _, m, model in metrics}
 
@@ -531,14 +571,25 @@ def test_the_deployed_worker_has_the_statement_the_size_and_the_alarm() -> Any:
         assert environment["VECTOR_DIMENSIONS"] == "1024"
         # No model ID in the task's environment: the task learns its models from the database.
         assert EMBEDDING_MODEL_ID not in json.dumps(environment)
-        alarm = _one(
-            "aws:cloudwatch/metricAlarm:MetricAlarm", "s4a-pipeline-bedrock-spend-day-alarm"
+        # The catalog deploy: one spend alarm a model. The embedding model's reads its
+        # tokens in, once; no other alarm reads the embedding model.
+        embedding_alarm = _one(
+            "aws:cloudwatch/metricAlarm:MetricAlarm",
+            "s4a-pipeline-bedrock-spend-day-example-embeddings-alarm",
         )
         models = [
             query["metric"]["dimensions"]["ModelId"]
+            for _name, alarm in registered(
+                "aws:cloudwatch/metricAlarm:MetricAlarm", "s4a-pipeline-bedrock-spend-day"
+            )
             for query in alarm["metricQueries"]
             if query.get("metric")
         ]
+        assert [
+            query["metric"]["dimensions"]["ModelId"]
+            for query in embedding_alarm["metricQueries"]
+            if query.get("metric")
+        ] == [EMBEDDING_MODEL_ID]
         assert models.count(EMBEDDING_MODEL_ID) == 1
         assert sorted(set(models) - {EMBEDDING_MODEL_ID}) == sorted({SMALL, LARGE, ANSWERS})
 

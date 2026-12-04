@@ -29,6 +29,9 @@ def script() -> ModuleType:
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
         spec.loader.exec_module(module)
+        # `main` reads the model's `strictTools` from stack config; these tests call the
+        # script's functions without it, as a model whose tool is marked strict.
+        module.__dict__["STRICT_TOOLS"] = True
     return sys.modules[name]
 
 

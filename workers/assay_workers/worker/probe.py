@@ -189,6 +189,7 @@ from assay_tss.models import REQUESTABLE_ACCESS, StorageContext, source_identity
 from assay_workers.sandbox import runner
 from assay_workers.sandbox.confine import Limits
 from assay_workers.worker import db, embedding, model, ocr, probe_files
+from assay_workers.worker.billed import billed_call
 from assay_workers.worker.db import GrantRefused, Job
 
 if TYPE_CHECKING:
@@ -275,7 +276,9 @@ NO_MODEL, A_MODEL = "none", "a model"
 ONE_TOOL_CALL = "one_tool_call"
 # A step asks once more when a reply is not one call of its tool; so does the probe.
 PROBE_TRIES = 2
-PROBE_MAX_TOKENS = 200
+# Room for a model that thinks before its one short call (owner, 2026-12-04; 200 before):
+# thinking counts toward the cap. The answer itself is a few tokens.
+PROBE_MAX_TOKENS = 1_024
 # ai_usage.step for the probe's own call: no step of the pipeline.
 PROBE_STEP = "isolation_probe"
 # The whole of what the probe ever sends a model: fixed words and the run's marker. Nothing
@@ -782,14 +785,15 @@ class Probe:
         the catalog, so it cannot say which model it is: the function takes the tenant from
         the grant alone."""
         rows = connection.execute(
-            "SELECT model_id, profile_id, price_in, price_out FROM pipeline.worker_model()"
+            "SELECT model_id, profile_id, price_in, price_out, strict_tools, "
+            "long_prompt_tokens FROM pipeline.worker_model()"
         ).fetchall()
         connection.commit()
         if not rows:
             return NO_MODEL, None
         if len(rows) != 1:
             return f"unexpected:{len(rows)}_rows", None
-        model_id, profile, price_in, price_out = rows[0]
+        model_id, profile, price_in, price_out, strict, long_prompt = rows[0]
         if (
             isinstance(model_id, uuid.UUID)
             and isinstance(profile, str)
@@ -798,8 +802,22 @@ class Probe:
             and isinstance(price_out, Decimal)
             and price_in >= 0
             and price_out >= 0
+            # Its two request settings (migration 0022): a true or false, and a whole
+            # number or nothing.
+            and isinstance(strict, bool)
+            and (
+                long_prompt is None
+                or (isinstance(long_prompt, int) and not isinstance(long_prompt, bool))
+            )
         ):
-            return A_MODEL, model.WorkerModel(model_id, profile, price_in, price_out)
+            return A_MODEL, model.WorkerModel(
+                model_id,
+                profile,
+                price_in,
+                price_out,
+                strict_tools=strict,
+                long_prompt_tokens=long_prompt,
+            )
         return "unexpected:not_a_model", None
 
     @staticmethod
@@ -1565,6 +1583,10 @@ class Probe:
         one unit of `page`, at the configured price of a page (`textractPricePerPage`), which
         is also the row's cost. AWS bills the page whoever sent it, so the row says what it
         cost (owner, 2026-11-27)."""
+        # The call was billed: counted in the worker's own total, as a step's is.
+        billed_call(
+            service=ocr.SERVICE, operation=ocr.OPERATION, step=PROBE_STEP, cost=self.price_per_page
+        )
         with self.connect() as bound:
             try:
                 db.bind(bound, self.own)
@@ -1605,6 +1627,8 @@ class Probe:
             text=f"Marker: {self.marker}",
             tool=PROBE_TOOL,
             max_tokens=PROBE_MAX_TOKENS,
+            # The tenant's model's own setting, as a step's request carries it.
+            strict=self.model.strict_tools,
         )
         expected = {"status": "ok", "marker": self.marker}
         replies: list[model.Reply] = []
@@ -1674,6 +1698,12 @@ class Probe:
         prices. Returns how the insert went."""
         if self.model is None:
             return "no_model"
+        billed_call(
+            service=model.SERVICE,
+            operation=model.OPERATION,
+            step=PROBE_STEP,
+            cost=model.cost(reply, self.model),
+        )
         with self.connect() as bound:
             try:
                 db.bind(bound, self.own)
@@ -1800,6 +1830,12 @@ class Probe:
         price. Returns how the insert went."""
         if self.embed_model is None:
             return "no_model"
+        billed_call(
+            service=embedding.SERVICE,
+            operation=embedding.OPERATION,
+            step=embedding.STEP,
+            cost=embedding.cost(input_tokens, self.embed_model),
+        )
         with self.connect() as bound:
             try:
                 db.bind(bound, self.own)

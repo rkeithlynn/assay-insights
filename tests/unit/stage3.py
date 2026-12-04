@@ -77,6 +77,9 @@ class Call:
     text: str
     tool: Tool
     max_tokens: int
+    # Whether the request marked its tool `strict` (the model's own setting). None: a call
+    # a test made up itself.
+    strict: bool | None = None
 
     @property
     def nonce(self) -> str:
@@ -165,9 +168,16 @@ class FakeModels:
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def converse(
-        self, *, profile_id: str, system: str, text: str, tool: Tool, max_tokens: int
+        self,
+        *,
+        profile_id: str,
+        system: str,
+        text: str,
+        tool: Tool,
+        max_tokens: int,
+        strict: bool,
     ) -> Reply:
-        call = Call(profile_id, system, text, tool, max_tokens)
+        call = Call(profile_id, system, text, tool, max_tokens, strict)
         with self._lock:
             self.calls.append(call)
             self.in_flight += 1

@@ -62,10 +62,34 @@ SMALL, LARGE, ANSWERS = (
     "us.example.ingest-large-v1",
     "us.example.answers-v1",
 )
+# Since the catalog deploy each has a name (its spend alarm's) and says whether its tool is
+# strict; the second has a long-prompt threshold. Made up, like the profiles.
 CATALOG = (
-    CatalogModel(profile_id=SMALL, jobs=("ingest", "query"), price_in="1.10", price_out="5.50"),
-    CatalogModel(profile_id=LARGE, jobs=("ingest",), price_in="3.30", price_out="16.50"),
-    CatalogModel(profile_id=ANSWERS, jobs=("query",), price_in="5.50", price_out="27.50"),
+    CatalogModel(
+        profile_id=SMALL,
+        jobs=("ingest", "query"),
+        price_in="1.10",
+        price_out="5.50",
+        name="Example Small 1.0",
+        strict_tools=True,
+    ),
+    CatalogModel(
+        profile_id=LARGE,
+        jobs=("ingest",),
+        price_in="3.30",
+        price_out="16.50",
+        name="Example Large",
+        strict_tools=False,
+        long_prompt_tokens=100_000,
+    ),
+    CatalogModel(
+        profile_id=ANSWERS,
+        jobs=("query",),
+        price_in="5.50",
+        price_out="27.50",
+        name="Example Answers",
+        strict_tools=True,
+    ),
 )
 # Stage 4a: the stand-in embedding model the component is given.
 EMBEDDING = EmbeddingModel(
@@ -139,6 +163,7 @@ def _policy(type_token: str, name: str) -> dict[str, Any]:
 
 
 ROLE_POLICY = "aws:iam/rolePolicy:RolePolicy"
+ALARM = "aws:cloudwatch/metricAlarm:MetricAlarm"
 # Tenant data and AI services: reached only with TSS-issued credentials, never by a role.
 FORBIDDEN_SERVICES = ("s3:", "s3vectors:", "kms:", "bedrock:", "textract:", "rekognition:")
 QUEUE_POLICY = "aws:sqs/queuePolicy:QueuePolicy"
@@ -777,7 +802,15 @@ def test_every_alarm_notifies_the_alarm_topic() -> Any:
             assert {f"pl7-pipeline-{function}-errors", f"pl7-pipeline-{function}-failed"} <= names
         assert "pl7-pipeline-worker-errors" in names
         assert "pl7-pipeline-textract-pages-day" in names
-        assert "pl7-pipeline-bedrock-spend-day" in names
+        # The catalog deploy: one spend alarm for each model, and the worker's own total.
+        assert {
+            "pl7-pipeline-bedrock-spend-day-example-small-1-0",
+            "pl7-pipeline-bedrock-spend-day-example-large",
+            "pl7-pipeline-bedrock-spend-day-example-answers",
+            "pl7-pipeline-bedrock-spend-day-example-embeddings",
+            "pl7-pipeline-worker-spend-day",
+        } <= names
+        assert "pl7-pipeline-bedrock-spend-day" not in names
         for _name, inputs in alarms:
             assert inputs["alarmActions"] == [TOPIC], inputs["name"]
 
@@ -1128,50 +1161,68 @@ def test_no_lambda_in_the_pipeline_gets_a_bedrock_permission() -> None:
 @pulumi.runtime.test
 def test_the_spend_guard_prices_the_catalogs_tokens_in_a_day_across_the_account() -> Any:
     """Owner, 2026-11-28: an alarm at `bedrockDailySpendAlarm` US dollars in 24 hours, for
-    every caller in the account, at the catalog's prices. An alert only."""
+    every caller in the account, at the catalog's prices. An alert only.
+
+    Since the catalog deploy (owner, 2026-12-04): **one alarm for each model**, named after
+    it, in place of the one alarm that read them all."""
     p = _stack("pl16")
 
     def check(_: list[Any]) -> None:
-        alarm = _one(
-            "aws:cloudwatch/metricAlarm:MetricAlarm", "pl16-pipeline-bedrock-spend-day-alarm"
-        )
-        assert alarm["name"] == "pl16-pipeline-bedrock-spend-day"
-        queries = alarm["metricQueries"]
-        metrics = [q for q in queries if q.get("metric")]
-        # Tokens in and tokens out of every model in the catalog, the questions-only one
-        # too: by profile ID, with no tenant, role or function in the dimensions.
-        assert [
-            (q["id"], q["metric"]["metricName"], q["metric"]["dimensions"]) for q in metrics
-        ] == [
-            *[
-                (f"tokens_{way}_{number}", f"{name}TokenCount", {"ModelId": model.profile_id})
-                for number, model in enumerate(CATALOG)
-                for way, name in (("in", "Input"), ("out", "Output"))
-            ],
+        names = {inputs["name"] for _n, inputs in registered(ALARM, "pl16-pipeline")}
+        assert "pl16-pipeline-bedrock-spend-day" not in names
+        expected = [
+            # Tokens in and tokens out of every model in the catalog, the questions-only one
+            # too: by profile ID, with no tenant, role or function in the dimensions.
+            (
+                "example-small-1-0",
+                SMALL,
+                "FILL(tokens_in_0, 0) * 1.10 + FILL(tokens_out_0, 0) * 5.50",
+            ),
+            ("example-large", LARGE, "FILL(tokens_in_0, 0) * 3.30 + FILL(tokens_out_0, 0) * 16.50"),
+            (
+                "example-answers",
+                ANSWERS,
+                "FILL(tokens_in_0, 0) * 5.50 + FILL(tokens_out_0, 0) * 27.50",
+            ),
             # Stage 4a: the embedding model's tokens in, under its model ID.
-            ("tokens_in_embedding", "InputTokenCount", {"ModelId": EMBEDDING_MODEL_ID}),
+            ("example-embeddings", EMBEDDING_MODEL_ID, "FILL(tokens_in_embedding, 0) * 0.02"),
         ]
-        for query in metrics:
-            assert query["metric"]["namespace"] == "AWS/Bedrock"
-            assert (query["metric"]["stat"], query["metric"]["period"]) == ("Sum", 86400)
-            assert query["returnData"] is False
-        [spend] = [q for q in queries if q.get("expression")]
-        assert spend["returnData"] is True
-        # Dollars: each count times its price for a million tokens. A model nobody called
-        # has no data point, and counts as nothing.
-        assert spend["expression"] == (
-            "(FILL(tokens_in_0, 0) * 1.10 + FILL(tokens_out_0, 0) * 5.50"
-            " + FILL(tokens_in_1, 0) * 3.30 + FILL(tokens_out_1, 0) * 16.50"
-            " + FILL(tokens_in_2, 0) * 5.50 + FILL(tokens_out_2, 0) * 27.50"
-            " + FILL(tokens_in_embedding, 0) * 0.02) / 1000000"
-        )
-        assert alarm["threshold"] == 20
-        assert alarm["comparisonOperator"] == "GreaterThanThreshold"
-        assert alarm["evaluationPeriods"] == 1
-        assert alarm["treatMissingData"] == "notBreaching"
-        assert alarm["alarmActions"] == [TOPIC]
-        # An alert only: it has no other action.
-        assert not alarm.get("okActions") and not alarm.get("insufficientDataActions")
+        for slug, called_as, priced in expected:
+            alarm = _one(ALARM, f"pl16-pipeline-bedrock-spend-day-{slug}-alarm")
+            assert alarm["name"] == f"pl16-pipeline-bedrock-spend-day-{slug}"
+            queries = alarm["metricQueries"]
+            metrics = [q for q in queries if q.get("metric")]
+            if called_as == EMBEDDING_MODEL_ID:
+                wanted = [("tokens_in_embedding", "InputTokenCount", {"ModelId": called_as})]
+            else:
+                wanted = [
+                    (f"tokens_{way}_0", f"{name}TokenCount", {"ModelId": called_as})
+                    for way, name in (("in", "Input"), ("out", "Output"))
+                ]
+            assert [
+                (q["id"], q["metric"]["metricName"], q["metric"]["dimensions"]) for q in metrics
+            ] == wanted
+            for query in metrics:
+                assert query["metric"]["namespace"] == "AWS/Bedrock"
+                assert (query["metric"]["stat"], query["metric"]["period"]) == ("Sum", 86400)
+                assert query["returnData"] is False
+            [spend] = [q for q in queries if q.get("expression")]
+            assert spend["returnData"] is True
+            # Dollars: each count times its price for a million tokens. A model nobody
+            # called has no data point, and counts as nothing.
+            assert spend["expression"] == f"({priced}) / 1000000"
+            assert alarm["threshold"] == 20
+            assert alarm["comparisonOperator"] == "GreaterThanThreshold"
+            assert alarm["evaluationPeriods"] == 1
+            assert alarm["treatMissingData"] == "notBreaching"
+            assert alarm["alarmActions"] == [TOPIC]
+            # An alert only: it has no other action.
+            assert not alarm.get("okActions") and not alarm.get("insufficientDataActions")
+        # Every term the one alarm priced is priced by exactly one alarm now.
+        assert len({slug for slug, _c, _p in expected}) == 4
+        assert {n for n in names if "-bedrock-spend-day-" in n} == {
+            f"pl16-pipeline-bedrock-spend-day-{slug}" for slug, _c, _p in expected
+        }
 
     return _ready(p).apply(check)
 
@@ -1189,7 +1240,7 @@ def test_the_spend_expression_gives_dollars() -> None:
 
 
 def test_the_catalog_and_the_spend_alarm_come_from_stack_config_only() -> None:
-    from assay_infra.config import SPEND_ALARM_MAX_MODELS, build_models
+    from assay_infra.config import build_models
 
     def entry(profile: str, **changes: object) -> dict[str, object]:
         return {
@@ -1198,10 +1249,12 @@ def test_the_catalog_and_the_spend_alarm_come_from_stack_config_only() -> None:
             "jobs": ["ingest", "query"],
             "priceIn": "1.10",
             "priceOut": "5.50",
+            # The catalog deploy: every entry says whether its tool is strict.
+            "strictTools": True,
             **changes,
         }
 
-    catalog = [entry(SMALL), entry(ANSWERS, jobs=["query"])]
+    catalog = [entry(SMALL), entry(ANSWERS, jobs=["query"], name="A model for answers")]
     models = build_models(catalog, SMALL, ANSWERS, "20")
     assert models.bedrock_daily_spend_alarm == "20"
     assert models.ingest_profiles == (SMALL,)
@@ -1228,18 +1281,13 @@ def test_the_catalog_and_the_spend_alarm_come_from_stack_config_only() -> None:
         ((catalog, SMALL, ANSWERS, "1000000"), "bedrockDailySpendAlarm must be between"),
         (([entry(SMALL, priceIn="")], SMALL, SMALL, "20"), "needs the priceIn and priceOut"),
         (([entry(SMALL, priceOut=None)], SMALL, SMALL, "20"), "needs the priceIn and priceOut"),
-        (
-            (
-                [entry(f"us.example.model-{n}") for n in range(SPEND_ALARM_MAX_MODELS + 1)],
-                "us.example.model-0",
-                "us.example.model-0",
-                "20",
-            ),
-            "at most 5 models",
-        ),
     ):
         with pytest.raises(ValueError, match=message):
             build_models(*arguments)
+    # The alarms do not limit the catalog (the catalog deploy): each model has its own. Six
+    # models, where the one alarm that read them all had room for five.
+    six = [entry(f"us.example.model-{n}", name=f"Model {n}") for n in range(6)]
+    assert len(build_models(six, "us.example.model-0", "us.example.model-0", "20").catalog) == 6
     # Blank prices are still accepted where no alarm is asked for (scripts/seed.py refuses
     # to load such a catalog).
     assert build_models([entry(SMALL, priceIn="")], SMALL, SMALL).catalog[0].price_in == ""

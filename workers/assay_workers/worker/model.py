@@ -11,10 +11,16 @@ grant (`pipeline.worker_model()`): no model ID is written here.
 the isolation probe, with a fixed prompt and nothing of any tenant's, as in stage 3a.
 
 - **The request** (owner's decision 2, 2026-11-28): the instructions in the system prompt,
-  one tool, marked `strict`, and tool choice `auto`. Never a forced choice: newer models
-  refuse one. No sampling parameters, no thinking settings, no prompt caching, no streaming,
-  no request metadata, and nothing that names a tenant, a file or a key. Output tokens are
-  capped by the caller.
+  one tool and tool choice `auto`. Never a forced choice: newer models refuse one. No
+  sampling parameters, no thinking settings, no prompt caching, no streaming, no request
+  metadata, and nothing that names a tenant, a file or a key. Output tokens are capped by
+  the caller.
+- **The tool's `strict` mark is the model's own setting** (owner, 2026-12-04;
+  `ai_models.strict_tools`, from stack config). `request` is the one place a request is
+  built: it sets the mark for a model whose catalog row says so, and for any other model
+  the request has no `strict` key at all. The caller's own check of every answer is the
+  same either way.
+- **Thinking is never set**: a model runs with its own default (owner, 2026-12-04).
 - **The reply** is content chosen by a model that read content chosen by whoever made a PDF:
   data, never instructions. `Reply.single_call` is the one tool call's input when the reply
   is exactly that, and nothing otherwise; what it holds is still unchecked.
@@ -89,13 +95,20 @@ class ModelFailed(Exception):
 @dataclass(frozen=True)
 class WorkerModel:
     """The tenant's selected ingest model, as `pipeline.worker_model()` answers for the
-    task's grant: its catalog ID, its inference profile, and its prices for a million tokens
-    in and out."""
+    task's grant: its catalog ID, its inference profile, its prices for a million tokens
+    in and out, and its two request settings (migration 0022).
+
+    `strict_tools`: whether a request to it marks its tool `strict`. No default: whoever
+    makes one says which. `long_prompt_tokens`: the number of prompt tokens above which AWS
+    charges the model a higher price, or nothing for a model with one price; a request to
+    such a model is held under it (`ask.text_room`)."""
 
     model_id: Any  # uuid.UUID, as the database returns it
     profile_id: str
     price_in: Decimal
     price_out: Decimal
+    strict_tools: bool
+    long_prompt_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -132,27 +145,31 @@ class Reply:
 
 
 def request(
-    *, profile_id: str, system: str, text: str, tool: Tool, max_tokens: int
+    *, profile_id: str, system: str, text: str, tool: Tool, max_tokens: int, strict: bool
 ) -> dict[str, Any]:
-    """The arguments of one Converse call, and nothing beyond them."""
+    """The arguments of one Converse call, and nothing beyond them.
+
+    `strict`: the model's own setting (`WorkerModel.strict_tools`). True marks the tool
+    `strict`; false leaves the key out altogether, which is the request that was measured
+    for a model that runs without the mark."""
     if max_tokens < 1:
         raise ValueError("a call needs a cap on its output tokens")
+    spec: dict[str, Any] = {
+        "name": tool.name,
+        "description": tool.description,
+        "inputSchema": {"json": dict(tool.schema)},
+    }
+    if strict is True:
+        spec["strict"] = True
+    elif strict is not False:
+        raise ValueError("whether the tool is strict is true or false")
     return {
         "modelId": profile_id,
         "system": [{"text": system}],
         "messages": [{"role": "user", "content": [{"text": text}]}],
         "inferenceConfig": {"maxTokens": max_tokens},
         "toolConfig": {
-            "tools": [
-                {
-                    "toolSpec": {
-                        "name": tool.name,
-                        "description": tool.description,
-                        "inputSchema": {"json": dict(tool.schema)},
-                        "strict": True,
-                    }
-                }
-            ],
+            "tools": [{"toolSpec": spec}],
             "toolChoice": {"auto": {}},
         },
     }
@@ -232,10 +249,22 @@ class BedrockModel:
         return cls(client)
 
     def converse(
-        self, *, profile_id: str, system: str, text: str, tool: Tool, max_tokens: int
+        self,
+        *,
+        profile_id: str,
+        system: str,
+        text: str,
+        tool: Tool,
+        max_tokens: int,
+        strict: bool,
     ) -> Reply:
         arguments = request(
-            profile_id=profile_id, system=system, text=text, tool=tool, max_tokens=max_tokens
+            profile_id=profile_id,
+            system=system,
+            text=text,
+            tool=tool,
+            max_tokens=max_tokens,
+            strict=strict,
         )
         deadline = self._clock() + self._retry_seconds
         delay = FIRST_DELAY_SECONDS

@@ -20,10 +20,18 @@ from assay_workers.worker.budget import (
 from assay_workers.worker.model import Reply, WorkerModel
 
 CHEAP = WorkerModel(
-    model_id=None, profile_id="us.test", price_in=Decimal("1.00"), price_out=Decimal("5.00")
+    model_id=None,
+    profile_id="us.test",
+    price_in=Decimal("1.00"),
+    price_out=Decimal("5.00"),
+    strict_tools=True,
 )
 DEAR = WorkerModel(
-    model_id=None, profile_id="us.test", price_in=Decimal("15.00"), price_out=Decimal("75.00")
+    model_id=None,
+    profile_id="us.test",
+    price_in=Decimal("15.00"),
+    price_out=Decimal("75.00"),
+    strict_tools=True,
 )
 
 

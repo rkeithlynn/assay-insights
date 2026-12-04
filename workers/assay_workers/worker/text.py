@@ -115,6 +115,7 @@ from assay_workers.sandbox.runner import (
     SandboxNotStarted,
 )
 from assay_workers.worker import placed, quality
+from assay_workers.worker.billed import billed_call
 from assay_workers.worker.budget import ATTEMPT_COST_CAP, Budget, CostCapReached
 from assay_workers.worker.context import (
     CONTINUE,
@@ -247,6 +248,8 @@ def _usage(deps: Deps, doc: Document, page: int, result: OcrPage) -> None:
     call was in flight, or cannot be reached), what it would have held is logged at ERROR in
     its place, and the step fails: a billed page is recorded one way or the other."""
     price = deps.text.price_per_page
+    # Counted in the worker's own total, whether or not the row below can be written.
+    billed_call(service=SERVICE, operation=OPERATION, step=STEP, cost=price)
     try:
         with deps.engine.begin() as conn:
             conn.execute(

@@ -77,7 +77,14 @@ class ModelClient(Protocol):
     while Bedrock is busy. Raises `model.ModelFailed`."""
 
     def converse(
-        self, *, profile_id: str, system: str, text: str, tool: Tool, max_tokens: int
+        self,
+        *,
+        profile_id: str,
+        system: str,
+        text: str,
+        tool: Tool,
+        max_tokens: int,
+        strict: bool,
     ) -> Reply: ...
 
 

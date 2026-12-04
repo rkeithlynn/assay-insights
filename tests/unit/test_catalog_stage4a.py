@@ -41,6 +41,7 @@ INGEST = {
     "jobs": ["ingest", "query"],
     "price_in": "1",
     "price_out": "5",
+    "strict_tools": True,
 }
 EMBED = {
     "name": "Example Embeddings",
@@ -62,6 +63,9 @@ def test_an_embedding_model_is_a_catalog_entry_named_by_its_model_id() -> None:
         jobs=("embed",),
         price_in=Decimal("0.02"),
         price_out=Decimal("0"),
+        # The catalog deploy: an embedding model is sent no tool, and has one price.
+        strict_tools=False,
+        long_prompt_tokens=None,
     )
 
 

@@ -426,7 +426,8 @@ class World:
         }
         db.execute(
             "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, "
-            "status) VALUES (%s, 'Probe ingest', %s, ARRAY['ingest'], %s, %s, 'active')",
+            "status, strict_tools) VALUES (%s, 'Probe ingest', %s, ARRAY['ingest'], %s, %s, "
+            "'active', true)",
             self.model,
             PROFILE,
             PRICE_IN,
@@ -436,7 +437,8 @@ class World:
         self.embed_model = uuid.uuid4()
         db.execute(
             "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, "
-            "status) VALUES (%s, 'Probe embeddings', %s, ARRAY['embed'], %s, 0, 'active')",
+            "status, strict_tools) VALUES (%s, 'Probe embeddings', %s, ARRAY['embed'], %s, 0, "
+            "'active', false)",
             self.embed_model,
             EMBED_MODEL,
             EMBED_PRICE,
@@ -1573,7 +1575,8 @@ def test_the_one_request_the_probe_sends_a_model_is_fixed_words_and_the_marker(
         "modelId": PROFILE,
         "system": [{"text": worker_probe.PROBE_SYSTEM}],
         "messages": [{"role": "user", "content": [{"text": f"Marker: {MARKER}"}]}],
-        "inferenceConfig": {"maxTokens": 200},
+        # Room to think before the one short call (owner, 2026-12-04; 200 before).
+        "inferenceConfig": {"maxTokens": 1024},
         "toolConfig": {
             "tools": [
                 {
@@ -1679,17 +1682,20 @@ def test_a_tenant_with_no_usable_model_fails_the_positive_controls(world: World)
     [
         # A function that answers whoever asks, grant or no grant.
         (
-            "SELECT m.id, m.profile_id, m.price_in, m.price_out FROM assay.ai_models m LIMIT 1",
+            "SELECT m.id, m.profile_id, m.price_in, m.price_out, m.strict_tools, "
+            "m.long_prompt_tokens FROM assay.ai_models m LIMIT 1",
             "database: an unbound session gets no model: expected none, was a model",
         ),
         # A function that never answers: the positive control fails.
         (
-            "SELECT m.id, m.profile_id, m.price_in, m.price_out FROM assay.ai_models m WHERE false",
+            "SELECT m.id, m.profile_id, m.price_in, m.price_out, m.strict_tools, "
+            "m.long_prompt_tokens FROM assay.ai_models m WHERE false",
             "database: a bound session gets its tenant's ingest model: expected a model, was none",
         ),
         # A model that is no `us.` inference profile.
         (
-            "SELECT m.id, 'global.example', m.price_in, m.price_out FROM assay.ai_models m LIMIT 1",
+            "SELECT m.id, 'global.example', m.price_in, m.price_out, m.strict_tools, "
+            "m.long_prompt_tokens FROM assay.ai_models m LIMIT 1",
             "database: a bound session gets its tenant's ingest model: "
             "expected a model, was unexpected:not_a_model",
         ),
@@ -1703,7 +1709,8 @@ def test_a_model_lookup_that_is_not_bound_to_the_grant_fails_its_checks(
         world,
         "ALTER FUNCTION pipeline.worker_model() RENAME TO worker_model_as_migrated",
         "CREATE FUNCTION pipeline.worker_model() RETURNS TABLE (model_id uuid, profile_id text, "
-        "price_in numeric, price_out numeric) LANGUAGE sql STABLE SECURITY DEFINER "
+        "price_in numeric, price_out numeric, strict_tools boolean, long_prompt_tokens integer) "
+        "LANGUAGE sql STABLE SECURITY DEFINER "
         f"AS $$ {body} $$",
         "GRANT EXECUTE ON FUNCTION pipeline.worker_model() TO app_worker",
     )
@@ -1782,8 +1789,9 @@ def test_a_usage_row_for_any_model_fails_its_checks(world: World) -> None:
     assert as_migrated is not None
     as_superuser(world, "ALTER POLICY app_worker_model_rows ON assay.ai_usage WITH CHECK (true)")
     world.db.execute(
-        "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, status) "
-        "VALUES (%s, 'Another', 'us.example.another-v1', ARRAY['ingest'], 1, 1, 'active')",
+        "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, status, "
+        "strict_tools) VALUES (%s, 'Another', 'us.example.another-v1', ARRAY['ingest'], 1, 1, "
+        "'active', true)",
         other,
     )
     try:
@@ -2066,7 +2074,9 @@ def test_a_reply_is_an_answer_only_when_it_is_one_call_of_the_tool() -> None:
 
 
 def test_a_calls_cost_is_its_tokens_at_the_catalogs_prices_rounded_up() -> None:
-    model = worker_model.WorkerModel(uuid.uuid4(), PROFILE, Decimal("1.10"), Decimal("5.50"))
+    model = worker_model.WorkerModel(
+        uuid.uuid4(), PROFILE, Decimal("1.10"), Decimal("5.50"), strict_tools=True
+    )
 
     def reply(tokens_in: int, tokens_out: int) -> worker_model.Reply:
         return worker_model.Reply("tool_use", (), 0, tokens_in, tokens_out, None)
@@ -2082,7 +2092,7 @@ def test_a_request_needs_a_cap_on_its_output() -> None:
     for tokens in (0, -1):
         with pytest.raises(ValueError, match="cap"):
             worker_model.request(
-                profile_id=PROFILE, system="s", text="t", tool=TOOL, max_tokens=tokens
+                profile_id=PROFILE, system="s", text="t", tool=TOOL, max_tokens=tokens, strict=True
             )
 
 
@@ -2110,7 +2120,9 @@ def bedrock_model(client: Any, clock: list[float]) -> worker_model.BedrockModel:
 
 
 def converse(model: worker_model.BedrockModel) -> worker_model.Reply:
-    return model.converse(profile_id=PROFILE, system="s", text="t", tool=TOOL, max_tokens=100)
+    return model.converse(
+        profile_id=PROFILE, system="s", text="t", tool=TOOL, max_tokens=100, strict=True
+    )
 
 
 def test_throttling_is_tried_again_with_backoff_and_anything_else_fails_at_once() -> None:

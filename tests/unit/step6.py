@@ -114,8 +114,9 @@ TEST_DIMENSIONS = 8
 def seed_embed_model(db: Db) -> None:
     """The test catalog's embedding model, once for a database."""
     db.execute(
-        "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, status) "
-        "VALUES (%s, 'Test embedding model', %s, ARRAY['embed'], %s, 0, 'active') "
+        "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, status, "
+        "strict_tools) VALUES (%s, 'Test embedding model', %s, ARRAY['embed'], %s, 0, 'active', "
+        "false) "
         "ON CONFLICT (id) DO NOTHING",
         TEST_EMBED_MODEL,
         TEST_EMBED_MODEL_ID,
@@ -149,7 +150,7 @@ def step6_db(db: Any) -> Iterator[Db]:
             # tenant has (a made-up catalog row: no test calls a real model).
             conn.execute(
                 "INSERT INTO assay.ai_models (id, name, profile_id, jobs, price_in, price_out, "
-                "status) VALUES (%s, %s, %s, %s, %s, %s, 'active')",
+                "status, strict_tools) VALUES (%s, %s, %s, %s, %s, %s, 'active', true)",
                 (
                     TEST_INGEST_MODEL,
                     "Test ingest model",

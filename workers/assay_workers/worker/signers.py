@@ -103,7 +103,9 @@ from assay_workers.worker.values import VALUE_DROPPED, clean, json_text
 log = logging.getLogger("assay.worker")
 
 STEP = "signers"
-MAX_OUTPUT_TOKENS = 4_096
+# As the split's and the extract step's, for every model (owner, 2026-12-04; 4,096
+# before): thinking counts toward the cap.
+MAX_OUTPUT_TOKENS = 8_192
 SOURCE = "audit_trail"
 ENVELOPE_FIELD = "envelope_id"
 
@@ -456,7 +458,10 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
     questions: list[ask.Question[AuditTrail]] = []
     for part in trails:
         pages = list(range(part.start_page, part.end_page + 1))
-        found = ask.windows(texts, pages)
+        # For a model with a higher price for long prompts, a window is also sized in
+        # bytes (owner, 2026-12-04). For any other model: nothing, as before.
+        room = ask.text_room(ask.model_in_hand(deps, source), instructions=INSTRUCTIONS, tool=TOOL)
+        found = ask.windows(texts, pages, max_bytes=room)
         window = found[0]
         if len(found) > 1:
             # Longer than one call: the first call's pages are read, and the rest flagged.

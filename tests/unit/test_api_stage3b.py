@@ -9,12 +9,12 @@ stand-in model (`tests/unit/stage3.py`) that returns values carrying a marker.
 from __future__ import annotations
 
 import datetime as dt
-import re
 import uuid
 from typing import Any
 
 import pytest
 
+from tests.unit.ids_and_times import outside_ids_and_times
 from tests.unit.pgtest import requires_db
 from tests.unit.stage2 import SETTINGS, InProcessPages, NoOcr
 from tests.unit.stage3 import (
@@ -285,23 +285,6 @@ def test_another_tenant_cannot_see_the_document(
     extracted: dict[str, Any],
 ) -> None:
     assert w.req("GET", f"/api/documents/{extracted['id']}", "b-admin").status_code == 404
-
-
-# An ID and a time, as the API writes them: random digits, where four of them can read like
-# anything.
-_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
-_TIME = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?")
-
-
-def outside_ids_and_times(text: str) -> str:
-    """`text` with every ID and every time taken out (owner, 2026-12-04). Each one that is
-    skipped must read as an ID or as a time: nothing else is left out of the search."""
-    for found in _ID.findall(text):
-        assert str(uuid.UUID(found)) == found.lower(), found
-    for found in _TIME.findall(text):
-        moment = dt.datetime.fromisoformat(found.replace(" ", "T"))
-        assert 2020 <= moment.year <= 2100, found
-    return _TIME.sub(" ", _ID.sub(" ", text))
 
 
 def test_only_an_id_or_a_time_is_left_out_of_the_search() -> None:
