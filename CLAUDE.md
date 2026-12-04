@@ -124,7 +124,7 @@ change. Where this file and the spec differ, the spec wins.
 | 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** Deploy 3 (a page's text placed where it is printed) is built in a worktree and not applied; the two new models are measured and nothing is built for them. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: deploy 2 is deployed and verified; the next deploy and deploy 3 are being built in scratch worktrees and nothing of them is applied (state on 2026-12-04)
+## Start here: deploy 2 is deployed and verified; the next deploy and deploy 3 are applied, committed and pushed, and wait for one wake (state on 2026-12-04, night)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
@@ -138,15 +138,17 @@ section is the record: read the part a task touches.
   (owner, 2026-12-04; the section below).
 - **Deployed and verified on the owner's documents:** deploy 2 (owner, 2026-12-04; f7c57d3
   to d201dd5; "Deploy 2 as applied", below). The database is at migration `0020`.
-- **Being built in scratch worktrees, nothing applied** (the owner says when):
-  - the next deploy: the two signature answers as reasons for review, a page corrected
-    from where a quote is, the diagnostic file's by-words flag (migration `0021`), every
-    test that can be made on an older method's signature, and an envelope ID counted
-    among the identifiers a document stores whole;
-  - deploy 3: only the pieces drawn out of place are moved, an audit trail placed by
-    rule keeps its drawn order, and a readout in `scripts/page_numbers.py` for the
-    owner's own copies. **L1 to L3 and the known limits are accepted in principle**
-    (owner, 2026-12-04); the switch waits on the owner's readout numbers;
+- **Applied, committed and pushed; not deployed** (owner's approval, 2026-12-04, night;
+  "The next deploy and deploy 3, as applied", below). **One wake carries both**, with
+  migration `0021`:
+  - the next deploy (5c6fc9b, d002bd3, 24ca5c2): every test that can be made on an older
+    method's signature, a page corrected from where a quote is, the diagnostic file's
+    by-words flag, an envelope ID counted among the identifiers a document stores whole,
+    the two timeouts, a code of its own for a digest of a kind not checked, and one try
+    at the SDK for every client that makes a billed call;
+  - deploy 3 (2815290): only the pieces drawn out of place are moved, an audit trail
+    placed by rule keeps its drawn order, and the readout in `scripts/page_numbers.py`.
+- **Built in a scratch worktree, nothing applied:**
   - the catalog deploy (plan approved with one change, owner, 2026-12-04): the `strict`
     mark as a setting for each model, on for the three there today and off for the two
     new ones; the two new models; one alarm for each model and the worker's total; a
@@ -155,8 +157,6 @@ section is the record: read the part a task touches.
     **Approved as built** (owner, 2026-12-04). **It goes in only after the next deploy and
     deploy 3 are deployed and the owner has verified them.**
 - **The guard against a list cut short is dropped** (owner, 2026-12-04). No further calls.
-- **The next deploy: apply nothing yet** (owner, 2026-12-04, evening): the owner is
-  reading its assertion list and the four things found on the way.
 - The loan number proposal still waits.
 - **Nothing is raised with AWS until step 6 is complete** (owner, 2026-12-04). The one
   list of questions for AWS: "The questions for AWS", below.
@@ -1161,6 +1161,188 @@ says otherwise**; the session owed with the deploy says so at the step where it 
 
 **Owed with the catalog deploy** (owner, 2026-12-04): the session. The wake; the seed run
 and what it bills; how Claude Haiku 5.5 is put on Infinity Loans alone; what to compare.
+
+### The next deploy and deploy 3, as applied (2026-12-04, night)
+
+Where the sections above say either is in a scratch worktree, "24 codes", "19 sentences",
+or that `signature_not_confirmed` is the code for a digest of a kind not checked, this
+section is the present state.
+
+**The owner's readout on the four real copies, and the approval** (2026-12-04; counts
+only).
+
+| Page | Words that would move |
+| --- | --- |
+| The two filled pages | 10 of 478; 43 of 195 |
+| Two pages with signature stamps; a third | 11 of 1,419; 21 of 202; nothing |
+| A signing service's pages | One notice line of 12 words each, with 5 to 10 words more on signature pages |
+| A trail's second page with no title | The notice line only |
+| Three audit trails by rule | Nothing |
+| Plain text pages | Nothing |
+
+- **No page's legible share falls.**
+- **Approved for deploy 3:** L1 to L3, the known limits, and the switch: **a page is
+  changed when it has at least one piece drawn out of place and is not an audit trail by
+  rule.**
+- **Approved for the next deploy:** the answers for one signature and for several; the
+  sentences; migration `0021` with its read paths (the two values on each field for
+  tenant members and in the diagnostic file, the note code, the reason-code values for
+  tenant members and both master roles) and the worker's INSERT on the two columns; N1 to
+  N5, X1 to X11, P1 and P2.
+
+**The commits** (all on `build-step-6`, pushed; one wake carries them, with migration
+`0021`).
+
+| Commit | What |
+| --- | --- |
+| 5c6fc9b | The next deploy, as built and approved: the patch, unchanged |
+| d002bd3 | A code of its own for a digest of a kind not checked (the owner's item 2) |
+| 24ca5c2 | One try at the SDK for every client that makes a billed call (item 1) |
+| 2815290 | Deploy 3, as built and approved: the patch, unchanged |
+
+**The four things found on the way: the owner's decisions, and what was done.**
+
+1. **One try at the SDK** (24ca5c2).
+   - **Confirmed first, as the owner asked: the pipeline's own retry covers a throttled
+     call and a passing service error as well as a timeout.** `BedrockModel.converse`,
+     `Embedder.embed` and `TextractOcr.read` each try again, with backoff and jitter for
+     up to five minutes, on throttling (`ThrottlingException`,
+     `TooManyRequestsException`, and Textract's limit errors), on a service error
+     (`ServiceUnavailableException`, `InternalServerException` or `InternalServerError`,
+     `ModelTimeoutException`, `ModelNotReadyException`) and on no answer at all (any
+     timeout or failed connection). Held by tests that count the tries.
+   - **Changed:** the worker's model, embedding and OCR clients, the probe's model and
+     Textract clients and the seed's test calls name `total_max_attempts: 1`. botocore's
+     `max_attempts` counts retries: the worker's three made two tries, the probe's
+     Textract client three, and the seed's, which named none, three.
+   - **The test on the built client that counts the tries**
+     (`tests/unit/test_one_try_at_the_sdk.py`): each client is built as the code builds
+     it, and what it sends is counted where the request leaves it, for a call that is
+     throttled, one that meets a service error and one that gets no answer. Each sends
+     once. The same count on the setting as it was written gives two, so the count is
+     not one by accident.
+   - **The one existing assertion it changed** (`tests/unit/test_text_parts.py`,
+     `test_botocore_retries_nothing_itself_so_the_five_minutes_are_the_limit`): was
+     `retries == {"max_attempts": 1, "mode": "standard"}`; is
+     `{"total_max_attempts": 1, "mode": "standard"}`. The test's name was not true of the
+     setting it held.
+   - **What is not so, said plainly:** a try inside the pipeline's own retry is not
+     reserved and recorded by itself. The cost cap reserves once for a question, and a
+     usage row is written when a call returns. A try that was throttled or met a service
+     error is not billed. **A try that got no answer may have been billed and has no usage
+     row; the next try is then sent under the same reservation.** With the SDK's own
+     retry off, every such second try is now this code's, and counted; it is still not
+     recorded. The record written before each call (filed under pilot) is what would
+     close it.
+   - **The probe and the seed have no retry of their own.** A throttled call there fails
+     the check or the seed, and it is run again.
+   - **Not changed, for the owner:** the isolation Lambda's two clients (`max_attempts:
+     1`, two tries; their calls are refused by the endpoint and answered only while a
+     policy is not yet in effect) and `scripts/check_extraction_tools.py` (botocore's
+     default; billed calls with the owner's credentials, under `--max-cost`).
+2. **A code's meaning never changes once rows are stored under it** (d002bd3).
+   - A signer's digest of a kind that is not judged is **`digest_kind_not_checked`**:
+     "made by an older method that is not checked", no review, with the sentence "The
+     signature uses a digest of a kind that is not checked."
+   - **`signature_not_confirmed` keeps its sentence of deploy 2**, "The signature could not
+     be confirmed with the certificate it carries.", for the documents that have it. The
+     check no longer answers it (a test reads that from the source); the API, the view
+     and the panel still show it.
+   - **The counts that change:**
+
+     | What | Deployed | As approved | As applied |
+     | --- | --- | --- | --- |
+     | Reason codes | 22 | 24 | **25** |
+     | Sentences under the line | 17 | 19 | **20** |
+     | Codes under "modified" | 5 | 6 | 6 |
+     | Codes under "could not be checked" | 10 | 13 | 13 |
+     | Codes under "older method" | 6 | 4 | **5** |
+     | With "not modified" | 1 | 1 | 1 |
+     | The master step view's list (migration `0021`) | 22 | 24 | **25** |
+
+   - **Assertions at the new count** (each was on the approved list at 24 or 19): X1 (the
+     answer's test, one code more), X2 to X4 (`== 25`), X5 (five older-method codes;
+     `== 25`), P1 (the old sentence back under `signature_not_confirmed`, the new code
+     with the new sentence), P2 (20). One case of the next deploy's own new tests moved
+     to the new code.
+3. **Validation data added after the last signature, on a file with an older signature,
+   reads "content added after signing": accepted** (owner). It is a reason for review,
+   not "modified", and it is true that it cannot be judged. **A known limit**: without
+   the older signature the same revision reads "not modified".
+4. **Trying each older signature's own signature among several: recorded, not built**
+   (owner). A rewritten digest in an older signature there is caught only if a later
+   checked signature covers it.
+
+**The reason codes and their sentences, as applied** (25 and 20).
+
+| With | Codes |
+| --- | --- |
+| `modified` (6; one sentence) | `covered_bytes_changed`, `signature_does_not_hold`, `less_than_a_revision`, `later_changes`, `sha1_digest_differs`, `sha1_signature_does_not_hold` (the one with a sentence) |
+| `unchecked` (13; each a sentence) | `not_opened`, `too_many_signatures`, `readers_disagree`, `weak_digest`, `unknown_kind`, `pdf_refused`, `signature_refused`, `error`, `content_after_signed_range`, `range_leaves_bytes_unsigned`, `byte_range_not_read`, `structure_not_read`, `signature_check_failed` |
+| `older_method` (5; each a sentence) | `method_not_checked`, `not_the_only_signature`, `signed_attributes`, `signature_not_confirmed` (no longer answered), `digest_kind_not_checked` |
+| `not_modified` (1; none) | `tolerated_free_entry` |
+
+And "The check did not finish for this file."
+
+**Tested** (2026-12-04, night, at 2815290). The whole Python suite, with the test
+PostgreSQL and the image tests required, nothing skipped: **4,343 passed, none
+failed** (4,013 before). Ruff, the format check, mypy, Bandit and line endings pass.
+**Portal:** the generated types match, type check and lint pass; **320 of 320** unit
+tests (308 before). The rendered check: **107 passed**, 3 skipped (105
+before).
+
+**The preview** (read-only, at 2815290, as on wake): **15 to update, 12 to replace, 341
+unchanged.** Replace: the eight image builds, the API, worker and provisioning task
+definitions, the portal build. Update: nine functions for their images, the two state
+machines, the API service, and the three every wake changes (the two schedules and the
+`api-5xx` alarm's actions). No role, policy, endpoint, queue, topic, key or alarm:
+**anything else, stop and ask.** Migration `0021` is the only database change. **Until it
+is in, the worker's field rows are refused and the tenant's panel and the diagnostic
+file fail**: upload nothing until the wake has finished.
+
+**Isolation to expect: 88, 28, 199 and 28** (unchanged: neither deploy adds a check).
+
+**What the deploy changes for documents already processed.** Nothing until "Process
+again". Then the text is read afresh once (the rules' version is 3): Textract again for a
+page that still goes to OCR, nothing for a typed page.
+
+**The owner's session** (PowerShell, one line each; the stack is asleep).
+
+1. `aws sso login --profile pilar-dev`
+2. `uv run scripts/check_deployment.py --ai-services`
+3. `uv run scripts/dev_sleep.py wake`. Expect the preview above, migration `0020` to
+   `0021`, isolation **88, 28, 199 and 28**, and "Awake and verified". **Upload nothing
+   until it has finished.**
+4. `uv run scripts/make_test_files.py --fresh --tenant-id cfd08356-aac4-4dfe-a3f5-32a2f3294c4e`,
+   then as Isolation Test A's admin, one batch:
+
+   | File | Expect |
+   | --- | --- |
+   | `38-filled-values-apart.pdf` | Two forms, a loan application "By rule" and a general form "By the model". **Each value under its own label, and the two parties not swapped** (before: values under wrong labels). The model's answer on the text as it is now written was not measured: say what it reads |
+   | `39-signed-older-method.pdf` | Ready; "Digital signature: unchanged since signing, checked by an older method (SHA-1) that gives weaker assurance.", as before |
+   | `40-signed-older-method-changed.pdf` | Needs review; "Digital signature: modified after signing.", as before |
+   | `12-signed.pdf`, `36-signed-restricted-aes.pdf`, `13-signed-then-changed.pdf` | As before: not modified, not modified, modified |
+   | `37-audit-trail-history.pdf` | Three forms "By rule"; two signers; ten signing events in most runs: an audit trail by rule keeps its drawn order |
+   | `01-normal.pdf`, `16-page-markers.pdf` | As before: 14 fields; the loan application on pages 1 to 3 |
+   | `22-stamped.pdf` | As before; the envelope ID on pages 1 and 2 matches the trail's |
+
+5. As Infinity Loans' admin, "Process again" on each of the four real documents (about
+   two cents each, and Textract again for a page that still goes to OCR). **To report
+   for each, in counts:**
+   - **The six-page document** (the real case for deploy 3: about nine filled values, of
+     which four were right, one under the wrong label and four missed): how many are now
+     right, under a wrong label, or missed.
+   - **The two Crypton Mobile samples:** the Digital signature line and the sentence under
+     it; whether the reference number that is the envelope ID now shows whole; the
+     history rows read.
+   - **Any row with the note "Cited to page N; found on this page"**, and whether the
+     page it now shows is the right one.
+   - The forms found and the status of each, and any flagged row.
+6. In a document's panel, "Download diagnostic file": each field has `quote_by_words` and
+   `page_cited` beside `not_grounded_why`.
+7. As a master admin, Ingestion history (all tenants), file 40's Signers line: it ends
+   "signature check · sha1_digest_differs", with no name, time or value.
+8. `uv run scripts/check_deployment.py`, then `uv run scripts/dev_sleep.py sleep`.
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 

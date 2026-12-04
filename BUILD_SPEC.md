@@ -1867,3 +1867,18 @@ step 6**
   affected; a budget must cover that line.
 - **Known:** with thinking on, a statement of 41 values took up to 3,311 of the extract
   step's 4,096 output tokens on Claude Haiku 5.5.
+- **A reason code's meaning never changes once rows are stored under it** (owner,
+  2026-12-04). A case that needs other words gets a code of its own, and the old code
+  keeps its sentence for the rows that have it.
+- **Every client that makes a billed call makes exactly one try at the SDK** (owner,
+  2026-12-04). Retries are the pipeline's own: throttling, a passing service error and no
+  answer, with backoff, for five minutes. Known: a try that got no answer may have been
+  billed and has no usage row.
+- **Known limit (signature check):** on a file with a signature of an older method,
+  validation data added after the last signature reads "content added after signing", a
+  reason for review; without the older signature the same file reads "not modified".
+- **Not built (signature check):** among several signatures, each older signature's own
+  signature is not tried.
+- **Step 5, a page's text (built):** a page is changed when it has at least one piece
+  drawn out of place and no rule places it as an audit trail. On the owner's four real
+  copies no page's legible share falls.
