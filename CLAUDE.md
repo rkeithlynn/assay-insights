@@ -40,7 +40,9 @@ change. Where this file and the spec differ, the spec wins.
   would gain an apostrophe). The file's own notice says so.
 - **Adding a model to the catalog** (owner, 2026-11-28) requires reading AWS's
   data-retention terms for that model and running the AI services check
-  (`uv run scripts/check_deployment.py --ai-services`) first.
+  (`uv run scripts/check_deployment.py --ai-services`) first. **And measuring it with
+  the steps' own request** (2026-12-03): Claude Sonnet 5.5 and Claude Haiku 5.5 return
+  broken tool calls when the tool is marked `strict`, as every step marks it.
 - **Zero data retention** (owner, 2026-12-01). The account's Bedrock data-retention mode
   reads `none` in the stack's Regions (`zeroDataRetentionRegions`), and the AI services
   check fails if it does not. **The owner sets the mode; no code and no script does.** A
@@ -114,7 +116,7 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed (owner, 2026-12-03, late night; being verified). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence) is committed and pushed, not deployed (f7c57d3 to d201dd5).** See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed (owner, 2026-12-03, late night; being verified). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence) is committed and pushed, not deployed (f7c57d3 to d201dd5).** Deploy 3 (a page's text placed where it is printed) is built in a worktree and not applied; the two new models are measured and nothing is built for them. See "Start here" below |
 | 7–9 | Not started |
 
 ## Start here: deploy 2 (migration 0020) is committed and waits for a wake; deploy 1 is deployed and being verified (state on 2026-12-03, late night, after the owner's decisions on deploy 2)
@@ -151,9 +153,10 @@ section is the record: read the part a task touches.
   reviewed" for many, the audit-trail sentence. One wake carries it.
 - **Next:** the owner's wake for deploy 2 and its session; the owner's word on the two
   answers shown with the seven cases (case 5, and a byte range that cannot be read);
-  deploy 3 (a filled form's text placed by position: built in a worktree, nothing
-  applied); the models (measured after deploy 2 was committed; nothing built). The loan
-  number proposal still waits.
+  the owner's decisions on deploy 3 (L1 to L5 and the column guard; the numbers from
+  real copies) and on the models: **the `strict` mark breaks both new models' tool
+  calls** ("Deploy 3 ... and the two new models", below). The loan number proposal still
+  waits.
 - **The stack is awake** (the owner woke it for deploy 1): the `sleep` line of
   `infra/Pulumi.dev.yaml` reads `"false"`, as committed. Asleep it reads `"true"` in the
   working tree: **never commit that.** Wake is the deploy command
@@ -403,6 +406,221 @@ preview.
    it.** If either has signed attributes or a second signature it reads "made by an older
    method that is not checked", and the sentence says which.
 8. `uv run scripts/check_deployment.py`, then `uv run scripts/dev_sleep.py sleep`.
+
+### Deploy 3 (built in a worktree, nothing applied) and the two new models (measured, nothing built): 2026-12-03, late night
+
+**1. Deploy 3: a page's text written from where each word is printed** (owner, 2026-12-03:
+"a value under the wrong label that is not flagged is the worst fault found so far"). Built
+in a scratch worktree as a patch outside the repository; nothing of it is in the working
+tree. No billed call.
+
+- **The rule.** Where the order of a page's text goes back up the page three times or more
+  (`PLACE_FROM_STEPS = 3`, the owner's number for now), the sandbox child writes the page's
+  text again from where each word is printed: rows from the top down, a row's words left to
+  right, one line a row. The words are listed in that same order. Every other page's text
+  is PDFium's, byte for byte.
+- **One addition of the build's, for the owner's decision: a column guard.** A step that
+  begins a column of text is not counted (`steps - columns >= 3`). A column is the text
+  from one step to the next when it has five lines or more, averaging five words or more
+  a line. Without it a page of three columns with a running title drawn last, or two
+  columns in three sections, would be placed and its lines run together.
+- **The owner's six kinds of page, on made-up pages** (`tests/unit/test_placed_text_pages.py`
+  in the patch):
+
+  | Page | Steps back up (begin a column) | Placed | Outcome |
+  | --- | --- | --- | --- |
+  | A filled form, its values drawn after it out of order | 5 (0) | yes | Each value beside its label |
+  | Two columns of terms | 1 (1) | no | Text unchanged |
+  | A table drawn a row at a time | 0 | no | Unchanged |
+  | A table of four columns drawn a column at a time | 3 (0) | yes | One line a row |
+  | A notice line drawn last; a footer drawn last; both | 1; 0; 1 | no | Unchanged, byte for byte |
+  | A filled form with two signature stamps drawn last | 6 (0) | yes | Both stamps read, each with its name; through the pipeline they agree with the trail |
+  | File 37's audit trail | 0 | no | Unchanged; placed by rule and read as before |
+  | An audit trail whose table is drawn a column at a time | 3 (0) | yes | Still placed by rule; a row a line; 2 signers, 6 events by the stand-in |
+  | A filled form with an envelope stamp at the top, drawn last | 6 (0) | yes | The stamp is found (as drawn it is the text's last line, past character 600, and not found) |
+
+- **Text reuse:** `quality.OCR_RULES_VERSION` goes from 2 to 3, so "Process again" reads
+  each document's text afresh once. Which pages go to Textract does not change.
+- **The existing assertions it would change** (from the build, with nothing else changed:
+  3,727 passed, 3 failed, 6 errors):
+
+  | # | Where | Was | Would be |
+  | --- | --- | --- | --- |
+  | L1 | `test_worker_text_rules_version.py`, `test_the_rules_have_a_version_and_this_is_the_second` | `OCR_RULES_VERSION == 2` | `== 3`; the name says third |
+  | L2 | `test_worker_stage2.py`, `test_a_typed_document_is_read_from_its_text_layer_and_nothing_goes_to_textract`, the `text` event | six keys | and `"pages_placed": 0` |
+  | L3 | `test_worker_stage3.py`, `test_process_again_reuses_the_stored_text_and_pays_no_textract`, the `text` event | seven keys | and `"pages_placed": 0` |
+  | L4, L5 | `test_make_test_files_filled_apart.py` (file 38's own tests, which hold today's order on purpose): `test_every_filled_value_comes_after...` and `test_two_values_printed_on_one_line...` | asserted on the page's text | the same assertions on the text as drawn (`drawn`), each renamed `test_as_drawn_...`; the six errors were their shared fixture, which unpacked two values from the reader |
+
+  - New for file 38: its two pages are placed (8 and 5 steps), and each line equals its
+    form row's labels and values in printed order.
+- **New tests: 78** in three new files and two extended, and one image test (the real
+  child places file 38). **With L1 to L5 applied, on the head of deploy 2 (a3e0533), in its
+  own worktree:** the whole Python
+  suite, with its own test PostgreSQL and the image tests required, nothing skipped:
+  **4,091 passed, none failed** (4,012 and 79). Ruff, the format check, mypy, Bandit and
+  line endings pass on the patch as built.
+- **No grant, permission, read path, migration or config key.** New values on no read
+  path: `placed` on a page of the text object, `pages_placed` in the `text` event.
+- **A deploy would change** the `pipeline` and `pipeline-worker` images, the worker's task
+  definition, the pipeline's four functions and the state machine.
+- **Known limits, each held by a test in the patch:**
+  - Values drawn from the top down are not placed (they go back up once); so is a table of
+    three columns drawn by columns (twice).
+  - Four or more narrow columns are placed, and their lines run together.
+  - **A stamp after a label of plain words takes the label into its name** ("Witness Cal
+    Testperson"): the limit of 2026-12-02, met more often on a placed page, where a stamp
+    shares its row's line. The comparison with a trail still matches.
+  - A tall word joins the lines it spans. Blank lines are gone from a placed page's text.
+- **Seen on the way, today's behaviour, not changed:** on a page that is not placed, an
+  envelope stamp drawn last is the text's last line, and on a page over 600 characters it
+  is not found. Real services draw that stamp last.
+- **Not verified:** anything on the owner's own copies (the counts, and whether the guard
+  ever takes a run of filled values for a column). No model was called for it: the
+  measured 14.0 of 14 and 12.0 of 13 are the earlier prototype's, whose rows this build
+  matches on file 38.
+- When it is applied: the "only file 38 is placed" test must also list files 39 and 40.
+
+**2. The two new models: the owner's decisions** (2026-12-03, late night). **Nothing is
+built for them.**
+
+| What | Decision |
+| --- | --- |
+| The alarm | Rework it, one for each model (a below) |
+| Retention | **Accepted. The evidence is the owner's test calls under the account's `none` mode** (both models, each account, `us-east-1`, the US profiles). The measurement below made 396 more calls to the two models from dev under `none`; none was refused |
+| Prices | The Price List API is AWS's own and is accepted; the owner checks the four figures on the rendered page |
+| Jobs | **Each new model takes the same jobs as the model it could replace**: Claude Haiku 5.5 as Claude Haiku 4.5, Claude Sonnet 5.5 as Claude Sonnet 4.6 (`ingest` and `query` each). The permissions stated are approved for when it is built |
+| The measurement | Run, up to $3.00, with AWS's documentation on thinking read first (c below) |
+
+**a. One alarm for each model, and the day's total.**
+
+- Today one alarm sums every catalog model's tokens at its prices, and a CloudWatch alarm
+  on an expression takes ten metrics: four chat models and the embedding model. With one
+  alarm a model (two metrics each, one for the embedding model) the catalog has no such
+  limit.
+- **What then limits a day's total across all models: nothing.** Each alarm sees its own
+  model. With each at today's 20 dollars, five chat models and the embedding model could
+  together reach just under 120 dollars in a day with no alarm. With the 20 dollars
+  divided among them, one busy model alerts at a few dollars.
+- **The cost cap does not limit a day's total.** It bounds one attempt of one document
+  (3 dollars, Textract and Bedrock together). A day's total is attempts times up to that,
+  and nothing limits attempts: not uploads, and not "Process again". The safeguards that
+  would (a monthly budget, an attempt limit) are designed and not built. An alarm only
+  alerts in any case.
+- **The alternative priced: one total written by the worker.** The worker logs one line of
+  numbers for each billed call (it already has each call's cost for its usage row); a
+  metric filter on the worker's log group makes that cost a metric; one alarm on its sum
+  over 24 hours.
+  - It needs no permission, endpoint or key: it is a log line and a filter, as the ERROR
+    alarms are.
+  - AWS's prices (Price List API, `us-east-1`, read 2026-12-03): a custom metric $0.30 a
+    month; an alarm $0.10 a month for each metric it reads; log data $0.50 a GB (a line
+    of about 200 bytes a call: a million calls is 10 cents). **About $0.40 a month.**
+  - For comparison: today's alarm reads 7 metrics, $0.70 a month; one alarm a model with
+    five chat models and the embedding model reads 11, $1.10 a month.
+  - It covers every model and Textract, whatever the catalog holds. **It does not cover**
+    a call the worker did not make (`seed.py`, a measurement with the owner's credentials,
+    chat from the API once that exists, unless the API writes the same line) or a call
+    whose task died before it returned. AWS's own metrics see every call in the account.
+  - Claude's view: both. One alarm a model from AWS's metrics, and the worker's total at
+    `bedrockDailySpendAlarm`.
+
+**b. The largest prompt, and one price a model.**
+
+- **The largest prompt any step can send today is 120,000 characters of page text**
+  (`ask.MAX_CALL_CHARS`; an extraction window, or an audit trail of that length), with
+  about 1,500 tokens of instructions and the tool. The split sends at most 40 pages of
+  1,500 characters: 60,000.
+- In tokens, for English text: about 32,000 on Claude Haiku 4.5 (file 27 measured about a
+  quarter of a token a character), about 35,000 on the new models, which count about 8.5%
+  more tokens for the same text (98,825 against 91,130 in the measurement). A third of
+  the 100,000.
+- **It can pass 100,000 tokens only for text that runs under about 1.2 characters a
+  token**: not English prose; possible for long runs of digits and symbols or a script
+  that is not Latin. The worker cannot count tokens before it sends (Bedrock's runtime
+  offers no count for these models).
+- **A ceiling under 100,000 tokens makes one price a model enough, with no second price
+  and no migration, if it is a ceiling in bytes.** A token is never shorter than a byte,
+  which the cost cap's reservation already relies on. A request held to about 90,000
+  bytes (instructions, tool and text) can never be a prompt over 100,000 tokens.
+  - What it costs: an English window shrinks from 120,000 characters to about 85,000, so
+    a very long form is read in about a third more windows (file 27's one form: three or
+    four windows where it has three). The split's 40 pages a call would be counted in
+    bytes too. One constant for every model, so no catalog column.
+  - Sonnet 5.5 has no second price in the Price List.
+
+**c. The measurement** (made-up pages only; the owner's credentials; **506 calls, 894,338
+tokens in and 296,942 out, $2.83** of the $3.00; scratch drivers, not in the repository).
+
+- **AWS's documentation on thinking** (the two model cards and the adaptive thinking page,
+  read 2026-12-03). Both models think by default ("adaptive": the model decides for each
+  reply). **Claude Haiku 5.5: it can be turned off** (`thinking.type: "disabled"`); its
+  default effort is medium. **Claude Sonnet 5.5: it cannot be turned off**; `"between_tools"`
+  turns off the thinking before a tool call; its default effort is high. The settings go
+  in the request's `additionalModelRequestFields`. Effort was not measured.
+- **What was sent:** each step's own request (one tool marked `strict`, tool choice
+  `auto`, the step's cap on output tokens). "A document" is the five-page made-up package:
+  six calls (page assignment, the audit trail, four forms; 28 printed values). Three
+  probes beside it: the audit trail written as a history table; the two filled forms of
+  file 38's kind, text as deployed (27 printed values); a letter and an invoice (16).
+  Five runs each, three for the last two rows.
+- **The finding that decides the rest: with the tool marked `strict`, both new models
+  return broken tool calls.** A list cut after its first field, a list sent as garbled
+  text, empty strings where a value belongs. With that one mark taken away and nothing
+  else changed, every answer was whole.
+
+  | Model and request | Usable answers | Printed values right, of 28 | The history table: all ten rows | Letter and invoice, of 16 |
+  | --- | --- | --- | --- | --- |
+  | Haiku 4.5, as deployed | 30 of 30 | 28.0 | 4 of 5 | 16.0 |
+  | Sonnet 4.6 | 30 of 30 | 28.0 | 5 of 5 | 16.0 |
+  | Haiku 5.5, thinking as it comes, `strict` | 29 of 30 | 23.8 | 4 of 5 | 14.0 |
+  | Haiku 5.5, thinking off, `strict` | 28 of 30 | 26.8 | 3 of 5 | 6.6 |
+  | Sonnet 5.5, thinking as it comes, `strict` | 29 of 30 | 24.4 | 4 of 5 | 9.0 |
+  | Sonnet 5.5, no thinking before the call, `strict` | 28 of 30 | 22.0 | 3 of 5 | 4.8 |
+  | **Haiku 5.5, thinking as it comes, not `strict`** | 30 of 30 | 28.0 | 5 of 5 | 15.8 |
+  | **Haiku 5.5, thinking off, not `strict`** | 30 of 30 | 28.0 | 5 of 5 | 16.0 |
+  | **Sonnet 5.5, thinking as it comes, not `strict`** | 18 of 18 | 28.0 | 3 of 3 | 16.0 |
+  | **Sonnet 5.5, no thinking before the call, not `strict`** | 18 of 18 | 28.0 | 3 of 3 | 16.0 |
+
+- **Cost and time a document** (the package's six calls; time is Bedrock's answers alone,
+  first one call after another, then as the worker sends them, two at a time):
+
+  | Model and request | Tokens in, out | Cost | One after another | Two at a time |
+  | --- | --- | --- | --- | --- |
+  | Haiku 4.5, as deployed | 9,682; 2,125 | $0.0223 | 10.8 s | 6.9 s |
+  | Haiku 5.5, thinking as it comes, not `strict` | 10,526; 2,793 | $0.0027 | 11.0 s | 6.1 s |
+  | Haiku 5.5, thinking off, not `strict` | 10,542; 2,518 | $0.0025 | 10.1 s | 5.2 s |
+  | Sonnet 4.6 | 9,688; 2,133 | $0.0672 | 23.8 s | 15.2 s |
+  | Sonnet 5.5, thinking as it comes, not `strict` | 10,562; 2,445 | $0.0501 | 13.7 s | 7.2 s |
+  | Sonnet 5.5, no thinking before the call, not `strict` | 10,527; 2,535 | $0.0510 | 14.6 s | 7.9 s |
+
+  - With `strict` the new models' figures are lower and mean nothing: the answers were
+    cut short.
+  - **Thinking costs little here and changes nothing in what was read.** Not `strict`,
+    Haiku 5.5 thought in 27 of 55 calls and Sonnet 5.5 in 5 of 33; such a reply had about
+    1,250 output tokens against about 450 to 500. No reply was cut off at the output cap.
+- **The filled forms, text as deployed** (27 printed values; the defect deploy 3 is for):
+
+  | Model and request | Right | Under the wrong label | Left out | Fields flagged |
+  | --- | --- | --- | --- | --- |
+  | Haiku 4.5, as deployed | 17.8 | 6.2 | 2.2 | 1.8 |
+  | Sonnet 4.6 | 24.0 | 2.0 | 1.0 | 14.6 |
+  | Haiku 5.5, thinking as it comes, not `strict` | 22.6 | 2.0 | 1.4 | 0 |
+  | Haiku 5.5, thinking off, not `strict` | 21.8 | 3.2 | 1.0 | 0.2 |
+  | Sonnet 5.5, thinking as it comes, not `strict` | 21.0 | 2.0 | 3.7 | 0.7 |
+  | Sonnet 5.5, no thinking before the call, not `strict` | 20.3 | 3.0 | 3.7 | 0.7 |
+
+  - A stronger model halves the wrong labels and does not end them: placing the text is
+    still the fix.
+- **What it means for adding the models** (for the owner's decision; nothing built).
+  **Neither model can take a job with the request as it is.** The `strict` mark is the
+  owner's decision 2 of stage 3. Without it the model's answer is no longer held to the
+  schema by Bedrock; the step's own check (the tool's class, the pages, one call) is what
+  accepts an answer, as it always has, and it accepted 176 of 176. Whether the mark goes
+  for every model or for these two is a decision; a mark for each model would be a column
+  of the catalog.
+- **Not measured:** the two deployed models without `strict` on these pages; effort
+  levels; a long document; scanned text; a real document; why `strict` breaks the calls
+  (AWS's pages were not searched for it).
 
 ### The night of 2026-12-03: the owner's decisions, deploy 1, two measurements and the plans
 

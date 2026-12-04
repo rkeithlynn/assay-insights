@@ -1808,3 +1808,21 @@ step 6**
   each row**, the rows about the document as a whole among them (no signer). A cost to
   watch: on a certificate with no history table the model more often answers with its
   signers and no event, which is asked once more.
+- **Built and not applied (step 5, text): a page whose text goes back up the page three
+  times or more is written from where each word is printed**, rows from the top down,
+  so that a filled value stands beside its label. It is the fix for the known defect
+  above; it waits for the owner's decisions and the numbers from real copies.
+- **Models (owner, 2026-12-03, late night; nothing built):** retention for Claude Sonnet
+  5.5 and Claude Haiku 5.5 is accepted on the evidence of the owner's test calls under
+  the account's `none` mode. Each takes the jobs of the model it could replace. The
+  spend alarm is to become one alarm for each model.
+  - **Measured: with a tool marked `strict`, as every step sends it, both new models
+    return broken tool calls** (a list cut after its first field, a garbled list,
+    empty strings). Without the mark every answer was whole, at about $0.0025 a
+    five-page made-up document for Claude Haiku 5.5 (Claude Haiku 4.5: $0.022) and
+    $0.050 for Claude Sonnet 5.5 (Claude Sonnet 4.6: $0.067). Neither model can take a
+    job until the owner has decided on the mark.
+  - **One price a model is enough if a request is held under 100,000 tokens by its
+    size in bytes** (a token is never shorter than a byte): about 90,000 bytes a
+    request. Today's largest request is 120,000 characters of page text, about 35,000
+    tokens for English text.
