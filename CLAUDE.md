@@ -441,6 +441,90 @@ says when). Migration `0021`.
   tested with PDFium's count and names stood in for (the bytes, range and digest are
   real); no call was timed out to see the retries.
 
+**Deploy 3 reworked in its scratch worktree** (2026-12-04; a patch outside the repository,
+against 9e5cb71; **nothing applied, no billed call**). It replaces what "Deploy 3 (built in
+a worktree ...)", below, says of the rule, the threshold of three and L4 and L5.
+
+- **The rule as built: no count of steps decides anything, and the page is never sorted.**
+  The page's words are taken in drawn lines (consecutive words on one band, left to
+  right). Going through them in drawn order:
+  1. A line that goes on down the page is main text.
+  2. A line that goes back up the page is main text if it begins a column (five rows or
+     more, five words or more a row on average), or if the line before it is main text
+     and it is near (at most three main rows lie below it): a table's next cell, an audit
+     trail's action beside its date and time. Otherwise it is **late**.
+  3. Any other line is what the line drawn before it is.
+  Each late piece is put where it is printed: after the main word that begins nearest on
+  its left on its band, or as a line of its own where no main word shares its band. **The
+  main text keeps its drawn order, byte for byte.**
+- **A page is changed** when it has at least one such move and no rule places it as an
+  audit trail. The sandbox child sends the drawn text and words as today, and the moves
+  as numbers; it does not know the audit-trail rule. The parent applies them
+  (`worker/placed.py`) and asks the split's own rules which pages are audit trails, on
+  the pages as drawn and as they would be written. A list of moves that does not fit the
+  text leaves the page as drawn, and is counted.
+- **On made-up pages** (`tests/unit/test_placed_text_pages.py` in the patch; "steps" is
+  the old count):
+
+  | Page | Steps | Words moved | Changed | Outcome |
+  | --- | --- | --- | --- | --- |
+  | A filled form, values drawn out of order; the same drawn top down | 5; 1 | 10 of 41 | yes | Each value beside its label; the form's own text byte for byte |
+  | File 38's two pages | 8; 5 | 30 of 104; 15 of 110 | yes | A line a row; the form's own words in drawn order |
+  | A letter drawn in order; its footer drawn last | 0 | 0 | no | As drawn |
+  | Its header, its notice line, its initials drawn last; all of them | 1 | 8, 11, 2; 21 of 101 | yes | **The same words in the same order apart from those lines**: byte for byte the same letter drawn in order |
+  | A table drawn a row at a time; cell by cell with cells of 2 to 4 lines | 0; 5 | 0 | no | Byte for byte |
+  | An audit trail by rule, each row drawn date, time under it, the rest beside | 6 | 0 | no | Byte for byte; read as before |
+  | The same with a notice drawn last | 7 | 11 of 103 | **no** | The parent keeps the page as drawn |
+  | The trail's second page, with no title | 4 | 0 | no | Byte for byte (near back-ups) |
+  | Two or three columns | 1 to 4 | 0 | no | As drawn |
+  | Columns with a running title drawn last | 2 or 3 | 12 | yes | The title becomes the first line; the columns byte for byte |
+  | A filled form with signature stamps drawn last | 6 | 24 of 62 | yes | Both stamps read |
+  | An envelope stamp drawn last, on a filled form and on a typed page | 6; 1 | 13 of 123; 3 | yes | The stamp is the first line and is found |
+  | Every other PDF of the test-file command | 0 | 0 | no | Byte for byte |
+
+- **The readout** (`scripts/page_numbers.py` in the patch; numbers only): for each page,
+  the times its text goes back up; of those lines, how many begin a column, how many go
+  back up a little and stay, how many are drawn out of place; the pieces drawn out of
+  place; whether a rule places it as an audit trail; whether its text would be changed
+  and how many words of how many would move; the legible share before and after, with a
+  line "FALLS" if it ever falls. It calls the worker's own functions (a test holds it).
+  Until the patch is applied it runs from the scratch worktree (PowerShell, one line):
+  `$wt = "<scratchpad>\wt-placed-check"; $env:PYTHONPATH = "$wt\workers;$wt\schemas;$wt\db;$wt\tss;$wt\api;$wt\infra;$wt"; & "C:\Dev\Pilar\assay-insights\.venv\Scripts\python.exe" "$wt\scripts\page_numbers.py" "<file.pdf>"; Remove-Item Env:PYTHONPATH`
+  (tried on file 38 on 2026-12-04; a reboot can clear the scratchpad). Applied, it is
+  `uv run scripts/page_numbers.py "<file.pdf>"`.
+- **The existing assertions it would change:**
+
+  | # | Where | Was | Would be |
+  | --- | --- | --- | --- |
+  | L1 | `test_worker_text_rules_version.py`, `test_the_rules_have_a_version_and_this_is_the_second` | `OCR_RULES_VERSION == 2` | `== 3`; the name says third |
+  | L2 | `test_worker_stage2.py`, the typed document's `text` event | its keys as they are | and `"pages_placed": 0, "pages_kept_drawn": 0, "pages_moves_refused": 0` |
+  | L3 | `test_worker_stage3.py`, the reused text's event | its keys as they are | and `"pages_placed": 0` |
+  | L4, L5 | file 38's two tests | - | **Withdrawn**: file 38's tests are untouched and pass (they hold the text as drawn) |
+
+- **No grant, permission, read path, migration or config key.** The text object's rules
+  version goes to 3 (each document's text is read afresh once); a changed page says
+  `placed: true`; the `text` event gains three counts no view shows.
+- **Tested in the worktree**, with its own test PostgreSQL and the image tests required,
+  nothing skipped: **4,193 passed, none failed** (180 new tests). Ruff, the format check,
+  mypy, Bandit and line endings pass. One earlier run had 1 failure by chance, in an
+  existing test the change does not touch
+  (`test_api_stage3b.py::test_no_master_route_shows_an_extracted_value[m-user]` looks for
+  four digits of a made-up number anywhere in the response, IDs and times included).
+  **Not changed: an existing assertion, for the owner.** Proposed: look outside IDs and
+  times, as for the step view's time.
+- **Known limits, each held by a test in the patch:**
+  - **A value drawn first within three rows of the form's last line stays where it was
+    drawn**, and a form of three rows filled top down is left wholly as drawn: such a value
+    looks exactly like a table's next cell.
+  - Five values of five words or more each, drawn top down, read as a column and stay.
+  - A table drawn a column at a time is put a line a row.
+  - **An audit trail drawn a column at a time is kept as drawn**, so a model that needs a
+    row on one line reads none of it, as today: what keeping audit trails as drawn costs.
+  - Four narrow columns are not told as columns; their lines run together by row.
+  - A label with no punctuation before a stamp joins its name (the limit of 2026-12-02).
+- **Not verified:** any real document (the owner's readout is the check); what a model
+  makes of the changed text (no call was made); Fargate.
+
 **The models after the owner's decision on the `strict` mark** (2026-12-04; nothing built).
 
 - **The owner's reading of the measurement** (2026-12-04):
