@@ -83,11 +83,15 @@ change. Where this file and the spec differ, the spec wins.
   since 2026-12-03), which no public database carries: an advisory there that covers the
   locked version fails the audit with no exception path, and so does a list that cannot be
   read.
-- **Dev holds two real documents, both the owner's own** (owner, 2026-12-01; Infinity
-  Loans). **No value from either goes into code, tests, this file or BUILD_SPEC.md.** Write
-  about them in counts, page numbers and kinds of value; reproduce with made-up text. The
-  retention acceptance of 2026-12-01 was made for synthetic files ("Two real documents in
-  dev", under "Start here").
+- **Dev holds four real documents, all the owner's own** (owner, 2026-12-01 and
+  2026-12-03; Infinity Loans): a five-page and a six-page document, and two seven-page
+  samples signed through the Crypton Mobile e-signature service. **No value from any of
+  them goes into code, tests, this file or BUILD_SPEC.md.** Write about them in counts,
+  page numbers and kinds of value; reproduce with made-up text. The retention acceptance
+  of 2026-12-01 was made for synthetic files ("Two real documents in dev", in the
+  record). Where an older section says "two real documents", it was two then.
+- **Priorities** (owner, 2026-12-03): **documents from the Crypton Mobile e-signature
+  service come first, DocuSign documents second.**
 - **A certifying signature's time is never shown as the time a person signed** (owner,
   2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed; that
   time is the service's, not a signer's. It never becomes a signer's or a signing event's
@@ -110,10 +114,10 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 2 (migration `0020`: the older signature method, the reason codes, marking many reviewed) is built in scratch copies and waits for the owner.** See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: the signature check is verified in dev; its tolerance is committed; the form type is committed; all of it waits for one wake (state on 2026-12-03, late night)
+## Start here: deploy 1 of the night of 2026-12-03 is committed and waits for a wake; deploy 2 (migration 0020) is built in scratch copies and waits for the owner (state on 2026-12-03, late night)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
@@ -134,14 +138,19 @@ section is the record: read the part a task touches.
   | 3dd3773 | A test fixture's folder made readable (CI's Linux runner) | Nothing: a test |
 
 - **All three were deployed and verified by the owner on 2026-12-03** (stack update 63).
-- **Next:** the owner's session ("The owner's session", under "After deploy 2"): one
-  wake carries the tolerance, the diagnostic download, the banner fix and the form
-  type. Then the owner's decision on a general form's reference numbers (item 7 there:
-  a plan, nothing built).
-- **The stack is awake, and has been since the wake of the morning of 2026-12-03** (owner).
-  The `sleep` line of `infra/Pulumi.dev.yaml` reads `"false"`, as committed. When the
-  owner puts it to sleep the line reads `"true"` in the working tree: **never commit
-  that.** Wake is the deploy command (`uv run scripts/dev_sleep.py wake`); never
+- **The owner's session of the evening of 2026-12-03 is done and verified** ("The
+  evening of 2026-12-03", below): everything committed through 6e8458d is deployed.
+- **The owner decided on that section the same night** ("The night of 2026-12-03",
+  below). **Committed and pushed, not deployed** (one wake; no migration): the merge
+  fix (339b38b), the quote compared by its words (eaa64c5), test files 37 and 38, and
+  `scripts/page_numbers.py`.
+- **Next:** the owner's wake for deploy 1 and the check on the real documents; the
+  owner's decisions on deploy 2 (migration `0020`: built in scratch copies, nothing
+  applied), on the audit-trail wording, on placing a filled form's text, and on the
+  plan for the two new models. The loan number proposal still waits.
+- **The stack is asleep**: the `sleep` line of `infra/Pulumi.dev.yaml` reads `"true"`
+  in the working tree since the evening of 2026-12-03 (`"false"` as committed): **never
+  commit that.** Wake is the deploy command (`uv run scripts/dev_sleep.py wake`); never
   `pulumi up`. **With the stack awake, `wake` is still the deploy command**: it runs the
   update, the migration and the checks.
 - **Branch:** `build-step-6`, pull request #5. Step 6 and the pull request stay open until
@@ -150,6 +159,581 @@ section is the record: read the part a task touches.
   view. It needs a migration ("The reason code", below). Not built.
 - **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
   cap can be lifted on 2026-12-14.
+
+### The night of 2026-12-03: the owner's decisions, deploy 1, two measurements and the plans
+
+**The owner's decisions on the evening's report** (2026-12-03, night).
+
+| What | Decision |
+| --- | --- |
+| The fifth document ID in the log | **The count of real documents stays four** until the owner says what the fifth is |
+| The merge fix, M1 to M4 | Apply, with three questions answered first, each with a test (item 1 below) |
+| The quote compared by words, W1 to W3 | Apply. W1 keeps a case that is still refused (item 2 below) |
+| Test file 37, the page-numbers script | Commit. The script moves into `scripts/` with a test; it prints numbers only |
+| The Crypton Mobile signature | **Both plans**, in deploy 2 with migration `0020`. The migration also carries the reason code in the master view and a reason code for each field that is not grounded. Build, then show the migration and every assertion touched before applying anything |
+| "Mark reviewed" for many | As planned, with three additions: each document's attempt in the request, counts by cause in the answer and on the screen, and the limit of 50 as a setting |
+| The picture plan | **Dropped.** The owner measured the six-page copy: the largest picture on its page 1 covers about 1% of the page, and no typed value is inside a picture |
+| The bank name flagged on the six-page document | **Right, and intended behaviour**: the form's line for it is blank, and the model took a name from elsewhere on the page |
+| The loan number proposal | Still waits |
+| Claude Sonnet 5.5 and Claude Haiku 5.5 | AWS has granted access in the dev and prod accounts; the owner tested both from each account in `us-east-1` on the US profiles, and both answered. Both are to join the catalog. **No tenant's model and no default changes until the owner says so.** Plan only (below) |
+
+**Deploy 1: committed and pushed, not deployed** (no migration, grant, permission or read
+path; one wake carries all of it).
+
+| Commit | What | What a deploy changes |
+| --- | --- | --- |
+| 0b8676c | Test file 37 (an audit trail written as a history table) | Nothing: a script and tests |
+| 25151c5 | `scripts/page_numbers.py` | Nothing: a script and its test |
+| 339b38b | **A page's own title starts a new form** (M1 to M4) | The worker's and the pipeline's images |
+| eaa64c5 | **A quote is on its page as written, or by its words** (W1 to W3) | The same two images |
+| 7a3a478 | Test file 38 (a filled form whose values are apart from their labels); the page-numbers script counts how often a page's text goes back up the page | Nothing: scripts and tests |
+
+- **The preview** (read-only, at 7a3a478, as on wake): **9 to update, 3 to replace, 356
+  unchanged.** Replace: the `pipeline` and `pipeline-worker` images and the worker's task
+  definition. Update: the pipeline's four functions, its state machine, and the three every
+  wake changes with the API service's count. No role, policy, endpoint or migration:
+  **anything else, stop and ask.** Isolation stays **88, 28, 197 and 28**.
+
+**1. The merge fix, as applied** (339b38b; `split.own_title`, `split.continues`,
+`split.parts_of`; `tests/unit/test_worker_split_titles.py`, 64 tests).
+
+- **M1, the instructions.** The old sentence: "For every type but general_form, also give
+  evidence: the page's own title line that names the form, copied exactly as the page writes
+  it. A page with no such line is a general_form. For general_form, give an empty evidence."
+  The three new ones, as measured:
+  1. "For every type but general_form, also give evidence: the page's own title line that
+     names the form, copied exactly as the page writes it. A page with no such line is a
+     general_form, unless it has no title of its own and continues the form on the page
+     before it: such a page takes that form's type, with an empty evidence."
+  2. "For general_form, give as evidence the page's own title line, copied exactly as the
+     page writes it, if the page begins a document with a title of its own. Give an empty
+     evidence for a page that has no title of its own and continues the document on the page
+     before it."
+  3. "These are not titles: a section, article or clause heading inside a document; the
+     heading of a schedule, exhibit, table or signature page that belongs to the document
+     before it; a notice, header or footer line that repeats from page to page; a page
+     number."
+- **M2 to M4:** the `split` event counts `pages_titled`.
+- **The owner's three questions, each held by a test.**
+  1. **A title the word list refuses, after a page a rule placed, starts a new form.** The
+     heading of a schedule, exhibit, appendix, annex, attachment, addendum or rider joins a
+     page a model placed, never a page a rule placed: after an audit trail, or a form placed
+     by its title, it is a general form of its own, whatever type the model gave it
+     (`Placed.attached`; `test_an_attached_heading_after_a_page_a_rule_placed_starts_a_new_form`,
+     and through the step with an audit trail before a schedule).
+  2. **"Numbered like a section" is exactly this pattern**, matched at the start of the
+     case-folded line (`split.SECTION_LEAD`; bounded repeats only):
+     `^(?:\d{1,3}[.)](?:\s|$)|\d{1,3}(?:\.\d{1,3}){1,3}[.)]?(?:\s|$)|\(?(?:[ivxlc]{1,7}|[a-z])[.)](?:\s|$)|(?:section|article|part|clause)\s{1,3}(?:\d{1,4}|[ivxlc]{1,7}|[a-z])\b|\u00a7)`.
+     In words: one to three digits and then a full stop or a closing bracket ("4.
+     Payments"); a dotted number ("4.1 Late Charges"); a roman numeral or one letter and then
+     a full stop or a closing bracket ("IV. Default", "(b) Notices"); the word section,
+     article, part or clause and then a number, a roman numeral or one letter ("Article
+     III"); a section sign. **A title that begins with a form's number or code is not
+     refused**: "1003 Uniform Residential Loan Application", "Form 4506-C ...", "W-9 ...",
+     "1099-INT ...", "I-9 ...", "SF-424 ...", "HUD-1 ...", "Part-Time Employment Agreement"
+     (18 such titles in the test). **Known limit:** a title that begins with a section word
+     and a number ("Section 8 Housing Assistance Application") is refused as a section's
+     heading; such a page goes on in the part before it when the model gave it that page's
+     type.
+  3. **"Process again" splits afresh.** The split step runs in every attempt and asks the
+     model again; its rows carry their attempt; and the worker can read no part back (it only
+     inserts into `document_parts`), so nothing of an earlier split exists for it to reuse.
+     Only the text is reused. Held by
+     `test_process_again_splits_afresh_and_reuses_no_earlier_split` (one part in attempt 1,
+     three in attempt 2, with the text reused) and a source test.
+- **Known, recorded as the owner asked:** a table under a title-shaped heading of its own
+  became a separate general form in 2 answers of 5, and lost no value; and **the joining rule
+  was corrected once after the first judging of the same answers, so the owner's real
+  documents are the check that counts.** The code as committed gives the measured numbers on
+  the saved answers (43 of 45; 6 of 6), with no call.
+
+**2. The quote compared by its words, as applied** (eaa64c5; `grounding.quote_by_words`;
+`tests/unit/test_worker_grounding_by_words.py`, 39 tests).
+
+- **The rule, in one sentence: a quote is on its page when its words and numbers are, in
+  the same order and with nothing between them, a run of the page's words and numbers;
+  only punctuation, the style of a quotation mark, a hyphen at a line's end and spacing are
+  ignored, and every number must be written exactly as the page writes it.**
+- **A number exactly as written** means its digits, the commas and the point inside it, a
+  minus that touches it, brackets on both sides, a currency sign and a percent sign.
+  "1,000.00" is not "1000.00", "9,75" is not "9.75", "$25.00" is not "25.00", "9.75%" is
+  not "9.75", "(500)" is not "500". Spacing after a currency sign, a comma after the last
+  digit and a bracket on one side only are punctuation.
+- **W1** keeps a case that is still refused: **a comma inside a number that the page prints
+  without one** ("Units ordered 1,000" against a page that prints 1000). **W2, W3:** the
+  `extract` event counts `fields_quote_by_words`, and each field of the fields object says
+  `quote_by_words`.
+- Case and Unicode forms are compared as rule 1 always compared them. An apostrophe parts
+  two words: the page's "Note's" is not the quote's "Notes".
+- Rule 2 is untouched. **The text-layer flag still compares as written**: it was not part
+  of the decision.
+- **Not shown:** that it would have grounded either real value.
+
+**Billed calls with the owner's credentials that night: $0.50** (the limit was $0.90). The
+audit-trail wording, 80 calls, 102,300 tokens in and 27,097 out, $0.26 (the limit for it was
+$0.30). The filled forms, 40 calls, 70,220 in and 30,332 out, $0.24 (the limit was $0.60).
+Read-only and free: Bedrock's listings, the Price List API, the models endpoint, one preview.
+
+**3. Audit trail events: measured, not applied** (made-up pages only).
+
+- **The wording**, one sentence more after the events line of `signers.INSTRUCTIONS`: "A
+  trail that lists its history as a table has one event for each row of the table: record
+  every row, in the trail's order, and leave none out. A row about the document as a whole
+  and not about one signer (the document was completed, the completed document was sent) is
+  an event too, with signer 0." The tool is unchanged: it already takes an event with no
+  signer.
+
+  | What was counted, file 37's page | As deployed (10 answers, the evening) | With the sentence (20 answers) |
+  | --- | --- | --- |
+  | All ten rows | 5 | **19** |
+  | Both signers right, with their signed times | 10 | 19 |
+  | The two rows about the document as a whole (completed; sent completed), kept with no signer | 6; 5 | 19; 19 |
+  | An answer with a signer and no event at all (asked once more) | 1 | 1 |
+  | Times kept that are right; IP addresses | 81 of 81; 75 of 75 | 190 of 190; 171 of 171 |
+
+- **On the four made-up certificates that have no history table** (five answers each): no
+  answer gained an event the page does not list. **An answer with its signers and no event
+  at all: 4 of 20 with the sentence, 0 of 20 as deployed in the same hour** (5 of 48 on
+  2026-12-02). Such an answer is asked once more, so it costs a second call and is not
+  lost; whether the sentence makes it more frequent is not settled by 20 answers.
+- **The location is recorded nowhere** (no place in the tool, no column): recorded, no
+  build.
+- **Plan only: reading this form's history table by rule, the model as the fallback.**
+  - Whether the page's text gives the rows in an order code can rely on is **not known**:
+    file 37 is typed line by line, so its order says nothing about a real page, where a
+    table is usually drawn cell by cell. A rule must therefore read by position, not by the
+    text's order: the header's words give each column's place across the page; a row begins
+    at each date in the date column; the time is the line under it in the same column; each
+    other word belongs to the column it stands under.
+  - The rule answers only when the table is whole by its own checks (a header with the five
+    columns, every row with a date and a time that read, an IP address that is one or none,
+    every signer row naming one of the trail's signers); otherwise the model is asked, as
+    today.
+  - **A numbers-only script for the owner's copies** would print, for each audit-trail
+    page: rows found; for each row whether its status, time, IP address and location were
+    read (yes or no) and which signer it names (1, 2 or none); and how often the page's
+    text goes back up the page. Never a word of the file.
+
+**4. Filled values apart from their labels: test file 38, the answers, the measurement.**
+
+- **What the model is sent for a page with a text layer: text only**, the page's source
+  text. Never a picture, never word positions.
+- **How the order of a page's text is produced:** the sandbox child asks PDFium for the
+  page's characters by index and keeps that order (`jobs._text_and_words`). PDFium's order
+  is the order the page's content draws its text in, with spaces and line breaks added
+  from the layout. Nothing sorts by position. So text drawn after the form comes after the
+  form's last line. (A page read by OCR has Textract's lines, top to bottom: it does not
+  have this defect.)
+- **`38-filled-values-apart.pdf`** (7a3a478): two made-up filled forms, a loan application
+  (placed by rule) and a payment authorization. Its seven tests hold today's behaviour, and
+  that the words' positions still have each value on its label's row.
+- **The proposal** (the owner's suggestion): place each piece of text where it is printed,
+  from the positions PDFium gives: rows from the top of the page down, the words of a row
+  from left to right.
+
+  | What was counted (10 answers a page an order) | As deployed | Placed |
+  | --- | --- | --- |
+  | The loan application, of 14 printed values: right | 11.1 (and 0.9 right in part) | **14.0** |
+  | under the wrong label | 2.0 | 0 |
+  | fields flagged | 3.3 of 14.0 | 0 |
+  | The payment authorization, of 13 printed values: right | 5.9 | **12.0** |
+  | under the wrong label | 5.8 | 0 |
+  | left out | 1.3 | 1.0 (a day of the month, which a general form has no name for) |
+  | fields flagged | 0.6 of 14.1 | 0 |
+
+  - **As deployed, a value under the wrong label is mostly not flagged**: its quote is on
+    the page and holds the value, so the grounding check passes it. The two parties were
+    swapped in every answer, and a routing number was called the loan number.
+  - **Proposed: only for a page whose text goes back up the page**, at least three times
+    (the number is the owner's to set from real copies: `uv run scripts/page_numbers.py`
+    prints it). A page typed from top to bottom, and a page in two columns, keep PDFium's
+    order. **Of the 37 made-up test PDFs, only file 38 has such a page**, so no existing
+    file's text would change.
+  - **Text reuse:** the rules' version in the text object is raised
+    (`quality.OCR_RULES_VERSION`, 2 to 3), so each document's text is read afresh once at
+    its next "Process again": Textract again for its scanned pages, nothing for typed ones.
+    The words must be written in the same order as the text.
+  - **The search index:** nothing of the chunking changes. A reprocessed document's chunks
+    are cut from the placed text, so a value is indexed beside its label; its new attempt
+    writes new vectors and `chunks` rows as every attempt does. A document that is not
+    processed again keeps its text and its index, consistent with each other.
+  - **Existing assertions it would touch, from reading** (the list from a build comes
+    before anything is applied): `test_worker_text_rules_version.py`,
+    `assert quality.OCR_RULES_VERSION == 2`, would be `== 3`; file 38's own tests, which
+    hold today's order on purpose.
+  - Not measured: a real form; a page in columns; a table drawn column by column.
+
+**5. Recorded, no build** (owner, 2026-12-03).
+
+- **Known gap: a choice made by ticking a box is not read on a page with a text layer.** A
+  ticked box is a drawn shape and a signature a small picture; neither is in the text, and
+  such a page does not go to OCR. File 38's two pages print the same words for an account
+  type and differ only in which box is ticked.
+- **The bank name flagged on the six-page document is intended behaviour.**
+
+**6. Claude Sonnet 5.5 and Claude Haiku 5.5: read for the plan, nothing built.**
+
+- Bedrock lists both US profiles as `ACTIVE` with the same three Regions as today's
+  (`us-east-1`, `us-east-2`, `us-west-2`), and the account reads `AUTHORIZED` and
+  `AVAILABLE` for both. Quotas: 6,000,000 and 10,000,000 tokens a minute.
+- **Prices, AWS's own** (the Price List API for `us-east-1`, effective 2026-11-01, and the
+  Bedrock pricing page's own feed; "Geo and In-region Cross-region Inference", per million
+  tokens): Sonnet 5.5 $2.20 in and $11.00 out; Haiku 5.5 $0.11 in and $0.55 out, **and
+  $0.55 in and $2.75 out for a prompt over 100,000 tokens** ("Long Context"). The catalog
+  has one price a model today.
+- **Retention:** neither model is on AWS's list of models that require retention. **The
+  models endpoint lists neither** (read 2026-12-03), so the AI services check would report
+  both as "cannot be read", as it does Sonnet 4.6 and Opus 4.6. The evidence is the owner's
+  test calls under the account's `none` mode.
+- **The request:** AWS's model card for Sonnet 5.5 allows tool choice `auto` and `none`
+  only, which is what the steps send; thinking is on by default on both, and counts against
+  the output cap.
+- A `global.` profile is refused today in five places: the stack's config check, the
+  catalog loader, the worker's and the endpoint's policies (which name catalog profiles
+  only), the SCP, and the probe's check.
+
+**7. Deploy 2 (migration `0020`): built in scratch worktrees, nothing applied.** The
+report of that night has the migration and every assertion it touches, for the owner.
+
+**The owner's session for deploy 1** (PowerShell, one line each; the stack is asleep).
+
+1. `aws sso login --profile pilar-dev`
+2. `uv run scripts/check_deployment.py --ai-services`
+3. `uv run scripts/dev_sleep.py wake`. Expect the preview above, isolation **88, 28, 197
+   and 28**, and "Awake and verified".
+4. `uv run scripts/make_test_files.py --fresh --tenant-id cfd08356-aac4-4dfe-a3f5-32a2f3294c4e`,
+   then as Isolation Test A's admin, one batch:
+
+   | File | Expect |
+   | --- | --- |
+   | `01-normal.pdf` | Three forms "By rule", 14 fields: the rules are untouched |
+   | `37-audit-trail-history.pdf` | Three forms "By rule"; two signers; up to ten signing events (the wording of item 3 is not applied) |
+   | `38-filled-values-apart.pdf` | Two forms: a loan application "By rule" and a general form "By the model". **Values under wrong labels are expected**: this file shows the defect of item 4 |
+   | `15-general-form.pdf`, `20-letter.pdf` | One general form each, as before |
+   | `16-page-markers.pdf`, `23-running-title.pdf` | The loan application on pages 1 to 3, as before |
+
+5. As Infinity Loans' admin, "Process again" on **the five-page document** and on **the two
+   seven-page samples** (about two cents each). **To report for each: the forms found, with
+   their pages; the status; any flagged row.** The five-page document's three forms should
+   be three parts again.
+6. `uv run scripts/check_deployment.py`, then `uv run scripts/dev_sleep.py sleep`.
+
+**Tested** (2026-12-03, night). The whole Python suite, with the test PostgreSQL and the
+image tests required, nothing skipped: **3,778 passed and 1 failed** with the merge fix,
+**3,818 passed, none failed** with the by-words rule, and **3,826 passed, none failed** at 7a3a478
+(3,715 before: 64, 39 and 8 new tests). Ruff, the format check, mypy and line endings pass.
+The portal is not touched.
+
+- **The one failure was chance, in an existing test, and not the change**:
+  `test_db_worker_stage2.py::test_the_master_step_view_shows_a_text_events_counts_and_nothing_else_of_it`
+  asserts that "0.9" (the stored threshold) is nowhere in the view's row, and the row's own
+  time that run read "...:10.947767". It passed when run again. About one run in a hundred.
+  **Not changed: an existing assertion, for the owner.** Proposed: look for the threshold
+  in every column but the time.
+
+### The evening of 2026-12-03: the deploy is verified, and seven items from the owner
+
+**Decided since, the same night** (the section above): items 1 and 4 are applied; the
+picture plan of item 5 is dropped; both signature plans and "Mark reviewed" for many
+go into deploy 2. Where this section says "proposed", "would be" or "not applied" of
+the merge fix or the quote by words, the section above is the present state.
+
+**Verified in dev** (owner, 2026-12-03, evening). One wake carried the tolerance, the
+diagnostic download, the banner fix, test file 36 and the form type.
+
+- Isolation **88, 28, 197 and 28**. File 36 reads "not modified since signing"; file 01 is
+  three forms by rule with 14 fields; file 15 is a general form by the model; the
+  diagnostic download works.
+- **The tolerance is verified on a real file**: the six-page document's attempt 3 reads
+  "not modified since signing" and raises no reason for review. The worker's log has
+  `not_modified` with `tolerated_free_entry` for it (attempt 2, before the deploy:
+  `unchecked`, `pdf_refused`).
+- **The gate does real work on real documents.** The log's `pages_made_general` is 2 to 4
+  on each real document processed that evening: where a call shows several pages, the
+  model still gives a note or an agreement a specific type, and the gate makes it a
+  general form. (On single made-up pages the instructions alone had sufficed.)
+- **The log has a fifth document ID in Infinity Loans that evening** (four pages, all four
+  made general, 9 fields, 1 flagged). The owner counts four real documents: what the
+  fifth is, is the owner's to say.
+
+**Billed calls with the owner's credentials that evening: $1.20** (the limit was $1.50):
+the parts measurement, 201 calls, $0.91; its long-page run, 36 calls, $0.23; the made-up
+audit trail ten times, $0.06. Read-only and free: the worker's log.
+
+**Tested.** With test file 37 in the tree: the whole Python suite, with the test
+PostgreSQL and the image tests required, nothing skipped: **3,711 passed, none failed**
+(3,705 before; 6 new tests). Ruff, the format check, mypy, Bandit and line endings pass.
+The portal is not touched. No existing assertion changed but the file-set assertion, under
+the standing approval.
+
+**1. Forms of one type in a row are merged: confirmed, measured, the fix not applied.**
+
+- **The cause** (`split.parts_of`): pages that follow each other in the same form type are
+  one part, and only a page a rule placed can start a part. A page the model places never
+  does. So three titled general forms in a row are one general form. Before the form type
+  of 6e8458d the model's wrong specific types happened to differ from page to page, which
+  split such documents by accident (the five-page document: 3 parts in attempt 5, 1 in
+  attempt 6).
+- **A second fault of the same kind, found by the measurement**: a form the model places
+  by its title (an application with a word before its title) loses its later pages. The
+  model gives them the form's type and repeats the first page's title, which is not on
+  them; the gate makes them general, and they join the general form that follows.
+- **The proposal** (the owner's suggestion, with what the measurement added):
+  - The instructions ask for evidence on a general form's page too: the page's own title
+    line, if the page begins a document; empty for a page that continues the one before.
+    They name what is no title (a section heading, a schedule's or a table's heading, a
+    notice line that repeats, a page number), and say a later page of a specific form
+    takes that form's type with empty evidence.
+  - **Code decides.** The quoted line is the page's own title only if it is a line of the
+    page, short and written as a title, not also a line of the page before (a running
+    title, a notice line), not numbered or named as a section, and not the heading of a
+    schedule, exhibit, appendix, annex, attachment, addendum or rider.
+  - **A page with its own title, different from the title of the part before it, starts a
+    part. A page with no title continues the part before it when the model gave it the
+    type it gave the page before** (the model's own word, before the gate). A page of
+    another type starts a part.
+- **The measurement** (made-up documents only; scratch drivers, not in the repository).
+  Nine documents, 28 pages, 101 printed values; five split answers a wording; every part
+  found was then extracted as today, three answers a part.
+
+  | Document | True parts | As deployed, right of 5 | Proposed, right of 5 |
+  | --- | --- | --- | --- |
+  | Two general forms, own titles | 2 | 0 (one part) | 5 |
+  | Three general forms: 2, 2 and 1 pages | 3 | 0 (one part) | 5 |
+  | A three-page agreement, then an unrelated page | 2 | 0 (one part) | 5 |
+  | One form, later pages untitled | 1 | 5 | 5 |
+  | One form, later pages begin with section headings (one unnumbered) | 1 | 5 | 5 |
+  | A contract ending with "Schedule A - Payment Schedule" | 1 | 5 | 5 |
+  | One form, the same notice line on every page | 1 | 5 | 5 |
+  | A two-page application (by the model), then a general form | 2 | 0 (page 2 joined the general form) | 5 |
+  | The sample's shape: a four-page agreement ending in a table, an unrelated page, an audit trail, a consent | 4 | 0 (pages 1 to 5 one part) | 3 (the table page its own form in 2) |
+  | **All: answers with exactly the true parts, of 45** | 17 | **20** | **43** |
+
+  - Parts found over the nine documents (true: 17): 12.0 as deployed, 17.4 proposed.
+  - **Printed values left out: 0.7 of 101 as deployed, 0.0 proposed.** On these pages a
+    merged part lost nothing: the model returned values from every page. (One partition
+    of the last document, in 2 answers of 5, has a part that was not extracted: pages 1
+    to 3 without the table page.)
+  - **The long-page run** (two of the documents with about 6,800 characters a page; three
+    answers): as deployed 3 of 6 right, proposed 6 of 6; left out 0.0 and 0.0.
+  - **The joining rule was corrected once, after the first judging of the same answers**
+    (it first compared a page's type with the part's type after the gate, which split
+    every later page of a note the model had called an application). The long-page run's
+    answers came after the correction.
+  - Without the word list for schedules the schedule page was split off in 4 of 5.
+- **A table or schedule under its own heading.** The model gave "Schedule A - Payment
+  Schedule" as a title in 4 of 5 answers and the table's heading ("Itemization of ...")
+  in 2 of 5, in spite of the instruction. A heading that begins with one of the seven
+  words stays with its document, in code. A table under any other title-shaped heading
+  becomes a general form of its own when the model quotes it: nothing was lost from it
+  (0 of 4 values left out, read alone), and the panel shows it as a separate form.
+- **Why one call over five pages returned nothing from the last three: not reproduced,
+  so not known.** One call over five made-up pages returned values from all five (20
+  fields, none ungrounded), with short pages and with long ones. What the log has for
+  attempt 6: one call, no retry, 17 fields, `fields_quote_not_on_page` 6. Six quotes not
+  on the page they were cited to fits values from later pages cited to pages 1 and 2:
+  to check in the diagnostic file, whether the flagged values are printed on pages 3 to 5.
+- **Should a long general form be read in windows? Not on this evidence.** One true form
+  of three or four pages, read in one call, left nothing out; read a page a call it left
+  out as much or more (0.0 against 0.0 three times, 0.0 against 0.7 once). Not measured:
+  forms longer than five pages.
+- **The build, in a scratch copy only** (kept as a patch outside the repository; nothing
+  of it is in the working tree). `Placed.said` and `Placed.title`, `split.own_title`,
+  `split.continues`, `parts_of`, the instructions as measured, and one count on the
+  `split` event, `pages_titled`. No migration, grant, permission or read path. Its own
+  code gives the measured numbers on the saved answers (43 of 45; 6 of 6).
+- **The existing assertions it would change** (from the build: 3,602 passed and 9 failed with the image-build tests left out; with one correction to the prototype and these four applied in the scratch copy, 3,611 passed and none failed; Ruff and mypy pass on it):
+
+  | # | Where | Was | Would be |
+  | --- | --- | --- | --- |
+  | M1 | `test_worker_split_evidence.py`, `test_the_tool_and_the_words_are_the_measured_ones` | the instructions hold "... A page with no such line is a general_form. For general_form, give an empty evidence." | they hold the three sentences measured that evening: a later page of a specific form takes its type with empty evidence; a general form's page gives its own title; what is no title |
+  | M2 | The same file, `test_a_type_with_no_title_on_the_page_becomes_a_general_form_and_is_counted`, the `split` event | its keys as they are | and `"pages_titled": 3` |
+  | M3 | `test_worker_stage3.py`, `test_the_package_is_split_by_rules_read_and_extracted`, the `split` event | its keys as they are | and `"pages_titled": 0` |
+  | M4 | `test_worker_stage3.py`, `test_the_model_assigns_the_pages_no_rule_places`, the `split` event | its keys as they are | and `"pages_titled": 0` |
+
+  - No existing assertion on the parts of a document changed: the stand-ins give no title,
+    and pages with no title join as before.
+  - **To know:** `check_extraction_tools.py --split` takes its "proposed" wording from the
+    worker, so it would then measure these words, not the ones of its two runs.
+  - Not built: the fix's own tests, and the measurement as a kept mode of the script (it is
+    two scratch files today).
+
+**2. The Crypton Mobile signature: confirmed, and two plans, nothing built.**
+
+- **Confirmed from the log:** both samples read `unchecked` with 1 signature and
+  `readers_disagree`. From `pyHanko` 0.38.2's source: it lists a signature only if its
+  SubFilter is one of four (`adbe.pkcs7.detached`, `ETSI.CAdES.detached`, `ETSI.RFC3161`,
+  `PBAD.PAdES`) and skips any other with a logged warning, so it counts none where PDFium
+  counts one. It has no code that validates `adbe.pkcs7.sha1`.
+- **Plan a: a state of its own.** The child reads each signature's SubFilter with PDFium
+  (`FPDFSignatureObj_GetSubFilter` is there; it never reads the signature's time). Where
+  the readers disagree and every signature `pyHanko` left out is of an older method
+  (`adbe.pkcs7.sha1`, `adbe.x509.rsa_sha1`), the answer is a fifth result: "Digital
+  signature: made by an older method that is not checked." **No reason for review by
+  itself.**
+  - Needs migration `0020`: the two checks on `signature_check` (`result`, and its shape
+    with `intact` empty). No grant: the worker inserts the same columns. One more value
+    of `signature.state` on `GET /documents/{id}`; one more line in the portal.
+  - **The reason in words for every "could not be checked"**: one more value on the same
+    route, `signature.why`, read from the `signers` event's detail of the content attempt
+    and sent only if it is one of the fixed codes. `app_tenant` already reads that table:
+    no grant and no migration for the tenant's panel. Words for each of the eight codes,
+    for the owner to approve. The master view's column still needs a migration (it can be
+    the same `0020`).
+- **Plan b: checking such a signature for change. It can be done, with a limit that must
+  be said on the line.**
+  - What computes it, in the sandbox child only: the byte range and the signature's
+    contents from the PDF; SHA-1 over the byte range (`hashlib`); the signed data parsed
+    (`asn1crypto`); its content compared with that digest; the signer's signature over it
+    checked with `pyHanko`'s `validate_sig_integrity`, which the job already uses. The
+    byte range must cover the whole file but for the signature itself; anything added
+    after stays "not checked".
+  - **What it proves:** a digest that does not match proves the file changed after
+    signing. A digest that matches shows the bytes are the signed ones, **unless the
+    file was prepared before signing to have a twin with the same SHA-1** (a collision:
+    it needs control of the document before it is signed, and is practical for SHA-1).
+    Nobody can change an already signed file they did not prepare that way.
+  - So its own two lines, never the plain "not modified": "modified after signing" (a
+    reason for review, as today), and "unchanged since signing, by an older method
+    (SHA-1) that cannot rule out a file prepared in advance."
+  - It reverses today's rule for this method only (a SHA-1 digest is not judged:
+    `weak_digest`): the owner's decision.
+  - Adds nothing to the image: the three packages are in it, loaded in the child only.
+  - Tests: a made-up file signed this way (the test script builds the signed data
+    itself); unchanged; one covered byte changed; bytes added after; content that is no
+    digest; a signature that does not hold; the real child in the image; a probe check.
+  - Not verified: all of it is read from the source, not run.
+
+**3. The Crypton Mobile audit trail: test file 37 is built (not committed).**
+
+- `37-audit-trail-history.pdf` (`history_trail_files`): the package under a notice line
+  on every page, and an audit trail as a history table for two signers, ten rows, each
+  date with its time on the line under it. Made up from the form alone. The service's
+  signatures are pictures: no page carries a stamp, and none is drawn.
+- `tests/unit/test_make_test_files_history_trail.py` (6): the bytes; the notice at the top
+  of every page; **all three pages placed by rule**; the table's form; no stamp read;
+  and through the pipeline with a stand-in that reads every row: 2 signers, 10 events,
+  no stamp, no reason for review, Ready.
+- **Which events the step keeps.** Every event the model returns that has a description,
+  with its time (only with a zone), its IP address (only if it is one), its
+  authentication method and its signer. An event with no description is left out and
+  flagged. **The location has no place in the tool and no column: it is stored nowhere.**
+- **What the model returned for the made-up page** (ten answers, $0.06): both signers
+  with email and signed time in 10 of 10; all ten rows in 5, nine in 1, eight in 2, six
+  in 1, **none in 1** (that answer is asked once more, the rule of 01c005b). The rows
+  for a signer (agreed, viewed, signed) in 9 of 10; the two "sent for signature" in 8;
+  "the document has been completed" in 6; "sent completed document" in 5. Every time
+  kept was right (81 of 81), and every IP address (75 of 75).
+- Its panel: three forms "By rule"; audit trail found (page 3); stamps "none of a kind
+  that is read"; two signers, Kai Testperson and Lia Testperson, signed 14:17:05 and
+  19:33:48 UTC; up to ten signing events.
+
+**4. Values flagged that the page prints: which rule failed, and a proposal.**
+
+- **The second Crypton Mobile sample:** 16 fields, 2 flagged; `fields_quote_not_on_page`
+  2, `fields_value_not_in_quote` 0. So the interest rate failed "the quote is on the
+  page": its quote confirmed the value and was not found on the page as written.
+- **The six-page document, attempt 3:** 11 fields, 2 flagged; one field failed each rule.
+  **Which of the two the bank's name failed cannot be read from counts.** The quote and
+  the two booleans are in the fields object only.
+- **How a quote differed cannot be read at all**: no log line and no route has a quote.
+- **The proposal, built in a scratch copy only**: rule 1 also holds when the quote's
+  words and numbers are an unbroken run of the page's (`grounding.pieces`). Punctuation,
+  spacing and the style of a quotation mark are none. **A number is one piece, as it is
+  written**: "1,000.00" is not "1000.00", "9,75" is not "9.75", and brackets on both
+  sides (a negative) stay. Rule 2 is untouched: the value must be in the quote as today.
+  A count on the event, `fields_quote_by_words`, and the same flag on each field of the
+  fields object.
+- What it changes beyond numbers: a text value whose quote differs from the page only in
+  punctuation is grounded by its quote, with no "Found by a looser check" note.
+- **Not shown:** that it would have grounded either real value. A quote that joins text
+  from two places, or cites the wrong page, still fails.
+- **The existing assertions it would change** (from a build: 3,609 passed and 2 failed
+  with the image-build tests left out; with these applied, the grounding and extract
+  tests pass):
+
+  | # | Where | Was | Would be |
+  | --- | --- | --- | --- |
+  | W1 | `test_worker_grounding_looser.py`, `test_today_two_rules_refuse_a_comma_the_page_does_not_have` | a quote with a comma the page lacks is not on the page, and the value is not grounded by it | it is not on the page as written, it is by words, and the value is grounded by it |
+  | W2 | `test_worker_stage3.py`, `test_the_package_is_split_by_rules_read_and_extracted`, the `extract` event | its keys as they are | and `"fields_quote_by_words": 0` |
+  | W3 | The same test, the fields object's `loan_amount` field | its keys as they are | and `"quote_by_words": False` |
+
+**5. Text inside pictures on a page with a text layer: a plan, nothing built.**
+
+- **Why it happens:** a page goes to OCR for a picture only when pictures cover more than
+  about a tenth of it. The six-page document's page 1 passes that, so its picture is
+  under a tenth by the pipeline's measure, or is not an image object to PDFium. Which,
+  is not known: the script below shows it.
+- **The plan:** a page with a good text layer is also read by OCR when one picture on it
+  is large enough to hold text. It then takes the path a mixed page takes today: the
+  page's text is what OCR read, the text layer is kept beside it, and a value only OCR
+  found says "Not in the page's text layer". Picture text is then indexed for search.
+  - A second way, for later: the text layer stays the page's text and only the words OCR
+    finds inside the picture's box are added. Better text; a new mechanism to build.
+- **The size test, to be chosen from the owner's own numbers.** Candidates: A, at least
+  1% of the page; B, at least 2% and half an inch on its shorter side; C, at least 4%
+  and an inch. A signature picture of 2 by 0.5 inches is about 1% of a page.
+- **Cost:** the configured price of a Textract page ($0.0015 in dev) for each such page,
+  about a second, and one fresh reading of every document's text at its next "Process
+  again" (`OCR_RULES_VERSION` 3).
+- **The measurement** (about 10 cents): a typed form with filled values in a picture at
+  two sizes, a page with only a logo, a page with only signature pictures. For each:
+  what each candidate decides, what Textract returns, the fields with and without, and
+  how many typed words OCR reads differently from the text layer.
+- **For the owner's own copies, numbers only** (no AWS call, nothing written, no text
+  printed): a script outside the repository, as on 2026-12-01:
+  `uv run python "<scratchpad>\page_numbers.py" "<file.pdf>"`. For each page: its size,
+  the text layer's size, the share pictures cover, what the pipeline does today, every
+  picture with its size and place, and what candidates A, B and C would decide.
+
+**6. "Mark reviewed" for many documents: a plan, to be built on the owner's word.**
+
+- **The screen:** a "Mark reviewed" button beside "Process again" on Ingestion history,
+  tenant admins only. Of the selected documents it marks those that need review and
+  skips the rest.
+- **The confirmation** shows how many will be marked, how many are skipped, and each
+  reason involved with its count, in the panel's words. **A document whose PDF was
+  changed after signing is never marked here**: it is named, and is marked in its own
+  panel.
+- **The route:** `POST /documents/reviewed`, tenant admins, at most 50 document IDs (one
+  page of the list), one transaction. For each: marked, skipped (it does not need
+  review) or refused (`signature_modified`). The refusal is the server's, not only the
+  screen's. The single route stays for one document.
+- **Each document gets its own audit row and its own event**, as the single route
+  writes them, with the admin, **the attempt** (new in the audit row's detail, on both
+  routes), the reasons' codes, and that it was one of several.
+- **The list:** each row carries its reasons' codes (from the final step's event of the
+  document's attempt), and a "Reason" filter joins the others, in the CSV export and its
+  audit row too.
+- **New for the owner's decision:** the route; `review` on each row of `GET /documents`
+  and its `reason` filter (tenant members; each document's panel shows the same reasons
+  today); two keys of an audit row's detail. No migration and no grant: `app_tenant`
+  reads the events already.
+- **A known cost:** the filter reads each listed document's events (indexed by tenant
+  and document). Fine at today's volume; the review preferences (item 7) want the
+  reasons stored on the document, which is a migration then.
+- **Existing assertions it would touch, from reading** (the list from a build comes
+  before anything is applied): the audit detail in
+  `test_mark_as_reviewed_names_the_user_and_works_once`; the export's audited filters in
+  `test_every_ingestion_export_is_audited`; any exact set of a history row's keys; the
+  three-action role lists of `test_api_part2.py`; the generated API types.
+
+**7. Recorded for after step 6, no build** (owner, 2026-12-03).
+
+- **Review preferences.** A tenant admin chooses, for each reason for review, whether it
+  sends a document to review or is kept as a note only, so that a tenant processing
+  thousands of documents a day is not left with thousands of reviews. To be designed
+  with: a platform ceiling on which reasons may be relaxed; reasons that are never
+  relaxable (a PDF changed after signing); a relaxed value left out of what search and
+  answers use; counts by reason; every change audited; each document recording the
+  treatment that applied.
+- **Form types as data.** Signing belongs to the envelope and is the same for every
+  type. Everything else follows the form's type: its fields, which are required, which
+  are sensitive, and what sends it to review. Types are built-in or defined by the
+  tenant with title hints, and the general form is the fallback. A tenant may also say
+  a signature is expected. Later: an envelope's expected set of forms. (It replaces
+  "every field is optional" only for a type that says a field is required; until then
+  that rule stands.)
 
 ### After deploy 2: verified in dev, and what came of it (owner, 2026-12-03)
 

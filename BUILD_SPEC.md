@@ -1714,3 +1714,61 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
   merge to `main` together (2026-11-27).
 - Staging and Production: raise the Lambda concurrency quota before the first deploy
   (2026-11-25).
+
+**Recorded on 2026-12-03 (owner): priorities, a known defect, and two requirements for after
+step 6**
+
+- **Priorities:** documents from the Crypton Mobile e-signature service come first, DocuSign
+  documents second.
+- **Known defect (step 6, split): forms of one type in a row are one part.** Only a page a
+  rule places can start a part, so neighbouring general forms merge, and a form the model
+  places by its title loses its later pages. The fix is measured on made-up documents (a
+  page's own title, confirmed on the page in code, starts a new part: 20 of 45 answers right
+  as deployed, 43 of 45 proposed) and waits for the owner. Not applied.
+- **Known limit (step 7, signature check):** a signature made by an older method
+  (`adbe.pkcs7.sha1`) reads "could not be checked": the checker does not list it.
+- **Known limit (step 5, text):** text inside a picture on a page whose text layer is good is
+  not read unless pictures cover more than about a tenth of the page.
+- **Requirement, review preferences:** a tenant admin chooses, for each reason for review,
+  whether it sends a document to review or is kept as a note only. With a platform ceiling on
+  which reasons may be relaxed, reasons that are never relaxable (a PDF changed after
+  signing), a relaxed value left out of what search and answers use, counts by reason, every
+  change audited, and each document recording the treatment that applied.
+- **Requirement, form types as data:** signing belongs to the envelope and is the same for
+  every type; everything else follows the form's type (its fields, which are required, which
+  are sensitive, what sends it to review). Types are built-in or defined by the tenant with
+  title hints; the general form is the fallback. A tenant may also say a signature is
+  expected. Later: an envelope's expected set of forms.
+
+**Recorded on 2026-12-03, night (owner): what was applied, a known gap, and intended behaviour**
+
+- **Applied (step 6, split): a page's own title starts a new form.** The model quotes each
+  page's own title line; code keeps it only if it is on the page as a title, is not a line of
+  the page before, is not numbered like a section and is not the heading of something
+  attached (a schedule, exhibit, appendix, annex, attachment, addendum or rider). A page with
+  its own title, different from the part's, starts a part; a page with no title goes on when
+  the model gave it the type it gave the page before. The heading of something attached joins
+  a page a model placed, never a page a rule placed. Every attempt splits afresh.
+  **Known limits:** a table under a title-shaped heading of its own can become a general form
+  of its own (seen in 2 answers of 5; no value lost); a title that begins with a section word
+  and a number ("Section 8 ...") is read as a section's heading.
+- **Applied (step 8, grounding): a quote is on its page as written, or by its words**: its
+  words and numbers, in the same order with nothing between them, are a run of the page's.
+  Only punctuation, the style of a quotation mark, a hyphen at a line's end and spacing are
+  ignored. Every number is compared exactly as it is written.
+- **Known gap (step 5, text): a choice made by ticking a box is not read on a page with a
+  text layer.** A ticked box is a drawn shape and a signature a small picture; neither is in
+  the text layer, and such a page does not go to OCR. (This replaces the "text inside a
+  picture" limit above as the real gap on the owner's document; the picture plan is dropped.)
+- **Known defect (step 5, text): on a form filled through an e-signature service the filled
+  values come after the form's last line in the page's text**, apart from their labels: the
+  text keeps the order the page draws it in. Values are then recorded under wrong labels,
+  mostly without a flag. Measured on made-up forms; a fix (each piece of text placed where it
+  is printed) is proposed and not applied. Test file 38 shows it.
+- **Intended behaviour:** a field whose line on the form is blank, and for which the model
+  takes a value from elsewhere on the page, is flagged "Not found on the page".
+- **Models:** AWS has granted the dev and prod accounts access to Claude Sonnet 5.5 and Claude
+  Haiku 5.5 (owner, 2026-12-03; tested on the US profiles from `us-east-1`). Both are to join
+  the catalog; no tenant's model and no default changes until the owner says so. Claude Haiku
+  5.5 has a second price for a prompt over 100,000 tokens, which the catalog's one price a
+  model does not hold yet.
