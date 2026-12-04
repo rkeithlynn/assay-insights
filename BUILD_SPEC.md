@@ -1849,3 +1849,11 @@ step 6**
   models returned a broken tool call in 53 of 220 measured calls, most of them a list cut
   after its first entry, which the step's own check cannot see (every field is
   optional). AWS's pages mark strict tools as supported for both and say nothing of it.
+- **The `strict` mark is a setting for each model in the catalog** (owner, 2026-12-04):
+  on for the three models there today, off for Claude Sonnet 5.5 and Claude Haiku 5.5.
+  (Being built, as the catalog deploy.)
+- **No guard against a list cut short** (owner, 2026-12-04). A count given before the
+  list caught every cut list and refused one whole list in five, on every model. Cut
+  lists were seen only with the mark on the two new models, which run without it.
+- **A ceiling on a request's size applies only to a model that has a higher price for
+  long prompts** (owner, 2026-12-04). The other models keep their windows as they are.

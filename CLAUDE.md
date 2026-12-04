@@ -142,10 +142,15 @@ section is the record: read the part a task touches.
     among the identifiers a document stores whole;
   - deploy 3: only the pieces drawn out of place are moved, an audit trail placed by
     rule keeps its drawn order, and a readout in `scripts/page_numbers.py` for the
-    owner's own copies.
-- **The models:** nothing built. **The `strict` mark becomes a setting for each model in
-  the catalog** (owner, 2026-12-04): on for the three there today, off for the two new
-  ones. Planned, not built: a guard against a list cut short.
+    owner's own copies. **L1 to L3 and the known limits are accepted in principle**
+    (owner, 2026-12-04); the switch waits on the owner's readout numbers;
+  - the catalog deploy (plan approved with one change, owner, 2026-12-04): the `strict`
+    mark as a setting for each model, on for the three there today and off for the two
+    new ones; the two new models; one alarm for each model and the worker's total; a
+    ceiling on a request's size only for a model with a higher price for long prompts.
+- **The guard against a list cut short is dropped** (owner, 2026-12-04). No further calls.
+- **The next deploy: apply nothing yet** (owner, 2026-12-04, evening): the owner is
+  reading its assertion list and the four things found on the way.
 - The loan number proposal still waits.
 - **The `sleep` line of `infra/Pulumi.dev.yaml`** reads `"false"` as committed. Asleep it
   reads `"true"` in the working tree: **never commit that.** Wake is the deploy command
@@ -510,8 +515,8 @@ a worktree ...)", below, says of the rule, the threshold of three and L4 and L5.
   existing test the change does not touch
   (`test_api_stage3b.py::test_no_master_route_shows_an_extracted_value[m-user]` looks for
   four digits of a made-up number anywhere in the response, IDs and times included).
-  **Not changed: an existing assertion, for the owner.** Proposed: look outside IDs and
-  times, as for the step view's time.
+  **Changed since, as the owner decided** (2026-12-04; e0fe26a; "The owner's answers of
+  2026-12-04, evening", below).
 - **Known limits, each held by a test in the patch:**
   - **A value drawn first within three rows of the form's last line stays where it was
     drawn**, and a form of three rows filled top down is left wholly as drawn: such a value
@@ -585,7 +590,9 @@ a worktree ...)", below, says of the rule, the threshold of three and L4 and L5.
     afterwards): without it a document is about 14 seconds.
   - On the filled forms Sonnet 4.6 flagged 14.6 of its fields an answer; no other model
     flagged more than 1.8.
-- **Planned, not built: a guard against a list cut short, which needs no mark.** A cut
+- **Dropped by the owner on 2026-12-04, after it was measured** ("The owner's answers of
+  2026-12-04, evening", below). As it was planned: a guard against a list cut short,
+  which needs no mark. A cut
   list passes the step's own check on any model, because every field is optional.
   - **The guard:** each tool gives, before its list, how many entries it is about to send
     (the forms' fields, the audit trail's signers and events). After the class's check,
@@ -630,7 +637,8 @@ a worktree ...)", below, says of the rule, the threshold of three and L4 and L5.
   signature's range ends last must reach the file's end. For the owner's decision; not
   built.
 
-**The guard against a list cut short: measured, and as designed it fails** (2026-12-04;
+**The guard against a list cut short: measured, and as designed it fails; dropped by the
+owner the same day** (2026-12-04;
 made-up pages; the owner's credentials; **208 calls, 374,078 tokens in and 174,812 out,
 $1.47** of the $1.50; the tools changed in the script only; nothing built).
 
@@ -706,7 +714,9 @@ built**; the list of assertions comes from a build, before anything is applied).
      itself calls. The cost cap bounds one attempt and not a day. All of them alert and
      none stops: the stop is the monthly budget, designed and filed under pilot.
    - About $1.50 a month for the alarms and the metric (AWS's Price List).
-6. **One price a model, by a ceiling in bytes.** A request is held to about 90,000 bytes
+6. **Changed by the owner (2026-12-04, evening): the ceiling applies only to a model that
+   has a higher price for long prompts. Today's three models keep their windows as they
+   are.** As it was planned: one price a model, by a ceiling in bytes. A request is held to about 90,000 bytes
    (instructions, tool and text): a token is never shorter than a byte, so no prompt can
    be over 100,000 tokens, and Claude Haiku 5.5's second price never applies. **Yes: that
    makes one price a model enough, with no second price and no migration for it.** One
@@ -733,6 +743,38 @@ built**; the list of assertions comes from a build, before anything is applied).
     portal's Models tests.
 11. **Not in it:** the guard against a cut list (above: not as designed); any default;
     Claude Sonnet 5.5 for a job.
+
+**The owner's answers of 2026-12-04, evening.**
+
+| What | Decision |
+| --- | --- |
+| The guard against a list cut short | **Dropped. No further calls.** Cut lists were seen only with the `strict` mark on the two new models, which will run without it. With the settings to be used there were none in the measurements (0 of 176 calls to the two new models without the mark; 0 of 110 to the catalog's two with it). The count before the list cost one refused whole list in five (41 of 190). **The looser rule (refuse a list of under half the number said) was chosen after seeing the answers and is not tested** |
+| The chance failure in `test_no_master_route_shows_an_extracted_value` | Changed as proposed: the four digits are looked for outside IDs and times, **and each ID and time it skips must read as an ID or a time** (below) |
+| Deploy 3 | **L1 to L3 and the known limits are accepted in principle.** The switch waits on the owner's readout numbers. Nothing applied |
+| The catalog deploy | **Plan approved with one change. Built in a worktree, nothing applied; the migration, the permissions and the assertions are shown first.** The ceiling on a request's size applies only to a model that has a higher price for long prompts: today's three models keep their windows as they are. One alarm for each model plus the worker's total: approved. One more value for the worker and one more column for both master roles: approved |
+| The next deploy | **Apply nothing yet.** The owner is reading its assertion list and the four things found on the way |
+
+**The chance failure's test, as changed** (e0fe26a;
+`tests/unit/test_api_stage3b.py`). The test plants a made-up number whose last four
+characters are "4329" and required those four digits to be nowhere in any master route's
+response. A response also holds IDs and times, which are random digits: one run in a
+worktree failed on them.
+
+- **Was:** `"4329"` among the values looked for in the whole response text.
+- **Is:** `assert "4329" not in outside_ids_and_times(text)`. Every other value (the
+  marker, the email address, the names, the IP address, the envelope ID, the other
+  values) is looked for in the whole text as before.
+- **`outside_ids_and_times`** takes out what has the form of a UUID and what has the form
+  of a time with its date, and nothing else. **Each one it skips must read as one**: an
+  ID must parse as a UUID and be written as that UUID is; a time must parse as a time,
+  with a year from 2020 to 2100. Something shaped like a time that is no time fails the
+  test; it is not skipped quietly.
+- A new test holds the helper (`test_only_an_id_or_a_time_is_left_out_of_the_search`): an
+  ID and a time's digits are left out, a plain number that holds the four digits is
+  found, and a time that is no time raises.
+- **Tested:** the whole Python suite, with the test PostgreSQL and the image tests
+  required, nothing skipped: **4,013 passed, none failed** (4,012 before; 1 new test).
+  Ruff, the format check, mypy and line endings pass. No billed call.
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 
