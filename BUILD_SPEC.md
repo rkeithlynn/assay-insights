@@ -1905,7 +1905,7 @@ step 6**
   lines of a long list without a note, and the document ends Ready. Measured 9 of 10 on a
   made-up statement of 41 values; Haiku 5.5 returned all 41, 10 of 10." No guard is built
   for it now. The statement is test file 42.
-- **Step 5, a page's text (regression; fixed in 1d0030a, 2026-12-04, not yet deployed):** late words that stand
+- **Step 5, a page's text (regression; fixed in 1d0030a, deployed 2026-12-04):** late words that stand
   side by side on a row are one piece and go together to the place of the piece's first
   word. Without it a signature stamp whose name is drawn as two pieces lost its first
   word where a word of the page's own text begins between them.
@@ -1931,8 +1931,8 @@ step 6**
   sentence case ("Payment receipt") fails that**, so a page under such a title, after an
   unrelated page of the same type, joins the page before it. Measured on a made-up
   document of the real kind (test file 44, 30 answers): the model quoted the true title
-  every time and the split never counted it. **Decided (owner, 2026-12-04, night; built
-  in a worktree, not applied):** a quoted line also counts as a page's own title when it
+  every time and the split never counted it. **Decided (owner, 2026-12-04, night;
+  applied in fa035b3, not yet deployed):** a quoted line also counts as a page's own title when it
   is in sentence case: at most 60 characters with no mark at its end, its first word
   beginning with a capital, every word letters only, and at most 4 words. On 184 saved
   answers it changes only that page, which then stands alone every time; on Claude Haiku
