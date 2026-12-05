@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 import runpy
+import shutil
+import subprocess
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -73,6 +75,21 @@ def entry(profile: str = SMALL, **changes: object) -> dict[str, object]:
 
 def stack_config() -> dict[str, Any]:
     document: dict[str, Any] = yaml.safe_load(STACK_CONFIG.read_text(encoding="utf-8"))["config"]
+    return document
+
+
+def committed_stack_config() -> dict[str, Any]:
+    """The stack's config as Git has it at `HEAD`. The file in the working tree is not the
+    same thing: asleep, its `sleep` line reads "true" there and is never committed so."""
+    git = shutil.which("git")
+    assert git is not None
+    shown = subprocess.run(
+        [git, "show", f"HEAD:{STACK_CONFIG.relative_to(REPO_ROOT).as_posix()}"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+    )
+    document: dict[str, Any] = yaml.safe_load(shown.stdout.decode("utf-8"))["config"]
     return document
 
 
@@ -199,7 +216,9 @@ def test_no_default_and_no_other_setting_of_the_stack_changed() -> None:
     assert config["assay-platform:defaultQueryModel"] == profiles[1]
     assert config["assay-platform:bedrockDailySpendAlarm"] == "20"
     # Awake as committed: the sleep line is the sleep script's to change, never a commit's.
-    assert config["assay-platform:sleep"] == "false"
+    # In the working tree it reads "true" while the stack is asleep (owner, 2026-12-04).
+    assert committed_stack_config()["assay-platform:sleep"] == "false"
+    assert config["assay-platform:sleep"] in ("true", "false")
     built = build_models(
         config["assay-platform:aiModels"],
         config["assay-platform:defaultIngestModel"],
