@@ -29,6 +29,7 @@ import pytest
 from assay_workers.worker import placed, split
 from tests.unit import placed_pages as pp
 from tests.unit.test_make_test_files import script  # noqa: F401
+from tests.unit.test_page_numbers import numbers  # noqa: F401
 
 RUN = "run-44"
 G = "general_form"
@@ -198,3 +199,25 @@ def test_the_receipt_also_stands_alone_if_the_model_quotes_the_identifier_line(
         7: (G, script.RECEIPT_CONSENT_TITLE),
     }
     assert parts(written, answer) == [(1, 3), (4, 4), (5, 5), (6, 6), (7, 7)]
+
+
+def test_the_readout_counts_the_one_sentence_case_line_that_would_count(
+    numbers: ModuleType,  # noqa: F811
+    script: ModuleType,  # noqa: F811
+    tmp_path: Any,
+) -> None:
+    """Numbers only: of the seven pages, the receipt's page alone has a line in sentence case
+    that would count as its own title, and it is the second line shown."""
+    path = tmp_path / "copy.pdf"
+    path.write_bytes(script.receipt_title_files()[script.RECEIPT_TITLE_NAME])
+    out = "\n".join(numbers.report(path, numbers.DEFAULT_THRESHOLD))
+    pages = out.split("\nPage ")[1:]
+    assert len(pages) == 7
+    line = (
+        "lines in sentence case the split would count as the page's own title "
+        "if a model quoted them: "
+    )
+    for number, page in enumerate(pages, start=1):
+        expected = "1, the first at line: 2" if number == 5 else "0, the first at line: none"
+        assert line + expected in page, number
+    assert script.RECEIPT_TITLE not in out and "Testperson" not in out

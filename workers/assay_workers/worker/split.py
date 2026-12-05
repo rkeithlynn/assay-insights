@@ -143,6 +143,10 @@ SHORT_TITLE_CHARS = 60
 TITLE_SMALL_WORDS = frozenset({"a", "an", "and", "for", "in", "of", "on", "or", "the", "to"})
 # A page's own title may also be in sentence case, up to this many words (owner, 2026-12-04).
 SENTENCE_TITLE_WORDS = 4
+# And only where it is one of the first lines a model was shown of the page, blank lines not
+# counted (owner, 2026-12-04): a title in sentence case stands at a page's head, and a short
+# plain line further down a page is a line of its body.
+SENTENCE_TITLE_LINES = 3
 # What a word of such a title may hold beside letters: a hyphen, and an apostrophe of either
 # style.
 _INSIDE_A_WORD = ("-", "'", chr(0x2019))
@@ -350,12 +354,14 @@ def in_sentence_case(line: str) -> bool:
     - every word is letters only (`_letters_only`), so a line with a digit or a colon
       anywhere, or with a full stop or any other mark at its end, is none.
 
-    For a page's own title only (`own_line`). `written_as_a_title` is not widened by it, so
-    the evidence a specific form type needs (`kept_type`) is as it was: a short sentence
-    about a loan application gives no page a specific type.
+    For a page's own title only (`own_line`), **and there only among the first
+    `SENTENCE_TITLE_LINES` lines shown of the page**. `written_as_a_title` is not widened
+    by it, so the evidence a specific form type needs (`kept_type`) is as it was: a short
+    sentence about a loan application gives no page a specific type.
 
     Known: a short plain line that is no title ("Keep this receipt") is such a line. It
-    counts only if a model quotes it as the page's title."""
+    counts only if it is one of the page's first lines and a model quotes it as the page's
+    title."""
     words = line.split()
     if not words or len(words) > SENTENCE_TITLE_WORDS:
         return False
@@ -431,17 +437,24 @@ def own_line(shown: str, evidence: str, before: str | None) -> str | None:
     """The line of the page a model quoted as its title, case-folded, if code finds it
     there as a title: a whole line of the text the model was shown, or whole words in a
     row of one; short and written as a title (`written_as_a_title`), or a short title in
-    sentence case (`in_sentence_case`); and not also a line of the page before (a running
-    title, or a notice line that repeats from page to page, begins nothing). None
+    sentence case (`in_sentence_case`) that is one of the first `SENTENCE_TITLE_LINES`
+    lines shown, blank lines not counted; and not also a line of the page before (a
+    running title, or a notice line that repeats from page to page, begins nothing). None
     otherwise."""
     said = _folded(evidence)
     if not said:
         return None
+    at = 0  # the line's place among the lines shown that are not blank
     for line in shown.splitlines():
         here = _folded(line)
-        if not here or not (here == said or _run_of(said, here)):
+        if not here:
             continue
-        if not (written_as_a_title(line) or in_sentence_case(line)):
+        at += 1
+        if not (here == said or _run_of(said, here)):
+            continue
+        if not (
+            written_as_a_title(line) or (at <= SENTENCE_TITLE_LINES and in_sentence_case(line))
+        ):
             continue
         if before is not None and here in {_folded(other) for other in before.splitlines()}:
             return None
@@ -456,7 +469,8 @@ def own_title(shown: str, evidence: str, before: str | None) -> str | None:
     - it is a whole line of the text the model was shown, or whole words in a row of a
       line of it;
     - that line is short and written as a title (`written_as_a_title`), or is a short
-      title in sentence case (`in_sentence_case`: owner, 2026-12-04);
+      title in sentence case among the page's first three lines shown (`in_sentence_case`,
+      `SENTENCE_TITLE_LINES`: owner, 2026-12-04);
     - the page before does not have the same line (a running title, or a notice line that
       repeats from page to page, begins nothing);
     - it is not numbered or named as a section, an article, a part or a clause;

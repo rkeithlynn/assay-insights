@@ -200,3 +200,62 @@ def test_the_rule_takes_time_in_proportion_to_the_line() -> None:
     split.in_sentence_case(hostile)
     split.in_sentence_case("Aa " * 100_000)
     assert time.perf_counter() - started < 2.0
+
+
+# --- Only among the first three lines shown (owner, 2026-12-04) -------------------------------
+
+
+def _page(*lines: str) -> str:
+    return "\n".join(lines) + "\n"
+
+
+BODY = (
+    "TEST-F44-20251219000417",
+    "Receipt no: 000417-88",
+    "Terminal ID: 00418822",
+    "Received from: Sol Testperson",
+)
+
+
+@pytest.mark.parametrize("place", [1, 2, 3])
+def test_a_sentence_case_line_among_the_first_three_lines_shown_counts(place: int) -> None:
+    assert split.SENTENCE_TITLE_LINES == 3
+    lines = list(BODY)
+    lines.insert(place - 1, "Payment receipt")
+    assert split.own_title(_page(*lines), "Payment receipt", None) == "payment receipt"
+
+
+@pytest.mark.parametrize("place", [4, 5, 7, 12, 20])
+def test_a_sentence_case_line_at_the_fourth_line_shown_or_later_does_not_count(
+    place: int,
+) -> None:
+    """The owner's assertion (2026-12-04). On the owner's own copies three such lines stand at
+    the 7th, 12th and 20th lines shown of a signing service's disclosure pages."""
+    lines = [f"Line {n} of the page's own text, which is no title." for n in range(1, 25)]
+    lines.insert(place - 1, "Payment receipt")
+    shown = _page(*lines)
+    assert shown.splitlines()[place - 1] == "Payment receipt"
+    assert split.own_title(shown, "Payment receipt", None) is None
+    assert split.own_line(shown, "Payment receipt", None) is None
+    # The same line written as a title counts wherever it stands, as it always did.
+    titled = shown.replace("Payment receipt", "Payment Receipt")
+    assert split.own_title(titled, "Payment Receipt", None) == "payment receipt"
+
+
+def test_blank_lines_are_not_counted_among_the_lines_shown() -> None:
+    shown = "\n\n   \nNotice line that repeats on every page of it\n\nPayment receipt\n\n" + _page(
+        *BODY
+    )
+    assert split.own_title(shown, "Payment receipt", None) == "payment receipt"
+    later = _page("One.", "Two.", "Three.", "", "", "Payment receipt", *BODY)
+    assert split.own_title(later, "Payment receipt", None) is None
+
+
+def test_a_page_whose_sentence_case_line_stands_too_late_goes_on_in_the_part_before() -> None:
+    shown = {
+        1: "Payment Schedule\n1 2026-01-05 281.00 250.00 31.00 2,750.00\n",
+        2: _page("First line.", "Second line.", "Third line.", "Payment receipt", *BODY),
+    }
+    placed = placed_of(shown, {1: (G, "Payment Schedule"), 2: (G, "Payment receipt")})
+    assert placed[2].title is None
+    assert [(p.start_page, p.end_page) for p in split.parts_of(placed, 2)] == [(1, 2)]
