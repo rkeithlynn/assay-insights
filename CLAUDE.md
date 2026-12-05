@@ -57,8 +57,12 @@ change. Where this file and the spec differ, the spec wins.
   night; it replaces "only made-up documents go to the two new models"). **State on
   2026-12-05: nothing of the pipeline has gone to Claude Haiku 5.5 yet.** It was made
   available to Infinity Loans and never selected on the tenant's Settings, so both
-  made-up batches and the owner's four documents of that day ran on Claude Haiku 4.5
-  (CloudTrail and CloudWatch; "Start here"). Until then a
+  made-up batches and the owner's four documents of that morning ran on Claude Haiku
+  4.5 (CloudTrail and CloudWatch; "Start here"). **Later the same day the owner
+  selected it: a made-up batch ran on it at 15:10 UTC and the owner's four documents
+  at 15:42 UTC. Every call to Claude Haiku 5.5 and Claude Sonnet 5.5 seen so far was
+  served in `us-west-2`, where this account can neither read nor set the retention
+  mode**, so "answered under `none`" is not shown for the Region that served them. Until then a
   tenant whose ingest model is Claude Haiku 5.5 processes no real document; Infinity Loans
   holds the owner's four. Nothing moves to Claude Sonnet 5.5 until step 7. **The evidence
   on retention the rule rests on:** neither model is on AWS's full list of models
@@ -201,9 +205,17 @@ section is the record: read the part a task touches.
 - **State on 2026-12-05** ("2026-12-05: `0023` deployed", below): the two commits of
   the next bullet are deployed (stack update 73; the database is at `0023`), and the
   owner has read the first evidence on a real document.
-  - **No call has reached Claude Haiku 5.5.** It was made available to Infinity Loans
-    and never selected on Settings: both made-up batches and the owner's four
-    documents ran on Claude Haiku 4.5.
+  - **Until 14:36 UTC no call had reached Claude Haiku 5.5** (it was available and not
+    selected): the morning's two made-up batches and the owner's four documents ran
+    on Claude Haiku 4.5. **Since then** ("2026-12-05, later", below): a made-up batch
+    at 15:10 UTC and the owner's four documents at 15:42 UTC ran on Claude Haiku 5.5.
+    **Every call to the two new models is served in `us-west-2`.**
+  - **Proposed and waiting, nothing built:** a page with no title whose kept type is
+    the part's goes on (J1 to J5); a rule for an audit trail's continuation page; a
+    kind for a rate; a code for each answer a step refuses; the guard for a grounded
+    value under the wrong label (the labels may be under the blanks).
+  - **Billed on 2026-12-05:** one measurement on made-up file 38, 40 calls, $0.1424 of
+    the $0.15 approved. Neither model stored a value under a neighbouring label.
   - **Plans that wait for the owner, nothing built:** a header-table check by word
     positions (test file 45 is in a scratch worktree, not applied; H3 waits); the
     model's catalog name in the panel and the diagnostic file; **envelope types**
@@ -1239,7 +1251,9 @@ step where it matters.
 3. What "Abuse detection: supported" on a model's card means for retention under the
    account's mode `none`, for a model that is not on the abuse detection page's list.
 4. Which Region's retention setting governs a call that a `us.` inference profile routes:
-   the Region it was made in or the Region that served it.
+   the Region it was made in or the Region that served it. **Since 2026-12-05 this is
+   not a question of principle: every call to Claude Haiku 5.5 and Claude Sonnet 5.5
+   is served in `us-west-2`, where this account can neither read nor set the mode.**
 5. Whether the account's two retention settings (the control plane's, and the models
    endpoint's own) are meant to be one.
 
@@ -3209,6 +3223,204 @@ answers**).
     new attempt, and earlier attempts keep what they recorded. Is that right?
 13. May a policy waive `required_field_missing`?
 14. Which of the reasons listed above can never be waived?
+
+### 2026-12-05, later: the four documents and a made-up batch on Claude Haiku 5.5; every call to it is served in `us-west-2`
+
+Where the section above says nothing has reached Claude Haiku 5.5, this section is the
+present state. **Nothing in this section is built or applied but the records.** One
+billed measurement was made, as the owner approved it. Read-only and free: the worker's
+and the API's logs, CloudTrail, CloudWatch.
+
+**The owner's record** (2026-12-05): "Process again" on the four documents at 15:41 UTC
+with Claude Haiku 5.5 selected. Payment-table rows are left out of the owner's findings.
+
+**Which model ran, and where** (CloudTrail, the API's and the worker's logs).
+
+| What | Seen |
+| --- | --- |
+| The selection | `PUT /api/settings/models` at 14:36:37 UTC, 200 |
+| The third made-up batch, 15:10 to 15:19 UTC | 115 model calls, all to Claude Haiku 5.5, by the worker task's role |
+| The four attempts, 15:42:25 to 15:42:59 UTC | 20 model calls, all to Claude Haiku 5.5, by the worker task's role, in four task sessions |
+| **The Region that served them** | **`us-west-2`, every one of the 135.** The same for every earlier call to the two new models: 350 to Claude Haiku 5.5 and 244 to Claude Sonnet 5.5 on 2026-12-04, and the 20 of this section's measurement. Claude Haiku 4.5, Claude Sonnet 4.6 and Claude Opus 4.6 are served in `us-east-2` |
+
+- **What that means for retention, said plainly.** The account's data-retention mode reads
+  `none` in `us-east-1` and `us-east-2`. **In `us-west-2` this account can neither read
+  nor set it**, and the retention check reports that Region as "not tested" on every run.
+  The evidence the working rule rests on ("all 550 calls to the two were answered under
+  `none`") was calls made in `us-east-1` and served in `us-west-2`. Whether the Region a
+  call is made in or the Region that serves it governs is question 4 for AWS, still
+  unanswered. What stands: neither model is on AWS's list of models requiring retention.
+  **The owner's four real documents' text was processed by Claude Haiku 5.5 in
+  `us-west-2` at 15:42 UTC.**
+
+**The four attempts, in counts** (the worker's lines; CloudTrail has the same 20 calls,
+69,456 tokens in and 22,912 out).
+
+| Document | Split | Signers | Extract | Asked once more | Fields | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| The five-page document | 1 | 0 | 3 | 0 | 36 | Ready |
+| The six-page document | 1 | 1 | 2 | 0 | 13 | Ready |
+| Sample A | 1 | 1 | 6 | 1 (extract) | 28 | Needs review |
+| Sample B | 1 | 1 | 2 | 0 | 10 | Needs review |
+
+- **The bill: $0.0207** (model calls $0.0203, 77 embedding calls $0.0004). On Claude Haiku
+  4.5 the same four cost $0.109.
+- **The one refused answer (sample A, extract): which check refused it is recorded
+  nowhere.** The step keeps nothing of an answer it refuses, not even a code
+  (`ask.ask`: "Nothing of it is kept or logged"). What CloudTrail has: the two calls of
+  that question had the same 1,895 tokens in; the refused answer was 4,138 tokens out and
+  the accepted one 1,265; neither reached the cap of 8,192. **A likely cause, read from
+  the code and not seen:** a form's answer may hold at most 60 fields (`MAX_FIELDS`), the
+  tool's class refuses a longer list, and that page is a table. The checks an answer can
+  fail, as codes it could be given: not one finished call of the tool; refused by the
+  tool's class (an unknown key, a wrong type, a name not in the list, a value or a list
+  over its limit); a page that was not shown (dropped singly, not refused). **Proposed,
+  not built:** the step records a fixed code for each answer it refuses.
+
+**The three made-up batches** (Infinity Loans; from the worker's counts).
+
+| | Batch 1 (11:50 UTC) | Batch 2 (12:01 UTC) | Batch 3 (15:10 UTC) |
+| --- | --- | --- | --- |
+| Model | Claude Haiku 4.5 | Claude Haiku 4.5 | Claude Haiku 5.5 |
+| Documents; ready; needs review | 40; 33; 7 | 39; 32; 7 | 39; 31; 8 |
+| Fields; flagged | 565; 0 | 575; 0 | 562; 0 |
+| Fields below the confidence threshold (0.7) | 0 | 0 | 7 |
+| Calls asked once more | 2 | 2 | 0 |
+| Billed | $0.60 | $0.60 | $0.09 |
+
+- **Batch 3's eight in review:** the six by design, and **two scanned documents whose
+  signers step left a value out** (`values_dropped` 1 each: a time, an address or an
+  email not in a form that could be stored). No validation failure in this batch.
+- **File 42: 41 fields.** File 44: four forms, 23 fields. File 27: 6 fields.
+- **Split confidence.** The threshold is `splitConfidenceThreshold`, 0.7, one value for
+  every model. **The logs hold neither a part's confidence nor a reason's code**, so the
+  counts the owner asked for cannot be read by this session. What the statuses say: a
+  document a model placed pages of ended needs review in 2, 2 and 1 cases (batches 1, 2
+  and 3: file 26 each time, and in batches 1 and 2 the page that failed validation), so
+  no other made-up document had a part below 0.7 in any batch.
+- **Fields below 0.5, and which low fields are wrong: not readable** (no path to stored
+  values or confidences). The seven below 0.7 in batch 3 are in six documents (by shape:
+  files 24, 25 twice, 27, 31, 38 and 44).
+- **Percentages stored: not readable.** The made-up set prints two: a rate on file 38's
+  loan application, which has a name for it, and a rate in a sentence of file 44's
+  agreement, a general form.
+
+**What the code says of three things the owner saw** (read from the code; the diagnostic
+files are the owner's).
+
+- **Why a page keeps another type than the model said** (`split.kept_type`): a specific
+  type is kept only if the line the model quoted is on the page as a title that holds one
+  of that type's own title words. Otherwise the page is a general form. The evidence has
+  no code for this gate: `title` reports the page's own title, which is another test.
+- **`other_type` compares the types the model said, not the types kept**
+  (`split.joining`): a page with no title of its own goes on when the model gave it the
+  type it gave the page before. So a page the model called a loan application (kept: a
+  general form) and a next page it called a general form are two parts, though both are
+  kept as general forms.
+- **A general form has no name for a rate.** The kinds are text, date, amount, whole
+  number and code. `interest_rate` is a name of the loan application alone (kind amount:
+  "the annual interest rate in percent, a number"). A general form's `amount` is "each
+  amount of money the form gives", and the instructions say "Record a value only under a
+  name it matches. If no name fits what the page prints, leave that value out". Claude
+  Haiku 5.5 does what they say; Claude Haiku 4.5 put a rate under `amount`.
+
+**Proposed, not built: a page with no title whose kept type is the part's goes on**
+(the owner's item 3). `other_type` then begins a part only where the kept types differ
+as well. A new joining code, `no_title_same_kept_type`.
+
+- On the 184 saved answers, with no call: **169 with the true parts before and after, and
+  no answer's parts change.**
+- **The existing assertions it would touch** (from a scratch run; the code was put back):
+
+  | # | Where (`tests/unit/`) | Was | Would be |
+  | --- | --- | --- | --- |
+  | J1 | `test_worker_split_titles.py`, `test_a_page_with_no_title_goes_on_when_the_model_gave_it_the_type_of_the_page_before` | a note the model called a loan application (kept general) and then an untitled page it called general: two parts, under "A page of another type, with no title, starts a part" | one part: both are kept as general forms |
+  | J2 | `test_worker_evidence.py`, the joining table, the case of a general part the model had called a loan application and an untitled general page | `(False, "other_type")` | `(True, "no_title_same_kept_type")` |
+  | J3 | `test_worker_evidence.py`, the step test | parts 1-2, 3-4 and 5-8; page 5 begins a part by `other_type` | parts 1-2 and 3-8; page 5 goes on by the new code. Its stand-in then answers for pages 3 to 8 (setup) |
+  | J4 | `test_evidence_schemas.py`, `test_the_lists_of_codes_are_exactly_these` | eleven joining codes | twelve |
+  | J5 | `test_evidence_schemas.py`, `test_the_codes_that_begin_a_part_are_six_of_the_eleven` | five codes go on | six; the name says twelve |
+
+  New assertions: two pages kept as the same type with no title on the second are one
+  part whatever the model called each; a page kept as another specific type still begins
+  a part. No migration and no grant; the diagnostic file's list of codes gains one.
+- **What it changes beyond the case:** an untitled page after a general form now joins it
+  also when the model called the two differently. Nothing in the saved answers has that.
+
+**Planned, not built: a rule for an audit trail's continuation page** (the owner's item 4).
+
+- **What the page is, in numbers** (the two-signer sample's page after its trail, read
+  offline): six lines. Four are also lines of the trail's page: the notice, the footer, a
+  date alone on its line and a time alone on the next. One more of three words repeats
+  too. One line of seven words is its own.
+- **The rule:** a page goes on from an audit-trail page a rule placed when it has no
+  title of its own, has at least one date line followed by a time line, has no amount of
+  money, and every other line is a line of the page before or one of at most three lines
+  for each such pair. It is then placed by rule (a new rule code), with no model call,
+  and the signers step reads it with the trail.
+- **On the owner's five copies and the made-up set it places that one page and no
+  other** (counted with the patterns above; the pages after the other trails have no
+  date-then-time pair).
+- **How it could go wrong:** another document's page that is little but dates and times,
+  straight after a trail, would be read as trail and its values not extracted; a service
+  that writes a date and its time on one line is not caught and goes to the model as
+  today; a page read by OCR may break the pairs.
+
+**The billed measurement: a filled value under a neighbouring label** (owner's approval,
+up to $0.15; made-up file 38, its payment authorization page as the pipeline writes it
+today; the extract step's own request, one try a call; a scratch driver).
+
+| | Claude Haiku 4.5, as deployed | Claude Haiku 5.5, as deployed |
+| --- | --- | --- |
+| Answers; not usable | 20; 0 | 20; 0 |
+| Printed values under their own label, of 260 | 238 | 240 |
+| **Under a neighbouring label** | **0** | **0** |
+| Left out | 22 (the day of the month 20 times; the routing and the account number once each) | 20 (the day of the month) |
+| Confidence of the values stored | 0.95 to 1.0 | 0.8 to 0.95 |
+| Fields flagged | 0 | 0 |
+| Tokens in; out; cost | 33,280; 16,049; $0.1249 | 36,120; 24,557; $0.0175 |
+
+- **Billed: 40 calls, $0.1424 of the $0.15.** Served in `us-east-2` and `us-west-2`.
+- **The made-up file does not reproduce the owner's case, and the reason is in the real
+  page's layout** (read offline, numbers only). On the six-page copy's page 1 the three
+  late values stand **just above** the nearest row of the form's own text, 30 to 37
+  ten-thousandths of the page clear of it: the labels are printed under the blanks. No
+  word of the form shares a value's row, so placement writes the values as a line of
+  their own, away from their labels, and a model must pair them. On file 38 each value
+  shares its label's row and is written beside it.
+- **For the guard** (planned with the header-table check, not built): a grounded value is
+  checked against the label it is stored under, by the words' boxes. The label must be
+  the nearest one beside it on its row, directly above it, **or directly below it**;
+  where another label holds that place the field is marked. The same test serves a
+  party's role word.
+- **Proposed:** a made-up page with the labels under the blanks, and the same measurement
+  on it (about 40 calls and 15 cents; told first).
+
+**Proposed, not built: a kind for a rate** (the owner's item 6).
+
+- A sixth kind, `percent`: stored as the page's number, never divided by a hundred,
+  with the decimals the page shows (`7.25` for "7.25%").
+- **The tool:** a general form gains a name, `rate`, "each rate or percentage the form
+  gives, with its label"; the loan application's `interest_rate` takes the new kind. A
+  changed tool is measured on made-up pages before it is applied.
+- **Grounding:** the quote must show that number as a percentage: with a percent sign,
+  or the word percent or per cent after it. A bare number or an amount of money does not
+  confirm a rate.
+- **Envelope types:** a field's kind may then be text, date, amount, whole number, code
+  or percent.
+
+**Small records, no work now** (owner, 2026-12-05).
+
+- A date written with slashes, month first, was read day first; the check flagged it as
+  `value_not_in_quote`. Correct behaviour.
+- A party value held a filled word followed by the blank's underline marks.
+- On the five-page document the header-table fields on page 3 were all grounded on this
+  run. **The check by position is still wanted.**
+- Claude Haiku 5.5 stored no percentage on any of the four documents. Its field
+  confidence ran from 0.4 to 0.95, where Claude Haiku 4.5 gave almost all 0.95 to 1.0.
+  Both wrong values the owner found were at 0.5 or below; two right values were at 0.5.
+- Both seven-page samples ended needs review with `low_split_confidence`, one part each
+  at 0.6; on Claude Haiku 4.5 the same parts were 0.85 to 0.99. **The owner does not want
+  the threshold tuned now**: a matched envelope type will make no split call.
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 
@@ -11965,7 +12177,7 @@ whenever a stage sends content somewhere new.
 | What | Where it is processed | Stored there | Since |
 | --- | --- | --- | --- |
 | Page pictures of pages that fail the quality score | Amazon Textract, `us-east-1`, as bytes through the VPC's endpoint | No: Textract is never pointed at a bucket, and the AI services opt-out policy is in effect | Stage 2, 2026-11-27 |
-| The source text of a document's pages (stage 3, once it is built) | Amazon Bedrock, through `us.` inference profiles called in `us-east-1`. **Processed in `us-east-2` in practice** (all 51 calls to the three profiles seen in CloudTrail were served there) **and possibly in `us-west-2`**: each profile lists `us-east-1`, `us-east-2` and `us-west-2` | **Not stored there** (owner, 2026-11-28): model invocation logging is off, the opt-out policy is in effect, and AWS's abuse-detection page lists no retention for the three configured models. **Since 2026-12-01 the account's data-retention mode is `none` in `us-east-1` and `us-east-2`, and all three models answered under it.** Not known for a call served in `us-west-2`, whose setting this account can neither read nor set. Processed, not stored | Tenant text: since stage 3b's deploy (2026-11-29). Since stage 3a (deployed 2026-11-29) each isolation run sends one fixed prompt, with nothing of any tenant's |
+| The source text of a document's pages (stage 3, once it is built) | Amazon Bedrock, through `us.` inference profiles called in `us-east-1`. **Claude Haiku 4.5, Claude Sonnet 4.6 and Claude Opus 4.6: processed in `us-east-2` in practice** (every call seen in CloudTrail). **Claude Haiku 5.5 and Claude Sonnet 5.5: processed in `us-west-2`** (every call seen, 2026-12-04 and 2026-12-05: the measurements, a made-up batch, and the owner's four documents). Each profile lists `us-east-1`, `us-east-2` and `us-west-2` | **Not stored there** (owner, 2026-11-28): model invocation logging is off, the opt-out policy is in effect, and AWS's abuse-detection page lists no retention for the three configured models. **Since 2026-12-01 the account's data-retention mode is `none` in `us-east-1` and `us-east-2`, and all three models answered under it.** Not known for a call served in `us-west-2`, whose setting this account can neither read nor set. Processed, not stored | Tenant text: since stage 3b's deploy (2026-11-29). Since stage 3a (deployed 2026-11-29) each isolation run sends one fixed prompt, with nothing of any tenant's |
 
 | The source text of a document's pages, in chunks, for embedding (stage 4b, deployed 2026-12-01) | Amazon Bedrock, the embedding model, called by its model ID in `us-east-1` through the VPC's endpoint. **Processed in `us-east-1` only**: it has no inference profile, so nothing routes a call elsewhere | **Not stored there: since 2026-12-01 the account's data-retention mode is `none` in `us-east-1`, where every call to this model is made and served, and the model answered under it** (a model that requires retention is blocked under `none`). Model invocation logging is off and the opt-out policy is in effect. Before that it rested on a statement by exclusion: **AWS's statement was read on 2026-12-01** ("The embedding model's data retention", under "Start here"): stored inputs are for "certain models identified on the Bedrock abuse detection page", that page is "a full list", and no Amazon model is on it. No AWS page names this model | Tenant text: since stage 4b's deploy (2026-12-01). Since stage 4a (deployed 2026-12-01) each isolation run embeds one fixed sentence, and `seed.py` one fixed word, with nothing of any tenant's |
 | The same chunks, each as a vector with its text beside it | Amazon S3 Vectors, the tenant's own vector bucket and index, `us-east-1`, under the tenant's key | Stored there: that is the index. Readable only with TSS-issued tenant credentials | From stage 4b's deploy. Since 4a the isolation run keeps three fixture vectors in the two test tenants' indexes (fixed words, no tenant's content) |

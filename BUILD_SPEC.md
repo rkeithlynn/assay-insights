@@ -1993,6 +1993,28 @@ step 6**
   other; a value under another label stays flagged. `CLAUDE.md` has the plan, what
   it needs (a wider check on `grounded_by`, one more value on the tenant's panel)
   and made-up test file 45.
+- **Known (owner, 2026-12-05): every call to Claude Haiku 5.5 and Claude Sonnet 5.5 is
+  served in `us-west-2`** (CloudTrail, every call seen), where this account can neither
+  read nor set the Bedrock data-retention mode. The three older models are served in
+  `us-east-2`. Which Region's setting governs a routed call is a question for AWS.
+- **Known, step 8 (owner, 2026-12-05): a general form has no name for a rate.** Its
+  `amount` is an amount of money, and the instructions say to leave out a value no
+  name fits: Claude Haiku 5.5 stores no percentage on a general form; Claude Haiku
+  4.5 stored one as an amount. **Proposed, not built:** a kind `percent` and a name
+  for a rate.
+- **Known, step 6 (owner, 2026-12-05): two pages kept as the same type can be split.**
+  A page with no title goes on when the model *said* the type it said for the page
+  before; the types kept after the evidence gate are not compared. **Proposed, not
+  built:** such a page also goes on when its kept type is the part's. Also proposed:
+  a rule that places an audit trail's continuation page (a date line then a time
+  line, and little else) with no model call.
+- **Known, step 8 (owner, 2026-12-05): a filled value printed just above its label**
+  (the label under the blank) shares no row with the form's own text, so it is
+  written as a line of its own, away from its label, and a model must pair them. On
+  a real document one model stored one such value under a neighbouring label,
+  grounded. A made-up page whose values share their labels' rows did not reproduce
+  it (0 of 260 on either model). **Planned, not built:** a guard by the words'
+  positions for a grounded value under the wrong label.
 - **Planned, not built (owner, 2026-12-05): the model's catalog name for each attempt,
   in the document panel and the diagnostic file**, read from the attempt's own usage
   rows. It would be the first read path to `ai_usage`.
