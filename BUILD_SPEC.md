@@ -1618,7 +1618,10 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
   Every download is audited like every export. **A stated exception to the export rule:
   its values are not neutralised for spreadsheets**, because a changed value would spoil a
   comparison; the file's notice says so. Before the pilot: a variant without values, for
-  sending to support.
+  sending to support. **Since migration `0023` (owner, 2026-12-04) the file also holds
+  `evidence`, beside the panel's answer and at version 2**: why a field was flagged and
+  how each page was split, in numbers and fixed codes (the two section 14 entries on
+  evidence, below). No other answer carries it.
 - **A confirmation in the document panel shows only on the document it was raised for**
   (owner, 2026-12-03), and so does an action's error.
 - **A certifying signature's time is never shown as the time a person signed** (owner,
@@ -1932,7 +1935,7 @@ step 6**
   unrelated page of the same type, joins the page before it. Measured on a made-up
   document of the real kind (test file 44, 30 answers): the model quoted the true title
   every time and the split never counted it. **Decided (owner, 2026-12-04, night;
-  applied in fa035b3, not yet deployed):** a quoted line also counts as a page's own title when it
+  applied in fa035b3, deployed and verified in dev the same night):** a quoted line also counts as a page's own title when it
   is in sentence case: at most 60 characters with no mark at its end, its first word
   beginning with a capital, every word letters only, and at most 4 words. On 184 saved
   answers it changes only that page, which then stands alone every time; on Claude Haiku
@@ -1941,18 +1944,45 @@ step 6**
   changes: a stored document's parts change at its next "Process again". **Known risk:**
   a short plain line that is no title counts if the model quotes it as one (none in 184
   saved answers).
-- **Step 6, split evidence (owner, 2026-12-04: planned, to build after the catalog deploy
-  is applied):** for each page, in fixed codes and no text: whether the model gave a
-  title, whether code counted it or which rule refused it, and which rule or answer put
-  the page in its part. For tenant admins, in the diagnostic file.
+  **The owner's condition on it (2026-12-04; applied in 7b4f49f, not yet deployed): a
+  sentence-case line counts only if it is among the first 3 lines shown of its page**,
+  blank lines not counted. A line written as a title counts wherever it stands. On the
+  184 saved answers nothing changes against the rule without the condition (169 with the
+  true parts; the receipt alone 30 times in 30). **Known limit: a page with three running
+  lines above a sentence-case title would not count it.**
+- **Step 6, split evidence (owner, 2026-12-04; migration `0023`, applied in 09ec128, not
+  yet deployed):** `document_parts.split_evidence`, one JSON list with an entry a page of
+  the part, **in numbers and codes from fixed lists and no text of a document**: what
+  placed the page (a rule and which, the model, or no usable answer); the type the model
+  gave and the type kept; its confidence; whether the model quoted a title and what code
+  made of it (counted, or the rule that refused it); and the rule that joined the page to
+  the part before it or began a part with it. The worker inserts it and cannot read it.
+  For tenant admins, in the diagnostic file; in no other answer, and for no master role,
+  lookup role or view in schema `platform`. Every record is made through
+  `assay_schemas.evidence` and sent only as the same class accepts it.
+  **To decide with the tenant-level phase (owner, 2026-12-04):** the type the model gave
+  and the type kept are fixed codes today. When form types become a tenant's data, the
+  evidence must still hold codes and never a tenant's wording.
 - **Step 8, grounding (measured, nothing changed; owner, 2026-12-04: no change):**
   accepting a quote of a number as two runs within 25 words would ground a "label, then
   value" quote across a header table, and would ground a label joined with the wrong
   column's value as readily. No text-only rule tells the right column from the wrong one.
-- **Step 8, why a field was flagged (owner, 2026-12-04: to be built after the catalog
-  deploy is applied):** for a field whose quote is not on its page, the worker records
-  how the two differ, in numbers and fixed codes and no text. A migration of its own.
-  The quote itself is shown to nobody.
+- **Step 8, why a field was flagged (owner, 2026-12-04; migration `0023`, applied in
+  09ec128, not yet deployed):** `extracted_fields.not_grounded_evidence`, and the same in
+  the fields object. For a field that is not grounded, **in numbers and codes from fixed
+  lists and no text**: which rule refused it; which reading of the page its quote was
+  compared with (text layer or OCR, placed or not); how often the value's own writing is
+  on the page; and, where the quote is not on the page, how many of its words and numbers
+  are there, the longest run of them in order, the kind of the piece the run stops at (a
+  word not on the page, a number not on the page, a number written another way, a piece
+  that is elsewhere on the page, characters only), and whether the quote is two runs and
+  how far apart. Same grants and read paths as the split evidence. The quote itself is
+  shown to nobody.
+  **Known limit (owner, 2026-12-04; no work now):** the count of the value's own writing
+  compares the stored form, so an amount can count 0 on a page that prints it with a
+  sign.
+- **Known (step 8; owner, 2026-12-04; no work now): a sensitive value of four or fewer
+  characters shows as empty in its row.** Later it should show that a value is present.
 - **Known (steps 6 to 8): a model without the `strict` mark can still return a damaged
   tool call.** One of 20 calls to Claude Haiku 5.5 on 2026-12-04 sent its list as one
   garbled string (none of 176 before). The step's own check refuses such an answer and

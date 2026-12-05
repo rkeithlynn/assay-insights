@@ -38,6 +38,15 @@ change. Where this file and the spec differ, the spec wins.
   only) holds its values exactly as stored. It is JSON, read by programs and by people
   who compare values, and a neutralised value would spoil a comparison (a negative amount
   would gain an apostrophe). The file's own notice says so.
+- **Evidence holds numbers and codes from fixed lists, and no text from a document**
+  (owner, 2026-12-04). Why a field was flagged (`extracted_fields.not_grounded_evidence`)
+  and how each page was split (`document_parts.split_evidence`) are made through
+  `assay_schemas.evidence` and sent only as the same classes accept them: never a quote,
+  a value, a title or a word of a page. They are in the diagnostic file (tenant admins)
+  and in no other answer; no master role, lookup role or view in schema `platform` has
+  either column. **When form types become a tenant's data, the evidence must still hold
+  codes and never a tenant's wording: to be decided with that work.** Held by
+  `tests/unit/test_evidence_schemas.py` and `tests/unit/test_worker_evidence.py`.
 - **Adding a model to the catalog** (owner, 2026-11-28) requires reading AWS's
   data-retention terms for that model and running the AI services check
   (`uv run scripts/check_deployment.py --ai-services`) first. **And measuring it with
@@ -135,10 +144,10 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** **The next deploy and deploy 3 (migration `0021`) are deployed and verified in dev (owner, 2026-12-04), with two things to look at: two parts merged, and a stamp name cut short.** **Deployed by the owner's wake of 2026-12-04, late night (stack update 71; awake and verified at `0022`; the seed run done): the stamp fix (1d0030a; the rules' version 4) and the catalog deploy (37138a7; the two new models, migration `0022`).** **Applied, committed and pushed, not deployed: the title rule (fa035b3).** The merged parts are not a regression of `0021`: the split's title rule refuses a title in sentence case; a change is proposed and not built. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** **The next deploy and deploy 3 (migration `0021`) are deployed and verified in dev (owner, 2026-12-04), with two things to look at: two parts merged, and a stamp name cut short.** **Deployed by the owner's wake of 2026-12-04, late night (stack update 71; awake and verified at `0022`; the seed run done): the stamp fix (1d0030a; the rules' version 4) and the catalog deploy (37138a7; the two new models, migration `0022`).** **Deployed and verified in dev by the owner's second wake of that night (5 updated, 3 replaced, 367 unchanged; the revision stays `0022`; isolation 88, 28, 199 and 28): the title rule (fa035b3).** The merged parts were not a regression of `0021`: the split's title rule refused a title in sentence case. **Applied, committed and pushed, not deployed: the title rule's condition (7b4f49f: a sentence-case title only among a page's first three lines shown) and the evidence build (09ec128; migration `0023`).** See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: the stamp fix and the catalog deploy are deployed (migration `0022`); the title rule is applied, committed and pushed, and waits for its own deploy (state on 2026-12-04, late night)
+## Start here: the title rule is deployed (the database is at `0022`); its condition and the evidence build (migration `0023`) are applied, committed and pushed, and wait for the wake (state on 2026-12-04, late night, later)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
@@ -179,20 +188,28 @@ section is the record: read the part a task touches.
   diagnostic files: the same parts came and went between attempts before placement
   existed). **The cause is the split's title rule**: the receipt's title is in sentence
   case, the model quotes it every time, and the split does not count it. Reproduced on
-  made-up test file 44 (30 answers), **which is applied (9baf211: a script and tests;
-  nothing the wake deploys changes). The head to wake on is 9baf211.**
-- **The title rule is applied, committed and pushed; not deployed** (fa035b3; owner's
-  word, 2026-12-04, late night; "The wake of `0022`", below): a quoted line in sentence
-  case of at most four words also counts as a page's own title. T1 to T4 are applied
-  with it. S1 is its own commit (69a02f0). **Its deploy is the owner's: 5 to update, 3 to
-  replace, 367 unchanged; no migration.**
-- **Approved, to build after the title rule is deployed** (owner, 2026-12-04, night;
-  points 1 to 8): migration `0023`; why a field was flagged (item 4) and how each page
-  was split (split evidence), each one JSON column of numbers and fixed codes with no
-  text; the worker's INSERT with no read; in the diagnostic file and not in the panel's
-  route; no master role. With an assertion that both hold only numbers and codes from
-  fixed lists. The new assertions and each grant are listed with the build.
-  Item 3 (the looser check for numbers): no change.
+  made-up test file 44 (30 answers), which is applied (9baf211: a script and tests).
+- **The title rule is deployed and verified in dev** (fa035b3; the owner's second wake of
+  2026-12-04, at head 0171dde: 5 updated, 3 replaced, 367 unchanged; the revision stays
+  `0022`; isolation 88, 28, 199 and 28): a quoted line in sentence case of at most four
+  words also counts as a page's own title. T1 to T4 and S1 (69a02f0) are what the owner
+  approved, and the isolation policy answer is accepted (owner, 2026-12-04).
+- **Applied, committed and pushed; not deployed** (owner's word, 2026-12-04, late night;
+  "The title rule deployed; its condition and the evidence build applied", below). **One
+  wake carries both, with migration `0023`:**
+  - the title rule's condition (7b4f49f): a sentence-case line counts as a page's own
+    title only among the first 3 lines shown of its page. **Known limit: a page with
+    three running lines above a sentence-case title would not count it;**
+  - the evidence build (09ec128): why a field was flagged (item 4) and how each page was
+    split, each one JSON column of numbers and codes from fixed lists with no text; the
+    worker's INSERT with no read; in the diagnostic file (version 2) and in no other
+    answer; no master role, lookup role or platform view. E1 to E6 applied with it.
+  **After that wake the owner will "Process again" the two seven-page samples and the
+  six-page document and read their evidence.**
+  Item 3 (the looser check for numbers): no change; looked at again when the evidence
+  shows what kind of break the two flags have.
+- **Known, no work now** (owner, 2026-12-04): a sensitive value of four or fewer
+  characters shows as empty in its row; later it should show that a value is present.
 - **The guard against a list cut short is dropped** (owner, 2026-12-04). No further calls.
 - The loan number proposal still waits.
 - **Nothing is raised with AWS until step 6 is complete** (owner, 2026-12-04). The one
@@ -2596,6 +2613,208 @@ be a field.**
   stored whole in the fields object, is grounded, and shows as an empty value in the row.
   **Whether that is this field is not known**: item 4's evidence would not say either,
   since the field is grounded. To look at when the owner says.
+
+### The title rule deployed; its condition and the evidence build applied (migration `0023`) (2026-12-04, late night, later)
+
+Where the sections above say the title rule waits for its deploy, that item 4 and the
+split evidence are to be built, or that a message of the owner's did not arrive, this
+section is the present state. **No billed call and no AWS call was made for either build.**
+
+**The owner's messages** (2026-12-04, late night).
+
+| What | Decision or fact |
+| --- | --- |
+| What was applied | **T1 to T4 and S1 as shown are what the owner approved.** The isolation policy answer is accepted |
+| The message that did not arrive | It held one condition on the title rule: a sentence-case line counts as a page's own title only among the first 3 lines shown of its page |
+| The second wake (head 0171dde, the title rule) | **Awake and verified: 5 updated, 3 replaced, 367 unchanged; the revision stays `0022`; isolation 88, 28, 199 and 28** |
+| The condition | **Approved, applied as its own commit.** Its limit is recorded (below) |
+| The evidence build | **Approved:** E1 to E6; the eight decisions made while building, the notice's sentence and the file's version 2 among them; columns, grants and read paths 1 to 7. No master role, lookup role or platform view gets either column |
+| A short sensitive value | **Recorded, no work now:** a sensitive value of four or fewer characters shows as empty in its row. Later it should show that a value is present |
+| `value_on_page` | **Known limit, no work now:** it compares the stored form, so an amount can count 0 on a page that prints it with a sign |
+| `said` and `kept` | Fixed codes today. **When form types become a tenant's data, the evidence must still hold codes and never a tenant's wording. To be decided with that work** |
+| After the next wake | The owner will "Process again" the two seven-page samples and the six-page document and read their evidence |
+
+**As applied** (on `build-step-6`, pushed; **not deployed**; one wake carries both).
+
+| Commit | What |
+| --- | --- |
+| 7b4f49f | The condition: `split.SENTENCE_TITLE_LINES = 3`, in `split.own_line` |
+| 09ec128 | The evidence build: migration `0023`, `assay_schemas.evidence`, the worker, the diagnostic route, and E1 to E6 |
+
+**1. The condition** (7b4f49f).
+
+- **The rule:** a line in sentence case counts as a page's own title only if it is the
+  1st, 2nd or 3rd line shown of its page. Blank lines are not counted. A line written as
+  a title (`written_as_a_title`) counts wherever it stands, as before.
+- **The owner's assertion:**
+  `test_a_sentence_case_line_at_the_fourth_line_shown_or_later_does_not_count`, at places
+  4, 5, 7, 12 and 20; beside it, places 1, 2 and 3 count.
+- **The owner's three expected numbers, and what came:**
+
+  | Check | Expected | Got |
+  | --- | --- | --- |
+  | 184 saved answers, no call: exactly the true parts | 169 | 169 |
+  | The receipt a part of its own | 30 of 30 | 30 of 30 |
+  | The owner's copies, offline: lines that newly count | exactly one | one: sample A, page 5, the 2nd line shown |
+
+  The three lines in the six-page document's disclosure pages (the 7th, 12th and 20th
+  lines shown) no longer count.
+- **Known limit (owner, 2026-12-04): a page with three running lines above a
+  sentence-case title would not count it.** The count includes a notice line placed
+  first: on sample A the notice is line 1 and the title line 2.
+- No existing assertion changed; 11 new tests. No version, migration or grant.
+
+**2. The evidence build** (09ec128; migration `0023`).
+
+- **For a field that is not grounded** (`extracted_fields.not_grounded_evidence`, and the
+  same on each field of the fields object; `extract.evidence_of`,
+  `grounding.how_it_differs`):
+
+  | Key | Values |
+  | --- | --- |
+  | `why` | `quote_not_on_page`, `value_not_in_quote`, `quote_and_value` |
+  | `page_source`, `page_placed` | `native` or `ocr`; whether placement changed the page's text |
+  | `value_on_page` | how often the value's own writing is on the page |
+  | `quote_pieces`, `pieces_on_page` | the quote's words and numbers, and how many are on the page at all |
+  | `longest_run`, `run_from` | the longest run found in order, and where in the quote it begins |
+  | `break_kind` | `word_not_on_page`, `number_not_on_page`, `number_written_differently`, `piece_elsewhere_on_page`, `characters_only` |
+  | `two_runs`, `gap_words`, `gap_lines` | the header-table form: a label, then a value, and how far apart |
+
+  Where the quote is on the page (`value_not_in_quote`) only the first four are filled.
+- **For each page of a part** (`document_parts.split_evidence`, one entry a page;
+  `split.page_evidence`, `split.title_verdict`, `split.joining`):
+
+  | Key | Values |
+  | --- | --- |
+  | `placed_by` | `rule`, `model`, `no_answer` |
+  | `rule` | `title`, `numbered_page`, `running_title`, `no_text` |
+  | `said`, `kept` | the type the model gave, and the type the page keeps |
+  | `confidence` | 0 to 1 |
+  | `title_given`, `title` | whether the model quoted a title; then `counted`, `none_given`, `not_on_page`, `not_written_as_title`, `sentence_case_after_first_lines`, `line_of_page_before`, `section_heading`, `attached_heading` |
+  | `starts_part`, `joined` | begins a part: `first_page`, `rule_title`, `rule_other_type`, `own_title`, `other_type`, `attached_after_rule_page`; goes on: `rule_continues`, `same_title`, `same_type`, `no_title_same_type`, `attached_heading` |
+
+- **Columns, grants and read paths** (1 to 7, approved):
+
+  | # | What | Who |
+  | --- | --- | --- |
+  | 1 | Migration `0023`, additive: two JSON columns, each empty unless written | - |
+  | 2 | Check: field evidence only on a row that is not grounded, and a JSON object | - |
+  | 3 | Check: split evidence is a JSON list | - |
+  | 4 | INSERT on each new column, in rows already bound to its attempt; no read, no update | `app_worker` |
+  | 5 | Both columns under its existing table grants | `app_tenant` |
+  | 6 | The diagnostic file gains `evidence` (`fields` and `parts`: one entry for each field and part of `document`, in the same order); its `version` is 2 | Tenant admins |
+  | 7 | The fields object gains `not_grounded_evidence` on each field | The worker's existing write path |
+
+  No master role, lookup role or view in schema `platform` has either column. The
+  panel's route, the list and both master routes carry none of it. No IAM, endpoint,
+  bucket, key, queue or tenant stack change.
+- **The eight decisions made while building** (approved as made):
+  1. The codes are finer than the plan's table: title codes add `none_given` and
+     `sentence_case_after_first_lines`; the joining codes are eleven where the plan had
+     seven; `page_marker` became `numbered_page`.
+  2. `evidence` sits beside `document` in the file, so `document` is still exactly the
+     panel's answer.
+  3. One sentence more at the end of the file's notice: "Under "evidence": why a field
+     was flagged and how each page was split, in numbers and fixed codes, with no text of
+     the document."
+  4. A stored record the fixed lists do not accept is withheld, not sent in part: one
+     page's record that is not accepted withholds its whole part's.
+  5. The database checks only the JSON type. What is inside is held by the shared
+     classes, on the way in and on the way out.
+  6. The comparison looks at a page's first 20,000 words and numbers
+     (`grounding.MAX_EVIDENCE_PIECES`).
+  7. The probe is unchanged.
+  8. It goes in after the condition: it uses the code `sentence_case_after_first_lines`.
+- **The existing assertions that changed** (E1 to E6, approved, then applied;
+  `tests/unit/`):
+
+  | # | Where | Was | Is |
+  | --- | --- | --- | --- |
+  | E1 | `pgtest.py` | `HEAD_REVISION = "0022"` | `"0023"` |
+  | E2 | `test_db_worker.py`, the worker's column grants | `("document_parts", "INSERT")` ends `"confidence"` | and `"split_evidence"` |
+  | E3 | The same test | `("extracted_fields", "INSERT")` ends `"quote_by_words", "page_cited"` | and `"not_grounded_evidence"` |
+  | E4 | `test_worker_stage3.py`, the package test | the fields object's `loan_amount` field ends `"page_cited": None` | and `"not_grounded_evidence": None` |
+  | E5 | `test_api_diagnostic.py`, `test_the_file_is_what_the_panel_shows_the_admin` | the file's keys are five; version 1 | the keys gain `"evidence"`; version 2. `body["document"] == panel` is unchanged |
+  | E6 | The same file, the audit row's detail | `"version": 1` | `"version": 2` |
+
+  Generated files, not assertions: `portal/src/api/openapi.json` and `schema.d.ts`.
+- **The new tests** (196 in five files, and one more case of `test_no_listing` for the
+  new source file):
+  - `test_evidence_schemas.py` (46), **the owner's assertion on the classes**: no field
+    of either record can hold free text; an unknown key and a text in any field's place
+    are refused; the code lists are pinned exactly.
+  - `test_worker_evidence.py` (55), **the owner's assertion on what is stored**: through
+    the step against PostgreSQL, with the document's own words planted in the pages, the
+    quoted titles, the quotes and the values, none is in either column, and every stored
+    leaf is a number, true or false, nothing or a fixed code. The title code never
+    disagrees with `own_title`, nor the joining code with `continues`.
+  - `test_worker_grounding_evidence.py` (45): each break kind, two runs with their gap,
+    and hostile quotes on hostile pages in bounded time.
+  - `test_db_migration_0023.py` (26): as each role; both checks, with no value in the
+    error; the migration gains exactly two columns, two checks and two grants, and goes
+    down and up cleanly.
+  - `test_api_diagnostic_evidence.py` (24): the file carries the evidence at each field's
+    and part's own place; a stored record with anything else in it is not sent; nobody
+    but the tenant's admin gets it.
+- **Known limits:**
+  - The evidence says kinds and counts, never which word. That is the design.
+  - `break_kind` describes one break: the piece where the longest run stops.
+  - `two_runs` sees a label then a value. A quote put together from three places reads
+    as not two runs.
+  - **`value_on_page` compares the stored form, so an amount stored as `140.00` counts 0
+    on a page that prints `$140.00`** (owner, 2026-12-04: known, no work now).
+  - A document already processed has no evidence until "Process again" (about two cents,
+    by the owner).
+  - One entry a page is about 250 bytes: a 100-page part adds about 25 KB to its row and
+    to the file.
+- On the 184 saved answers the split's code with the evidence gives the same output as
+  the condition's run, line for line: recording why changes no part.
+
+**Tested** (2026-12-04, late night).
+
+- The condition, in its worktree: the whole Python suite, its own test PostgreSQL and the
+  image tests required, nothing skipped: **4,670 passed, none failed** (4,659 before; 11
+  new tests).
+- The evidence build, in its worktree. With every existing assertion untouched: **4,860
+  passed and 7 failed**, exactly E1 to E6 (E1 fails three tests). With the list applied:
+  **4,867 passed, none failed**. Ruff, the format check, mypy, Bandit and line endings
+  pass. Portal: the generated types match, the type check and lint pass, 323 of 323. The
+  rendered check was not run: nothing on screen changes.
+- In the main folder at 09ec128, the same tree: the whole Python suite, nothing skipped:
+  **4,867 passed, none failed**.
+
+**The preview** (read-only, from the main folder at 09ec128, the stack awake): **12 to
+update, 12 to replace, 351 unchanged.**
+
+- Replace: the eight image builds, the API, worker and provisioning task definitions, and
+  the portal build.
+- Update: nine functions for their images (`tss`, `auth-events-consumer`, `db-migrate`,
+  `seed`, `isolation-tests` and the pipeline's four), the two state machines and the API
+  service.
+- No role, policy, endpoint, queue, topic, key or alarm: **anything else, stop and ask.**
+  From asleep the same wake also changes the two schedules and the `api-5xx` alarm's
+  actions (15 to update, 348 unchanged).
+- **To expect:** migration `0022` to `0023`; isolation **88, 28, 199 and 28** (neither
+  commit adds a check). **Until `0023` is in, the worker's part and field rows are
+  refused, and the tenant's document panel and the diagnostic file fail** (one query
+  reads the new columns for both): upload nothing until the wake has finished.
+
+**The owner's checks after that wake** (the owner's plan; about two cents a document, no
+Textract page where the text is reused).
+
+1. "Process again" on sample A, sample B and the six-page document.
+2. In each panel, "Download diagnostic file": `version` is 2; `evidence.parts` has an
+   entry a page for each form found (what placed it, whether a title was quoted and what
+   code made of it, why it joined or began a part); `evidence.fields` has an entry for
+   each flagged field, at the field's own place in `document.fields`.
+3. On sample A: page 5 should read `title: counted` and `joined: own_title`, a form of
+   its own.
+
+**Waiting for the owner.**
+
+1. The wake, and what the three documents' evidence shows.
+2. The rest of the session after the wake of `0022` (file 43, the made-up set on Claude
+   Haiku 5.5).
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 
