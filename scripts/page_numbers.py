@@ -218,6 +218,17 @@ def split_view(texts: list[str]) -> list[list[str]]:
             f"  of those, lines the split would count as the page's own title if a model quoted "
             f"them: {len(own)}, the first at line: {own[0] if own else 'none'}"
         )
+        plain = [
+            index
+            for index, line in enumerate(raw, start=1)
+            if index not in titled
+            and split.in_sentence_case(line)
+            and split.own_title(shown, line, before) is not None
+        ]
+        lines.append(
+            f"  lines in sentence case the split would count as the page's own title if a model "
+            f"quoted them: {len(plain)}, the first at line: {plain[0] if plain else 'none'}"
+        )
         out.append(lines)
     return out
 

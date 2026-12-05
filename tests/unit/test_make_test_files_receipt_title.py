@@ -9,12 +9,12 @@ pages under the same notice line, drawn last and printed at the top:
 6.      an audit trail, which a split rule places;
 7.      a consent form whose first line is a person's name above its title.
 
-**What is held here is today's behaviour, on purpose**, as the owner's documents showed it and
-as it was measured on this file on 2026-12-04 (30 answers): the model quotes the receipt's
-true title every time, and the split does not count it, because a title must have every word
-begin with a capital. So the receipt begins a part only when the page before it is of
-another type. When the title rule changes, the tests named `..._today` change with it, and
-are shown to the owner first.
+As the owner's documents showed and as it was measured on this file on 2026-12-04 (30
+answers), the model quotes the receipt's true title every time. Until the owner's decision of
+that night the split did not count it, because a title had to have every word begin with a
+capital, and the receipt began a part only when the page before it was of another type.
+**Since then a short title in sentence case counts as a page's own title**
+(`split.in_sentence_case`), and the receipt stands alone whatever the page before it is.
 
 No test calls a model. Every name, number, date and identifier is made up.
 """
@@ -136,19 +136,20 @@ def test_a_rule_places_the_audit_trail_alone_and_the_model_is_shown_the_rest(
     assert written[script.RECEIPT_TRAIL_PAGE - 1] == pages[script.RECEIPT_TRAIL_PAGE - 1].drawn
 
 
-def test_the_receipts_title_is_not_written_as_a_title_today_and_the_identifier_line_is(
+def test_the_receipts_title_is_in_sentence_case_and_counts_as_the_pages_own_title(
     script: ModuleType,  # noqa: F811
     written: list[str],
 ) -> None:
-    """Today's rule: every word of a title begins with a capital or a digit. The receipt's
-    true title fails it; the identifier under it passes. (Owner, 2026-12-04: when the model
-    quotes the true title the split does not count it.)"""
+    """The receipt's true title is two words with only the first capitalised: not written
+    as a title by the older rule, which is as it was, and a title in sentence case. The
+    identifier under it still counts too."""
     assert script.RECEIPT_TITLE == "Payment receipt"
     assert not split.written_as_a_title(script.RECEIPT_TITLE)
+    assert split.in_sentence_case(script.RECEIPT_TITLE)
     assert split.written_as_a_title(script.RECEIPT_IDENTIFIER)
     assert split.written_as_a_title(script.RECEIPT_TABLE_TITLE)
     shown, before = written[4][: split.MODEL_PAGE_CHARS], written[3][: split.MODEL_PAGE_CHARS]
-    assert split.own_title(shown, script.RECEIPT_TITLE, before) is None
+    assert split.own_title(shown, script.RECEIPT_TITLE, before) == "payment receipt"
     assert split.own_title(shown, script.RECEIPT_IDENTIFIER, before) is not None
 
 
@@ -156,16 +157,17 @@ def test_the_receipts_title_is_not_written_as_a_title_today_and_the_identifier_l
     ("page_4", "agreement", "expected"),
     [
         # The three answers measured on 2026-12-04, each with the receipt's true title quoted.
-        # The table under its own title: the receipt joins it.
-        ((G, "Payment Schedule"), LOAN, [(1, 3), (4, 5), (6, 6), (7, 7)]),
+        # The receipt stands alone in each.
+        # The table under its own title, which that answer gives it: a part of its own.
+        ((G, "Payment Schedule"), LOAN, [(1, 3), (4, 4), (5, 5), (6, 6), (7, 7)]),
         # The table as one more page of the agreement, which the model called an application
-        # (made a general form by the evidence gate): the receipt, of another type, stands alone.
+        # (made a general form by the evidence gate): the true parts.
         ((LOAN, ""), LOAN, [(1, 4), (5, 5), (6, 6), (7, 7)]),
-        # Every page a general form and the table untitled: pages 1 to 5 are one part.
-        ((G, ""), G, [(1, 5), (6, 6), (7, 7)]),
+        # Every page a general form and the table untitled: the true parts.
+        ((G, ""), G, [(1, 4), (5, 5), (6, 6), (7, 7)]),
     ],
 )
-def test_the_parts_today_when_the_model_quotes_the_receipts_true_title(
+def test_the_parts_when_the_model_quotes_the_receipts_true_title(
     script: ModuleType,  # noqa: F811
     written: list[str],
     page_4: tuple[str, str],
@@ -183,7 +185,7 @@ def test_the_parts_today_when_the_model_quotes_the_receipts_true_title(
     assert parts(written, answer) == expected
 
 
-def test_the_receipt_stands_alone_today_only_if_the_model_quotes_the_identifier_line(
+def test_the_receipt_also_stands_alone_if_the_model_quotes_the_identifier_line(
     script: ModuleType,  # noqa: F811
     written: list[str],
 ) -> None:

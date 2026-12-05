@@ -141,6 +141,11 @@ EVIDENCE_TITLES: Mapping[str, re.Pattern[str]] = {
 SHORT_TITLE_CHARS = 60
 # The words a title may write without a capital.
 TITLE_SMALL_WORDS = frozenset({"a", "an", "and", "for", "in", "of", "on", "or", "the", "to"})
+# A page's own title may also be in sentence case, up to this many words (owner, 2026-12-04).
+SENTENCE_TITLE_WORDS = 4
+# What a word of such a title may hold beside letters: a hyphen, and an apostrophe of either
+# style.
+_INSIDE_A_WORD = ("-", "'", chr(0x2019))
 _WORDS = re.compile(r"[a-z0-9]+")
 PAGE_MARKER = re.compile(r"\bpage (\d{1,4}) of (\d{1,4})\b")
 _SPACING = re.compile(r"\s+")
@@ -326,6 +331,39 @@ def written_as_a_title(line: str) -> bool:
     )
 
 
+def _letters_only(word: str) -> bool:
+    """Whether a word is letters, with a hyphen or an apostrophe allowed inside it or an
+    apostrophe at its end: no digit, no colon, no full stop, no other mark."""
+    bare = word
+    for mark in _INSIDE_A_WORD:
+        bare = bare.replace(mark, "")
+    return bare.isalpha() and word[0].isalpha() and not word.endswith("-")
+
+
+def in_sentence_case(line: str) -> bool:
+    """Whether a line of a page is a short title written in sentence case (owner,
+    2026-12-04): "Payment receipt". All of this:
+
+    - at most `SHORT_TITLE_CHARS` characters;
+    - at most `SENTENCE_TITLE_WORDS` words;
+    - its first word begins with a capital;
+    - every word is letters only (`_letters_only`), so a line with a digit or a colon
+      anywhere, or with a full stop or any other mark at its end, is none.
+
+    For a page's own title only (`own_line`). `written_as_a_title` is not widened by it, so
+    the evidence a specific form type needs (`kept_type`) is as it was: a short sentence
+    about a loan application gives no page a specific type.
+
+    Known: a short plain line that is no title ("Keep this receipt") is such a line. It
+    counts only if a model quotes it as the page's title."""
+    words = line.split()
+    if not words or len(words) > SENTENCE_TITLE_WORDS:
+        return False
+    if len(" ".join(words)) > SHORT_TITLE_CHARS or not words[0][0].isupper():
+        return False
+    return all(_letters_only(word) for word in words)
+
+
 def _run_of(said: str, line: str) -> bool:
     """Whether a quote's words are whole words of a line, in a row (both case-folded)."""
     short, long = _WORDS.findall(said), _WORDS.findall(line)
@@ -392,9 +430,10 @@ ATTACHED_LEAD = re.compile(r"^(?:schedule|exhibit|appendix|annex|attachment|adde
 def own_line(shown: str, evidence: str, before: str | None) -> str | None:
     """The line of the page a model quoted as its title, case-folded, if code finds it
     there as a title: a whole line of the text the model was shown, or whole words in a
-    row of one; short and written as a title (`written_as_a_title`); and not also a
-    line of the page before (a running title, or a notice line that repeats from page
-    to page, begins nothing). None otherwise."""
+    row of one; short and written as a title (`written_as_a_title`), or a short title in
+    sentence case (`in_sentence_case`); and not also a line of the page before (a running
+    title, or a notice line that repeats from page to page, begins nothing). None
+    otherwise."""
     said = _folded(evidence)
     if not said:
         return None
@@ -402,7 +441,7 @@ def own_line(shown: str, evidence: str, before: str | None) -> str | None:
         here = _folded(line)
         if not here or not (here == said or _run_of(said, here)):
             continue
-        if not written_as_a_title(line):
+        if not (written_as_a_title(line) or in_sentence_case(line)):
             continue
         if before is not None and here in {_folded(other) for other in before.splitlines()}:
             return None
@@ -416,7 +455,8 @@ def own_title(shown: str, evidence: str, before: str | None) -> str | None:
 
     - it is a whole line of the text the model was shown, or whole words in a row of a
       line of it;
-    - that line is short and written as a title (`written_as_a_title`);
+    - that line is short and written as a title (`written_as_a_title`), or is a short
+      title in sentence case (`in_sentence_case`: owner, 2026-12-04);
     - the page before does not have the same line (a running title, or a notice line that
       repeats from page to page, begins nothing);
     - it is not numbered or named as a section, an article, a part or a clause;
