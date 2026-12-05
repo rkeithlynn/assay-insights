@@ -1,6 +1,7 @@
 /**
  * Where tenant roles land until Ask exists (build step 7; owner decision D7). Nothing here
- * reads tenant content.
+ * reads tenant content. Upload and Ingestion history exist (build step 6): only asking
+ * questions is still to come (owner, 2026-12-02).
  */
 
 import Box from "@cloudscape-design/components/box";
@@ -20,7 +21,7 @@ export function Home() {
     <ContentLayout header={<Header variant="h1">Welcome, {me.user.name}</Header>}>
       <Container header={<Header variant="h2">{me.tenant.name}</Header>}>
         <SpaceBetween size="s">
-          <Box>Asking questions about your documents, uploads and ingestion history arrive in a later release.</Box>
+          <Box>Asking questions about your documents arrives in a later release.</Box>
           {me.role === "tenant-admin" && (
             <Box>
               You can already{" "}

@@ -21,6 +21,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/ingestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ingestion History */
+        get: operations["ingestion_history_api_admin_ingestion_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/ingestion/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ingestion Detail */
+        get: operations["ingestion_detail_api_admin_ingestion__document_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/tenants": {
         parameters: {
             query?: never;
@@ -69,6 +103,24 @@ export interface paths {
          */
         get: operations["tenant_admins_api_admin_tenants__tenant_id__admins_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tenants/{tenant_id}/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tenant Limits */
+        get: operations["tenant_limits_api_admin_tenants__tenant_id__limits_get"];
+        /** Set Tenant Ceiling */
+        put: operations["set_tenant_ceiling_api_admin_tenants__tenant_id__limits_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -199,6 +251,252 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Batches */
+        get: operations["list_batches_api_batches_get"];
+        put?: never;
+        /** Open Batch */
+        post: operations["open_batch_api_batches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Batch */
+        get: operations["get_batch_api_batches__batch_id__get"];
+        put?: never;
+        post?: never;
+        /** Discard Batch */
+        delete: operations["discard_batch_api_batches__batch_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/{batch_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Batch
+         * @description Refused with 409 `batch_not_ready` while anything blocks it; GET the batch to see what.
+         */
+        post: operations["close_batch_api_batches__batch_id__close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/{batch_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register Files */
+        post: operations["register_files_api_batches__batch_id__files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/batches/{batch_id}/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove File */
+        delete: operations["remove_file_api_batches__batch_id__files__file_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Documents */
+        get: operations["list_documents_api_documents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/reviewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Many Reviewed
+         * @description Mark several documents as reviewed, in one transaction. Of the documents named, those
+         *     that need review at the attempt the list showed are marked; the rest are skipped, each
+         *     with its cause. A document whose PDF was changed after signing is refused here, by the
+         *     server: it is marked in its own panel, one at a time.
+         */
+        post: operations["mark_many_reviewed_api_documents_reviewed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Document */
+        get: operations["get_document_api_documents__document_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/companion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Attach Companion */
+        post: operations["attach_companion_api_documents__document_id__companion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/diagnostic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Diagnostic File
+         * @description The document panel's data as a file to download (owner, 2026-12-03). **Tenant admins
+         *     only, for now.** It holds what `get_document` answers this caller and nothing more: a
+         *     sensitive value is its last four characters. No object is read.
+         *
+         *     **A stated exception to the export rule** (owner, 2026-12-03): the values in it are
+         *     exactly as stored and are not neutralised for spreadsheets. The file is JSON, read by
+         *     programs and people who compare values, and a changed value would spoil a comparison (a
+         *     negative amount would gain an apostrophe). Its notice says so.
+         *
+         *     Every download is audited, as every export is, in the request's transaction as
+         *     `app_tenant`, which commits before the file is sent. The row names the document by its
+         *     ID, never by its file name.
+         */
+        get: operations["diagnostic_file_api_documents__document_id__diagnostic_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/pdf-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pdf Url */
+        get: operations["pdf_url_api_documents__document_id__pdf_url_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/reprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reprocess */
+        post: operations["reprocess_api_documents__document_id__reprocess_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/reviewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Reviewed */
+        post: operations["mark_reviewed_api_documents__document_id__reviewed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me": {
         parameters: {
             query?: never;
@@ -209,6 +507,24 @@ export interface paths {
         /** Me */
         get: operations["me_api_me_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Settings Limits */
+        get: operations["settings_limits_api_settings_limits_get"];
+        /** Set Limit */
+        put: operations["set_limit_api_settings_limits_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -324,6 +640,31 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdminCatalogModel
+         * @description A catalog model as a master role sees it: also its two request settings.
+         */
+        AdminCatalogModel: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Jobs */
+            jobs: string[];
+            /** Long Prompt Tokens */
+            long_prompt_tokens: number | null;
+            /** Name */
+            name: string;
+            /** Price In */
+            price_in: string;
+            /** Price Out */
+            price_out: string;
+            /** Profile Id */
+            profile_id: string;
+            /** Strict Tools */
+            strict_tools: boolean;
+        };
         /** AdminList */
         AdminList: {
             /** Admins */
@@ -443,28 +784,628 @@ export interface components {
             /** Profile Id */
             profile_id: string;
         };
-        /** CatalogModel */
-        CatalogModel: {
+        /** BatchIn */
+        BatchIn: {
+            /** Name */
+            name?: string | null;
+        };
+        /** BatchList */
+        BatchList: {
+            /** Batches */
+            batches: components["schemas"]["BatchSummary"][];
+        };
+        /** BatchOut */
+        BatchOut: {
+            /** Closed At */
+            closed_at: string | null;
+            /** Closes By */
+            closes_by: string | null;
+            /** Files */
+            files: components["schemas"]["FileOut"][];
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Jobs */
-            jobs: string[];
+            /** Mine */
+            mine: boolean;
+            /** Name */
+            name: string | null;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /** Opened By */
+            opened_by: string;
+            /** Pdf Count */
+            pdf_count: number;
+            /** Problems */
+            problems: components["schemas"]["BatchProblem"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "closed" | "discarded";
+        };
+        /** BatchProblem */
+        BatchProblem: {
+            /** Code */
+            code: string;
+            /** File Id */
+            file_id: string | null;
+        };
+        /** BatchSummary */
+        BatchSummary: {
+            /** Closed At */
+            closed_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Mine */
+            mine: boolean;
+            /** Name */
+            name: string | null;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /** Opened By */
+            opened_by: string;
+            /** Pdf Count */
+            pdf_count: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "closed" | "discarded";
+        };
+        /** CeilingIn */
+        CeilingIn: {
+            /** Max Pages Ceiling */
+            max_pages_ceiling: number;
+        };
+        /**
+         * CompanionFileOut
+         * @description One companion upload of the document: the batch's, or one attached later.
+         */
+        CompanionFileOut: {
+            /** Applied At */
+            applied_at: string | null;
+            /** Current */
+            current: boolean;
+            /** Error Code */
+            error_code: string | null;
+            /** Errors */
+            errors: components["schemas"]["FileProblem"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /** Name */
             name: string;
-            /** Price In */
-            price_in: string;
-            /** Price Out */
-            price_out: string;
-            /** Profile Id */
-            profile_id: string;
+            /**
+             * Registered At
+             * Format: date-time
+             */
+            registered_at: string;
+            /** Replacement */
+            replacement: boolean;
+            /** Status */
+            status: string;
+        };
+        /** CompanionLabelOut */
+        CompanionLabelOut: {
+            /** Key */
+            key: string;
+            /** Value */
+            value: string | number | boolean;
+        };
+        /** CompanionSignerOut */
+        CompanionSignerOut: {
+            /** Email */
+            email: string | null;
+            /** Location */
+            location: string | null;
+            /** Name */
+            name: string | null;
+            /** Phone */
+            phone: string | null;
+        };
+        /**
+         * CompanionValues
+         * @description The companion file's current values (step 9). Tenant content: tenant routes only.
+         */
+        CompanionValues: {
+            /** Application Ref */
+            application_ref: string | null;
+            /** Cosigner Name */
+            cosigner_name: string | null;
+            /** Labels */
+            labels: components["schemas"]["CompanionLabelOut"][];
+            /** Loan Interest Rate */
+            loan_interest_rate: number | null;
+            /** Loan Maturity Date */
+            loan_maturity_date: string | null;
+            /** Loan Number */
+            loan_number: string | null;
+            /** Loan Term Months */
+            loan_term_months: number | null;
+            /** Package Completed On */
+            package_completed_on: string | null;
+            /** Package Created On */
+            package_created_on: string | null;
+            /** Signers */
+            signers: components["schemas"]["CompanionSignerOut"][];
+            /** Version */
+            version: number;
+        };
+        /**
+         * DiagnosticEvidence
+         * @description What the diagnostic file has beside the panel's answer (owner, 2026-12-04; migration
+         *     0023): numbers and codes from fixed lists, and no text of a document. Sent only as
+         *     `assay_schemas.evidence` accepts it.
+         */
+        DiagnosticEvidence: {
+            /** Fields */
+            fields: (components["schemas"]["FieldEvidence"] | null)[];
+            /** Parts */
+            parts: (components["schemas"]["PageSplitEvidence"][] | null)[];
+        };
+        /** DiagnosticFile */
+        DiagnosticFile: {
+            document: components["schemas"]["DocumentDetail"];
+            evidence: components["schemas"]["DiagnosticEvidence"];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "assay-document-diagnostic";
+            /** Notice */
+            notice: string;
+            /** Version */
+            version: number;
+        };
+        /** DocumentDetail */
+        DocumentDetail: {
+            /** Attempt */
+            attempt: number;
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            /** Batch Name */
+            batch_name: string | null;
+            companion: components["schemas"]["CompanionValues"] | null;
+            /** Companion Files */
+            companion_files: components["schemas"]["CompanionFileOut"][];
+            /** Completed At */
+            completed_at: string | null;
+            /** Duplicate Of */
+            duplicate_of: string | null;
+            /** Duration Seconds */
+            duration_seconds: number | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Events */
+            events: components["schemas"]["DocumentEventOut"][];
+            /**
+             * Fields
+             * @default []
+             */
+            fields: components["schemas"]["FieldOut"][];
+            /** File Name */
+            file_name: string;
+            /** Forms Found */
+            forms_found: number;
+            /** Has Companion */
+            has_companion: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Low Confidence Below */
+            low_confidence_below?: number | null;
+            /** Page Count */
+            page_count: number | null;
+            /** Parts */
+            parts: components["schemas"]["DocumentPartOut"][];
+            /** Pdf Available */
+            pdf_available: boolean;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            signature?: components["schemas"]["SignatureOut"] | null;
+            /**
+             * Signers
+             * @default []
+             */
+            signers: components["schemas"]["SignerOut"][];
+            /**
+             * Signing Events
+             * @default []
+             */
+            signing_events: components["schemas"]["SigningEventOut"][];
+            signing_sources?: components["schemas"]["SigningSources"] | null;
+            /** Size Bytes */
+            size_bytes: number | null;
+            /**
+             * Stamps
+             * @default []
+             */
+            stamps: components["schemas"]["StampOut"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "uploaded" | "scanning" | "processing" | "ready" | "needs_review" | "quarantined" | "on_hold" | "failed" | "duplicate" | "discarded";
+            /** Uploaded By */
+            uploaded_by: string;
+        };
+        /** DocumentEventOut */
+        DocumentEventOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Attempt */
+            attempt: number;
+            /** Error Code */
+            error_code: string | null;
+            /** Page Limit */
+            page_limit?: number | null;
+            /** Status */
+            status: string;
+            /** Step */
+            step: string;
+            summary?: components["schemas"]["StepSummary"] | null;
+            text_pages?: components["schemas"]["TextPages"] | null;
+            /** Viewer */
+            viewer: string | null;
+        };
+        /** DocumentPage */
+        DocumentPage: {
+            /** Documents */
+            documents: components["schemas"]["DocumentRow"][];
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /** Total */
+            total: number;
+        };
+        /** DocumentPartOut */
+        DocumentPartOut: {
+            /** Confidence */
+            confidence: number | null;
+            /** End Page */
+            end_page: number;
+            /** Form Type */
+            form_type: string;
+            /** Method */
+            method: string;
+            /** Start Page */
+            start_page: number;
+        };
+        /** DocumentRow */
+        DocumentRow: {
+            /** Attempt */
+            attempt: number;
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            /** Batch Name */
+            batch_name: string | null;
+            /** Completed At */
+            completed_at: string | null;
+            /** Duration Seconds */
+            duration_seconds: number | null;
+            /** Error Code */
+            error_code: string | null;
+            /** File Name */
+            file_name: string;
+            /** Forms Found */
+            forms_found: number;
+            /** Has Companion */
+            has_companion: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Page Count */
+            page_count: number | null;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /** Review */
+            review?: string[];
+            /** Size Bytes */
+            size_bytes: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "uploaded" | "scanning" | "processing" | "ready" | "needs_review" | "quarantined" | "on_hold" | "failed" | "duplicate" | "discarded";
+            /** Uploaded By */
+            uploaded_by: string;
+        };
+        /**
+         * FieldEvidence
+         * @description How a field that is not grounded differs from its page. Numbers and codes only.
+         *
+         *     A "piece" is a word or a number as the grounding check compares them
+         *     (`grounding.pieces`). The page is the one the field is on; of a very long page, its
+         *     first pieces only (`grounding.MAX_EVIDENCE_PIECES`).
+         */
+        FieldEvidence: {
+            /** Break Kind */
+            break_kind?: ("word_not_on_page" | "number_not_on_page" | "number_written_differently" | "piece_elsewhere_on_page" | "characters_only") | null;
+            /** Gap Lines */
+            gap_lines?: number | null;
+            /** Gap Words */
+            gap_words?: number | null;
+            /** Longest Run */
+            longest_run?: number | null;
+            /** Page Placed */
+            page_placed: boolean;
+            /**
+             * Page Source
+             * @enum {string}
+             */
+            page_source: "native" | "ocr";
+            /** Pieces On Page */
+            pieces_on_page?: number | null;
+            /** Quote Pieces */
+            quote_pieces?: number | null;
+            /** Run From */
+            run_from?: number | null;
+            /** Two Runs */
+            two_runs?: boolean | null;
+            /** Value On Page */
+            value_on_page: number;
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
+            /**
+             * Why
+             * @enum {string}
+             */
+            why: "quote_not_on_page" | "value_not_in_quote" | "quote_and_value";
+        };
+        /**
+         * FieldOut
+         * @description One extracted field of the document's current content. Tenant content.
+         */
+        FieldOut: {
+            /**
+             * As Written
+             * @default false
+             */
+            as_written: boolean;
+            /** Confidence */
+            confidence: number | null;
+            /** Field */
+            field: string;
+            /** Grounded */
+            grounded: boolean | null;
+            /**
+             * Grounded Loosely
+             * @default false
+             */
+            grounded_loosely: boolean;
+            /** Masked */
+            masked: boolean;
+            /** Not Grounded Why */
+            not_grounded_why?: string | null;
+            /** Page */
+            page: number | null;
+            /** Page Cited */
+            page_cited?: number | null;
+            /** Part */
+            part: number;
+            /**
+             * Parts Disagreed
+             * @default false
+             */
+            parts_disagreed: boolean;
+            /**
+             * Quote By Words
+             * @default false
+             */
+            quote_by_words: boolean;
+            /** Text Layer Match */
+            text_layer_match: string | null;
+            /** Value */
+            value: string | null;
+        };
+        /** FileIn */
+        FileIn: {
+            /** Name */
+            name: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
+        /** FileOut */
+        FileOut: {
+            /** Document Id */
+            document_id: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Errors */
+            errors: components["schemas"]["FileProblem"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "pdf" | "companion";
+            /** Matched */
+            matched: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Registered At
+             * Format: date-time
+             */
+            registered_at: string;
+            /** Scanned At */
+            scanned_at: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Status */
+            status: string;
+        };
+        /** FileProblem */
+        FileProblem: {
+            /** Code */
+            code: string;
+            /** Key */
+            key?: string | null;
+        };
+        /** FilesIn */
+        FilesIn: {
+            /** Files */
+            files: components["schemas"]["FileIn"][];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** IngestionDetail */
+        IngestionDetail: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Events */
+            events: components["schemas"]["IngestionEvent"][];
+        };
+        /** IngestionEvent */
+        IngestionEvent: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            counts?: components["schemas"]["StepCounts"] | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Error Type */
+            error_type: string | null;
+            /** Page Limit */
+            page_limit?: number | null;
+            /** Signature Why */
+            signature_why?: string | null;
+            /** Status */
+            status: string;
+            /** Step */
+            step: string;
+            text_pages?: components["schemas"]["TextPages"] | null;
+        };
+        /** IngestionPage */
+        IngestionPage: {
+            /** Documents */
+            documents: components["schemas"]["IngestionRow"][];
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /** Total */
+            total: number;
+        };
+        /** IngestionRow */
+        IngestionRow: {
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Duration Seconds */
+            duration_seconds: number | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Forms Found */
+            forms_found: number;
+            /** Has Companion */
+            has_companion: boolean;
+            /** Page Count */
+            page_count: number | null;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /** Size Bytes */
+            size_bytes: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "uploaded" | "scanning" | "processing" | "ready" | "needs_review" | "quarantined" | "on_hold" | "failed" | "duplicate" | "discarded";
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Tenant Name */
+            tenant_name: string;
         };
         /** InviteIn */
         InviteIn: {
@@ -477,6 +1418,11 @@ export interface components {
              * @enum {string}
              */
             role: "tenant-admin" | "tenant-user";
+        };
+        /** LimitIn */
+        LimitIn: {
+            /** Max Pages */
+            max_pages: number;
         };
         /** Me */
         Me: {
@@ -514,6 +1460,138 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * PageSplitEvidence
+         * @description How one page came to be in its part. Numbers and codes only.
+         */
+        PageSplitEvidence: {
+            /** Confidence */
+            confidence?: number | null;
+            /**
+             * Joined
+             * @enum {string}
+             */
+            joined: "first_page" | "rule_title" | "rule_other_type" | "own_title" | "other_type" | "attached_after_rule_page" | "rule_continues" | "same_title" | "same_type" | "no_title_same_type" | "attached_heading";
+            /**
+             * Kept
+             * @enum {string}
+             */
+            kept: "loan_application" | "paystub" | "id_document" | "audit_trail" | "general_form";
+            /** Page */
+            page: number;
+            /**
+             * Placed By
+             * @enum {string}
+             */
+            placed_by: "rule" | "model" | "no_answer";
+            /** Rule */
+            rule?: ("title" | "numbered_page" | "running_title" | "no_text") | null;
+            /** Said */
+            said?: ("loan_application" | "paystub" | "id_document" | "audit_trail" | "general_form") | null;
+            /** Starts Part */
+            starts_part: boolean;
+            /** Title */
+            title?: ("counted" | "none_given" | "not_on_page" | "not_written_as_title" | "sentence_case_after_first_lines" | "line_of_page_before" | "section_heading" | "attached_heading") | null;
+            /** Title Given */
+            title_given?: boolean | null;
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
+        };
+        /** PdfLink */
+        PdfLink: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Url */
+            url: string;
+        };
+        /** RegisteredFile */
+        RegisteredFile: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "pdf" | "companion";
+            /** Name */
+            name: string;
+            upload: components["schemas"]["UploadOut"];
+        };
+        /** RegisteredFiles */
+        RegisteredFiles: {
+            /** Files */
+            files: components["schemas"]["RegisteredFile"][];
+        };
+        /** Reprocessed */
+        Reprocessed: {
+            /** Attempt */
+            attempt: number;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+        };
+        /** ReviewManyIn */
+        ReviewManyIn: {
+            /** Documents */
+            documents: components["schemas"]["ReviewOne"][];
+        };
+        /** ReviewOne */
+        ReviewOne: {
+            /** Attempt */
+            attempt: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /**
+         * ReviewedCounts
+         * @description How many documents of the request ended each way.
+         */
+        ReviewedCounts: {
+            /** Attempt Changed */
+            attempt_changed: number;
+            /** Marked */
+            marked: number;
+            /** Not Found */
+            not_found: number;
+            /** Not Needs Review */
+            not_needs_review: number;
+            /** Signature Modified */
+            signature_modified: number;
+        };
+        /** ReviewedMany */
+        ReviewedMany: {
+            counts: components["schemas"]["ReviewedCounts"];
+            /** Documents */
+            documents: components["schemas"]["ReviewedOne"][];
+        };
+        /** ReviewedOne */
+        ReviewedOne: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "marked" | "not_needs_review" | "attempt_changed" | "signature_modified" | "not_found";
+        };
         /** SelectionIn */
         SelectionIn: {
             /**
@@ -541,6 +1619,181 @@ export interface components {
                 [key: string]: string | null;
             };
         };
+        /** SignatureOut */
+        SignatureOut: {
+            /** Signatures */
+            signatures: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_checked" | "none" | "not_modified" | "modified" | "unchecked" | "older_method" | "unchanged_sha1";
+            /** Why */
+            why?: string | null;
+        };
+        /**
+         * SignedOut
+         * @description Why the portal signed the user out: the Sign out button (`user`), or no activity in
+         *     any of its tabs for the portal's idle timeout (`idle_timeout`, owner decision 2026-11-24).
+         *     The reason is the portal's report, like the rest of this row.
+         */
+        SignedOut: {
+            /** Idle Minutes */
+            idle_minutes?: number | null;
+            /**
+             * Reason
+             * @default user
+             * @enum {string}
+             */
+            reason: "user" | "idle_timeout";
+        };
+        /**
+         * SignerOut
+         * @description A signer the audit trail names (step 7). Tenant content.
+         */
+        SignerOut: {
+            /** Email */
+            email: string | null;
+            /** Name */
+            name: string | null;
+            /** Signed At */
+            signed_at: string | null;
+            /** Stamp */
+            stamp?: ("found" | "not_found") | null;
+            /**
+             * Stamp Time Differs
+             * @default false
+             */
+            stamp_time_differs: boolean;
+        };
+        /** SigningEventOut */
+        SigningEventOut: {
+            /** Auth Method */
+            auth_method: string | null;
+            /** Event */
+            event: string;
+            /** Ip Address */
+            ip_address: string | null;
+            /** Occurred At */
+            occurred_at: string | null;
+            /** Signer */
+            signer: number | null;
+        };
+        /**
+         * SigningSources
+         * @description Which sources of signing information were found in this PDF, and which were not
+         *     (owner, 2026-12-01). Each has three states, never two: a document processed before stamps
+         *     were read says `not_read`, never `none`.
+         */
+        SigningSources: {
+            /**
+             * Audit Trail
+             * @enum {string}
+             */
+            audit_trail: "found" | "not_found";
+            /** Audit Trail Pages */
+            audit_trail_pages: number[];
+            /** Compared */
+            compared: boolean;
+            /** Envelope */
+            envelope: ("found" | "matches" | "differs" | "several") | null;
+            /** Envelope Pages */
+            envelope_pages: number[];
+            /** Pages Unread */
+            pages_unread: number;
+            /** Stamp Count */
+            stamp_count: number;
+            /** Stamp Pages */
+            stamp_pages: number[];
+            /**
+             * Stamps
+             * @enum {string}
+             */
+            stamps: "found" | "none" | "not_read";
+        };
+        /**
+         * StampOut
+         * @description A signature stamp the pages show (migration 0019): a name with a date and a time, as an
+         *     e-signing service prints them. Tenant content. **What the page says, never a signer**:
+         *     anyone can type such a line. The same name and time on several pages is one entry.
+         */
+        StampOut: {
+            /** Comparison */
+            comparison: ("agrees" | "who" | "when" | "not_comparable") | null;
+            /** Name */
+            name: string;
+            /** Pages */
+            pages: number[];
+            /** Platform */
+            platform: string;
+            /** Text Layer Match */
+            text_layer_match: string | null;
+            /** Time */
+            time: string | null;
+            /** Time Written */
+            time_written: string;
+        };
+        /**
+         * StepCounts
+         * @description What one of steps 6 to 8, or step 10, did. Numbers only.
+         */
+        StepCounts: {
+            /** Chunks */
+            chunks?: number | null;
+            /** Fields */
+            fields?: number | null;
+            /** Fields Flagged */
+            fields_flagged?: number | null;
+            /** Model Calls */
+            model_calls?: number | null;
+            /** Model Retries */
+            model_retries?: number | null;
+            /** Parts */
+            parts?: number | null;
+            /** Review Reasons */
+            review_reasons?: number | null;
+            /** Signers */
+            signers?: number | null;
+            /** Signing Events */
+            signing_events?: number | null;
+            /** Stamps */
+            stamps?: number | null;
+        };
+        /**
+         * StepSummary
+         * @description A step's counts, as the master view has them, and what only the tenant sees.
+         */
+        StepSummary: {
+            /** Chunks */
+            chunks?: number | null;
+            /** Fields */
+            fields?: number | null;
+            /** Fields Flagged */
+            fields_flagged?: number | null;
+            /** Model Calls */
+            model_calls?: number | null;
+            /** Model Retries */
+            model_retries?: number | null;
+            /** Notes */
+            notes?: string[];
+            /** Parts */
+            parts?: number | null;
+            /** Review */
+            review?: string[];
+            /** Review Reasons */
+            review_reasons?: number | null;
+            /** Signers */
+            signers?: number | null;
+            /** Signing Events */
+            signing_events?: number | null;
+            /** Stamps */
+            stamps?: number | null;
+            /**
+             * Text Reused
+             * @default false
+             */
+            text_reused: boolean;
+        };
         /** TenantChange */
         TenantChange: {
             /**
@@ -558,6 +1811,25 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * TenantLimits
+         * @description A tenant's page limit, and the most it may choose.
+         */
+        TenantLimits: {
+            /** Max Pages */
+            max_pages: number;
+            /** Max Pages Ceiling */
+            max_pages_ceiling: number;
+        };
+        /** TenantLimitsForAdmins */
+        TenantLimitsForAdmins: {
+            /** Max Pages */
+            max_pages: number;
+            /** Max Pages Ceiling */
+            max_pages_ceiling: number;
+            /** Platform Ceiling */
+            platform_ceiling: number;
+        };
         /** TenantList */
         TenantList: {
             /** Tenants */
@@ -573,7 +1845,7 @@ export interface components {
                 [key: string]: string[];
             };
             /** Catalog */
-            catalog: components["schemas"]["CatalogModel"][];
+            catalog: components["schemas"]["AdminCatalogModel"][];
             /** Selected */
             selected: {
                 [key: string]: string | null;
@@ -607,6 +1879,40 @@ export interface components {
             status: "provisioning" | "active" | "suspended" | "failed";
             /** Users */
             users: number;
+        };
+        /**
+         * TextPages
+         * @description What the Text step did with a document's pages. Numbers only.
+         */
+        TextPages: {
+            /** Native */
+            native: number;
+            /** Ocr */
+            ocr: number;
+            /** Total */
+            total: number;
+            /** Unread */
+            unread: number;
+        };
+        /** UploadOut */
+        UploadOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Headers */
+            headers: {
+                [key: string]: string;
+            };
+            /**
+             * Method
+             * @default PUT
+             * @constant
+             */
+            method: "PUT";
+            /** Url */
+            url: string;
         };
         /**
          * UserChange
@@ -675,7 +1981,7 @@ export interface operations {
                 from?: string | null;
                 to?: string | null;
                 tenant_id?: string | null;
-                category?: ("auth" | "user" | "tenant" | "audit") | null;
+                category?: ("auth" | "user" | "tenant" | "audit" | "security" | "document") | null;
                 actor_email?: string | null;
                 sort?: "at" | "-at" | "tenant" | "-tenant" | "actor" | "-actor" | "action" | "-action" | "category" | "-category";
                 page?: number;
@@ -696,6 +2002,77 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AuditPage"];
                     "text/csv": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ingestion_history_api_admin_ingestion_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                tenant_id?: string | null;
+                status?: ("uploaded" | "scanning" | "processing" | "ready" | "needs_review" | "quarantined" | "on_hold" | "failed" | "duplicate" | "discarded")[] | null;
+                batch_id?: string | null;
+                sort?: "received" | "-received" | "tenant" | "-tenant" | "batch" | "-batch" | "document" | "-document" | "pages" | "-pages" | "size" | "-size" | "companion" | "-companion" | "status" | "-status" | "forms" | "-forms" | "duration" | "-duration";
+                page?: number;
+                page_size?: number;
+                format?: "json" | "csv";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionPage"];
+                    "text/csv": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ingestion_detail_api_admin_ingestion__document_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionDetail"];
                 };
             };
             /** @description Validation Error */
@@ -815,6 +2192,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tenant_limits_api_admin_tenants__tenant_id__limits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantLimitsForAdmins"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_tenant_ceiling_api_admin_tenants__tenant_id__limits_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CeilingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantLimitsForAdmins"];
                 };
             };
             /** @description Validation Error */
@@ -1015,6 +2458,136 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SignedOut"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_batches_api_batches_get: {
+        parameters: {
+            query?: {
+                status?: ("open" | "closed" | "discarded") | null;
+                mine?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_batch_api_batches_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_batch_api_batches__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_batch_api_batches__batch_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
@@ -1023,6 +2596,372 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_batch_api_batches__batch_id__close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_files_api_batches__batch_id__files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredFiles"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_file_api_batches__batch_id__files__file_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_documents_api_documents_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                status?: ("uploaded" | "scanning" | "processing" | "ready" | "needs_review" | "quarantined" | "on_hold" | "failed" | "duplicate" | "discarded")[] | null;
+                batch_id?: string | null;
+                reason?: string | null;
+                sort?: "received" | "-received" | "batch" | "-batch" | "file_name" | "-file_name" | "pages" | "-pages" | "size" | "-size" | "companion" | "-companion" | "status" | "-status" | "forms" | "-forms" | "duration" | "-duration" | "uploaded_by" | "-uploaded_by";
+                page?: number;
+                page_size?: number;
+                format?: "json" | "csv";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPage"];
+                    "text/csv": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_many_reviewed_api_documents_reviewed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewManyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewedMany"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_document_api_documents__document_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    attach_companion_api_documents__document_id__companion_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredFile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    diagnostic_file_api_documents__document_id__diagnostic_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticFile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pdf_url_api_documents__document_id__pdf_url_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfLink"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reprocess_api_documents__document_id__reprocess_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reprocessed"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_reviewed_api_documents__document_id__reviewed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -1042,6 +2981,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    settings_limits_api_settings_limits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantLimits"];
+                };
+            };
+        };
+    };
+    set_limit_api_settings_limits_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LimitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantLimits"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

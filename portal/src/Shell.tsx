@@ -13,6 +13,8 @@
  *
  * The navigation is as wide as the role's own items need (`navigationWidth`), not
  * Cloudscape's 280 px: room for the longest title and the collapse button, no more.
+ * Its links are all bold; the current page's link keeps its colour and is underlined
+ * (`shell.css`).
  */
 
 import AppLayout from "@cloudscape-design/components/app-layout";
@@ -26,6 +28,8 @@ import markUrl from "@assets/assay-insights-mark-banner.svg";
 import { navigationWidth, screensFor } from "./navigation";
 import { ChangePassword } from "./pages/ChangePassword";
 import { useSession } from "./session";
+
+import "./shell.css";
 
 export const PRODUCT_NAME = "Assay Insights";
 export const LOGO_ALT = "Assay Insights logo";
@@ -82,14 +86,16 @@ export function Shell({ children }: { children: ReactNode }) {
         navigationWidth={navigationWidth(screens)}
         toolsHide
         navigation={
-          <SideNavigation
-            activeHref={location.pathname}
-            items={screens.map((screen) => ({ type: "link", text: screen.title, href: screen.path }))}
-            onFollow={(event) => {
-              event.preventDefault();
-              void navigate(event.detail.href);
-            }}
-          />
+          <div className="portal-navigation">
+            <SideNavigation
+              activeHref={location.pathname}
+              items={screens.map((screen) => ({ type: "link", text: screen.title, href: screen.path }))}
+              onFollow={(event) => {
+                event.preventDefault();
+                void navigate(event.detail.href);
+              }}
+            />
+          </div>
         }
         content={children}
       />

@@ -2,6 +2,10 @@
  * The Models panel on a tenant's page (BUILD_SPEC.md sections 7b and 11): two checklists,
  * Ingest and AI query, of catalog models. The master admin changes them; the master user
  * sees them read-only. Each job keeps at least one model (the API enforces it too).
+ *
+ * Each model also shows its two request settings (owner, 2026-12-04): whether its tool is
+ * marked strict, and its long-prompt threshold where it has one. Settings of the catalog,
+ * from stack config: nothing here changes them.
  */
 
 import Alert from "@cloudscape-design/components/alert";
@@ -19,6 +23,7 @@ import { call, type TenantModels, type TenantOut } from "../api/client";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
+import { modelSettings } from "./modelSettings";
 import { price } from "./Settings";
 
 type Job = "ingest" | "query";
@@ -110,7 +115,13 @@ export function ModelsPanel({ tenant, canEdit }: { tenant: TenantOut; canEdit: b
                           key={m.id}
                           checked={chosen(job).includes(m.id)}
                           disabled={!canEdit}
-                          description={`${price(m)}${data.selected[job] === m.id ? " · selected by the tenant" : ""}`}
+                          description={
+                            <>
+                              {`${price(m)}${data.selected[job] === m.id ? " · selected by the tenant" : ""}`}
+                              <br />
+                              {modelSettings(m)}
+                            </>
+                          }
                           onChange={({ detail }) => toggle(job, m.id, detail.checked)}
                         >
                           {m.name}

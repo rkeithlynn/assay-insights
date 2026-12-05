@@ -30,6 +30,14 @@ def _required(env: Mapping[str, str], name: str) -> str:
     return value
 
 
+def _whole_number(env: Mapping[str, str], name: str) -> int:
+    """A whole number of at least one. Anything else stops the API at startup."""
+    raw = _required(env, name)
+    if not raw.isascii() or not raw.isdigit() or int(raw) < 1:
+        raise SettingsError(f"{name} is not a whole number of at least 1")
+    return int(raw)
+
+
 def _jwks(env: Mapping[str, str], name: str) -> Mapping[str, Any]:
     """A JWKS with at least one key. An empty or missing one stops the API at startup."""
     raw = env.get(name, "")
@@ -63,6 +71,17 @@ class Settings:
     # through the `lambda` endpoint) and the tenant provisioning state machine.
     cognito_admin_function: str
     provisioning_state_machine: str
+    # Build step 6: the Tenant Storage Service's private API (upload and view links) and the
+    # ingest queue (one job per eligible PDF).
+    tss_endpoint_url: str
+    ingest_queue_url: str
+    # The platform's own page ceiling (stack config `textMaxPages`): the most a master admin
+    # may set as a tenant's ceiling. A number from the task's environment, never from code.
+    text_max_pages: int
+    # The most documents one request may mark as reviewed (stack config
+    # `reviewManyMax`; owner, 2026-12-03). A number from the task's environment, never
+    # from code.
+    review_many_max: int
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -90,4 +109,8 @@ class Settings:
             db=db,
             cognito_admin_function=_required(env, "COGNITO_ADMIN_FUNCTION"),
             provisioning_state_machine=_required(env, "PROVISIONING_STATE_MACHINE_ARN"),
+            tss_endpoint_url=_required(env, "TSS_ENDPOINT_URL"),
+            ingest_queue_url=_required(env, "INGEST_QUEUE_URL"),
+            text_max_pages=_whole_number(env, "TEXT_MAX_PAGES"),
+            review_many_max=_whole_number(env, "REVIEW_MANY_MAX"),
         )

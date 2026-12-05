@@ -19,6 +19,9 @@ from assay_infra.network import Network
 
 MASTER_USERNAME = "assay_admin"
 BACKUP_RETENTION_DAYS = 7
+# What the cluster's own log says of an error (scripts/check_deployment.py asserts it).
+LOG_ERROR_VERBOSITY = "log_error_verbosity"
+TERSE = "terse"
 LOG_RETENTION_DAYS = 30
 CA_CERT_IDENTIFIER = "rds-ca-rsa2048-g1"
 PORT = 5432
@@ -90,6 +93,13 @@ class Database(pulumi.ComponentResource):
             parameters=[
                 aws.rds.ClusterParameterGroupParameterArgs(
                     name="rds.force_ssl", value="1", apply_method="pending-reboot"
+                ),
+                # The cluster's log is exported to CloudWatch and keeps every error. With
+                # `terse` an error is logged without its DETAIL, HINT, QUERY and CONTEXT
+                # lines, which can quote a value (owner, 2026-11-29). A dynamic parameter:
+                # it takes effect without a restart.
+                aws.rds.ClusterParameterGroupParameterArgs(
+                    name=LOG_ERROR_VERBOSITY, value=TERSE, apply_method="immediate"
                 ),
             ],
             opts=child,

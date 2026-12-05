@@ -9,9 +9,25 @@ Everything comes from the stack's config (`aiModels`, `defaultIngestModel`,
 
 1. **Models.** One short test call to each `aiModels` inference profile through Bedrock
    (section 7b: verify before seeding), with your credentials, from this machine. The prompt
-   is fixed text; no tenant content goes to Bedrock. Then the catalog is loaded as
+   is fixed text; no tenant content goes to Bedrock. The call has the shape the pipeline's
+   steps use (owner's decision 2, 2026-11-28): one tool, tool choice `auto`, a cap on
+   output tokens, and the instruction to call the tool. **The tool is marked `strict` for
+   a model whose entry says `strictTools: true`, and not for one that says `false`**
+   (owner, 2026-12-04): each model is tested as the pipeline will call it. Every entry
+   says one or the other; the seed stops on one that does not. A model that does not
+   answer with exactly one call of the tool is asked once more, and then the seed stops:
+   such a model could not be used for ingestion. Then the catalog is loaded as
    `migrator` through the migration Lambda (`seed_models`). Refused while any price in
    `aiModels` is blank.
+
+   **The embedding model** (stack config `embeddingModel`; stage 4a) is checked and loaded
+   with them: one test call that embeds a fixed word, in the size of the tenants' vector
+   indexes (`vectorDimensions`), and a catalog row with the job `embed`. Refused while its
+   `priceIn` is blank. It is called by its model ID, in this Region: it has no inference
+   profile.
+
+   **Every test call is billed to this account** (a few hundred tokens for each `aiModels`
+   entry, a few tokens for the embedding model), each time this script runs.
 2. **Platform tenant and its users.** The Cognito users are created in the platform pool
    with your credentials (no deployed function may create a platform user), then their rows
    and the platform tenant by the seed Lambda. Cognito emails each an invitation; the pool
@@ -43,6 +59,9 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
+from assay_workers.worker import embedding as worker_embedding
+from assay_workers.worker import model as worker_model
+
 if TYPE_CHECKING:
     from mypy_boto3_cognito_idp import CognitoIdentityProviderClient
     from mypy_boto3_lambda import LambdaClient
@@ -51,7 +70,40 @@ INFRA_DIR = Path(__file__).resolve().parent.parent / "infra"
 DEFAULT_STACK = "pilartech/assay-platform/dev"
 PLATFORM_ROLES = ("master-admin", "master-user")
 TENANT_ROLES = ("tenant-admin", "tenant-user")
-TEST_PROMPT = "Reply with the single word OK."
+# The test call: fixed words, in the request shape the pipeline's steps use.
+TEST_SYSTEM = (
+    "You are being checked for reachability. Call the tool `report_status` exactly once "
+    'with the status "ok". Do not write prose.'
+)
+TEST_PROMPT = "Report your status."
+TEST_TOOL = worker_model.Tool(
+    name="report_status",
+    description="Report that the model was reached.",
+    schema={
+        "type": "object",
+        "properties": {"status": {"type": "string"}},
+        "required": ["status"],
+        "additionalProperties": False,
+    },
+)
+# Room for a model that thinks before its one short call (owner, 2026-12-04; 200 before):
+# thinking counts toward the cap, and a test call cut at its cap refuses the model.
+TEST_MAX_TOKENS = 1_024
+# The embedding model's test call: one fixed word.
+TEST_EMBED_TEXT = "ok"
+EMBED_JOB = worker_embedding.JOB
+# One retry, as a step allows (decision 2).
+TEST_TRIES = 2
+# How long a test call waits for its answer (owner, 2026-12-04; 60 before): as long as the
+# worker's own model client waits. The embedding model's test call uses the same client.
+TEST_READ_TIMEOUT_SECONDS = 120
+# One try a call at the SDK (owner, 2026-12-04): a test call is billed, and a call that
+# timed out is not sent again without anyone knowing. (With no retries named, botocore made
+# up to three tries.) A test call that is throttled fails the seed: run it again.
+TEST_CLIENT_CONFIG = Config(
+    read_timeout=TEST_READ_TIMEOUT_SECONDS,
+    retries={"total_max_attempts": 1, "mode": "standard"},
+)
 POLL_SECONDS = 15
 PROVISION_TIMEOUT_SECONDS = 45 * 60
 
@@ -80,13 +132,40 @@ def config_object(key: str, stack: str) -> Any:
 # --- Checking the config ------------------------------------------------------------------
 
 
+def embedding_from_config(raw: Any) -> dict[str, Any]:
+    """`embeddingModel` as a catalog entry: its model ID where the others have an inference
+    profile, the one job `embed`, and no price out (an embedding has no output tokens).
+    Refuses a blank price."""
+    if not isinstance(raw, dict):
+        raise SeedFailed("embeddingModel must be an object with name, modelId and priceIn")
+    name = str(raw.get("name") or "")
+    price = str(raw.get("priceIn") or "").strip()
+    if not price:
+        raise SeedFailed(
+            "Set the embedding model's price in infra/Pulumi.dev.yaml (embeddingModel priceIn, "
+            "US dollars per million input tokens) before seeding."
+        )
+    return {
+        "name": name,
+        "profile_id": str(raw.get("modelId") or ""),
+        "jobs": [EMBED_JOB],
+        "price_in": price,
+        "price_out": "0",
+    }
+
+
 def catalog_from_config(raw: Any) -> list[dict[str, Any]]:
-    """aiModels as the migration Lambda's seed_models command takes it. Refuses blank prices."""
+    """aiModels as the migration Lambda's seed_models command takes it. Refuses blank prices,
+    and an entry that does not say whether its tool is marked `strict` (`strictTools`: true
+    or false, no default). `longPromptTokens`, where an entry has it, is passed on as it is
+    written: the catalog loader checks it."""
     if not isinstance(raw, list) or not raw:
         raise SeedFailed("aiModels must be a non-empty list")
-    models, blank = [], []
+    models, blank, unmarked = [], [], []
     for entry in raw:
         name = str(entry.get("name") or "")
+        if not isinstance(entry.get("strictTools"), bool):
+            unmarked.append(name)
         for field in ("priceIn", "priceOut"):
             if str(entry.get(field) or "").strip() == "":
                 blank.append(f"{name} {field}")
@@ -97,7 +176,15 @@ def catalog_from_config(raw: Any) -> list[dict[str, Any]]:
                 "jobs": list(entry.get("jobs") or []),
                 "price_in": str(entry.get("priceIn") or "").strip(),
                 "price_out": str(entry.get("priceOut") or "").strip(),
+                "strict_tools": entry.get("strictTools"),
+                "long_prompt_tokens": entry.get("longPromptTokens"),
             }
+        )
+    if unmarked:
+        raise SeedFailed(
+            "Say for every model in infra/Pulumi.dev.yaml (aiModels) whether a request to it "
+            "marks its tool strict: strictTools: true or strictTools: false. Not said for: "
+            + ", ".join(unmarked)
         )
     if blank:
         raise SeedFailed(
@@ -129,15 +216,63 @@ def seed_from_config(raw: Any) -> dict[str, Any]:
 # --- Steps ---------------------------------------------------------------------------------
 
 
-def check_models(session: boto3.Session, models: list[dict[str, Any]]) -> None:
-    bedrock = session.client("bedrock-runtime", config=Config(read_timeout=60))
+def check_embedding_model(bedrock: Any, model: dict[str, Any], dimensions: int) -> None:
+    """One test call to the embedding model: a fixed word, in the size of the tenants' vector
+    indexes. The reply must be a vector of exactly that size, or the seed stops: a model that
+    answers otherwise could not fill those indexes."""
+    print(f"  test call: {model['name']} ({model['profile_id']}) ... ", end="", flush=True)
+    arguments = worker_embedding.request(
+        model_id=model["profile_id"], text=TEST_EMBED_TEXT, dimensions=dimensions
+    )
+    try:
+        worker_embedding.parse(bedrock.invoke_model(**arguments), dimensions)
+    except worker_embedding.EmbeddingFailed:
+        print("not an embedding of that size")
+        raise SeedFailed(
+            f"{model['name']} did not answer with a vector of {dimensions} numbers: it cannot "
+            "fill the tenants' vector indexes"
+        ) from None
+    print("ok")
+
+
+def check_models(
+    session: boto3.Session, models: list[dict[str, Any]], dimensions: int | None = None
+) -> None:
+    bedrock = session.client("bedrock-runtime", config=TEST_CLIENT_CONFIG)
     for model in models:
+        if model.get("jobs") == [EMBED_JOB]:
+            if dimensions is None:
+                raise SeedFailed("vectorDimensions is not set: the embedding model needs it")
+            check_embedding_model(bedrock, model, dimensions)
+            continue
+        strict = model.get("strict_tools")
+        if not isinstance(strict, bool):
+            raise SeedFailed(
+                f"{model.get('name')}: strictTools is not set (true or false): the test call "
+                "is made as the pipeline will call the model"
+            )
         print(f"  test call: {model['name']} ({model['profile_id']}) ... ", end="", flush=True)
-        bedrock.converse(
-            modelId=model["profile_id"],
-            messages=[{"role": "user", "content": [{"text": TEST_PROMPT}]}],
-            inferenceConfig={"maxTokens": 10},
+        arguments = worker_model.request(
+            profile_id=model["profile_id"],
+            system=TEST_SYSTEM,
+            text=TEST_PROMPT,
+            tool=TEST_TOOL,
+            max_tokens=TEST_MAX_TOKENS,
+            # The model's own setting, as the pipeline's steps will send it.
+            strict=strict,
         )
+        for _ in range(TEST_TRIES):
+            reply = worker_model.parse(bedrock.converse(**arguments), TEST_TOOL)
+            if reply.single_call is not None:
+                break
+        else:
+            print("no tool call")
+            raise SeedFailed(
+                f"{model['name']} did not answer with one call of the request's tool, twice: "
+                "it cannot be used with "
+                + ("a strict tool" if strict else "a tool that is not strict")
+                + " and tool choice auto"
+            )
         print("ok")
 
 
@@ -213,6 +348,7 @@ def main() -> int:
 
     try:
         models = catalog_from_config(config_object("aiModels", stack))
+        models.append(embedding_from_config(config_object("embeddingModel", stack)))
         seed = seed_from_config(config_object("seed", stack))
     except SeedFailed as exc:
         print(exc, file=sys.stderr)
@@ -220,6 +356,7 @@ def main() -> int:
 
     profile = pulumi("config", "get", "aws:profile", stack=stack)
     region = pulumi("config", "get", "aws:region", stack=stack)
+    dimensions = int(pulumi("config", "get", "vectorDimensions", stack=stack))
     migrate_fn = pulumi("stack", "output", "migrate_function_name", stack=stack)
     seed_fn = pulumi("stack", "output", "seed_function_name", stack=stack)
     platform_pool = pulumi("stack", "output", "platform_user_pool_id", stack=stack)
@@ -230,7 +367,7 @@ def main() -> int:
 
     try:
         print("1. Model catalog")
-        check_models(session, models)
+        check_models(session, models, dimensions)
         result = invoke(lam, migrate_fn, {"command": "seed_models", "models": models})
         print(f"  catalog: {json.dumps(result.get('models'))}")
 

@@ -7,6 +7,12 @@ phases; where the two differ, this file wins for the first deployment.
 
 Status of decisions: all confirmed by the owner (Keith Lynn) on 2026-11-21.
 
+Amended during the build, each time by an owner decision. Section 14 lists every amendment
+with its date; where it differs from an earlier section, section 14 wins. Sections 2, 3, 7,
+7a, 8, 10, 11 and 12 have been brought into line with it (last on 2026-11-27, after stage 2
+of the second half of build step 6 was deployed and verified in dev). `CLAUDE.md` holds the reasoning, the evidence
+and the working notes.
+
 ## 1. Goal and scope
 
 Deploy a working development environment at `dev.assayinsights.ai` that supports seven
@@ -50,13 +56,13 @@ every control as if it were in scope.
 | Bedrock rule | Call models only through `us.` inference profiles from `us-east-1`. Direct model IDs in other Regions and `global.` profiles are denied by SCP |
 | Extraction and routing model | `us.anthropic.claude-haiku-4-5-20251001-v1:0` |
 | Answer model | `us.anthropic.claude-sonnet-4-6` |
-| Embedding model | Amazon Titan Text Embeddings V2 |
+| Embedding model | Amazon Titan Text Embeddings V2, called by model ID in `us-east-1`. It has no `us.` inference profile, so it is a named exception to the Bedrock rule (owner, 2026-11-24) |
 | Tenant portal host | `dev.assayinsights.ai` |
 | Admin portal host | `admin.dev.assayinsights.ai` |
 | DNS | Route 53 hosted zone `dev.assayinsights.ai` in the Development account. The registrar is Squarespace; the owner adds the NS records there by hand once the zone exists |
-| IaC | Pulumi in Python, state in Pulumi Cloud (organization `pilartech`), project `assay-platform`, stack `dev`, run with `pulumi up` from VS Code |
+| IaC | Pulumi in Python, state in Pulumi Cloud (organization `pilartech`, on the Free plan since 2026-11-27; nothing in the code depends on the plan), project `assay-platform`, stack `dev`, run with `pulumi up` from VS Code |
 | Already in place | Control Tower landing zone, organization CloudTrail, AWS Config, GuardDuty and Security Hub (managed by a separate `pilar-foundation` stack). Do not manage any of these here. Account Factory creates no VPC |
-| Language | Python 3.12+, `uv` for locked dependencies. Portal in React and TypeScript |
+| Language | Python 3.12+ (pinned to 3.14 in `.python-version`), `uv` for locked dependencies. Portal in React and TypeScript |
 
 ### Development environment
 
@@ -75,7 +81,10 @@ PowerShell, Docker Desktop on WSL 2, and `pulumi up` run by hand.
 - Give commands for the developer in PowerShell, one line each, not bash. Scripts the
   developer runs are Python (`uv run ...`), not shell scripts.
 - Add a `.gitattributes` that forces LF line endings for Dockerfiles, shell scripts
-  used inside containers, and Python files.
+  used inside containers, and Python files. A file it marks as LF must also be LF on disk:
+  images are built from the bytes on disk. `uv run scripts/check_line_endings.py` checks it
+  (as a unit test and in CI too), and `pulumi preview` refuses an image source with CRLF
+  (owner, 2026-11-27).
 - Use `pathlib` and forward slashes; never hard-code Windows or POSIX paths.
 
 Never put model IDs, account IDs, hostnames or email addresses in code. Read them from
@@ -97,8 +106,9 @@ tests/      Unit tests, plus tests/isolation (runs against real AWS)
 assets/     assay-insights-logo.svg, assay-insights-mark.svg
 ```
 
-GitHub Actions runs lint, type checks, unit tests, `pip-audit` and Bandit on pull
-requests. It does not deploy.
+GitHub Actions runs the line-ending check, lint, type checks, unit tests (image tests
+included), `pip-audit` and Bandit, and for the portal its type check, lint, unit tests,
+build, dependency audit and rendered layout checks, on pull requests. It does not deploy.
 
 ## 4. Infrastructure (Pulumi)
 
@@ -150,7 +160,9 @@ Build in this order. Tag every resource `app=assay-insights`, `env=dev`.
    limit. No IP allow-list yet.
 8. **Pipeline.** Section 8.
 9. **Observability.** Structured JSON logs to CloudWatch with 30-day retention; alarms
-   on dead-letter queue depth, Step Functions failures and API 5xx rate.
+   on dead-letter queue depth, Step Functions failures and API 5xx rate, and a spend guard:
+   an alarm when Textract has read more than `textractDailyPagesAlarm` pages in 24 hours
+   across the account.
 
 The API has no internet route, so it cannot fetch Cognito's signing keys at runtime
 unless a Cognito endpoint is reachable. First check whether a VPC endpoint for Cognito
@@ -181,6 +193,8 @@ portal uses. Emails come from stack config. Display names default to the email a
 | Audit history across tenants | Yes | Yes | No | No |
 | Set which models are available to a tenant | Yes | View | No | No |
 | Select the tenant's current ingest and AI query models | No | No | Own tenant | No |
+| Set a tenant's page ceiling (the most pages its admin may allow) | Yes | View | No | No |
+| Set the tenant's page limit, up to its ceiling | No | No | Own tenant | No |
 | Invite and maintain users | No | No | Own tenant | No |
 | Reset MFA for tenant users | No | No | Own tenant | No |
 | List a tenant's admins | Yes | Yes | No | No |
@@ -233,7 +247,8 @@ originals/{doc_id}.pdf                  clean PDFs, under Object Lock
 originals/{doc_id}.companion.json       the companion file, if any
 originals/{doc_id}/attachments/{attachment_id}.{ext}   stipulations, under Object Lock
 derived/faces/{face_id}.png             face crops from ID documents and live photos
-quarantine/{doc_id}.pdf                 infected files
+quarantine/{doc_id}.pdf                 infected PDFs
+quarantine/{file_id}.companion.json     infected companion files
 derived/text/{doc_id}.json              per-page text, source, quality score, word positions
 derived/fields/{doc_id}.json            extracted fields
 chat/{conversation_id}/{message_id}.json  question, retrieved passages, answer
@@ -241,6 +256,15 @@ chat/{conversation_id}/{message_id}.json  question, retrieved passages, answer
 
 No object key contains a file name. An upload is stored under an opaque `file_id`, and its
 `file_name` is kept only in the database.
+
+A vector's key in a tenant's index is `{doc_id}/{attempt}/{chunk}` (owner, 2026-11-30): a
+document, an attempt and a chunk number, and nothing else. A second attempt writes a second
+set of vectors under its own keys and overwrites nothing.
+
+Every version of every object is kept: Object Lock's default applies to the whole bucket, no
+role may delete a version, and there is no lifecycle rule. "Process again" writes a new
+version of `derived/text/{doc_id}.json`; the document's row names the version to read
+(`documents.text_version_id`) and each attempt's `text` event names its own (section 14).
 
 Tenant provisioning: `POST /admin/tenants` inserts the tenant with status `provisioning`
 and starts a Step Functions execution that runs a Fargate task. The task uses Pulumi's
@@ -301,7 +325,76 @@ everywhere. Every table below except `ai_models` has `tenant_id` and forced RLS.
 | `fraud_scores` | `document_id`, `attachment_id`, `kind` (identity_photo, stipulation), `score`, `reasons` (JSON list of code, text, points, page or attachment), `rules_version`, `model_version`, `scored_at`, `review_state` (open, confirmed, dismissed), `reviewed_by`, `review_note` |
 
 Document statuses: `uploaded` (batch still open), `scanning`, `processing`, `ready`,
-`needs_review`, `quarantined`, `on_hold`, `failed`, `duplicate`.
+`needs_review`, `quarantined`, `on_hold`, `failed`, `duplicate`, `discarded` (a discarded
+batch's documents and a removed file's; left out of both history views unless the status
+filter asks for it).
+
+Added during the build (the migrations' docstrings are the authority for columns, policies
+and grants; section 14 says why):
+
+- Tables: `batch_files` (every registered upload: PDF or companion file, its opaque `file_id`
+  and inbox key, size, SHA-256, scan result and the pinned `version_id`, `purpose`: a batch
+  upload or a companion file attached later) and `worker_grants` (one worker task's right to
+  one attempt of one document: only the SHA-256 of its token is stored).
+- Stage 3a (migration `0014`): `attempt` on `document_parts`, `signature_check`,
+  `signing_events` and `extracted_fields`, read through `documents.content_attempt` like the
+  page rows; `extracted_fields.document_id`, `grounded`, `text_layer_match` and `masked`;
+  `signature_check.result` (`none`, `not_modified`, `modified`, `unchecked`) and
+  `signatures`; `documents.fields_version_id`; `ai_usage.step`. The worker learns its
+  tenant's selected ingest model from `pipeline.worker_model()` and reads no catalog table.
+  "Forms found" counts the parts of a document's current content only.
+- Stage 3b (migration `0015`; built 2026-11-29): no new table.
+  `document_events.text_version_id` is the S3 version of the text object a text step wrote
+  or reused; a check allows it on a text step's result and on no other event.
+  `pipeline.worker_text_version()` answers, for the worker's bound document, with that
+  version for the latest earlier attempt, and nothing else; for it the lookup role reads two
+  more columns of `document_events`, `status` and `text_version_id`, and never `detail`. The
+  guard on the content pointer requires the fields version as it requires the text version.
+  The master step view (`platform.ingestion_events_v`) gains eight integer columns for the
+  events of steps 6 to 8: counts only.
+- Attempts: `documents.attempt` and `document_events.attempt`; `attempt` on `signers`,
+  `companion_loan_terms` and `document_labels`, with `documents.companion_attempt` pointing
+  at the current version of the companion data and `documents.companion_file_id` at the
+  upload it came from; `documents.content_attempt` is the same pointer for text and
+  extraction (unused until a stage writes them). Nothing is deleted on reprocessing.
+- Text (stage 2): `pages.attempt`, one row per page per attempt, read through
+  `documents.content_attempt`; `documents.text_version_id`, the S3 version of the text object
+  that pointer stands for. No page text is stored in the database: `pages` holds numbers and
+  each page's source.
+- `ai_usage` also records a service billed by the page: `service` (`bedrock` or `textract`),
+  `operation`, `model_version`, `attempt`, `page_no`, `units`, `unit` and `unit_price`. A
+  Textract row has no `model_id` and no tokens.
+- The tenant page limit (migration `0013`): `tenants.max_pages` (default 100; the tenant
+  admin's) and `tenants.max_pages_ceiling` (default 250; the master admin's, per tenant), with
+  a check that holds the first at or under the second. The worker learns the limit from
+  `pipeline.worker_limits()` and reads no `tenants` row.
+- `ai_usage.at`, when the call was made, set by the database (the worker cannot set it), and
+  `ai_usage.at_estimated`: true for the rows that existed before migration `0013`, which are
+  dated from their document's events. No read path.
+- Stage 4a (migration `0016`; built 2026-11-30): **`chunks`**, one row for each chunk of a
+  page's text that an attempt embedded: `document_id`, `attempt`, `chunk_no`, `page_no`, where
+  it lies in its page's source text (`char_start`, `char_end`, `word_start`, `word_end`),
+  `text_sha256` (the SHA-256 of the chunk's text) and `chunking` (which chunking made it).
+  **Numbers and a digest: no text.** Only the worker task writes a row, bound to its one
+  document and attempt; `app_tenant` reads its own tenant's and writes none. The catalog gains
+  the job `embed` (`ai_models.jobs`, `ai_usage.job`): one embedding model for the platform,
+  in no tenant's list, learned by the worker from `pipeline.worker_embed_model()`. A second
+  guard on `documents` lets the worker set `ready` or `needs_review` only with the content
+  pointer at its bound attempt. The master step view gains `chunks`, a count.
+  **`pages.search_tsv` stays empty** (section 14).
+- Migration `0019` (built 2026-12-02): **`signature_stamps`**, one row for each stamp an
+  e-signing service printed on a page of a form, by attempt: `document_id`, `attempt`,
+  `page_no`, `kind` (`signature`: a name with a date and a time; `envelope_id`: the
+  envelope ID in a page's heading), `platform`, `name`, `time_written`, `stamp_time` (typed
+  only when the zone is known), `envelope_id`, where it lies in its page's source text
+  (`char_start`, `char_end`, `word_start`, `word_end`), `text_layer_match`, `signer_id` (the
+  audit trail's signer it was matched to) and `comparison`. Only the worker task writes a
+  row, bound to its one document and attempt, and cannot read it; `app_tenant` reads its
+  own tenant's and writes none. **`signers` is unchanged: a stamp is never a signer row.**
+  The master step view gains `stamps`, a count.
+- Also: `documents.queued_at`, `users.sessions_revoked_at`, and views in schema `platform`
+  for the admin routes (among them `platform_users_v`, `ai_models_v`, `tenant_models_v`
+  and `ingestion_events_v`).
 
 Database roles:
 
@@ -315,6 +408,13 @@ Database roles:
 - `audit_writer`: used by the Cognito trigger Lambdas. `INSERT` on `audit_log` only
   (section 7a).
 - `tss`: used by the Tenant Storage Service. The only role that can read `tenant_storage`.
+- `app_worker`: used by the pipeline's worker task, never `app_tenant`. Its session is bound
+  to one attempt grant (`pipeline.bind_worker`), and its policies show it that one document
+  and nothing else. Column-level grants only; each stage's migration adds the grants and
+  policies for the tables its steps use.
+- `pipeline_lookup` and `auth_event_recorder`: cannot sign in. They own the `pipeline` and
+  `auth_events` functions (tenant for an upload, tenants with work, the worker's grant; the
+  Cognito triggers' audit rows).
 - `platform_view_owner`: cannot sign in. Owns the views that `platform_reader` reads
   (`platform_ingestion_v` and any later admin views, in schema `platform`) and can read
   only the columns those views need, so `platform_reader` needs no access to tenant tables.
@@ -335,14 +435,23 @@ row commit in the same transaction.
 | `auth` | `sign_out` | `POST /auth/signed-out` |
 | `auth` | `password_reset`, `password_changed` (by the user) | Cognito post-confirmation trigger and the change-password path |
 | `user` | `invited`, `invite_resent`, `role_changed`, `disabled`, `enabled`, `password_reset_sent`, `mfa_reset` | The API |
-| `tenant` | `created`, `provisioning_succeeded`, `provisioning_failed`, `provisioning_retried`, `suspended`, `reactivated`, `models_available_changed`, `model_selected`, `settings_changed` (identity scoring) | The API and the provisioning task |
+| `tenant` | `created`, `provisioning_succeeded`, `provisioning_failed`, `provisioning_retried`, `suspended`, `reactivated`, `models_available_changed`, `model_selected`, `settings_changed` (identity scoring), `limits_changed` (the page limit or its ceiling: the setting's name and its value before and after) | The API and the provisioning task |
+| `auth` | `session_started` (the sign-in's IP address and browser), `mfa_enabled` (tenant pool), `temporary_password_accepted` | `POST /auth/session-started`, `POST /auth/mfa-enabled`, the post-authentication trigger |
+| `audit` | `exported` (an Audit history or ingestion history CSV: who, the filters, the row count) | The API |
+| `security` | `file_quarantined` (tenant, uploader, batch and document IDs, GuardDuty's threat name, the quarantine key and source version; never a file name or content) | The scan Lambda, which also publishes a security notice |
+| `document` | `reprocess_requested`, `marked_reviewed`, `companion_replace_requested` | The API (tenant admins) |
+| `document` | `companion_replaced`, `companion_attached`, `companion_replace_rejected` (checked and refused: invalid, infected, or not what was registered), `companion_replace_expired` (never arrived, or never scanned) | The scan Lambda and the sweeper; every request ends in exactly one of these |
 
 - `detail` holds the values before and after. Never store passwords, tokens or codes.
 - Append-only: `app_tenant` and the trigger Lambdas' role (`audit_writer`) get `INSERT`
   only; no role used by the application has `UPDATE` or `DELETE` on `audit_log`.
   `platform_reader` gets `SELECT` on it for the audit page.
 - Trigger Lambdas run in the VPC and must never block a sign-in: on failure they log an
-  error, raise an alarm and let the sign-in proceed.
+  error, raise an alarm and let the sign-in proceed. The trigger only queues the event on
+  SQS; a consumer Lambda writes the row as `audit_writer` (Aurora at 0 ACU takes longer to
+  resume than Cognito waits for a trigger).
+- A row's `detail` never holds tenant content: master roles read audit rows. Codes, IDs and
+  counts only; a companion file's custom keys are never named.
 - Keep 13 months online in monthly partitions.
 - Failed sign-in attempts are not recorded in this deployment.
 
@@ -376,16 +485,43 @@ Trigger: a PDF starts only when its batch is closed **and** its malware scan is 
 2. **Malware scan.** GuardDuty publishes a `GuardDuty Malware Protection Object Scan
    Result` event to EventBridge. A Lambda records the result. `NO_THREATS_FOUND` makes
    the file eligible; `THREATS_FOUND` moves it to `quarantine/` and sets `quarantined`;
-   `UNSUPPORTED` and `FAILED` set `on_hold`.
+   `UNSUPPORTED`, `FAILED` and `ACCESS_DENIED` set `on_hold`. The same Lambda checks the
+   stored size and SHA-256 against the registration, pins the version that scanned clean
+   (only that version is ever used), and validates a companion file. A quarantine writes a
+   `security` audit row and publishes a security notice to its own SNS topic. A file with
+   no scan result after 30 minutes is put on hold by the sweeper, with an alarm.
 3. **Start.** When a batch closes, or a scan result arrives for a closed batch, eligible
    PDFs are queued on SQS, one Step Functions execution per PDF. A dead-letter queue
    catches repeated failures.
 4. **Fingerprint.** SHA-256. If the tenant already has a document with that hash, set
-   `duplicate`, point `duplicate_of` at it and stop. Otherwise move the PDF to
-   `originals/` and the companion file beside it. Never modify the PDF.
-5. **Text.** Read the embedded text layer with `pypdfium2` (`pdfplumber` where layout
-   matters). Score each page; pages that fail go to Textract `DetectDocumentText`. Write
-   `derived/text/{doc}.json` and the `pages` rows. Do not use PyMuPDF (AGPL).
+   `duplicate`, point `duplicate_of` at it and stop (a `failed` document is not an
+   original). A file that does not begin with `%PDF-` fails (`not_a_pdf`). The Lambda never
+   opens the PDF: no Lambda runs a PDF parser. Then the worker task's first step, **inspect**,
+   opens it in the sandbox: a password-protected PDF is put `on_hold` (`pdf_encrypted`), one
+   that cannot be opened fails (`pdf_unreadable`), and otherwise the page count is stored and
+   the PDF is copied to `originals/`. Never modify the PDF. **A document with more pages than
+   its tenant's page limit fails here (`over_page_limit`)**, before the text step and before
+   any copy, so nothing of it goes to Textract or Bedrock; its page count and the limit it
+   was held to are kept, and "Process again" works once the limit is raised (owner,
+   2026-11-28).
+5. **Text.** Read the embedded text layer with `pypdfium2`, in the sandbox. Score each page;
+   pages that fail go to Textract `DetectDocumentText`. Write `derived/text/{doc}.json` and
+   the `pages` rows. Do not use PyMuPDF (AGPL), and do not use `pdfplumber` (owner,
+   2026-11-24). As built (owner, 2026-11-27; section 14 has each decision):
+   - A page's score is 1.0 if it is blank, 0.0 if annotations draw on it (form fields,
+     stamps; not a form field with no area or hidden, which draws nothing: owner,
+     2026-12-01) or it has content and no text, and otherwise its text's legibility times the
+     share of the page that no image covers. A page below `textQualityThreshold` (0.90) goes
+     to Textract, so a page with an image over about a tenth of it does, whatever its text
+     layer says.
+   - Such a page is drawn in the sandbox as a greyscale PNG and sent to Textract as bytes,
+     one page a call, by the worker task with its own role, through the VPC's Textract
+     endpoint. Textract never reads a bucket.
+   - A page is `native` or `ocr`. An `ocr` page whose text layer reads well keeps that text
+     beside Textract's, marked as not its source. Only a page's source text feeds extraction,
+     search and embedding.
+   - A document with more than `textMaxPages` (1,000) pages fails (`too_many_pages`). A page
+     Textract will not take is recorded as unread and the document goes on.
 6. **Split into forms.** Assign every page to a part. Rules first (form titles, form
    numbers, "Page 1 of 3" markers), then the extraction model for the rest. The e-sign
    audit trail, typically the last pages, is its own part.
@@ -393,20 +529,112 @@ Trigger: a PDF starts only when its batch is closed **and** its malware scan is 
    and `signing_events`. `pyHanko` checks any PDF signature or seal for changes after
    signing and fills `signature_check`.
 8. **Extract fields.** For each part, call the extraction model with the part's schema
-   as its only tool (Bedrock Converse, forced tool choice) and validate the result with
-   the same Pydantic class. Ship four schemas: `LoanApplication`, `Paystub`, `IdDocument` and the fallback
+   as its only tool (Bedrock Converse; tool choice `auto` with the instruction to call it,
+   not forced: section 14) and validate the result with the same Pydantic class. Ship four schemas: `LoanApplication`, `Paystub`, `IdDocument` and the fallback
    `GeneralForm` (title, parties, dates, amounts, reference numbers). Every field
    carries `value`, `page` and `confidence`. Validation failure: retry once, then
    `needs_review`. Any field with confidence below 0.7 also sets `needs_review`.
+   As built in stage 3b (2026-11-29; section 14 and `CLAUDE.md` have each decision):
+   - **Split.** Rules in code first: a form's title or an audit trail's markers in a page's
+     heading; a page with no title that says "Page 2 of 3", or with no text, goes on from the
+     page before it. The pages no rule placed go to the model, the first 1,500 characters of
+     each, 40 pages a call, one of five form types a page (`loan_application`, `paystub`,
+     `id_document`, `audit_trail`, `general_form`). A titled page starts a new part.
+     **A specific type from the model needs evidence** (owner, 2026-12-03; section 14):
+     the page's own title line, which code must find on the page as a title; otherwise
+     the page is a general form.
+   - **Signer details.** One call for the audit-trail part. Every value is checked and typed
+     in code before it goes to the database: a time must carry its zone, an address must be
+     an IP address; a value that is not is left out and counted. **The signature check**
+     (built 2026-12-03; section 14) runs in a sandbox child: one `signature_check` row an
+     attempt, `none`, `not_modified`, `modified` (a reason for review) or `unchecked` (a
+     reason for review, never a failure). A document processed before it has no row, and
+     its panel reads "Digital signatures were not checked when this document was
+     processed."
+   - **Stamps on the pages** (built 2026-12-02; section 14). In the same step, by rule and
+     never by a model, on the pages of forms only: a signature stamp (a name, then brackets
+     that hold a date and a time with its zone) and the envelope ID stamped in a page's
+     heading. Each is a `signature_stamps` row. When an audit trail was read and names a
+     signer, the two are compared.
+   - **Extract fields.** One call a part (windows of whole pages with a page of overlap for
+     a part longer than 120,000 characters). A form's answer is a list of fields, each with
+     its name (one of the form's own), value, page, confidence and a quote from the page. A
+     general form's fields also carry the form's own label. Each value is grounded against
+     its page. Sensitive values are masked in the database. The step writes the fields
+     object and moves the content pointer.
+   - **What is sent to the model** is the source text of the pages and nothing else of the
+     document, as data in its own block: the instructions are fixed text in the system
+     prompt.
+   - **Reasons for review** are recorded on the three steps' events (`validation_failed`,
+     `low_confidence`, `ungrounded_value`, `low_split_confidence`, `empty_form`,
+     `page_text_truncated`, `extraction_incomplete`, `no_signer_read`,
+     `no_signing_event_read`, `value_dropped`, `date_order_unclear`, `value_as_written`, and
+     the two signature reasons once the check exists) and applied in stage 4. An audit-trail form from which no signer, or no signing
+     event, was read is flagged whatever the reason, and so is any value left out in code
+     (owner, 2026-11-29).
 9. **Companion file.** Validate with plain code, never the model. Store reserved keys as
-   set out below and every custom pair in `document_labels`.
+   set out below and every custom pair in `document_labels`. It runs as a Lambda step, not
+   inside the worker task (it is plain JSON and needs no sandbox), and copies the companion
+   file beside the PDF in `originals/`. Since stage 4b it runs before the task, because the
+   task's last write is the document's final status. The values are stored by version;
+   nothing is deleted.
 10. **Embed and index.** Chunk by section with page numbers and word positions, embed,
     write to the tenant's vector index with document ID and page as metadata, write
-    `search_tsv`, set `ready`.
+    `search_tsv`, set `ready`. As decided for stage 4 (owner, 2026-11-30; section 14): a
+    chunk lies inside one page; its text is stored whole beside its vector, under the
+    tenant's key; a `chunks` row holds its place and its digest; **`search_tsv` is not
+    written**, so page text stays out of the database; and the status set is `ready` or
+    `needs_review`, by the reasons for review the attempt recorded.
 
 Each step writes a `document_events` row and each model call an `ai_usage` row.
-Compute: Lambda (with Powertools) for steps 2 to 4 and status updates; one Fargate
-worker task for steps 5 to 10. Idempotency is keyed on tenant and hash.
+Compute: Lambda (with Powertools) for steps 2 to 4, step 9 and status updates; a Fargate
+worker task for the inspection and steps 5 to 8 and 10. Idempotency is keyed on tenant and
+hash.
+
+The worker (owner decisions, 2026-11-24; `CLAUDE.md` has the detail):
+
+- **One task per document attempt**, started by Step Functions (`ecs:runTask.sync`), at most
+  `workerMaxPerTenant` (5) at once per tenant. A document never fails for lack of a slot or
+  of capacity: it waits and tries again.
+- **Bound to one document.** The state machine's `claim` step creates an attempt grant; the
+  task gets the document ID, the attempt and the grant's token, and nothing else. It asks
+  the TSS at `/resolve-worker`, naming no tenant, and gets credentials for that document's
+  exact keys only. It signs in to the database as `app_worker`, bound to the same grant.
+- **PDFs are opened only in a sandbox child**: another user, no network, no environment, CPU,
+  memory, time and output limits, a seccomp filter. The parent holds the credentials, never
+  opens a PDF, and trusts nothing the child returns beyond a small validated result.
+- **Attempts.** "Process again" (tenant admins) starts a new attempt of a document from the
+  upload at the version that scanned clean. Every event and derived row carries its attempt;
+  a superseded attempt writes nothing; old results are kept and read through pointers.
+- **A failed step names itself**: the document's code is `{step}_failed`. Tenants see plain
+  words; master admins also see the error's type, never its message.
+- Every AI call writes an `ai_usage` row. No prompt or response content is logged anywhere.
+  Bedrock and Textract throttling is retried with backoff. Textract and Bedrock are called
+  with the worker's own role and bytes; Rekognition only with tenant credentials.
+- **Page text and pictures leave the sandbox by the page channel**: a pipe the parent opened
+  and reads one record at a time. A child's standard output is still one small object of
+  numbers and codes, and the child still writes no file. The parent never opens a picture.
+- **Extracted text is content chosen by whoever made the PDF**: it is data, never
+  instructions, when it is shown to a model.
+- Before content first goes to Textract or Bedrock, re-check the AI services opt-out policy
+  and that model invocation logging is off, and show the owner the output.
+- Only `ready` documents are retrieved. "Mark as reviewed" (tenant admins) moves
+  `needs_review` to `ready`; `needs_review` documents are still indexed.
+
+Stages of steps 5 to 10 (each a deploy and the owner's checks):
+
+| Stage | Builds | Content to AI services | Status |
+| --- | --- | --- | --- |
+| 1 | The worker task, the attempt grant, the sandbox, `app_worker`; attempts and "Process again"; step 9; companion attach and replace; the quarantine notice; "Mark as reviewed" (migrations `0010`, `0011`) | None | Complete, verified 2026-11-27 |
+| 2 | Step 5: text layer, Textract for pages that fail the quality score (migration `0012`) | Textract | Complete, verified in dev 2026-11-27 |
+| 3 | Steps 6, 7, 8: split, signer details, `pyHanko`, field extraction (migrations `0014`, `0015`) | Bedrock (Claude) | 3a (the Bedrock plumbing) and 3b (the three steps, the panel, the cost cap, text reuse), with the change after 3b's first run, deployed and **verified in dev on Isolation Test A** (2026-11-29 and 2026-11-30). Still open: a short repeat on Infinity Loans, and the signature check's sandbox job, on or after 2026-12-03. **The envelope-stamp capture and the signature stamps on the pages are deployed and verified in dev (2026-12-02, migration `0019`)** |
+| 4 | Step 10: chunk, embed, index; final statuses; the Titan catalog row (migration `0016`) | Bedrock (Titan) | The plan is approved (2026-11-30; section 14). Two deploys. **4a, the plumbing, is deployed and verified in dev (2026-12-01)**: no tenant content goes to the embedding model in it. **4b, the step itself, is built (2026-12-01) and not deployed** |
+
+Until stage 4b is deployed, a document that passes its steps stays `processing`. From 4b the
+final status is set inside the worker task, at its last write, and the companion step runs
+before the claim: Fargate takes about 30 seconds to stop a task, and nothing should wait for
+that (owner, 2026-11-27). A document left at `processing` by an attempt before 4b reaches a
+final status by "Process again".
 
 Treat document text as untrusted input. The model gets no tools beyond the extraction
 schema, and nothing it returns chooses a tenant, a bucket or a SQL statement.
@@ -534,6 +762,9 @@ Rules for faces:
 
 1. Embed the question and search the tenant's vector index; also run a Postgres
    full-text search under RLS. Merge to the top passages with document and page.
+   (Owner, 2026-11-30, section 14: `pages.search_tsv` is empty, and step 7's plan decides
+   what lexical search needs and where it may live. And a search hit counts only against
+   its `chunks` row: step 7 may not be built without that check.)
 2. Call the answer model with only those passages. It must cite each claim by document
    and page and reply that the documents don't answer the question when they don't.
 3. Stream the answer to the browser as server-sent events, followed by the citations.
@@ -558,10 +789,15 @@ hides what a role can't do. Generate the portal's API client from the OpenAPI sc
 | `POST /users/{id}/resend-invite`, `POST /users/{id}/reset-password` | tenant-admin | As named |
 | `POST /users/{id}/reset-mfa` | tenant-admin | Reset MFA; the target must be a tenant-user in the same tenant |
 | `POST /batches`, `GET /batches/{id}` | tenant-admin | Open a batch; read it with its files |
+| `GET /batches` | tenant-admin, tenant-user | List batches (`status`, `mine`), for the history's batch filter |
 | `POST /batches/{id}/files` | tenant-admin | Register files; return a presigned link for each |
+| `DELETE /batches/{id}/files/{file_id}` | tenant-admin | Remove a file from an open batch |
 | `POST /batches/{id}/close`, `DELETE /batches/{id}` | tenant-admin | Close and start processing; discard |
 | `GET /documents` | tenant-admin, tenant-user | Ingestion history: `from`, `to`, `status`, `batch_id`, `sort`, `page`, `format=csv` |
 | `GET /documents/{id}`, `GET /documents/{id}/pdf-url` | tenant-admin, tenant-user | Detail with events and parts; short-lived view link |
+| `POST /documents/{id}/reprocess` | tenant-admin | "Process again": a new attempt. Refused while an attempt is under way, and for a quarantined, on-hold, duplicate or discarded document |
+| `POST /documents/{id}/reviewed` | tenant-admin | "Mark as reviewed": `needs_review` becomes `ready` |
+| `POST /documents/{id}/companion` | tenant-admin | Attach or replace the companion file; returns a presigned link. It is scanned and validated like any upload and takes effect only if clean and valid |
 | `GET /chat/conversations`, `POST /chat/conversations` | tenant-admin, tenant-user | List own; start one |
 | `POST /chat/conversations/{id}/messages` | tenant-admin, tenant-user | Ask; stream answer and citations |
 | `GET /fraud-scores` | tenant-admin, tenant-user | Scored documents: `kind`, `below`, `from`, `to`, `review_state`, `sort`, `page` |
@@ -574,15 +810,29 @@ hides what a role can't do. Generate the portal's API client from the OpenAPI sc
 | `POST /admin/users/{id}/reset-mfa` | master-admin | Reset MFA; the target must be a tenant-admin or the master-user |
 | `GET /admin/tenants/{id}/models`, `PUT /admin/tenants/{id}/models` | master-admin (GET also master-user) | Read; set the models available to a tenant per job |
 | `GET /settings/models`, `PUT /settings/models` | tenant-admin | Read available models and current selection; select the ingest and AI query models |
+| `GET /settings/limits`, `PUT /settings/limits` | tenant-admin | Read the tenant's page limit and its ceiling; set the limit, up to the ceiling |
+| `GET /admin/tenants/{id}/limits`, `PUT /admin/tenants/{id}/limits` | master-admin (GET also master-user) | Read a tenant's page limit, its ceiling and the platform's; set the ceiling, up to the platform's (`textMaxPages`). Lowering it below the tenant's limit lowers that limit in the same change |
 | `GET /admin/audit` | master-admin, master-user | Audit history: `from`, `to`, `tenant_id`, `category` (auth, user, tenant), `actor_email`, `sort`, `page`, `format=csv` |
 | `POST /auth/signed-out` | All | Records a sign-out; the portal calls it before Cognito logout |
+| `POST /auth/session-started`, `POST /auth/password-changed` | All | Record the start of a session (once per sign-in) and a password change |
+| `POST /auth/mfa-enabled` | tenant-admin, tenant-user | Records MFA enrolment, after checking with Cognito that TOTP is on |
 | `GET /admin/ingestion` | master-admin, master-user | Cross-tenant history: same filters plus `tenant_id` |
+| `GET /admin/ingestion/{id}` | master-admin, master-user | One document's pipeline steps, times and error codes; no file name |
 
 Rules: an admin can't change their own role or disable themselves; a tenant always keeps
 one active admin; one open batch per user; a batch can't close while it holds an invalid
 or unmatched companion file (including one whose `TenantID` doesn't match); an open batch closes automatically after 24 hours; a
-suspended tenant's users can't sign in or upload. Limits: 100 MB per PDF, 25 MB per
-attachment, 200 primary PDFs per batch, 20 attachments per PDF. Every user and tenant change writes an `audit_log` row.
+suspended tenant's users can't sign in or upload. Limits: 100 MB per PDF, the tenant's page
+limit per PDF (default 100, under the tenant's ceiling, default 250, under the platform's
+1,000, `textMaxPages`; each checked by the pipeline, not at upload), 25 MB per
+attachment, 200 primary PDFs per batch, 20 attachments per PDF, 64 KB per companion file,
+50 files per registration request, file names up to 255 characters, `.pdf` and `.json`
+only. Every user and tenant change writes an `audit_log` row, and so does every CSV export
+and every document action (section 7a).
+
+Duration, in both history views and both CSV exports (owner, 2026-11-25): from the
+document's latest `queued` event (its batch closing, or its latest "Process again") to its
+completion; from when it was received if it was never queued.
 
 ## 11. Portal
 
@@ -614,9 +864,19 @@ and `GET /me` decides the navigation.
   query) of catalog models; read-only for the master user. Tenant admin: a Settings
   screen with two dropdowns listing only the tenant's available models, each with its
   price per million tokens.
+- **Limits.** Tenant admin: on the Settings screen, below the models, the largest document
+  in pages, up to the ceiling shown. Master: a Limits panel on a tenant's page, below Models,
+  with the tenant's page ceiling (the master admin changes it; read-only for the master user)
+  and the tenant's own limit beside it. A document turned away for its page count says, in
+  the tenant's panel, how many pages it has, what the limit is and what to do ("Raise the
+  limit in Settings, then choose Process again"); the master view shows the two numbers.
 - **Upload.** New batch (optional name), drop zone, file list with size, progress and
   "companion file matched" or "no companion file", inline validation errors, Close batch
-  and Discard batch. Closing switches to that batch's ingestion history.
+  and Discard batch. Closing switches to that batch's ingestion history. No file goes
+  missing without a word: every addition shows how many files were chosen and how many were
+  added, until the next addition or until it is dismissed; files left out stay listed under
+  "Not added" until dismissed; files cannot be chosen while an addition runs; and the reason
+  an addition or a close was refused stays on the screen.
 - **Ask.** Own conversations on the left, the conversation in the middle, a PDF.js
   viewer on the right. Answers stream; each citation chip shows file name and page and
   opens the PDF at that page with the passage highlighted. Empty state when no document
@@ -628,7 +888,19 @@ and `GET /me` decides the navigation.
   status, forms found, duration, uploaded by. Master columns: received, tenant, batch
   ID, document ID, pages, size, companion file, status, forms found, duration. A row
   opens a panel with each pipeline step, its time and any error; tenants also see the
-  forms found and can open the PDF.
+  forms found and can open the PDF. The Text step's line says how many pages were read from
+  the text layer, how many by OCR and how many could not be read, in both views.
+- **Document actions** (tenant admins, in the tenant's ingestion history; owner,
+  2026-11-24): "Process again" for one document or several selected, with a confirmation
+  that says how many are Ready (running the AI steps again costs money); "Mark as reviewed";
+  attach or replace the companion file. The document's panel shows the companion file's
+  values and every companion upload with its problems in plain words; from stage 3 it also
+  shows each form's extracted fields with page and confidence. Master views never show
+  extracted or companion values.
+- **Sessions.** The portal signs a user out after `portalIdleTimeoutMinutes` without
+  activity in any of its tabs, with a warning 2 minutes before. Signing out in one tab signs
+  out the portal's other tabs in that browser. A session that cannot be renewed ends on the
+  sign-in screen with "Your session has ended. Sign in again to continue."
 - **Every screen** has loading, empty and error states; destructive actions ask for
   confirmation; WCAG AA contrast and keyboard access.
 
@@ -641,7 +913,9 @@ and `GET /me` decides the navigation.
 4. Tenant Storage Service, tenant provisioning, `tests/isolation`.
 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py`.
 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history
-   for tenants and for the master tenant.
+   for tenants and for the master tenant. Built in two halves: the first (batches, uploads,
+   scan routing, fingerprint, both histories) is complete; the second (steps 5 to 10) is in
+   the four stages of section 8, of which stage 1 is complete (2026-11-27).
 7. AI questions with citations and the PDF viewer.
 8. Stipulation uploads, the two fraud scores and the Fraud review screen (section 8a).
 9. Acceptance checks below.
@@ -685,3 +959,1031 @@ and `GET /me` decides the navigation.
       under two names is flagged.
 - [ ] One tenant's face collection cannot be searched with another tenant's credentials.
 - [ ] `pulumi preview` on an unchanged stack shows no changes.
+
+## 14. Amendments (owner decisions during the build)
+
+Every item is an owner decision, with its date. Where one differs from a section above, this
+section wins. `CLAUDE.md` records the reasoning, the evidence from AWS and the limits the
+owner accepted.
+
+**Tenant isolation (section 6)**
+
+- A tenant bucket's policy names two more principals besides the tenant role and the
+  break-glass role, each for one job: the GuardDuty scan role (read and tag objects) and the
+  provisioning role (bucket settings, never object data) (2026-11-23).
+- The GuardDuty scan role reads and tags objects under `inbox/` only, the prefix each
+  tenant's protection plan scans, when stack config `malwareScanInboxOnly` is `"true"` (on
+  in Development). `"false"` is the role as AWS's page writes it, for the whole bucket, and
+  is the way back. Listing the bucket and writing GuardDuty's validation object are the
+  same either way (2026-11-27).
+- Tags are part of the lock: only the provisioning role may tag a tenant KMS key, and
+  `tenant_id` on a key is write-once (2026-11-23).
+- The break-glass role is assumable only by the owner's administrator role, and every
+  assumption raises an alarm. Production needs a separate, approval-gated role (2026-11-23).
+- Each TSS caller gets only its accesses: the API reads and signs uploads; the scan, step and
+  sweeper functions get the pipeline access; the worker task gets one document's keys through
+  `/resolve-worker`. No session may list a bucket (2026-11-24).
+- A GuardDuty scan result counts as a pipeline job message for rule 4: the tenant comes from
+  the registered upload's row, and the event's bucket must be that tenant's (2026-11-24).
+- Each tenant's malware protection plan covers `inbox/` only. Inbox objects are never
+  expired; they are never read again (2026-11-24).
+- One document ID is reserved for the isolation tests' fixture objects. It never has a
+  `documents` row, and the API and the pipeline refuse it (2026-11-23).
+- Quarantined files: `quarantine/{doc_id}.pdf` for a PDF, and
+  `quarantine/{file_id}.companion.json` for a companion file (2026-11-25).
+
+**Sign-in and sessions (sections 4 and 11)**
+
+- No Cognito VPC endpoint: the JWKS is read at `pulumi up` and Cognito admin calls run in a
+  Lambda outside the VPC (2026-11-23).
+- Refresh-token rotation on both app clients: `ALLOW_CUSTOM_AUTH` as the only explicit flow,
+  rotation on, a 10-second grace period. A client never has an empty flow list (it would
+  allow an SRP sign-in), and no pool may ever have a custom-auth trigger. Known effect: two
+  tabs that share one refresh token cannot both refresh; the second is sent to sign-in
+  (2026-11-25, both clients on by 2026-11-27).
+- An MFA reset or a disable ends the user's sessions at once (`sessions_revoked_at`), not
+  only their refresh tokens (2026-11-23).
+- Idle timeout from stack config; cross-tab sign-out (2026-11-24).
+- No custom Cognito message templates while email uses `COGNITO_DEFAULT`.
+
+**Pipeline (section 8)**
+
+- The API never reads `inbox/`. The scan Lambda validates companion files and reports every
+  problem at once; a batch may be closed without a rejected companion file (2026-11-24).
+- A batch open 24 hours is closed by the sweeper (2026-11-24).
+- A password-protected PDF is put on hold whatever GuardDuty said (2026-11-24).
+- A suspended tenant's documents get no new execution; they are queued again once the tenant
+  is active (2026-11-24).
+- The worker, attempts, the sandbox, step 9 as a Lambda step, the quarantine notice and
+  "Mark as reviewed": section 8 (2026-11-24, 2026-11-25).
+- A companion file attached or replaced after ingestion takes effect in the scan step, with
+  the result that made it usable; no task runs and no model is called (2026-11-25).
+- Lambda reserved concurrency: 50 for the scan function (a cap; results over it wait in
+  Lambda's queue for up to an hour, then go to the scan dead-letter queue) and 300 for the
+  TSS (a guarantee). Stack config, both or neither. An account must allow at least 750
+  concurrent executions before they can be set; a new account allows 10 (2026-11-25).
+
+**Stage 2 of the second half of step 6: text and Textract (section 8, step 5; all 2026-11-27)**
+
+1. Page text and page pictures leave the sandbox by the page channel: one more inherited
+   descriptor for the two page jobs, a pipe the parent reads one record at a time. Caps: 1 MB
+   a page record, 8 MB a picture record, 5,000,000 bytes a picture, 128 MB for a document's
+   text object.
+2. A Textract call's `ai_usage` row: `service` `textract`, `operation` `DetectDocumentText`,
+   no catalog model, no tokens, one unit of `page` at the configured price. One row per
+   successful call.
+3. The quality threshold is 0.90 (`textQualityThreshold`), and the score keeps its vowel
+   factor (English only).
+4. New permissions: `textract:DetectDocumentText` for the worker task's role, only through
+   the VPC's Textract endpoint (`aws:SourceVpce`); the same statement for the isolation test
+   role; the endpoint's policy narrowed from allow-everything to that action for the worker
+   task's role alone; `app_worker` may insert its bound attempt's `pages` and `ai_usage` rows
+   and set its bound attempt's content pointer, and can read neither table.
+5. A document may have at most 1,000 pages (`textMaxPages`).
+6. A page with images over about a tenth of it, or with form fields or stamps, goes to
+   Textract even when its text layer is good. The text layer's text is then kept beside
+   Textract's, marked as not the page's source. Only a page's source text feeds extraction,
+   search and embedding.
+7. A document with pages Textract could not read goes on; stage 4 makes it `needs_review`.
+   The unread count shows in the step panel's Text line in the tenant view and the master
+   view (the master step view gains the text step's four page counts, and nothing else).
+8. What a Textract page costs is stack config (`textractPricePerPage`), never code.
+9. The worker's session policy no longer names the stored companion file.
+10. **Every version of the text object is kept.** No lifecycle rule and no delete permission.
+    Each attempt's S3 version ID is in its `text` event, so an old version can be found
+    without listing. Deleting a tenant's data (offboarding, a retention period, a deletion
+    request) has no design yet and needs one before production, covering originals, derived
+    objects and noncurrent versions together.
+11. A spend guard: an alarm on Textract pages in 24 hours across the account
+    (`textractDailyPagesAlarm`, 2,000), sent to the alarms topic.
+12. The AI services check (the opt-out policy in effect, and Bedrock invocation logging off)
+    is part of `scripts/check_deployment.py` in every mode, and must pass before any content
+    goes to an AI service. Since 2026-12-01 it also requires zero data retention (section
+    14, "Zero data retention").
+
+**After stage 2 (all 2026-11-27)**
+
+1. Stage 2 is deployed and verified in dev: migration `0012`; the isolation suite passes (73,
+   28, 101 and 28 checks); the step panel's Text line is right for the five synthetic files;
+   1,000 scanned pages were read in 7 minutes 48 seconds, with a peak of 102 MB of the task's
+   4,096 MB and no throttling.
+2. The Upload screen states, after every addition, how many files were chosen and how many
+   were added, until the next addition or until dismissed. "Not added" entries stay until
+   dismissed. Nothing can be chosen while an addition runs, and a drop made then is listed by
+   name. Each file goes to the upload link registered under its own name. A refused
+   addition's or close's reason stays on the screen (section 11).
+3. Stage 4 sets the final status inside the worker task and runs the companion step before
+   the task or beside it (section 8). A task-token callback is rejected: it would give the
+   worker task's role a Step Functions permission. Nothing changes before stage 4.
+4. The worker task is right-sized only after real scanned documents have been measured: the
+   102 MB peak is from synthetic one-bit scans.
+5. `ai_usage` gets no read path for now. When the usage and cost view is built, it must show
+   exactly 1,000 Textract rows for `11-scanned-1000-pages.pdf` (Infinity Loans, 2026-11-27).
+6. Every isolation run makes one real Textract call, on a page the probe draws, and records
+   it in `ai_usage`. The row carries the configured price of a page, like any other Textract
+   call, so `ai_usage` is a true cost record: each isolation run costs one Textract page
+   (deployed 2026-11-27; rows written before that deploy are at no price).
+7. The scan role's limit to `inbox/` (section 6 above) is deployed and verified in dev: the
+   deployed policy ends in `/inbox/*`; on Isolation Test A a clean file was scanned and
+   processed and EICAR was quarantined with its security notice; all four plans stayed
+   `ACTIVE`; the isolation suite passes with the same counts. The plans' status was read once
+   more on 2026-11-28, because it is not known when GuardDuty next checks a plan's role: all
+   four were `ACTIVE` with no status reason.
+8. The worker task's credentials reach one inbox object, its document's PDF upload
+   (`inbox/{batch_id}/{document_id}`), and no companion file's upload: the task never reads
+   a companion file. The grant's row still lists every clean inbox file; the TSS takes the
+   PDF's key from it. The worker probe shows the companion upload refused, with S3 naming
+   the read (deployed and verified in dev 2026-11-27: the isolation suite passes with 73,
+   28, 102 and 28 checks, and a document whose companion file was replaced can be
+   processed again).
+9. "Process again" is refused while an attempt is under way: a live worker grant, or any
+   event of the current attempt in the last five minutes. An event written for a companion
+   file attached or replaced after ingestion is marked as written outside an attempt's run
+   and does not count, so "Process again" is accepted straight after a replacement; the
+   pipeline's own companion step still counts. The refusal reads "This document is being
+   processed, or was a few minutes ago. Try again shortly." The five minutes stay until
+   stage 4, which sets the final status inside the task and replaces the rule (built
+   2026-11-27; deploys with stage 3's first deploy).
+10. An image's tag is a hash of its sources, and may hash more than its Dockerfile copies
+    (the API's hashes the whole `tss/assay_tss` tree and copies five files of it). That
+    stays. A preview can therefore show an image's task definition or function as changing
+    when the build then gives the same image, and the deploy changes fewer resources than
+    the preview said.
+7. The GuardDuty scan role's object access stops at `inbox/`, behind a stack switch (the
+   tenant isolation list above). Tested first on Isolation Test A, with a clean file and
+   EICAR.
+
+**Cost (every section)**
+
+All 2026-11-28. `CLAUDE.md` ("Operating levels, cost and the order of work") has each design.
+
+- **The system must not be able to run up cost without a limit, and each tenant has
+  configurable safeguards.** The rule stands; only its timing changed: cost control is not
+  aggressive at first, the system's real costs are watched, and the designed safeguards are
+  built before pilot. Before go-live the volume is very low: probably under 500 documents in
+  total, mostly PDFs with a text layer.
+- **Four operating levels** are the framework: sleep, development, pilot (one or two beta
+  customers, near SOC 2) and general availability (SOC 2). For now there are two modes,
+  sleep and awake. Nothing is built or costed for pilot or general availability; every
+  "before production" item is filed under one of the two.
+- **Sleep and wake, light variant** (built 2026-11-28; deployed 2026-11-29, and the first
+  sleep that day showed the database paused): the API service to
+  0 tasks, both schedules disabled and the `api-5xx` alarm's actions off, so that the
+  database pauses. Stack config (`sleep`, and `allowSleep` on the development stack only)
+  and `scripts/dev_sleep.py`, run by the owner; dev only, with two guards; sleep refuses
+  while work is in progress; wake ends with the migration, the isolation suite and
+  `check_deployment.py`. The isolation tenants are in stack config. The full
+  variant, which also removes interface endpoints, is designed and not built, to be decided
+  after a few weeks of real cost figures.
+- **A tenant page limit** (built 2026-11-28, migration `0013`; deployed 2026-11-29 and
+  verified in the tenant portal that day):
+  `max_pages` per tenant, default 100, set by a tenant admin on Settings; a ceiling per
+  tenant set by the master admin, default 250, at most `textMaxPages`. A document over the
+  limit is rejected at Inspection as `failed` with `over_page_limit`, before anything goes to
+  Textract or Bedrock, and "Process again" works once the limit is raised. Lowering the
+  ceiling lowers the tenant's value in the same transaction. Each change is audited. The
+  master portal has a Limits panel. Sections 5, 7, 7a, 8, 10 and 11 say the same. The
+  platform's own ceiling is still applied where it was, at the text step (`too_many_pages`).
+- **A cost cap per attempt, in dollars** (approved; built with stage 3b): one platform value
+  in stack config, proposed at 3.
+- **Alerts only:** the Textract pages alarm as it is, and `bedrockDailySpendAlarm` at 20
+  dollars in 24 hours, built in stage 3a.
+- **Designed, not built, to be revisited when real costs are known and built before
+  pilot:** a monthly AI budget per tenant with a hard stop, and the tenant's own lower limit;
+  a limit on attempts per document; the tenant's view of budget used and the master view of
+  spend; any platform-wide AI cap. `ai_usage` keeps no read path.
+- **`ai_usage` gets a time column** in the page limit's migration (`0013`): rows are written
+  today, and a row without a time can never be placed in a month. No read path.
+- **The usage and cost view is a pilot item:** beta customers cannot be run without seeing
+  what each one costs.
+- **Order of work:** light sleep, the tenant page limit, stage 3a (the Bedrock plumbing,
+  `pyHanko`, the stage 3 tables, no tenant content), stage 3b.
+
+**Stage 3 of the second half of step 6 (section 8, steps 6 to 8; all 2026-11-28)**
+
+The plan is approved (2026-11-28 and 2026-11-29). `CLAUDE.md` ("For stage 3", "The approved
+plan") has it in full: what is sent, the limits, the grounding rules, the review reasons, the
+failures, the permissions and what is not yet verified.
+
+- **Two deploys.** 3a: the Bedrock permissions and endpoint policy, the probe's checks with a
+  fixed prompt, migration `0014`, the spend alarm, the database's log setting; no tenant
+  content goes to Bedrock. 3b: the three steps, `pyHanko`, the panel, the cost cap, text
+  reuse on a retry.
+- **3a is deployed and verified in dev (2026-11-29).** The worker task's role may call
+  `bedrock:InvokeModel` on the catalog's ingest inference profiles, and on each profile's
+  models in the Regions Bedrock lists for it only for a call made through that profile, and
+  in every case only through the VPC's endpoint; the endpoint's policy admits that role, that
+  action and those resources alone. The profiles' ARNs and Regions are read from Bedrock at
+  `pulumi up`: no model ID is in code. The isolation run asks the tenant's model one fixed
+  question (no tenant content) and then searches the stack's logs for the question's marker,
+  which may be in none. `CLAUDE.md` has what was built and what the run in AWS showed.
+- **A VPC endpoint's policy is not in effect the moment it is set** (seen 2026-11-29: the
+  Bedrock endpoint's took between 3 minutes 38 seconds and 6 minutes 36 seconds). A check of
+  an endpoint policy therefore waits first until the endpoint is seen to refuse, with a
+  stated limit (15 minutes), and fails if it has not by then; the isolation run does this
+  before it starts anything else (deployed 2026-11-29). For the full sleep variant, which is
+  not built: an endpoint created on wake must have its policy in the request that creates it, and no check may run
+  until that policy is seen to be in effect.
+- **`pyHanko` arrives with 3b**, on or after 2026-12-03, at 0.38.2 or later if no advisory is
+  open against it then; the release before it has one. That date applies to `pyHanko` only:
+  the rest of 3b is built before it, everything except the signature check's sandbox job
+  (owner, 2026-11-29). The signature line reads "not
+  modified since signing" or "modified after signing", never "valid" or "trusted".
+- **Sensitive fields.** Government ID numbers, account and routing numbers and a general
+  form's reference numbers are whole only in the tenant-encrypted fields object; the database
+  holds their last four characters. Dates of birth and the rest are whole in the database. The
+  panel shows the masked value; the PDF, whose opening is audited, shows the whole one. For
+  build step 8: the fraud rules that compare ID numbers across documents should use a keyed
+  hash, so the full number is never needed in the database (a decision for then).
+- **The database's own log.** Every value is checked and typed in code before it is sent to
+  the database; `log_error_verbosity` is `terse`; `scripts/check_deployment.py` asserts the
+  logging parameters.
+- **A form no schema fits** is a `GeneralForm`, and the document goes on; one from which
+  nothing at all was extracted is flagged (`empty_form`).
+- **A retry reuses the stored text** when the PDF, the quality threshold and the text version
+  are unchanged, and pays no Textract again (3b).
+- **Extracted values are never compared with companion values**: both are stored with their
+  source (section 8).
+
+- **The model is asked for its output with tool choice `auto`, not forced** (this replaces
+  "forced tool choice" in section 8, step 8): the part's schema as the only tool, marked
+  strict, and the instruction to call it. Exactly one call of that tool is required, then
+  validation with the same Pydantic class; anything else is one retry, then review.
+  Anthropic's documentation says forced tool choice returns an error on Claude Sonnet 5.5,
+  Claude Opus 5.5 and Claude Fable 5.1 and 5.2; one request shape works on every model.
+  `scripts/seed.py`'s test call has the same shape. Output tokens are capped.
+- The worker task's limit is 60 minutes and its grant 70, both stack config.
+- A grounding check: every value carries a quote that must be found on its page; a value
+  that is not grounded is flagged for review.
+- A text-layer cross-check is stored as a flag and has no effect on review.
+- One content pointer, moved by the last content step (section 7).
+- Review reasons are recorded in stage 3 and applied in stage 4; the two 0.7 thresholds are
+  stack config.
+- A signature check that cannot finish flags the document and does not fail it.
+- Master views show counts only.
+- The Bedrock permissions: the worker task's role may invoke the catalog's ingest profiles
+  and their models in the profiles' three Regions, only through the VPC's endpoint; the
+  isolation test role holds the same statement; the endpoint's policy admits the worker
+  task's role alone.
+- **Data flow:** tenant text is processed in `us-east-2` in practice, and may be processed in
+  `us-west-2`, through the `us.` profiles. It is not stored there.
+- **Extracted values are content chosen by whoever made the PDF.** Any export of them
+  neutralises spreadsheet formulas, and they are handled as data when chat is built.
+- **Adding a model to the catalog** requires reading AWS's data-retention terms for it and
+  running the AI services check first (section 7b).
+
+**Stage 3b as built (2026-11-29; not yet deployed)**
+
+`CLAUDE.md` ("Stage 3b: what was built") has what was built, the tests, and what is still
+to be seen in AWS.
+
+- **Text reuse on a retry: a lookup function** (owner, 2026-11-29).
+  `pipeline.worker_text_version()` answers for the worker's bound document with the S3
+  version of the text object the latest earlier attempt wrote, if that attempt's text step
+  passed, and nothing else. **The lookup role does not read an event's `detail`** (the owner
+  refused that grant: `detail` also holds who opened a PDF). The version has a column of its
+  own, `document_events.text_version_id`, which a check holds to a text step's result, and
+  the role gains that column and `status`. On that table it then reads `tenant_id`,
+  `document_id`, `step`, `attempt`, `status` and `text_version_id`; a test tries every column
+  as the role and requires `id`, `at` and `detail` refused. The worker still reads neither
+  the content pointer, nor that column, nor an event's detail.
+  The stored object is reused only if it names this document, this PDF's SHA-256, today's
+  threshold and schema, and has a page for every page; an object written before stage 3b
+  does not name its PDF and is read afresh once.
+- **The signature check is left out until `pyHanko` arrives** (owner, 2026-11-29). The task
+  has no checker: the `signers` step writes no `signature_check` row, records
+  `signature_check: not_available` in its event, and flags nothing. The API answers
+  `not_checked`, and the panel reads "Digital signatures are not checked yet." No line
+  claims a check was made. The four lines of a check that was made ("No digital signature in
+  this PDF.", "Digital signature: not modified since signing.", "Digital signature: modified
+  after signing.", "Digital signature: could not be checked.") are in place for when the
+  sandbox job is handed to the step. **The job was built on 2026-12-03** (the entry "The
+  signature check", below), and the line for a document with no check now reads "Digital
+  signatures were not checked when this document was processed."
+- **The content pointer's guard requires the fields version** (owner, 2026-11-29), as it
+  has required the text version since stage 2: `extract` moves the attempt, the text version
+  and the fields version together, and the worker may set none of them alone. A worker image
+  from before stage 3b cannot run against migration `0015`.
+- **The isolation run's worker probe makes 158 checks** (147 before): among the new ones, a
+  session bound to a document at its second attempt gets that document's earlier text
+  version, and not another document's, another tenant's, its attempt in progress's or a
+  later attempt's.
+- **The cost cap per attempt** is `attemptCostCap` in stack config, 3 US dollars, Textract
+  and Bedrock together. Each call's worst case is reserved before it is sent (a model call:
+  every byte of its input a token, and its whole output cap; a Textract page: its price),
+  and replaced by what the call was billed. A call the cap has no room for is not sent:
+  during Textract or while splitting, the document fails (`attempt_cost_cap`); during
+  signer details or extraction, the rest is skipped and the document is flagged
+  (`extraction_incomplete`).
+- **Stack config** (all required): `fieldConfidenceThreshold` and `splitConfidenceThreshold`
+  (0.7 each), `attemptCostCap` (3), `workerTimeoutMinutes` (60) and `workerGrantMinutes`
+  (70).
+- **Master views show counts only**: the step view's eight new columns are numbers (forms,
+  signers, signing events, fields, fields flagged, model calls, retries, reasons for review).
+  No form type, field name, value or reason's code.
+- **A sensitive value** shows in the panel as its last four characters, to tenant admins and
+  tenant users alike.
+- **Known limit: the steps after `text` work from the task's memory.** The worker can read
+  neither the text pointer nor an event's detail, so a task repeated for the same attempt
+  after its text step fails by name (`TextNotInHand`); "Process again" starts an attempt
+  that reuses the stored text. The state machine starts an attempt's task once, so this
+  needs a task that died and was started again by hand.
+- **A billed call is recorded, in its usage row or in the log** (owner, 2026-11-29). A usage
+  row is written by the session of a live grant. "Process again" cannot end a grant while its
+  task runs; the task's time limit can, with a call in flight. A call whose row is then
+  refused, or cannot be sent, is logged at ERROR in the row's place (the step, the attempt,
+  the tokens or units, the cost, the service's request ID; no content), and every other call
+  that had returned is still recorded or logged before the step fails.
+  **Known limit:** a task that is killed before its call returns can write neither. CloudTrail
+  has every call by its request ID, and CloudWatch the totals. Filed under pilot, for the
+  owner's decision then, with the usage and cost view: a record written before each call.
+- **For pilot, not now** (owner, 2026-11-29): whether opening a document's details, which
+  now shows extracted personal values, should write an audit row as opening the PDF does.
+- **After the first run in dev** (owner, 2026-11-29): an audit trail that gives no signer or
+  no signing event, and a value left out in code, are reasons for review; an event's
+  description may be empty and that event is left out; a signer's signed time is one
+  "Signed" event; what people did to a document (opened its PDF, marked it reviewed) is
+  shown as Activity, not among the pipeline's steps.
+- **Known limit: grounding checks that a value is on the page, not that the page is whole.**
+  A page cut at its edge gives cut values that are grounded.
+- **Every field is optional** (owner, 2026-11-30). Documents vary greatly, and not every
+  document has a loan number. A missing field is never flagged, never a reason for review,
+  and never fails a document. No list of expected or required fields is built, and the
+  instructions tell the model to leave out what is not on the page and never to guess.
+- **Known limit: answers to the same text can differ from call to call** (the request sets
+  no sampling parameters). `scripts/check_extraction_tools.py --repeat N` measures it.
+- **Extracted values stay stored as text, with no typed columns, for now** (owner,
+  2026-11-30). A value kind's stored form (a date as `2026-10-15`, an amount as `250000.00`)
+  does not change without a decision: later reporting will depend on it. **Enforced in
+  `extract` since 2026-11-30**: a date as `YYYY-MM-DD`, an amount as digits with a point and
+  a leading minus and the decimals the page shows, a whole number as digits; a percentage is
+  its number; text and codes as the page writes them. A date written in numbers alone
+  ("03/04/2026") is read in the stack's default order (`defaultDateOrder`, month first in
+  dev); only a stack with no default stores it as written and flags it. A year of two
+  digits, and a value that cannot be read as its kind (a unit, another notation), are never
+  converted: stored as written and flagged. The tenant's own date order replaces the default
+  in the tenant-level phase.
+- **"Envelope ID" in a page's heading is not an audit trail's title** (owner, 2026-11-30): an
+  e-signing service stamps it on every page it signs. The audit trail's own titles place its
+  page. **The split's rules** (owner, 2026-11-30): a title counts only where it begins a line
+  of the page's heading; the last line of a page of five lines or more is a footer and no
+  title; a page that carries the very title line of the page before it, with neither page
+  numbered, continues that part. **Known limits, accepted by the owner (2026-11-30):** two
+  forms of the same kind back to back under the same title line and unnumbered are one part;
+  a sentence that begins with a title's words places its page; a footer on a page of under
+  five lines still counts. A title with a word before it is not placed by rule and goes to
+  the model: a tenant's hints, in the tenant-level phase, are the answer to that.
+- **An empty value in a returned field** is a field that is not there: the answer is
+  accepted, the entry is left out, and nothing is flagged (owner, 2026-11-30).
+- **Notes and reasons for review are two kinds** (owner, 2026-11-30). A note describes the
+  document and is never a reason for review: `value_as_written`, `date_order_unclear`,
+  `empty_form`, `low_confidence`. Every other code of steps 5 to 8 is a reason for review,
+  which stage 4 applies. Notes are recorded in a list of their own on the `extract` event
+  and shown apart from the reasons; the step's "to check" number counts the fields not found
+  on the page. Events written before this keep their one list until the document is
+  processed again.
+  `no_signing_event_read` is to be revisited if it fires often on real documents.
+- **The envelope ID read from the stamp** an e-signing service puts on every page: read in
+  code, on the pages of forms, as `signature_stamps` rows of kind `envelope_id`, and compared
+  with the certificate's. A stamp that differs, or two different stamps in one document, is
+  a reason for review (`envelope_ids_disagree`). Designed on 2026-11-30; **built on
+  2026-12-02 with the signature stamps (migration `0019`), ahead of the signature check.**
+- **How a tenant will define form types** (owner, 2026-11-30; the intended shape, nothing
+  built). A definition is a form name and a few hints, such as phrases usually found in the
+  title; required fields can be added later. Hints act first, as rules: a page that matches
+  is assigned that form with no model call. For pages no hint matches, the tenant's form
+  names are the choices the model picks from. A page that matches nothing stays a general
+  form. **A tenant's definitions are data**: validated and length-limited, and they can
+  never change the instructions, the output rules or which tenant's content is read.
+- **Designed, not built: a flag from Textract's word confidence** for a field whose quote
+  includes a word read with low confidence, the threshold in stack config. **Still not
+  built** (owner, 2026-11-30): a realistic rendered scan and an image version of a test file
+  both read correctly in dev. Revisit only if a real scanned document misreads.
+
+**Stage 4 of the second half of step 6 (section 8, step 10; all 2026-11-30)**
+
+The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has the plan, what
+4a built, and what is not yet verified.
+
+- **Two deploys.** 4a: the embedding model's permission and the endpoint policies, migration
+  `0016`, the catalog row, the spend alarm, the isolation checks; no tenant content goes to
+  the embedding model. 4b: the step, the final statuses, the reordered state machine, the
+  portal.
+- **What is embedded** is each page's source text, at the attempt's own text version, and
+  nothing else: not the text layer kept beside an OCR page, not companion values, not
+  extracted fields, no file or tenant name.
+- **Chunking** is inside a page, never across pages: a target of 1,200 characters, at most
+  1,600, with 200 of overlap. The three sizes are stack config, and each `chunks` row records
+  which chunking made it, so a later change can be told from an earlier one.
+- **A chunk's text is stored whole beside its vector**, in the tenant's vector index, under
+  the tenant's key. Step 7 decides what a passage shows.
+- **`pages.search_tsv` stays empty in stage 4, and nothing is granted on it.** Whole page text
+  remains only in tenant-encrypted storage: the text object and the vector index. It is in no
+  database column. **Step 7's plan decides what search needs**, including whether lexical
+  search can stay under the tenant's key. This replaces "write `search_tsv`" in section 8,
+  step 10, and the Postgres full-text search of section 9 until that plan is decided.
+- **The worker task writes vectors, and does nothing else with them.** Its TSS-issued session
+  may put a vector into its tenant's index: it cannot read, query, list or delete one, nor
+  read the index's settings. This is the one part of a worker's credentials that is not
+  scoped to its document: S3 Vectors has no permission narrower than an index.
+- **A requirement for step 7, which may not be built without it.** A search hit counts only
+  if (1) a `chunks` row exists for it, (2) its document is `ready`, (3) its attempt is the
+  document's content attempt, and (4) its text matches the row's digest. A hit whose text
+  does not match its row is dropped **and raises a security notice**. This is what bounds the
+  worker's tenant-wide write: a vector written for another document is never returned.
+- **The `chunks` table**, as section 7 has it.
+- **`embed` is the last content step**: it moves the content pointer and sets the final
+  status in one transaction, the task's last write. `extract` no longer moves the pointer
+  (4b).
+- **Superseded vectors are kept.** Nothing deletes a vector, and no session policy carries
+  `DeleteVectors`, the pipeline's included. Cleanup is filed under pilot, with the design for
+  deleting a tenant's data.
+- **A document whose indexing fails is `failed`** (`embed_failed`). It is never final with
+  part of its text unindexed.
+- **The companion step runs before the claim** (4b), so nothing waits for Fargate's teardown.
+- **"Process again"**: `failed`, `ready` and `needs_review` are accepted at once. A
+  `processing` document is refused while it has a live grant or an event in the last five
+  minutes; that remnant is the way out for a stuck document. The dialog for a `ready`
+  document must say, before it is confirmed, that the document will be out of search until
+  processing finishes (4b).
+- **The task does not end its own grant at its last write**: not now.
+- **Documents resting at `processing` from before stage 4** reach a final status by "Process
+  again", by hand.
+- **New permissions** (P1 to P9, P11, P12): `bedrock:InvokeModel` on the embedding model in
+  this Region for the worker task's role, only through the VPC's endpoint, and the same
+  statement for the isolation test role; the Bedrock endpoint's policy admits that one more
+  resource for the worker task's role; `s3vectors:PutVectors` on the tenant's index in the
+  worker's session policy; `app_worker` inserts `chunks` rows and embedding usage rows for its
+  bound attempt and may ask for the embedding model; `platform_reader` sees one more count; a
+  preview reads Bedrock's listing of the embedding model; `seed.py` and each isolation run
+  make one small billed call to it.
+- **Narrowings** (N1 to N3): the S3 Vectors endpoint's policy, which had allowed everything,
+  names the tenant role, the provisioning role and the isolation test role, on tenant
+  resources only; the endpoint-policy wait covers it. No session deletes a vector. The
+  worker's final status is guarded.
+- **The embedding model's price** is the owner's, in stack config (`embeddingModel`,
+  `priceIn`, US dollars per million input tokens). No price is in code.
+- **Changing the embedding model means embedding every document again**, and a tenant's index
+  has 1,024 dimensions for good: an index cannot be changed after it is created. A model of
+  another size needs new indexes as well. Loading another embedding model into the catalog
+  retires the one before it and embeds nothing again by itself.
+- **The endpoint-check resource.** The isolation test role may read the settings of one index
+  (`check`) in a vector bucket named `<prefix>-endpoint-policy-check`, which is no tenant's
+  and is never created: asking for it is how the isolation run sees the S3 Vectors endpoint's
+  policy in effect. **No vector bucket of that name may exist**: `check_deployment.py` and the
+  isolation run each look for one, by name, and fail if it is there.
+- **Open: the spend alarm must not be what limits the catalog.** A CloudWatch alarm on an
+  expression takes ten metrics, so with the embedding model's one the alarm prices at most
+  four chat models (two metrics each), and the program refuses a fifth. The owner intends to
+  add newer models. A fix is proposed when a fifth model is wanted; nothing is built now.
+- **Owed: a worker session is shown to be refused when it lists its own tenant's vectors**,
+  in the isolation run. The source test that forbids any listing call in the pipeline's code
+  covers the probe, so the one refusal check needs an exemption there, which the owner sees
+  before that test is changed.
+- **Before 4b**: AWS's own statement of the embedding model's data retention is read and
+  quoted to the owner. If it cannot be read, 4b waits for the owner's decision.
+- **In 4b**: a test file that must end `needs_review`; a 100-page file, run once, to measure
+  time and cost (the owner is told the cost before it runs); and a report of how many test
+  documents end `needs_review`, and for which reason, so the rule can be tuned.
+
+**Stage 4b as built (2026-12-01; `CLAUDE.md` has the detail and what waits for the owner)**
+
+- **AWS's statement of the embedding model's data retention was read and quoted to the owner
+  on 2026-12-01.** It is a statement by exclusion: stored inputs and outputs are for "certain
+  models identified on the Bedrock abuse detection page" (Service Terms 50.12.2), that page is
+  "a full list of models requiring data retention", and no Amazon model is on it. No AWS page
+  names the embedding model, and its `allowed_modes` cannot be read (Bedrock's models endpoint
+  lists no Amazon model). An account setting, `none` ("Zero data retention"), makes a
+  model that needs retention fail instead: **set by the owner on 2026-12-01, and the
+  embedding model answered under it** ("Zero data retention", below).
+- **Chunking rules.** A page no longer than the most is one chunk. Otherwise a chunk ends at
+  the first good place at or after the target (the end of a paragraph, then of a line, then of
+  a sentence, then a space), and at the most at the latest; the next begins the overlap before
+  that end, at the start of a word. A chunk is a slice of its page's text and has no spacing
+  at its ends. The stack's sizes are `chunkTargetChars`, `chunkMaxChars`, `chunkOverlapChars`
+  (1200, 1600, 200), and `chunkingVersion` (1) is what `chunks.chunking` records: it is raised
+  whenever a size or a rule changes. No chunk may be longer than 2,000 characters, whatever a
+  stack says: the model reads at most 8,192 tokens.
+- **A chunk's digest** is the SHA-256 of its text in UTF-8, the text stored beside its vector.
+  Its `word_start` and `word_end` are the first and last of the page's words that begin in it,
+  by their position in the page's word list in the text object; both are empty when a page's
+  words cannot be placed in its text.
+- **A vector's metadata**: `document_id`, `attempt`, `page`, `chunk`, and the chunk's text
+  under `text`. Vectors are written 100 a call.
+- **Embedding calls are made one at a time**, each reserved against the attempt's cost cap
+  before it is sent and recorded in `ai_usage` when it returns (job and step `embed`).
+- **The final status** is `needs_review` if any step of the attempt recorded a reason for
+  review, or a page is unread; otherwise `ready`. The reasons reach the last step in the
+  task's memory, and its event lists them all.
+- **A document is never final with part of its text unindexed**: the cost cap reached while
+  indexing fails the document (`attempt_cost_cap`); every other failure of the step is
+  `embed_failed`.
+- **`ready` means search can find the document** (owner, 2026-12-01). A document from which
+  no text at all was read has no chunk: it ends `needs_review`, with a reason of its own
+  (`no_text`: "No text was found in this document, so search cannot find it.").
+- **A failure that arrives after the final status is set** (the task's own ending, its time
+  limit) changes nothing of the document and is not logged as a failed document: it has
+  its own ERROR line (owner, 2026-12-01).
+- **The retention statement was accepted as a statement by exclusion, for dev, where every
+  document is a synthetic test file** (owner, 2026-12-01). The next item replaced it the
+  same day with a test.
+- **Zero data retention** (owner, 2026-12-01). The account's Bedrock data-retention mode is
+  `none` in `us-east-1` and `us-east-2`, set by the owner. Under `none` Bedrock stores no
+  request and no response and blocks a model that requires retention; all four catalog
+  models answered under it (`seed.py`'s test calls, and the isolation run).
+  `scripts/check_deployment.py --ai-services` requires `none` in every Region of stack
+  config `zeroDataRetentionRegions`, and that each catalog model Bedrock's models endpoint
+  lists allows `none`; a model it does not list is reported as "cannot be read". The
+  script sets nothing. **Open:** which Region governs a call a `us.` profile routes (a
+  call served in `us-west-2`, whose setting this account can neither read nor set); the
+  foundation stack's rule that refuses any other mode; and the models endpoint's own
+  setting, which reads `inherit` and governs no call of this build. **The owner's decision
+  (2026-12-01):** that setting is not set here and the check does not require it; the
+  foundation stack's rule must also cover the models endpoint, by refusing its use for model
+  calls in this account or by requiring `none` there, decided when the rule is written.
+  Whether AWS means the two settings to be one is a question for AWS. A test holds that
+  nothing in the project calls the models endpoint but the check's one read.
+- **Dev holds two real documents, both the owner's own** (owner, 2026-12-01). The acceptance
+  above was made for synthetic files, not for them. No value from either is written into
+  code, tests or this specification.
+- **Signers are read from an e-signature audit-trail page and from the companion file, and
+  from nothing else.** A signature stamped on a page is a third source, kept apart from
+  both (owner, 2026-12-01 and 2026-12-02; built 2026-12-02, migration `0019`):
+  - **A stamp is what the page shows, never a signer.** Stamps live in `signature_stamps`
+    only; `signers.source` is unchanged, and a stamp's time is no signer's. Anyone can type
+    such a line.
+  - **Read by rule, in code, never by a model**, on the pages of forms only and never on an
+    audit-trail page. One platform's form is read (Adobe Acrobat Sign: a name, then
+    brackets that hold the date as a short month, a day and a four-digit year, a 24-hour
+    time and a zone's abbreviation). A stamp no pattern knows is on the page and not read,
+    and the panel says "none of a kind that is read".
+  - **The patterns take time in proportion to the text's length**: bounded repeats only, a
+    name of at most 6 words and 80 characters looked for on the stamp's own line, at most
+    500 stamps a document.
+  - **A stamp's name is a value from the page**: data like every extracted value, also in
+    any export. No master role sees a name, a time or an ID; the master view has a count.
+  - **A time** is typed only for EST, EDT, CST, CDT, MST, MDT, PST, PDT, AKST, AKDT, HST,
+    UTC and GMT, read as the United States zones; otherwise kept as written, with a note.
+  - **Compared with the audit trail when one was read and names a signer.** A stamp that
+    names someone the trail does not have as signed is a reason for review
+    (`signers_disagree`); a time more than 2 minutes from the trail's is one
+    (`signing_times_disagree`); a time that cannot be compared is a note; a signed signer
+    with no stamp is a note, for now. Names agree when one name's words are all in the
+    other's, in order, and the shorter has at least two words.
+  - **A trail that could not be read, or that names no signer, is nothing to compare
+    with** (owner, 2026-12-02): the stamps are then not compared, none is a disagreement,
+    and the reason raised for the trail stands on its own.
+  - **The panel's Signing section says which sources were found and which were not**,
+    always, each as found, not found, or not read when the document was processed. The
+    envelope ID's line shows only when a stamp was found or the document has an audit
+    trail.
+  - **Known limits:** a stamp written "Last, First" reads only the part after the comma;
+    a label word with no punctuation before a name becomes part of the name shown.
+  - The worker probe makes 192 checks (five for a stamp row); the isolation Lambda 88.
+  - **Deployed and verified in dev on 2026-12-02.**
+- **An audit trail's answer that names a signer and no event at all is asked once more**
+  (owner, 2026-12-03; about one answer in ten on made-up certificates). The first answer
+  stands if the second is no better: its signers are kept, and the missing event is
+  flagged as before. Still at most two calls a question.
+  - **The signature check is a second deploy, with no migration**, on or after 2026-12-03.
+    `pyHanko`'s advisories are published only on its own repository, so the dependency
+    audit will also read that list and fail on an advisory that covers the locked version,
+    or if the list cannot be read. That a signature is a certifying one is not stored.
+- **The signature check** (owner, 2026-12-03; built that day; no migration, grant or
+  permission).
+  - **Where it runs.** A sandbox child only (`sandbox.jobs.signature`). PDFium decides
+    whether the PDF has a signature; `pyHanko` (0.38.2) is loaded only when it has one,
+    inside one function of the child's jobs, with its strict reader and its synchronous
+    integrity functions. No certificate is validated, nothing is fetched and no time is
+    read. The task's main process never loads `pyHanko` or what came with it (a source
+    test, an image test and a probe check).
+  - **What it answers.** `none`, `not_modified`, `modified` or `unchecked`, with a count
+    of signatures. It says whether the PDF changed after it was signed, never who signed
+    it; no line says "valid", "trusted" or "verified".
+  - **A reason code from a fixed set of thirteen** goes with `modified`
+    (`covered_bytes_changed`, `signature_does_not_hold`, `less_than_a_revision`,
+    `later_changes`) and with `unchecked` (`not_opened`, `too_many_signatures`,
+    `readers_disagree`, `weak_digest`, `unknown_kind`, `pdf_refused`,
+    `signature_refused`, `error`), and one with `not_modified`
+    (`tolerated_free_entry`, below). It is kept in the `signers` event's detail
+    (`signature_why`). No panel wording for it yet. **Showing it in the master step
+    view needs a migration (one more column of `platform.ingestion_events_v`): not
+    built, the owner decides.**
+  - **An encrypted PDF is opened with the empty password, and with no other.** A signed
+    PDF that is permission-restricted with no password (an e-signing service's sealed
+    download can be one) is judged like any other. A PDF that needs a real password is
+    held at inspection and never reaches the check.
+  - **One tolerance** (owner, 2026-12-03). An e-signing service's own writer gives the
+    free entry for object 0 of a cross-reference stream the generation 4294967295,
+    which the strict reader refuses. The reader stays strict, and that one entry
+    (object 0, free, exactly that generation) is left out before the library's check
+    sees it; a "not modified" answer read that way carries `tolerated_free_entry`.
+    Never a lenient read. Any other strict fault stays `unchecked`. **The list has
+    one entry and grows only on the owner's word.** `pyHanko` is bound below 0.39,
+    and a test fails if the library stops refusing the file without the tolerance.
+  - **Not judged** (`unchecked`): a signature whose digest is SHA-1, MD5 or MD2; a file
+    on whose signature count PDFium and `pyHanko` disagree; more than 1,000 signatures;
+    a check that ended at a sandbox limit.
+  - **Known limits:** a damaged certificate inside a signature is not judged (no
+    certificate is validated); bytes appended after the file's end that are no revision
+    are not counted as a change.
+  - **Dependencies.** `lxml` is held below 6.2 until 2026-12-14, as a bound in the
+    worker's extra. The worker image sets `AWS_CA_BUNDLE` to botocore's own file,
+    because `certifi` came in with `pyHanko` and botocore would otherwise prefer it.
+    The dependency audit reads `pyHanko`'s own advisory list (`audit-sources.toml`)
+    with the CI job's own token, and has no exception path for it.
+- **A specific form type needs evidence** (owner, 2026-12-03; measured twice on made-up
+  pages, then applied). As it was, the model called nearly every page about a loan a
+  loan application (54 of 130 measured answers), and such a page lost about a third of
+  its values.
+  - The page-assignment tool takes `evidence`: the page's own title line that names the
+    form. The instructions say what is not an application (a note, an authorization, a
+    disclosure, an agreement, a notice, a letter about a loan).
+  - **Code keeps a specific type only if the evidence is on the page as a title**: a
+    whole line of the text the model was shown that holds one of the type's title words
+    (the rules', and for evidence only "mortgage application", "request for a ... loan"
+    and "statement of earnings"), or part of such a line that is at most 60 characters
+    and written as a title (no full stop at its end; every word capitalised but for a
+    title's small words). Otherwise the page is a general form: counted in the `split`
+    event (`pages_made_general`), and no reason for review.
+  - The split rules are unchanged: they place no page by the three added forms.
+  - **Known limits:** a sentence about a form, quoted whole, passes; so does a short
+    line in a title's shape that holds the words and names something else. In 250
+    measured answers the model gave neither.
+  - No migration, grant, permission or read path.
+- **The document panel's diagnostic file** (owner, 2026-12-03).
+  `GET /documents/{id}/diagnostic`, tenant admins only for now: a JSON download of exactly
+  what the document panel shows that admin (stored codes, not the panel's wording; a
+  sensitive value as its last four characters), for checking how a document was processed.
+  Every download is audited like every export. **A stated exception to the export rule:
+  its values are not neutralised for spreadsheets**, because a changed value would spoil a
+  comparison; the file's notice says so. Before the pilot: a variant without values, for
+  sending to support. **Since migration `0023` (owner, 2026-12-04) the file also holds
+  `evidence`, beside the panel's answer and at version 2**: why a field was flagged and
+  how each page was split, in numbers and fixed codes (the two section 14 entries on
+  evidence, below). No other answer carries it.
+- **A confirmation in the document panel shows only on the document it was raised for**
+  (owner, 2026-12-03), and so does an action's error.
+- **A certifying signature's time is never shown as the time a person signed** (owner,
+  2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed. The
+  signature check says only whether the PDF changed after it was signed: it stores and shows
+  no time of the signature's, and none becomes a signer's or a signing event's time.
+- **Four changes after the first real documents** (owner, 2026-12-01; built and approved
+  that day; migration `0017`, which must be in before the new code runs):
+  - **Which grounding rule failed is recorded**: for each field in the tenant's fields
+    object, whether its quote is on the page and whether the quote confirms the value; on
+    the `extract` event, a count of each. Counts only in the event and the log.
+  - **The looser grounding check.** The two rules stay. A value they refuse is still
+    grounded when the page itself shows it: a text value by its words (punctuation and line
+    breaks ignored; a value of three words or more also as at most two unbroken runs of the
+    page's words, in order, with at most 25 words between them); a code of six characters or
+    more when the whole value is one unbroken run of the page, never from parts. A date, an
+    amount and a whole number keep the two rules. Such a value carries a note
+    (`grounded_loosely`, shown on its row), never a reason for review;
+    `extracted_fields.grounded_by` says how each grounded value was found.
+  - **A general form's reference number that equals an identifier the same document already
+    stores whole is stored whole too.** The reference number only: never a tax ID, an
+    identity document number or a bank number. Decided in code once every form is read,
+    from the values, never from a label.
+  - **A form field with no area, or hidden, does not send its page to Textract.** A visible
+    field still does. (A digital signature's field is usually one that draws nothing.)
+  - **Text reuse knows the rules** (owner, 2026-12-01): a text object records the version
+    of the rules that choose which pages go to Textract, and a later attempt does not reuse
+    text read under older rules. After a change to those rules, "Process again" reads a
+    document's text afresh, once; a scanned page then pays Textract a second time.
+  - **Never work a value out** (owner, 2026-12-01). The forms' instructions say to record a
+    value only if a page prints it (never calculated from other values, converted into
+    another unit or put together from pieces; a value printed across consecutive lines is
+    one value), and only under a name it matches. A loan's term is recorded in months as a
+    plain number only where a page states the term; in another unit it is kept as the page
+    writes it; a loan date and a maturity date are not a stated term. Measured on made-up
+    pages before it was applied (`scripts/check_extraction_tools.py --wording`). The
+    grounding check stays the backstop.
+  - **A field's page** (owner, 2026-12-01). Where a call shows one page, the code sets
+    every field's page and does not take it from the model. Where a call shows several, a
+    field that names a page outside them is dropped on its own, counted and is a reason
+    for review (`page_not_shown`); the rest of the answer is kept. A whole answer is
+    refused only when it cannot be read at all.
+  - **A number in brackets** (owner, 2026-12-01) is a negative, as in a table of amounts,
+    unless the words just before it spell that same number ("twelve (12) months",
+    "twenty-five thousand dollars ($25,000.00)", "six percent (6%)"): then the grounding
+    check reads it as the number itself. No sign is ever changed: the stored value keeps
+    the sign the model gave, and a value and a quote that disagree in sign are not
+    confirmed.
+  - **A long form read in several windows** (owner, 2026-12-01; migration `0018`): for a
+    field a form has once, the first window at or above the low-confidence threshold wins,
+    and if none reaches it, the highest confidence. Windows that give the same value (case
+    and spacing ignored) agree. Windows that give different values raise a note of their own
+    on that field's row; the low-confidence note is for a field under the threshold only.
+- **The state machine**: Fingerprint, Companion, Claim, Worker, Release (the plan's decision
+  10; confirmed by the owner on 2026-12-01). The companion step therefore also runs for a
+  document the task then holds or fails. **A failure of the companion step itself is never
+  silent**: after its retries the document is `failed` with `companion_failed`, the failure
+  is alarmed, no task is started, and "Process again" runs everything.
+- **"Process again"**: no rule changed. Final statuses were already accepted at once, and the
+  five-minute rule was already for a `processing` document alone.
+- **The worker's listing refusal** (owner, 2026-12-01): the isolation probe asks S3 Vectors
+  to list its own tenant's index, once, in one function, and must be refused. It is the one
+  listing call in the pipeline's code; the source test names that function as its one
+  exemption. The probe makes 187 checks.
+- **The portal** shows a Search index line with the number of passages; a notice for a
+  document that needs review, with every reason in plain words and that it is left out of
+  search until it is marked as reviewed; and, before a Ready document is processed again,
+  that it will be out of search until processing finishes. The "later steps are not available
+  yet" note is gone; a document that rests at `processing` from before the Search index step
+  says so, and that "Process again" finishes it.
+- **Test files**: `26-needs-review.pdf` ends `needs_review` by a rule in code (a page of fine
+  print with more text than is read of one page at once), not by a model's answer;
+  `27-hundred-pages.pdf` (`--pages-100`) is the 100-page run, about 20 cents.
+
+**Audit and what master roles see (sections 5 and 7a)**
+
+- Both master roles see every audit row's actor and target, tenant users' email addresses
+  included: the audit record is not an admin list view (2026-11-23).
+- Who opened a PDF is shown to tenant admins only (2026-11-24).
+- Master admins see a failed step's code and error type; tenants see plain words
+  (2026-11-24).
+
+**Build and deploy (sections 2 and 3)**
+
+- Lambda and task images are built by `scripts/build_image.py` with attestations off, pinned
+  base images, and their dependencies and code as two layers (2026-11-25).
+- A file Git marks as LF is LF on disk (2026-11-27).
+- CI holds no AWS credentials and signs in to no registry. It keeps the pinned base images
+  in its cache and retries a failed pull with growing waits, because a public registry's
+  anonymous limit (`429 Too Many Requests`) failed it during step 5 and again on 2026-11-27
+  (2026-11-27).
+- Pull request #5 stays open until stage 4 is complete and verified: both halves of step 6
+  merge to `main` together (2026-11-27).
+- Staging and Production: raise the Lambda concurrency quota before the first deploy
+  (2026-11-25).
+
+**Recorded on 2026-12-03 (owner): priorities, a known defect, and two requirements for after
+step 6**
+
+- **Priorities:** documents from the Crypton Mobile e-signature service come first, DocuSign
+  documents second.
+- **Known defect (step 6, split): forms of one type in a row are one part.** Only a page a
+  rule places can start a part, so neighbouring general forms merge, and a form the model
+  places by its title loses its later pages. The fix is measured on made-up documents (a
+  page's own title, confirmed on the page in code, starts a new part: 20 of 45 answers right
+  as deployed, 43 of 45 proposed) and waits for the owner. Not applied.
+- **Known limit (step 7, signature check):** a signature made by an older method
+  (`adbe.pkcs7.sha1`) reads "could not be checked": the checker does not list it.
+- **Known limit (step 5, text):** text inside a picture on a page whose text layer is good is
+  not read unless pictures cover more than about a tenth of the page.
+- **Requirement, review preferences:** a tenant admin chooses, for each reason for review,
+  whether it sends a document to review or is kept as a note only. With a platform ceiling on
+  which reasons may be relaxed, reasons that are never relaxable (a PDF changed after
+  signing), a relaxed value left out of what search and answers use, counts by reason, every
+  change audited, and each document recording the treatment that applied.
+- **Requirement, form types as data:** signing belongs to the envelope and is the same for
+  every type; everything else follows the form's type (its fields, which are required, which
+  are sensitive, what sends it to review). Types are built-in or defined by the tenant with
+  title hints; the general form is the fallback. A tenant may also say a signature is
+  expected. Later: an envelope's expected set of forms.
+
+**Recorded on 2026-12-03, night (owner): what was applied, a known gap, and intended behaviour**
+
+- **Applied (step 6, split): a page's own title starts a new form.** The model quotes each
+  page's own title line; code keeps it only if it is on the page as a title, is not a line of
+  the page before, is not numbered like a section and is not the heading of something
+  attached (a schedule, exhibit, appendix, annex, attachment, addendum or rider). A page with
+  its own title, different from the part's, starts a part; a page with no title goes on when
+  the model gave it the type it gave the page before. The heading of something attached joins
+  a page a model placed, never a page a rule placed. Every attempt splits afresh.
+  **Known limits:** a table under a title-shaped heading of its own can become a general form
+  of its own (seen in 2 answers of 5; no value lost); a title that begins with a section word
+  and a number ("Section 8 ...") is read as a section's heading.
+- **Applied (step 8, grounding): a quote is on its page as written, or by its words**: its
+  words and numbers, in the same order with nothing between them, are a run of the page's.
+  Only punctuation, the style of a quotation mark, a hyphen at a line's end and spacing are
+  ignored. Every number is compared exactly as it is written.
+- **Known gap (step 5, text): a choice made by ticking a box is not read on a page with a
+  text layer.** A ticked box is a drawn shape and a signature a small picture; neither is in
+  the text layer, and such a page does not go to OCR. (This replaces the "text inside a
+  picture" limit above as the real gap on the owner's document; the picture plan is dropped.)
+- **Known defect (step 5, text): on a form filled through an e-signature service the filled
+  values come after the form's last line in the page's text**, apart from their labels: the
+  text keeps the order the page draws it in. Values are then recorded under wrong labels,
+  mostly without a flag. Measured on made-up forms; a fix (each piece of text placed where it
+  is printed) is proposed and not applied. Test file 38 shows it.
+- **Intended behaviour:** a field whose line on the form is blank, and for which the model
+  takes a value from elsewhere on the page, is flagged "Not found on the page".
+- **Models:** AWS has granted the dev and prod accounts access to Claude Sonnet 5.5 and Claude
+  Haiku 5.5 (owner, 2026-12-03; tested on the US profiles from `us-east-1`). Both are to join
+  the catalog; no tenant's model and no default changes until the owner says so. Claude Haiku
+  5.5 has a second price for a prompt over 100,000 tokens, which the catalog's one price a
+  model does not hold yet.
+
+**Recorded on 2026-12-03, late night (owner): the older signing method, and marking many reviewed**
+
+- **Applied (step 7, signature check): a signature made by an older method.** One
+  `adbe.pkcs7.sha1` signature is judged by its SHA-1 digest, in the sandbox child. It
+  replaces the known limit above (such a signature read "could not be checked").
+  - A digest that matches, under a range that covers the whole file but the signature,
+    with a signature that holds: "Digital signature: unchanged since signing, checked by
+    an older method (SHA-1) that gives weaker assurance." No review.
+  - **The exact limit:** SHA-1 cannot rule out a file that whoever built it prepared in
+    advance, so that two versions share one digest. Nobody can change an already signed
+    file they did not prepare that way. The panel says so under the line.
+  - A digest that differs: "modified after signing", a reason for review.
+  - **A digest that matches under a range that stops before the file's end, does not
+    start at its beginning or leaves a second gap: "could not be checked"**, with a
+    reason of its own, and a reason for review. Content outside the signed range was
+    added after signing or was never signed.
+  - Any other signature of an older method (`adbe.x509.rsa_sha1`, signed attributes, a
+    second signature, contents that cannot be read, a signature that does not hold with
+    its certificate): "Digital signature: made by an older method that is not checked."
+    No review.
+  - The reason is a code from a fixed set of 22, shown in words in the tenant's panel
+    and as its code in the master step view. No time of a signature is read, and no
+    line says who signed.
+- **Applied (step 8): a field that is not grounded records which rule failed**
+  (`quote_not_on_page`, `value_not_in_quote`, `quote_and_value`), on its row.
+- **Applied: "Mark reviewed" for several documents** (tenant admins), in one request of
+  at most `reviewManyMax` documents (stack config), each named with the attempt its row
+  showed. A document whose attempt has moved on is skipped; one whose PDF was changed
+  after signing is refused there and is marked only in its own panel. Each marked
+  document has its own event and audit row. The history gains a "Reason for review"
+  filter.
+- **Applied (step 7, audit trail): a trail written as a history table has one event for
+  each row**, the rows about the document as a whole among them (no signer). A cost to
+  watch: on a certificate with no history table the model more often answers with its
+  signers and no event, which is asked once more.
+- **Built and not applied (step 5, text): a page whose text goes back up the page three
+  times or more is written from where each word is printed**, rows from the top down,
+  so that a filled value stands beside its label. It is the fix for the known defect
+  above; it waits for the owner's decisions and the numbers from real copies.
+- **Models (owner, 2026-12-03, late night; nothing built):** retention for Claude Sonnet
+  5.5 and Claude Haiku 5.5 is accepted on the evidence of the owner's test calls under
+  the account's `none` mode. Each takes the jobs of the model it could replace. The
+  spend alarm is to become one alarm for each model.
+  - **Measured: with a tool marked `strict`, as every step sends it, both new models
+    return broken tool calls** (a list cut after its first field, a garbled list,
+    empty strings). Without the mark every answer was whole, at about $0.0025 a
+    five-page made-up document for Claude Haiku 5.5 (Claude Haiku 4.5: $0.022) and
+    $0.050 for Claude Sonnet 5.5 (Claude Sonnet 4.6: $0.067). Neither model can take a
+    job until the owner has decided on the mark.
+  - **One price a model is enough if a request is held under 100,000 tokens by its
+    size in bytes** (a token is never shorter than a byte): about 90,000 bytes a
+    request. Today's largest request is 120,000 characters of page text, about 35,000
+    tokens for English text.
+
+**Recorded on 2026-12-04 (owner)**
+
+- **The rule for a signature of an older method:** "made by an older method that is not
+  checked", with no review, is only for a well-formed signature of a kind the check does
+  not judge. Anything malformed or failing a test is a reason for review. (Being built:
+  a right digest under a signature that does not hold with its certificate, and a byte
+  range that cannot be read.)
+- **Requirement (step 8, a field's page):** a quote that is not on its cited page and is
+  on another page of the same form puts the field on the first page that has it, with a
+  note. A quote on no page of the form is flagged. (Being built.)
+- **Requirement (step 5, a page's text):** the whole page is never sorted into lines.
+  Only the pieces drawn out of place are moved to where they are printed; the main text
+  stays in the order its author drew it; a page placed by rule as an audit trail keeps
+  its drawn order. No count of how often a page's text goes back up separates a filled
+  form from a page that reads correctly (the owner's numbers from real copies).
+- **Not stored:** a signer's phone number on an audit trail, as its location is not.
+- **Known (step 8):** a footer line can be stored as a party of a general form. A
+  defined form type with its own field list is the answer.
+- **The `strict` mark on a tool stays for the models in the catalog.** With it the two new
+  models returned a broken tool call in 53 of 220 measured calls, most of them a list cut
+  after its first entry, which the step's own check cannot see (every field is
+  optional). AWS's pages mark strict tools as supported for both and say nothing of it.
+- **The `strict` mark is a setting for each model in the catalog** (owner, 2026-12-04):
+  on for the three models there today, off for Claude Sonnet 5.5 and Claude Haiku 5.5.
+  (Being built, as the catalog deploy.)
+- **No guard against a list cut short** (owner, 2026-12-04). A count given before the
+  list caught every cut list and refused one whole list in five, on every model. Cut
+  lists were seen only with the mark on the two new models, which run without it.
+- **A ceiling on a request's size applies only to a model that has a higher price for
+  long prompts** (owner, 2026-12-04). The other models keep their windows as they are.
+- **The made-up set goes to Claude Haiku 5.5 first, and real documents only after the
+  owner has compared the made-up set and said so** (owner, 2026-12-04, night; before
+  that: only made-up documents to the two new models). The evidence on retention: neither
+  model is on AWS's full list of models requiring retention, a model that requires it is
+  refused under mode `none`, and every call to the two was answered under `none`.
+- **No request sets a sampling parameter** (`temperature`, `top_p`, `top_k`): Claude Sonnet
+  5.5 refuses a request that does. A request's inference settings are its cap on output
+  tokens.
+- **Claude Sonnet 5.5 and Claude Haiku 5.5 are billed through AWS Marketplace**, under the
+  model provider and not under Amazon Bedrock. The alarms read token counts and are not
+  affected; a budget must cover that line.
+- **Known:** with thinking on, a statement of 41 values took up to 3,311 of the extract
+  step's 4,096 output tokens on Claude Haiku 5.5.
+- **A reason code's meaning never changes once rows are stored under it** (owner,
+  2026-12-04). A case that needs other words gets a code of its own, and the old code
+  keeps its sentence for the rows that have it.
+- **Every client that makes a billed call makes exactly one try at the SDK** (owner,
+  2026-12-04). Retries are the pipeline's own: throttling, a passing service error and no
+  answer, with backoff, for five minutes. Known: a try that got no answer may have been
+  billed and has no usage row.
+- **Known limit (signature check):** on a file with a signature of an older method,
+  validation data added after the last signature reads "content added after signing", a
+  reason for review; without the older signature the same file reads "not modified".
+- **Not built (signature check):** among several signatures, each older signature's own
+  signature is not tried.
+- **Step 5, a page's text (built):** a page is changed when it has at least one piece
+  drawn out of place and no rule places it as an audit trail. On the owner's four real
+  copies no page's legible share falls.
+- **Tool choice is `auto` in every request**, and exactly one call of the request's tool
+  is an answer (recorded as known; owner, 2026-12-04).
+- **Not known:** whether AWS credits cover a charge billed through AWS Marketplace.
+- **Requirement (steps 6 to 8, the cap on output tokens):** 8,192 for every step and
+  every model (owner, 2026-12-04; the signers and extract steps had 4,096). A reply cut
+  at its cap is not one finished tool call: asked once more, then a reason for review.
+  The isolation probe's call and the seed's test call have 1,024. (Built in the catalog
+  deploy's worktree; not applied.)
+- **Known (step 8):** on a made-up statement with thirty fee lines, the deployed model
+  (Claude Haiku 4.5) sent everything but the fee lines in 9 answers of 10, as one
+  finished and accepted tool call, and nothing notes the lines left out: every field is
+  optional. Claude Haiku 5.5 sent all 41 values in 10 of 10.
+- **A measurement script tries every call once** (owner, 2026-12-04):
+  `scripts/check_extraction_tools.py` has no retry of its own, so that its cost limit
+  means what it says. (Built in the catalog deploy's worktree; not applied.)
+  Known: a call with no answer may still be billed, at most one a run.
+- **Known gap (step 8), in the owner's words:** "The model in use leaves out the repeated
+  lines of a long list without a note, and the document ends Ready. Measured 9 of 10 on a
+  made-up statement of 41 values; Haiku 5.5 returned all 41, 10 of 10." No guard is built
+  for it now. The statement is test file 42.
+- **Step 5, a page's text (regression; fixed in 1d0030a, deployed 2026-12-04):** late words that stand
+  side by side on a row are one piece and go together to the place of the piece's first
+  word. Without it a signature stamp whose name is drawn as two pieces lost its first
+  word where a word of the page's own text begins between them.
+  Confirmed on one of the owner's documents on 2026-12-04, in numbers: the deployed code
+  reads a 3-word name as 2 words on one page of three; with the fix every page reads the
+  same names.
+- **Step 6, the split (reported as a regression; not reproduced, open):** on a document
+  whose pages carry the same notice line drawn last and printed at the top, that line is
+  each page's first line since deploy 3. The merge rules are unchanged; the parts depend
+  on the line the model quotes as a page's title. **Measured on 2026-12-04 on a made-up
+  file of that kind: the model quoted each page's own title every time (Claude Haiku 4.5
+  and Claude Haiku 5.5), and the parts were right as drawn, as deployed, and with a rule
+  that hides such a line from the model.** The worker's log has the same number of parts
+  for the real documents before and after deploy 3, and a different number in one
+  attempt before it: a document's parts can differ between attempts. No rule is built.
+  **Known:** leaving such a line where it was drawn would also leave an envelope stamp
+  drawn last on every page unfound (a test now holds that the stamp is found on every
+  page).
+  **Known limit, and its cause (owner, 2026-12-04):** the split starts a part at a
+  page's own title, which the model must quote and code must find written as a title:
+  at most 60 characters, no full stop, question mark or exclamation mark at its end, and
+  every word beginning with a capital or a digit but for ten small words. **A title in
+  sentence case ("Payment receipt") fails that**, so a page under such a title, after an
+  unrelated page of the same type, joins the page before it. Measured on a made-up
+  document of the real kind (test file 44, 30 answers): the model quoted the true title
+  every time and the split never counted it. **Decided (owner, 2026-12-04, night;
+  applied in fa035b3, deployed and verified in dev the same night):** a quoted line also counts as a page's own title when it
+  is in sentence case: at most 60 characters with no mark at its end, its first word
+  beginning with a capital, every word letters only, and at most 4 words. On 184 saved
+  answers it changes only that page, which then stands alone every time; on Claude Haiku
+  5.5 the true parts came 10 times in 10 where the receipt had joined the agreement 10
+  times in 10. The rule for a specific form type's evidence stays as it is. No version
+  changes: a stored document's parts change at its next "Process again". **Known risk:**
+  a short plain line that is no title counts if the model quotes it as one (none in 184
+  saved answers).
+  **The owner's condition on it (2026-12-04; applied in 7b4f49f, not yet deployed): a
+  sentence-case line counts only if it is among the first 3 lines shown of its page**,
+  blank lines not counted. A line written as a title counts wherever it stands. On the
+  184 saved answers nothing changes against the rule without the condition (169 with the
+  true parts; the receipt alone 30 times in 30). **Known limit: a page with three running
+  lines above a sentence-case title would not count it.**
+- **Step 6, split evidence (owner, 2026-12-04; migration `0023`, applied in 09ec128, not
+  yet deployed):** `document_parts.split_evidence`, one JSON list with an entry a page of
+  the part, **in numbers and codes from fixed lists and no text of a document**: what
+  placed the page (a rule and which, the model, or no usable answer); the type the model
+  gave and the type kept; its confidence; whether the model quoted a title and what code
+  made of it (counted, or the rule that refused it); and the rule that joined the page to
+  the part before it or began a part with it. The worker inserts it and cannot read it.
+  For tenant admins, in the diagnostic file; in no other answer, and for no master role,
+  lookup role or view in schema `platform`. Every record is made through
+  `assay_schemas.evidence` and sent only as the same class accepts it.
+  **To decide with the tenant-level phase (owner, 2026-12-04):** the type the model gave
+  and the type kept are fixed codes today. When form types become a tenant's data, the
+  evidence must still hold codes and never a tenant's wording.
+- **Step 8, grounding (measured, nothing changed; owner, 2026-12-04: no change):**
+  accepting a quote of a number as two runs within 25 words would ground a "label, then
+  value" quote across a header table, and would ground a label joined with the wrong
+  column's value as readily. No text-only rule tells the right column from the wrong one.
+- **Step 8, why a field was flagged (owner, 2026-12-04; migration `0023`, applied in
+  09ec128, not yet deployed):** `extracted_fields.not_grounded_evidence`, and the same in
+  the fields object. For a field that is not grounded, **in numbers and codes from fixed
+  lists and no text**: which rule refused it; which reading of the page its quote was
+  compared with (text layer or OCR, placed or not); how often the value's own writing is
+  on the page; and, where the quote is not on the page, how many of its words and numbers
+  are there, the longest run of them in order, the kind of the piece the run stops at (a
+  word not on the page, a number not on the page, a number written another way, a piece
+  that is elsewhere on the page, characters only), and whether the quote is two runs and
+  how far apart. Same grants and read paths as the split evidence. The quote itself is
+  shown to nobody.
+  **Known limit (owner, 2026-12-04; no work now):** the count of the value's own writing
+  compares the stored form, so an amount can count 0 on a page that prints it with a
+  sign.
+- **Known (step 8; owner, 2026-12-04; no work now): a sensitive value of four or fewer
+  characters shows as empty in its row.** Later it should show that a value is present.
+- **Known (steps 6 to 8): a model without the `strict` mark can still return a damaged
+  tool call.** One of 20 calls to Claude Haiku 5.5 on 2026-12-04 sent its list as one
+  garbled string (none of 176 before). The step's own check refuses such an answer and
+  asks once more.

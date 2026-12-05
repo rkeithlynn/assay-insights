@@ -6,6 +6,10 @@
   as `platform_writer`. Each job keeps at least one model. If the tenant's selected model is
   removed, the selection moves to the first remaining model in the same transaction, and
   both changes are audited (`models_available_changed`, then `model_selected`).
+  The catalog a master role is answered with also says, for each model, whether a request
+  to it marks its tool `strict` and, where the model has one, its long-prompt threshold
+  (migration 0022; owner, 2026-12-04). Two settings of the catalog, with nothing of any
+  tenant's. A tenant's own routes answer with neither.
 - `GET /settings/models` and `PUT` (tenant admin): the tenant's available models with their
   prices, and its selection. As `app_tenant`, so only the caller's tenant's list is visible:
   a model available to another tenant is simply not there to select.
@@ -50,10 +54,20 @@ class CatalogModel(BaseModel):
     price_out: Decimal
 
 
+class AdminCatalogModel(CatalogModel):
+    """A catalog model as a master role sees it: also its two request settings."""
+
+    # Whether a request to the model marks its tool `strict`.
+    strict_tools: bool
+    # The prompt tokens above which AWS charges the model a higher price; the worker holds
+    # a request under it. None: the model has one price.
+    long_prompt_tokens: int | None
+
+
 class TenantModels(BaseModel):
     """The catalog, and per job the models available to the tenant and the one selected."""
 
-    catalog: list[CatalogModel]
+    catalog: list[AdminCatalogModel]
     available: dict[str, list[uuid.UUID]]
     selected: dict[str, uuid.UUID | None]
 
@@ -111,8 +125,8 @@ def _platform_view(conn: Connection, tenant_id: uuid.UUID) -> TenantModels:
     tenant = _business_tenant(conn, tenant_id)
     catalog = conn.execute(
         text(
-            "SELECT model_id, name, profile_id, jobs, price_in, price_out "
-            "FROM platform.ai_models_v WHERE status = :active ORDER BY name"
+            "SELECT model_id, name, profile_id, jobs, price_in, price_out, strict_tools, "
+            "long_prompt_tokens FROM platform.ai_models_v WHERE status = :active ORDER BY name"
         ),
         {"active": ACTIVE},
     ).all()
@@ -123,7 +137,14 @@ def _platform_view(conn: Connection, tenant_id: uuid.UUID) -> TenantModels:
     ).all():
         available[str(row.job)].append(row.model_id)
     return TenantModels(
-        catalog=_catalog(list(catalog)),
+        catalog=[
+            AdminCatalogModel(
+                **model.model_dump(),
+                strict_tools=row.strict_tools,
+                long_prompt_tokens=row.long_prompt_tokens,
+            )
+            for model, row in zip(_catalog(list(catalog)), catalog, strict=True)
+        ],
         available={job: sorted(ids, key=str) for job, ids in available.items()},
         selected={"ingest": tenant.extraction_model, "query": tenant.answer_model},
     )

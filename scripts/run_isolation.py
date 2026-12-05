@@ -7,14 +7,51 @@ Usage (PowerShell, from the repository root):
 
 The tests need two active business tenants. Without arguments, their IDs come from stack
 config `isolationTenantIds` ("<id>,<id>"). The TSS and the database are private, so nothing
-here runs on this machine. Two things are started, and the script waits for both:
+here runs on this machine.
+
+**First, the endpoint policies.** A VPC endpoint's policy takes some minutes to take effect
+after it is set (the Bedrock endpoint's took between 3 minutes 38 seconds and 6 minutes 36
+seconds on 2026-11-29, and a test that ran in between failed for it). So before anything
+else the script asks the isolation Lambda whether the Textract, Bedrock and S3 Vectors
+endpoints refuse its role yet, and asks again every 20 seconds until all three do, for at
+most 15 minutes. It says how long each took. If a refusal has not appeared by then, the run
+fails and nothing else is started. Usually all refuse at once and this costs nothing. The
+tests are unchanged: each still makes its call once and requires the refusal.
+
+The S3 Vectors endpoint (stage 4a) is asked for the settings of an index that does not exist,
+in a vector bucket that is no tenant's: its policy covers tenant resources only, so it must
+refuse. Until the policy is in effect S3 Vectors answers that there is no such bucket, which
+reads nothing and is not billed.
+
+**An endpoint policy that gains an allow** cannot be seen from the isolation Lambda: only
+the role the allow is for can show it. Stage 4a's deploy adds the embedding model to the
+Bedrock endpoint's policy for the worker task's role, so the worker's probe (3 below) waits
+there itself: while the endpoint still refuses its embedding call by the policy's own words,
+it asks again every 20 seconds, for at most 15 minutes.
+
+Then three things are started, and the script waits for each:
 
 1. the isolation test Lambda (stack config `isolationTests: true`), which runs
    tests/isolation with pytest;
 2. the provisioning task with its `probe` command, which tries, as the provisioning role,
    to read and write the tenants' objects and vectors. It must be refused every time.
 
-A third part runs here, with your credentials, because Cognito cannot be reached from the
+3. the worker task with its `probe` command (build step 6, second half), which tries, as
+   the worker's own role, to get storage credentials and a database session for anything
+   but the one document its grant names, and checks the PDF sandbox's confinement on
+   Fargate itself. The isolation Lambda prepares its fixture documents and grants first,
+   ends one grant while the probe watches, and clears them afterwards.
+
+   Since stage 3a the probe also asks the tenant's ingest model a fixed question, through the
+   VPC's Bedrock endpoint (no tenant content). The question carries a marker made here for
+   this run, which the model sends back. Afterwards every log group of the stack is searched
+   for the marker: it may be in none, because no prompt or reply content is logged anywhere.
+
+   Since stage 4a it also embeds one fixed sentence with the platform's embedding model and
+   writes one vector to the first test tenant's index, under its own fixture document. Both
+   carry the same marker, for the same search.
+
+A fourth part runs here, with your credentials, because Cognito cannot be reached from the
 VPC: `tests/isolation/cognito_clients.py` checks that neither portal app client may write
 anything but `name`, and that a signed-in user's own token cannot change their
 `custom:tenant_id` or `email` (on a throwaway replica pool it creates and deletes).
@@ -31,7 +68,9 @@ import shutil
 # Runs the Pulumi CLI with fixed arguments and no shell.
 import subprocess  # nosec B404
 import sys
+import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +88,29 @@ MARKS = {"passed": "PASS", "failed": "FAIL", "skipped": "SKIP"}
 PROBE_CONTAINER = "provision"
 PROBE_COMMAND = "probe"
 PROBE_STARTED_BY = "isolation-tests"
+# assay_infra.pipeline.WORKER_CONTAINER, and assay_workers.worker.probe.READY_FOR_END.
+WORKER_CONTAINER = "worker"
+WORKER_READY_FOR_END = "ready_for_end"
+# assay_workers.worker.probe.ENDPOINT_WAITED.
+WORKER_ENDPOINT_WAITED = "endpoint_policy_waited"
+WORKER_POLL_SECONDS = 5
+# The probe's own checks take a few minutes; its wait for a changed endpoint policy (stage
+# 4a) may add fifteen.
+WORKER_PROBE_TIMEOUT_SECONDS = 1800
+# CloudWatch Logs takes some seconds to make a new line searchable.
+MARKER_SETTLE_SECONDS = 30
+# How long a VPC endpoint's policy may take to be in effect after it was set, and how often
+# the script asks. Seen on 2026-11-29: more than 3 minutes 38 seconds, less than 6 minutes 36.
+ENDPOINT_POLICY_LIMIT_SECONDS = 900
+ENDPOINT_POLICY_POLL_SECONDS = 20
+# tests/isolation/endpoint_policies.py: its action, its endpoints, and the one answer that
+# means a policy is in effect.
+ENDPOINT_POLICIES_ACTION = "endpoint_policies"
+ENDPOINT_POLICIES = ("bedrock", "s3vectors", "textract")
+POLICY_IN_EFFECT = "refused_by_endpoint_policy"
+POLICY_NOT_IN_EFFECT = "allowed"
+# The stack's name for a vector bucket that must not exist (assay_infra.vectors).
+ENDPOINT_CHECK_OUTPUT = "vectors_endpoint_check_bucket"
 
 
 def pulumi(*args: str, stack: str, check: bool = True) -> str:
@@ -194,10 +256,352 @@ def run_probe(session: boto3.Session, stack: str, tenants: tuple[uuid.UUID, uuid
     return report_probe(checks, exit_code)
 
 
+# --- The worker task's probe --------------------------------------------------------------
+
+
+def invoke_runner(session: boto3.Session, function: str, payload: dict[str, Any]) -> Any:
+    client = session.client("lambda", config=Config(read_timeout=120, retries={"max_attempts": 0}))
+    response = client.invoke(
+        FunctionName=function,
+        InvocationType="RequestResponse",
+        Payload=json.dumps(payload).encode(),
+    )
+    result = json.loads(response["Payload"].read() or b"null")
+    if "FunctionError" in response or not isinstance(result, dict):
+        # The function's error, never the request: the request can hold grant tokens.
+        raise RuntimeError(f"the isolation Lambda failed on {payload.get('action')}")
+    return result
+
+
+def minutes(seconds: float) -> str:
+    whole = round(seconds)
+    return f"{whole} seconds" if whole < 60 else f"{whole // 60} min {whole % 60} s"
+
+
+def wait_for_endpoint_policies(
+    ask: Callable[[list[str]], dict[str, str]],
+    *,
+    limit: float = ENDPOINT_POLICY_LIMIT_SECONDS,
+    interval: float = ENDPOINT_POLICY_POLL_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+    say: Callable[[str], None] = print,
+) -> bool:
+    """Wait until each endpoint's policy refuses the isolation Lambda's role, for at most
+    `limit` seconds. True when every one does.
+
+    `ask(endpoints)` makes one call through each named endpoint and answers
+    `refused_by_endpoint_policy`, `allowed`, or how else the call ended. Only the first
+    counts: a refusal for another reason, or no answer at all, is asked about again like an
+    answered call, and fails the wait if it is still the answer at the limit. An endpoint
+    that has refused is not asked again.
+    """
+    started = clock()
+    pending = list(ENDPOINT_POLICIES)
+    answered = dict.fromkeys(pending, 0)
+    last: dict[str, str] = {}
+    announced = False
+    while True:
+        answers = ask(pending)
+        elapsed = clock() - started
+        for endpoint in list(pending):
+            last[endpoint] = answers.get(endpoint, "no_answer")
+            if last[endpoint] == POLICY_IN_EFFECT:
+                pending.remove(endpoint)
+                waited = "at once" if not announced else f"after {minutes(elapsed)} of waiting"
+                billed = (
+                    f"; {answered[endpoint]} of this run's calls through it were answered "
+                    "first, each one billed"
+                    if answered[endpoint]
+                    else ""
+                )
+                say(
+                    f"PASS  the {endpoint} endpoint's policy is in effect: refused {waited}{billed}"
+                )
+            elif last[endpoint] == POLICY_NOT_IN_EFFECT:
+                answered[endpoint] += 1
+        if not pending:
+            return True
+        if elapsed + interval > limit:
+            for endpoint in pending:
+                say(
+                    f"FAIL  the {endpoint} endpoint's policy did not refuse the isolation role "
+                    f"within {minutes(limit)} (the last answer was {last[endpoint]})"
+                )
+            return False
+        if not announced:
+            announced = True
+            waiting = ", ".join(f"{endpoint} ({last[endpoint]})" for endpoint in pending)
+            say(
+                f"An endpoint policy is not in effect yet: {waiting}. Asking again every "
+                f"{minutes(interval)}, for at most {minutes(limit)} ..."
+            )
+        sleep(interval)
+
+
+def vector_bucket_exists(s3vectors: Any, name: str) -> bool:
+    """Whether the account has a vector bucket of exactly this name. It lists vector buckets
+    whose name begins with it and reads their names: no index and no vector."""
+    token: str | None = None
+    while True:
+        request: dict[str, str] = {"prefix": name}
+        if token:
+            request["nextToken"] = token
+        page = s3vectors.list_vector_buckets(**request)
+        if any(bucket.get("vectorBucketName") == name for bucket in page.get("vectorBuckets", [])):
+            return True
+        token = page.get("nextToken")
+        if not token:
+            return False
+
+
+def report_endpoint_check_bucket(
+    s3vectors: Any, name: str, say: Callable[[str], None] = print
+) -> bool:
+    """The S3 Vectors endpoint is asked about an index in a vector bucket that is no tenant's
+    and is never created, and the isolation role may read that one index's settings (owner,
+    2026-11-30). So no vector bucket of that name may exist: asked with the caller's own
+    credentials, before anything else runs."""
+    if not name:
+        say(
+            f"FAIL  the stack has no output {ENDPOINT_CHECK_OUTPUT}. Deploy the stack first "
+            "(`pulumi up`, or `uv run scripts/dev_sleep.py wake`): the name is the program's."
+        )
+        return False
+    if vector_bucket_exists(s3vectors, name):
+        say(
+            f"FAIL  a vector bucket named {name} exists. The isolation role may read the "
+            "settings of an index in it. Nothing of this project creates it: find out who "
+            "did, and delete it."
+        )
+        return False
+    say(f"PASS  no vector bucket named {name} exists (the S3 Vectors endpoint check's resource)")
+    return True
+
+
+def run_endpoint_check_bucket(session: boto3.Session, stack: str) -> bool:
+    name = pulumi("stack", "output", ENDPOINT_CHECK_OUTPUT, stack=stack, check=False)
+    return report_endpoint_check_bucket(session.client("s3vectors"), name)
+
+
+def run_endpoint_policies(session: boto3.Session, stack: str) -> bool:
+    function = pulumi("stack", "output", "isolation_function_name", stack=stack)
+    print(
+        "Checking that the Textract, Bedrock and S3 Vectors endpoint policies are in effect "
+        f"(asked of {function}) ...",
+        flush=True,
+    )
+
+    def ask(endpoints: list[str]) -> dict[str, str]:
+        result = invoke_runner(
+            session, function, {"action": ENDPOINT_POLICIES_ACTION, "endpoints": endpoints}
+        )
+        answers = result.get("answers")
+        return {str(k): str(v) for k, v in answers.items()} if isinstance(answers, dict) else {}
+
+    try:
+        return wait_for_endpoint_policies(ask)
+    except RuntimeError:
+        # A function deployed before this script knew the question takes it for a test run
+        # and fails: the stack is older than this script, and nothing can be said either way.
+        print(
+            f"FAIL  {function} could not answer the endpoint policy question. If the stack was "
+            "deployed before this script learned to ask it, deploy the stack first (`pulumi "
+            "up`, or `uv run scripts/dev_sleep.py wake`): the question is in the isolation "
+            "function's image."
+        )
+        return False
+
+
+def new_marker() -> str:
+    """This run's marker for the probe's fixed prompt: 32 hexadecimal characters that mean
+    nothing and occur nowhere else (assay_workers.worker.probe.MARKER)."""
+    return uuid.uuid4().hex
+
+
+def stack_log_groups(logs: Any, name_prefix: str) -> list[str]:
+    """Every log group of the stack: each has the stack's name prefix in its name (the
+    functions', the tasks', the state machines', the database's, the API's, the firewall's,
+    the flow log's)."""
+    groups: list[str] = []
+    for page in logs.get_paginator("describe_log_groups").paginate():
+        groups += [g["logGroupName"] for g in page["logGroups"] if name_prefix in g["logGroupName"]]
+    return sorted(groups)
+
+
+def groups_with_marker(logs: Any, groups: list[str], marker: str, since_ms: int) -> list[str]:
+    """The log groups that hold the marker in a line written since `since_ms`."""
+    found = []
+    for group in groups:
+        pages = logs.get_paginator("filter_log_events").paginate(
+            logGroupName=group, startTime=since_ms, filterPattern=f'"{marker}"'
+        )
+        if any(page.get("events") for page in pages):
+            found.append(group)
+    return found
+
+
+def report_marker(groups: list[str], found: list[str]) -> bool:
+    """True when the stack has log groups and none of them holds the marker."""
+    if not groups:
+        print("FAIL  the stack's log groups were not found, so none was searched")
+        return False
+    if found:
+        print(f"FAIL  the fixed prompt's marker was logged, in: {', '.join(found)}")
+        return False
+    print(f"PASS  the fixed prompt's marker is in none of the stack's {len(groups)} log groups")
+    return True
+
+
+def run_marker_search(session: boto3.Session, stack: str, marker: str, since_ms: int) -> bool:
+    print(
+        f"\nSearching the stack's logs for the fixed prompt's marker "
+        f"(after {MARKER_SETTLE_SECONDS} seconds, for the last lines to arrive) ...",
+        flush=True,
+    )
+    time.sleep(MARKER_SETTLE_SECONDS)
+    logs = session.client("logs")
+    groups = stack_log_groups(logs, f"assay-{stack.rsplit('/', 1)[-1]}")
+    return report_marker(groups, groups_with_marker(logs, groups, marker, since_ms))
+
+
+def worker_overrides(cases: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "containerOverrides": [
+            {
+                "name": WORKER_CONTAINER,
+                "environment": [
+                    {"name": "WORKER_COMMAND", "value": PROBE_COMMAND},
+                    {"name": "PROBE_CASES", "value": json.dumps(cases, separators=(",", ":"))},
+                ],
+            }
+        ]
+    }
+
+
+def worker_entries(messages: list[str]) -> list[dict[str, Any]]:
+    entries = []
+    for message in messages:
+        try:
+            entry = json.loads(message)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get("message") == "probe":
+            entries.append(entry)
+    return entries
+
+
+def report_worker_probe(entries: list[dict[str, Any]], exit_code: int | None) -> bool:
+    """Print one line per check. True when the task exited 0 and every check held."""
+    checks = [e for e in entries if "check" in e]
+    for check in checks:
+        mark = "PASS" if check.get("ok") else "FAIL"
+        print(
+            f"{mark}  worker task: {check['check']} "
+            f"(expected {check.get('expected')}, was {check.get('outcome')})"
+        )
+    failed = [c for c in checks if not c.get("ok")]
+    for waited in (e for e in entries if e.get("signal") == WORKER_ENDPOINT_WAITED):
+        # The probe's own wait for an endpoint policy that had just gained an allow (stage
+        # 4a): how long that policy took to be in effect, as the worker task saw it.
+        print(
+            "NOTE  worker task: the Bedrock endpoint's policy refused the embedding call "
+            f"at first; it was answered after {waited.get('seconds')} seconds "
+            f"({waited.get('calls')} calls)"
+        )
+    print(
+        f"\n{len(checks) - len(failed)} passed, {len(failed)} failed (task exit code {exit_code})"
+    )
+    return bool(checks) and not failed and exit_code == 0
+
+
+def run_worker_probe(
+    session: boto3.Session, stack: str, tenants: tuple[uuid.UUID, uuid.UUID], marker: str
+) -> bool:
+    function = pulumi("stack", "output", "isolation_function_name", stack=stack)
+    cluster = pulumi("stack", "output", "worker_cluster_name", stack=stack)
+    task_definition = pulumi("stack", "output", "worker_task_definition_arn", stack=stack)
+    log_group = pulumi("stack", "output", "worker_log_group", stack=stack)
+    subnet = pulumi("stack", "output", "workload_subnet_id", stack=stack)
+    security_group = pulumi("stack", "output", "workload_security_group_id", stack=stack)
+    names = {"tenant_a": str(tenants[0]), "tenant_b": str(tenants[1])}
+
+    print(f"\nRunning the worker task's probe in cluster {cluster} ...", flush=True)
+    cases = invoke_runner(session, function, {"action": "worker_fixture", **names})["cases"]
+    # Added here, after the Lambda's answer: the Lambda is never given the marker.
+    cases["marker"] = marker
+    ecs, logs = session.client("ecs"), session.client("logs")
+    try:
+        started = ecs.run_task(
+            cluster=cluster,
+            taskDefinition=task_definition,
+            launchType="FARGATE",
+            platformVersion="LATEST",
+            count=1,
+            startedBy=PROBE_STARTED_BY,
+            networkConfiguration={
+                "awsvpcConfiguration": {
+                    "subnets": [subnet],
+                    "securityGroups": [security_group],
+                    "assignPublicIp": "DISABLED",
+                }
+            },
+            overrides=worker_overrides(cases),
+        )
+        if started.get("failures") or not started.get("tasks"):
+            print(f"The worker probe did not start: {started.get('failures')}", file=sys.stderr)
+            return False
+        task_arn = started["tasks"][0]["taskArn"]
+        stream = f"{WORKER_CONTAINER}/{WORKER_CONTAINER}/{task_arn.rsplit('/', 1)[-1]}"
+        ended = False
+        deadline = time.monotonic() + WORKER_PROBE_TIMEOUT_SECONDS
+        task: dict[str, Any] = {}
+        while time.monotonic() < deadline:
+            task = ecs.describe_tasks(cluster=cluster, tasks=[task_arn])["tasks"][0]
+            if not ended:
+                # The probe has bound a session to this grant and is watching it. End it now.
+                try:
+                    entries = worker_entries(log_messages(logs, log_group, stream))
+                except logs.exceptions.ResourceNotFoundException:
+                    entries = []  # the task has not written a line yet
+                if any(e.get("signal") == WORKER_READY_FOR_END for e in entries):
+                    invoke_runner(
+                        session,
+                        function,
+                        {
+                            "action": "end_worker_grant",
+                            **names,
+                            "document_id": cases["to_end"]["document_id"],
+                        },
+                    )
+                    ended = True
+            if task.get("lastStatus") == "STOPPED":
+                break
+            time.sleep(WORKER_POLL_SECONDS)
+        exit_code = (task.get("containers") or [{}])[0].get("exitCode")
+        try:
+            entries = worker_entries(log_messages(logs, log_group, stream))
+        except logs.exceptions.ResourceNotFoundException:
+            entries = []
+        if not [e for e in entries if "check" in e]:
+            print(
+                f"The worker probe wrote no results (stopped: {task.get('stoppedReason')}). "
+                f"See log stream {stream} in {log_group}.",
+                file=sys.stderr,
+            )
+        return report_worker_probe(entries, exit_code)
+    finally:
+        invoke_runner(session, function, {"action": "worker_cleanup", **names})
+
+
 def run_cognito_clients(session: boto3.Session, stack: str) -> bool:
-    print("\nChecking the portal app clients' writable attributes ...", flush=True)
+    print("\nChecking the portal app clients against Cognito ...", flush=True)
     checks = cognito_clients.run(
         session,
+        rotated={
+            kind: pulumi("stack", "output", f"{kind}_refresh_token_rotation", stack=stack) == "true"
+            for kind in ("tenant", "platform")
+        },
         tenant=(
             pulumi("stack", "output", "tenant_user_pool_id", stack=stack),
             pulumi("stack", "output", "tenant_app_client_id", stack=stack),
@@ -260,10 +664,27 @@ def main() -> int:
     region = pulumi("config", "get", "aws:region", stack=args.stack)
     session = boto3.Session(profile_name=profile, region_name=region)
 
+    # First of all: the vector bucket the S3 Vectors endpoint is asked about must not exist.
+    if not run_endpoint_check_bucket(session, args.stack):
+        print("Nothing else was run.", file=sys.stderr)
+        return 1
+    # Before anything that depends on them: an endpoint policy that was just set is not in
+    # effect at once. Nothing else runs until each is seen to refuse.
+    if not run_endpoint_policies(session, args.stack):
+        print(
+            "An endpoint policy is not in effect. Nothing else was run: read the policy on "
+            "the endpoint, and run this again.",
+            file=sys.stderr,
+        )
+        return 1
+    print()
+    marker, since_ms = new_marker(), int(time.time() * 1000)
     tests_ok = run_tests(session, args.stack, tenants)
     probe_ok = run_probe(session, args.stack, tenants)
+    worker_ok = run_worker_probe(session, args.stack, tenants, marker)
     clients_ok = run_cognito_clients(session, args.stack)
-    if not (tests_ok and probe_ok and clients_ok):
+    marker_ok = run_marker_search(session, args.stack, marker, since_ms)
+    if not (tests_ok and probe_ok and worker_ok and clients_ok and marker_ok):
         print("Isolation tests did not all pass.", file=sys.stderr)
         return 1
     print("Every isolation test passed.")

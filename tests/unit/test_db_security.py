@@ -20,10 +20,12 @@ from assay_db.models import SCHEMA, TENANT_TABLES, Base
 from assay_db.roles import (
     ALL_ROLES,
     APP_TENANT,
+    APP_WORKER,
     AUDIT_WRITER,
     AUTH_EVENT_RECORDER,
     LOGIN_ROLES,
     MIGRATOR,
+    PIPELINE_LOOKUP,
     PLATFORM_READER,
     PLATFORM_VIEW_OWNER,
     PLATFORM_WRITER,
@@ -49,13 +51,17 @@ from tests.unit.pgtest import (
 pytestmark = requires_db
 
 # Roles the application uses. None may change or remove an audit row.
-APPLICATION_ROLES = (APP_TENANT, PLATFORM_READER, PLATFORM_WRITER, AUDIT_WRITER, TSS)
+APPLICATION_ROLES = (APP_TENANT, APP_WORKER, PLATFORM_READER, PLATFORM_WRITER, AUDIT_WRITER, TSS)
 
 APP_TENANT_READ_WRITE = frozenset(TENANT_TABLES) - {
     "tenants",
     "tenant_models",
     "tenant_storage",
     "audit_log",
+    # Migration 0016: read only. Only a bound worker session writes a chunk row.
+    "chunks",
+    # Migration 0019: read only. Only a bound worker session writes a stamp row.
+    "signature_stamps",
 }
 
 SEL, INS, UPD, DEL = "SELECT", "INSERT", "UPDATE", "DELETE"
@@ -69,7 +75,12 @@ EXPECTED_PRIVILEGES: dict[str, dict[str, set[str]]] = {
         "tenant_models": {SEL},
         "ai_models": {SEL},
         "audit_log": {INS},
+        "chunks": {SEL},
+        "signature_stamps": {SEL},
     },
+    # The pipeline's worker task (migration 0010): otherwise column-level only, and bound to
+    # one document by its policies (tests/unit/test_db_worker.py).
+    APP_WORKER: {"document_events": {INS}},
     PLATFORM_READER: {"tenants": {SEL}, "audit_log": {SEL}},
     PLATFORM_WRITER: {
         "tenants": {SEL, INS, UPD},
@@ -84,6 +95,8 @@ EXPECTED_PRIVILEGES: dict[str, dict[str, set[str]]] = {
     PLATFORM_VIEW_OWNER: {},
     # Owns auth_events.record() (migration 0004); column-level SELECT and UPDATE on users.
     AUTH_EVENT_RECORDER: {"audit_log": {INS}},
+    # Owns the two lookups in schema pipeline (migration 0008); column-level SELECT only.
+    PIPELINE_LOOKUP: {},
     MIGRATOR: {},  # owner; checked separately
 }
 
@@ -130,7 +143,7 @@ def test_every_table_except_ai_models_has_tenant_id_and_forced_rls(db: TestDb) -
         ).fetchall()
     tables = {r[0]: r[1:] for r in rows}
     assert set(tables) == {*TENANT_TABLES, "ai_models"}
-    assert len(TENANT_TABLES) == 23
+    assert len(TENANT_TABLES) == 27
     for name, (rls, forced, has_tenant_id, policies) in tables.items():
         if name == "ai_models":
             assert not has_tenant_id
@@ -191,13 +204,19 @@ def test_table_privileges_are_exactly_as_designed(db: TestDb) -> None:
 
 
 def test_tenant_admin_may_update_only_model_selection_columns(db: TestDb) -> None:
+    """The two model selections, and since migration 0013 the tenant's own page limit
+    (`max_pages`; the grant was approved by the owner on 2026-11-28). Never its ceiling."""
     with psycopg.connect(db.url) as conn:
         rows = conn.execute(
             "SELECT attname, has_column_privilege(%s, 'assay.tenants', attname, 'UPDATE') "
             "FROM pg_attribute WHERE attrelid = 'assay.tenants'::regclass AND attnum > 0",
             (APP_TENANT,),
         ).fetchall()
-    assert {name for name, allowed in rows if allowed} == {"extraction_model", "answer_model"}
+    assert {name for name, allowed in rows if allowed} == {
+        "extraction_model",
+        "answer_model",
+        "max_pages",
+    }
 
 
 def test_alembic_matches_models(db: TestDb) -> None:

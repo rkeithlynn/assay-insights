@@ -1,0 +1,25 @@
+# Dated exceptions to the dependency audit (owner, 2026-12-01).
+#
+# The rule (CLAUDE.md, working rules): an advisory that untrusted input can reach is fixed at
+# once, whatever the age of the fix. One that cannot be reached gets a dated exception here,
+# until the fix is two weeks old.
+#
+# `uv run scripts/audit_dependencies.py` (CI's "Dependency audit" step) reads this file. It
+# fails when the audit reports an advisory that no entry here covers, when an entry is past
+# its expiry, and when an entry names an advisory the audit no longer reports (remove it).
+# An entry covers one advisory in one version of one package, and nothing else.
+
+[[exception]]
+id = "CVE-2026-140095"
+package = "semver"
+version = "3.1.2"
+expires = 2026-12-10
+reason = """
+Not reachable by untrusted input. The slow expression is reached only through \
+semver's bump_build, bump_prerelease and next_version; nothing installed calls them \
+(pulumi, pulumi-aws and pulumi-command only parse and compare versions). semver is in \
+the infra program's environment and the provisioning image, through pulumi. Every \
+string it parses there is one of our own pinned values: the pulumi package's own \
+version, the pinned Pulumi CLI's version output, and the provider package version the \
+engine records in our own stack state. The fix, 3.1.3, was released on 2026-11-26 and \
+is two weeks old on 2026-12-10: bump semver then, and remove this entry."""
