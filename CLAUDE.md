@@ -165,7 +165,7 @@ section is the record: read the part a task touches.
 - **Deployed** (the owner's wake of 2026-12-04, late night: "awake and verified at 0022,
   and the seed run is done"; stack update 71, 8 created, 1 deleted, 18 updated, 337
   unchanged, as previewed; "The wake of `0022`", below). **The database is at migration
-  `0022`. The owner's checks in the portal after the wake are not reported yet.** What it
+  `0022`. Seen by the owner since: the Models panel shows the two new models with strict tools off, and the stamp fix holds on the owner's five-page document (the same section). The made-up set on Claude Haiku 5.5 is not reported yet.** What it
   was ("The stamp fix and the catalog deploy, as applied", below):
   - the stamp fix (1d0030a): late words side by side on a row are placed as one piece;
     the rules' version is 4; test files 41 and 43; the envelope-stamp assertion; V1 to
@@ -2569,11 +2569,32 @@ versions read from CloudTrail and compared statement by statement).
 
 **Waiting for the owner.**
 
-1. What the session after the wake showed (the Models panel, item 2 on files 43 and on
-   the five-page document, the made-up set on Claude Haiku 5.5).
+1. What the rest of the session after the wake shows (item 2 on file 43, the made-up set
+   on Claude Haiku 5.5).
 2. The title rule's deploy, and its checks.
 3. Whatever the message that did not arrive said beyond applying T1 to T4 and S1.
 4. Then item 4 and the split evidence are built (migration `0023`).
+
+**Seen by the owner after the wake** (2026-12-04, late night; counts and kinds only).
+
+| What | Seen |
+| --- | --- |
+| The wake | Awake and verified at `0022`; the seed run done |
+| The Models panel | The two new models, with strict tools off |
+| **The stamp fix on the five-page document** ("Process again") | **The 3-word name on pages 2, 4 and 5 and the 2-word name on pages 2 and 4; Ready, no flags.** As the numbers-only readout said before the deploy. **Item 2 is verified on the owner's document** |
+
+**One small record, no work now** (owner, 2026-12-04, late night): a reference-number
+field came back with an empty value and counts as grounded. **An empty value should not
+be a field.**
+
+- What the code says today, not checked against that document: a field the model returns
+  with an empty value is left out and counted (`fields_empty`), and a value of which
+  nothing is left once it is cleaned is left out and flagged (`value_dropped`). **A
+  sensitive field is shown as its last four letters and digits**, so a reference number
+  whose value holds no letter or digit (a dash, a row of underscores) would be stored
+  whole in the fields object and show as nothing in the row. **Whether that is this
+  field is not known**: item 4's evidence would not say either, since the field is
+  grounded. To look at when the owner says.
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 
