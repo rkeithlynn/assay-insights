@@ -54,7 +54,11 @@ change. Where this file and the spec differ, the spec wins.
   broken tool calls when the tool is marked `strict`, as every step marks it.
 - **The made-up set goes to Claude Haiku 5.5 first; the owner's four documents go to it
   only after the owner has compared the made-up set and said so** (owner, 2026-12-04,
-  night; it replaces "only made-up documents go to the two new models"). Until then a
+  night; it replaces "only made-up documents go to the two new models"). **State on
+  2026-12-05: nothing of the pipeline has gone to Claude Haiku 5.5 yet.** It was made
+  available to Infinity Loans and never selected on the tenant's Settings, so both
+  made-up batches and the owner's four documents of that day ran on Claude Haiku 4.5
+  (CloudTrail and CloudWatch; "Start here"). Until then a
   tenant whose ingest model is Claude Haiku 5.5 processes no real document; Infinity Loans
   holds the owner's four. Nothing moves to Claude Sonnet 5.5 until step 7. **The evidence
   on retention the rule rests on:** neither model is on AWS's full list of models
@@ -144,10 +148,10 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** **The next deploy and deploy 3 (migration `0021`) are deployed and verified in dev (owner, 2026-12-04), with two things to look at: two parts merged, and a stamp name cut short.** **Deployed by the owner's wake of 2026-12-04, late night (stack update 71; awake and verified at `0022`; the seed run done): the stamp fix (1d0030a; the rules' version 4) and the catalog deploy (37138a7; the two new models, migration `0022`).** **Deployed and verified in dev by the owner's second wake of that night (5 updated, 3 replaced, 367 unchanged; the revision stays `0022`; isolation 88, 28, 199 and 28): the title rule (fa035b3).** The merged parts were not a regression of `0021`: the split's title rule refused a title in sentence case. **Applied, committed and pushed, not deployed: the title rule's condition (7b4f49f: a sentence-case title only among a page's first three lines shown) and the evidence build (09ec128; migration `0023`).** See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** **The next deploy and deploy 3 (migration `0021`) are deployed and verified in dev (owner, 2026-12-04), with two things to look at: two parts merged, and a stamp name cut short.** **Deployed by the owner's wake of 2026-12-04, late night (stack update 71; awake and verified at `0022`; the seed run done): the stamp fix (1d0030a; the rules' version 4) and the catalog deploy (37138a7; the two new models, migration `0022`).** **Deployed and verified in dev by the owner's second wake of that night (5 updated, 3 replaced, 367 unchanged; the revision stays `0022`; isolation 88, 28, 199 and 28): the title rule (fa035b3).** The merged parts were not a regression of `0021`: the split's title rule refused a title in sentence case. **Deployed (stack update 73 at d41a73d, 2026-12-05: 12 updated, 351 unchanged; the evidence is in the owner's diagnostic files): the title rule's condition (7b4f49f: a sentence-case title only among a page's first three lines shown) and the evidence build (09ec128; migration `0023`).** **No call has reached Claude Haiku 5.5 yet: it was never selected for the tenant.** Planned, not built: a header-table check by position (test file 45 is in a worktree), the model's name in the panel, and envelope types. See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: the title rule is deployed (the database is at `0022`); its condition and the evidence build (migration `0023`) are applied, committed and pushed, and wait for the wake (state on 2026-12-04, late night, later)
+## Start here: migration `0023` is deployed; no call has reached Claude Haiku 5.5; the header-table check and envelope types are plans that wait for the owner (state on 2026-12-05)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
@@ -194,9 +198,25 @@ section is the record: read the part a task touches.
   `0022`; isolation 88, 28, 199 and 28): a quoted line in sentence case of at most four
   words also counts as a page's own title. T1 to T4 and S1 (69a02f0) are what the owner
   approved, and the isolation policy answer is accepted (owner, 2026-12-04).
-- **Applied, committed and pushed; not deployed** (owner's word, 2026-12-04, late night;
-  "The title rule deployed; its condition and the evidence build applied", below). **One
-  wake carries both, with migration `0023`:**
+- **State on 2026-12-05** ("2026-12-05: `0023` deployed", below): the two commits of
+  the next bullet are deployed (stack update 73; the database is at `0023`), and the
+  owner has read the first evidence on a real document.
+  - **No call has reached Claude Haiku 5.5.** It was made available to Infinity Loans
+    and never selected on Settings: both made-up batches and the owner's four
+    documents ran on Claude Haiku 4.5.
+  - **Plans that wait for the owner, nothing built:** a header-table check by word
+    positions (test file 45 is in a scratch worktree, not applied; H3 waits); the
+    model's catalog name in the panel and the diagnostic file; **envelope types**
+    (R1 to R9, with 14 open questions).
+  - **Owed, each needs the owner's word first** (a billed call, or asked in a message
+    that did not arrive): the file 42 re-measurement, the party-roles measurement and
+    its plan, and why two made-up pages failed validation.
+  - **The test database's clock is 2.4 seconds ahead of this machine's**: up to 16
+    time-window tests fail locally, in the unchanged main folder too. CI is not
+    affected.
+- **Applied, committed and pushed, and since deployed** (owner's word, 2026-12-04, late
+  night; "The title rule deployed; its condition and the evidence build applied",
+  below). **One wake carried both, with migration `0023`:**
   - the title rule's condition (7b4f49f): a sentence-case line counts as a page's own
     title only among the first 3 lines shown of its page. **Known limit: a page with
     three running lines above a sentence-case title would not count it;**
@@ -2815,6 +2835,380 @@ Textract page where the text is reused).
 1. The wake, and what the three documents' evidence shows.
 2. The rest of the session after the wake of `0022` (file 43, the made-up set on Claude
    Haiku 5.5).
+
+### 2026-12-05: `0023` deployed; no call has reached Claude Haiku 5.5; the header-table plan; the envelope-types plan
+
+Where the sections above say the condition and the evidence build wait for a wake, or that
+the made-up set or the owner's documents ran on Claude Haiku 5.5, this section is the
+present state. **Nothing in this section is built or applied but the records. No billed
+call was made.** Read-only and free: the worker's and the API's logs, CloudTrail,
+CloudWatch, the stack's history.
+
+**The wake of `0023`** (read from the stack's history; the owner's own figures for it are
+in no message that reached this session): stack update 73 at d41a73d, succeeded, 12
+updated, 351 unchanged. The evidence is in the owner's diagnostic files, so migration
+`0023` is in. The stack is awake.
+
+**Which model ran: Claude Haiku 4.5, for everything** (the owner's item 1).
+
+| Source | What it shows |
+| --- | --- |
+| `ai_usage` | **Cannot be read**: no read path reaches it |
+| CloudTrail, `Converse`, 12:20 to 12:40 UTC on 2026-12-05 | 19 calls, all to Claude Haiku 4.5's profile, by the worker task's role in four task sessions, 12:29:05 to 12:29:21 UTC, served in `us-east-2`. The worker's log has 19 model calls for the four attempts |
+| The worker's "billed call" lines | 19 calls, $0.109: Claude Haiku 4.5's prices |
+| CloudWatch, calls by model and hour | Claude Haiku 5.5: 20 and 10 on 2026-12-04 (the two measurements), 1 at about 00:00 UTC on 2026-12-05 (the seed's test call), **and none since**. Claude Haiku 4.5 on 2026-12-05: 136 in the hour from 11:00 UTC and 137 in the hour from 12:00 UTC |
+| The API's log | `PUT /api/admin/tenants/{Infinity Loans}/models` at 11:58:59 UTC, 200: the model was made available. **No `PUT /api/settings/models` since 2026-12-04 23:00 UTC**: it was never selected on the tenant's Settings |
+
+- **So both made-up batches and the owner's four documents ran on Claude Haiku 4.5.** The
+  worker calls the tenant's *selected* ingest model; making a model available does not
+  select it. The step that is missing: as Infinity Loans' admin, Settings, select Claude
+  Haiku 5.5 for ingest.
+- **The working rule's state:** the made-up set has not been to Claude Haiku 5.5, and
+  neither have the owner's four documents.
+- **Planned, not built: the model's catalog name for each attempt, in the document panel
+  and the diagnostic file.** From the attempt's own usage rows (`ai_usage.model_id`
+  joined to `ai_models.name`), so it also answers for attempts already made and says what
+  was really called. What it widens, for the owner's decision:
+  1. **The first read path to `ai_usage`**: the API, as `app_tenant`, for its own tenant's
+     document and attempt. It reads the model, the job and the step; no cost and no
+     token count is shown.
+  2. One more value on `GET /documents/{id}`, for tenant admins and users: each model
+     step's catalog name ("Claude Haiku 4.5").
+  3. The same in the diagnostic file (tenant admins).
+  - No grant and no migration: `app_tenant` holds SELECT on both tables since `0001`. No
+    master route.
+
+**The two made-up batches, from the worker's counts** (Infinity Loans; both on Claude
+Haiku 4.5, so the difference between them is run-to-run variation, not a model's).
+
+| | Batch 1 (11:50 to 11:59 UTC) | Batch 2 (12:01 to 12:10 UTC) |
+| --- | --- | --- |
+| Documents the worker ran | 40 | 39 |
+| Ready; needs review | 33; 7 | 32; 7 |
+| Pages; of them by OCR | 212; 17 | 207; 12 |
+| Forms found | 101 | 99 |
+| Fields; flagged | 565; **0** | 575; **0** |
+| Quote not on its page; value not in its quote; found by the looser check | 0; 1; 1 | 0; 1; 1 |
+| Model calls: split, signers, extract | 15, 28, 77 | 15, 27, 76 |
+| Calls asked once more: split, signers, extract | 0, 1, 1 | 0, 1, 1 |
+| Passages indexed | 334 | 329 |
+| Billed, by the worker's own lines | $0.60 | $0.60 |
+
+- Batch 1 has one document more: five pages, all read by OCR, placed by rule.
+- **Needs review, seven in each batch: six by design** (five three-page documents with no
+  field flag, which fit files 13, 29, 30, 32 and 40, and the two-page file 26) **and one
+  validation failure.**
+- **The two validation failures** (one a batch): a one-page document a model placed, whose
+  one extract call was asked once more and gave no usable answer either: no fields. The
+  log holds no reason and no file name. The candidates by shape are files 18 (nothing to
+  extract) and 25 (a checklist): pages with nothing for a general form to record. The
+  likely cause, not seen: a reply in words in place of a tool call. Each batch's other
+  page of that pair gave 1 field and 0 fields with no retry.
+- **File 42 (the long statement, 41 values): 39 fields in batch 1 and 41 in batch 2**, on
+  Claude Haiku 4.5. The measurement of 2026-12-04 had 11 of 41 in 9 answers of 10 on the
+  same model. What differs: the output cap (4,096 then, 8,192 since the catalog deploy)
+  and the note line on the test file. Which of them, two answers cannot say.
+- File 44: four forms and 20 fields in batch 1; five forms (the table a form of its own)
+  and 49 fields in batch 2. File 27 (100 pages): 5 fields both times.
+- **Not answered here, each needs the owner's word because it is a billed call or was
+  asked in a message that did not reach this session:** the file 42 re-measurement (if a
+  new measurement is meant: about 20 calls and 25 cents on Claude Haiku 4.5, ten at each
+  cap); the party-roles measurement and its plan; why the two validation failures
+  happened (about 20 calls and 5 cents on the two pages).
+
+**The owner's results on the four documents** (2026-12-05, about 12:29 UTC; **on Claude
+Haiku 4.5**, not Claude Haiku 5.5; counts and kinds only).
+
+| Document | Seen by the owner |
+| --- | --- |
+| The five-page document | Needs review; 42 fields, 4 flagged, all `quote_not_on_page` on page 3. Stamps right on every page |
+| The six-page document | Ready; 14 fields, no flags. Page 2 still misses the same three filled values |
+| Sample A | Ready; five parts; 22 fields. Two rows read from the payment table |
+| Sample B | Ready; four parts. The two party roles are not swapped. The borrower field holds the role word joined to an address, grounded loosely: the name blank on page 1 is empty |
+
+**The first field evidence on a real document** (owner, 2026-12-05). The four flagged
+fields are an amount, two dates and a reference number from a header table. Their
+evidence agrees: `pieces_on_page` equals `quote_pieces` (3 of 3, 6 of 6, 4 of 4, 2 of 2);
+`break_kind` `piece_elsewhere_on_page`; `two_runs` true, `gap_words` 9 to 12, `gap_lines`
+1; `page_source` native, `page_placed` false. **The model quotes a label joined to its
+value, and on the page the label row and the value row are one line apart.** The three
+legible values equal the values grounded for the same fields on two other pages.
+
+**Small records, no work now** (owner, 2026-12-05).
+
+- A role word joined to an address was stored as a party's name when the name blank was
+  empty, and grounded loosely.
+- A table that repeats the same amount on eleven rows gave two fields; a made-up table
+  with twelve different amounts gave all twelve.
+- One field for a rate that earlier attempts read was not returned.
+
+**The header-table check by position: a plan, and a made-up file in a worktree** (the
+owner's item 4; nothing of the check is built).
+
+- **Where word positions are today.**
+
+  | Page | Where its words' boxes come from | Where they are kept |
+  | --- | --- | --- |
+  | Text layer | The sandbox child (`jobs._read_layer`): every run of characters between spaces, with left, top, width and height in ten-thousandths of the page, in the order of the page's text as written | The text object (`pages[n].words`), in the tenant's bucket under the tenant's key |
+  | OCR | Textract's WORD blocks (`ocr.parse`): the same four numbers, the word, its confidence | The same |
+
+  - **The task itself drops the boxes**: `PageText.words` keeps only each word's text
+    (`pagetext._words`). No database column has a position.
+  - **What would have to be kept: the boxes in the task's own page store** (its private
+    file on the task's disk, which already holds each page's text for the steps after
+    `text`). No column, grant, permission or read path for that. On a retry they come
+    from the stored text object, as the text does. A page with more than 10,000 words
+    lists only its first 10,000: beyond them the check does not apply.
+- **The rule proposed.** A field whose quote is not on its page, and is a label run and
+  then a value run of the page, is grounded by position only when all of this holds, by
+  the words' boxes:
+  1. the value run alone shows the value (rule 2 on that run);
+  2. the label run lies in one cell of its row and the value run in one cell of its row
+     (a cell: words side by side; a gap wider than a character and a half begins another);
+  3. the value's cell begins below the label's cell, no further down than twice the
+     taller of the two, **and nothing is printed between them in the label's width**;
+  4. **the value's cell overlaps the label's cell across the page, more than it overlaps
+     any other cell of the label's row, and no other cell of the value's row overlaps the
+     label's cell as much.**
+  It is then grounded with a note of its own on the row, never silently. Anything else
+  stays flagged, as today.
+- **A value under the wrong label stays flagged**: its cell does not overlap the quoted
+  label's cell. The evidence can then say which case it was (proposed codes:
+  `under_own_label`, `under_another_label`, `not_below_its_label`, `not_one_cell`,
+  `positions_not_known`).
+- **Why overlap and not left edges, and why not "the next row"**: measured, in numbers
+  only, on the owner's own five-page copy. On its header table (8 cells over 6) the
+  values are centred under their labels: their left edges stand up to 200
+  ten-thousandths of the page apart, and a small mark is printed between the two rows in
+  one column. A left-edge rule and a strict next-row rule both fail there.
+- **What a scratch prototype does** (no worker code; no call):
+
+  | On | Result |
+  | --- | --- |
+  | File 45, a label with its own value (five columns) | 5 of 5 accepted |
+  | File 45, a label with the next, the previous or a further column's value, and the blank column's label with a neighbour's value | 4 of 4 refused (`under_another_label`) |
+  | File 45, a label with a value far below it; a label of two cells; a value the quote does not show | Refused, each by its own code |
+  | The owner's five-page copy, the header table on its pages 1, 3 and 5 | On each page 6 of the 8 labels have exactly one cell under them; a label with its own value: 5 accepted, 1 not judged (the pairing was made by this script, not by a model); a label with a neighbouring column's value: **none accepted** (8 refused, 2 not judged) |
+  | File 38's 28 filled rows (a value beside its label) | None accepted and none needed: 25 are on the page as text today |
+  | The two made-up batches of 2026-12-05 (79 documents, 1,140 fields) | Nothing to act on: no field's quote was off its page |
+  | The 599 saved answers of 2026-12-04 | Not run with positions: their pages were kept as text without boxes. Every field grounded today stays grounded, by construction: the check only adds |
+
+  - **Known in advance:** the check does not know what a label is. In any table a cell
+    and the cell printed right under it pass (seen on the payment tables of the owner's
+    copies), so a header with the first row's value passes and a header with a later
+    row's value does not.
+  - **Known:** a long value that reaches further under the next label than under its own
+    is refused.
+- **What it needs, for the owner's decision.**
+
+  | # | What | Who |
+  | --- | --- | --- |
+  | 1 | A migration: `extracted_fields.grounded_by` may also be `position` (its check is widened). No new column, no grant | - |
+  | 2 | One more value on each field of `GET /documents/{id}` and in the diagnostic file (found by its place under its label), and a note code on the extract step's summary | Tenant members; tenant admins |
+  | 3 | One count on the `extract` event | - |
+  | 4 | If the evidence is to say which case a flagged field was: one more fixed code in `FieldEvidence` | Tenant admins, in the diagnostic file |
+
+- **Test file 45, `45-header-table.pdf`** (`header_table_files`; in a scratch worktree on
+  d41a73d, **not applied**). Two typed pages. Page 1: a row of six labels and, on the
+  next row, five values each under its own label (the last box is blank). Page 2: the
+  same values once more, each after its own label on a line.
+  - Its 14 tests hold **today's behaviour, on purpose**: a label joined to its own value
+    is flagged for an amount, two dates and a short reference number, with the evidence
+    the real document showed; **a label joined to the next column's value is flagged too,
+    with the same evidence but for the count of words between the runs**; and the words'
+    boxes put each value under its own label.
+  - **Found on the way:** a reference number of six characters or more is grounded today
+    by the looser check whatever label the quote joins it to (the rule of 2026-12-01: the
+    quote plays no part). And `value_on_page` counted 1 for a date by accident: the year
+    of one date and the month and day of the next are a run of the page.
+  - The file-set assertion gains it (the standing approval). **One existing assertion it
+    would touch, shown and not changed (H3):**
+    `test_of_the_commands_test_files_only_files_38_41_43_and_44_are_changed` does not walk
+    file 45, so it passes as it is and would hold less than its name says. Would be: the
+    walk gains `script.header_table_files()`; `read >= 203`. Its name stays true.
+  - Tested in the worktree: its own 14 tests pass; ruff, the format check, mypy and line
+    endings pass. **The whole suite there: 4,865 passed and 16 failed, and the 16 are not
+    the file**: see the clock, below.
+
+**The test database's clock is ahead of this machine's, and time-window tests fail
+locally** (found 2026-12-05). Docker Desktop's VM, where the test PostgreSQL runs, is 2.4
+seconds ahead of Windows (measured). A document registered "now" by the database is then
+later than "now" in the API under test, and falls outside the default history range until
+the host catches up. Up to 16 tests of the API and the pipeline fail by it, differently
+from run to run, **in the unchanged main folder too** (three of `test_api_step6.py` at
+d41a73d). CI is not affected (passed on d41a73d). The whole suite passed locally on
+2026-12-04, night. **Not changed: a clock is the owner's.** To set it right:
+`wsl --shutdown`, start Docker Desktop again, then
+`docker start assay-pg-test assay-pg-test-2 assay-pg-test-3`.
+
+**Envelope types: the owner's requirements, and a plan** (owner, 2026-12-05: "the next
+major piece after step 6 closes"; **plan only; nothing is built; it waits for the owner's
+answers**).
+
+*The requirements, as the owner gave them.*
+
+| # | Requirement |
+| --- | --- |
+| R1 | An envelope is one uploaded PDF. Tenants process their own sets of envelopes, and not all are loan contracts |
+| R2 | An envelope type is the tenant's own data: a title; a code of up to 10 capital letters and digits, unique in the tenant, never changed or reused once a document is stored under it; the forms expected; and for each form its fields: name, kind, required or optional (optional unless marked), and a short hint. Values stay stored as text |
+| R3 | The system recognises an envelope's type in code, with no model call. Signals: a fingerprint of each form's own printed text without the pieces drawn out of place, the form titles in order, a form number printed on the page, pages a form and in total as ranges, and the signing platform. With scoring, a threshold, and evidence codes for why a type matched or none did |
+| R4 | An envelope of no known type is listed as unknown for the tenant's admin to review |
+| R5 | Teaching by example: from a document's panel the admin saves it as a new type, or adds it to an existing type. The system takes the signals from that document; the admin gives the title and code |
+| R6 | Names and hints are the tenant's data. They reach a model only as data and can never change instructions. With limits, and tests with hostile hints |
+| R7 | A review policy for each type: for each reason a document was set to `needs_review`, optionally narrowed to one form or one field, whether future envelopes of this type must be reviewed. A waived reason is still stored and shown. Each document records which policy and version waived it. Creating or changing a policy writes audit rows. A document changed after signing and a scan hold can never be waived |
+| R8 | A required field that is missing sets `needs_review` under a new code |
+| R9 | The portal: the document details panel becomes a pane that slides out from the right. On a `needs_review` document a button adds or maintains the envelope type, lists the reasons that set this document to review, and gives a choice beside each. The list gains a filter for unknown envelopes |
+
+*Where BUILD_SPEC.md is silent or unclear.*
+
+1. **Section 1 puts "tenant custom field definitions" and "a review queue screen" out of
+   scope.** R2 is the first; R4 and R9's filter come near the second. The scope has to be
+   amended.
+2. **Section 12 has no build step for it.** Steps 7 to 9 are AI questions, stipulations
+   and acceptance. The working rules need a step number and a branch.
+3. **Section 14's two requirements of 2026-12-03 differ from R1 to R9.** "Review
+   preferences" was for the whole tenant, with a platform ceiling on which reasons may be
+   relaxed and "a relaxed value left out of what search and answers use"; R7 is for each
+   type and names neither. "Form types as data" had types "built-in or defined by the
+   tenant with title hints" and "a tenant may also say a signature is expected"; R2 and R3
+   name neither.
+4. **Sensitive fields.** Section 14 says a type decides which fields are sensitive; R2's
+   field has no such mark. Today sensitivity is a fixed list of built-in names, and the
+   database is under the platform's key.
+5. **Section 8 has five fixed form types, each with a fixed tool.** It does not say what
+   becomes of the split's forms when an envelope's type is known, nor of the five built-in
+   types.
+6. **Section 7 has no table for any of it**, and no place on a document for its type.
+7. **Master roles.** Section 5 says master roles never see tenant content. A type's
+   title, code, field names and hints are the tenant's wording. The spec does not say
+   whether a master role may see a type's code or title, or what an audit row about a
+   type may hold (both master roles read audit rows).
+8. **The companion file** carries labels and loan terms. The spec does not say whether it
+   may name an envelope's type.
+9. **Where a type's signals live.** The rule of 2026-11-30 keeps whole page text out of
+   the database. A fingerprint is made from page text.
+10. **Stipulations** (section 8a) are files tied to a primary PDF. R1 makes the envelope
+    the one PDF; the spec does not say whether a type may expect stipulations.
+
+*The plan proposed* (every choice in it is a proposal; the open questions follow).
+
+- **Recognition** (a new worker step, `recognise`, after `text`; code only).
+  - **The fingerprint.** For each page: its main words (on a text-layer page, the words
+    that were not drawn out of place, so a filled form's values and a stamp are left
+    out), case-folded, letters only, three letters or more, every word with a digit
+    dropped; then every run of four of them, each hashed with a key of the tenant's own.
+    A type keeps, for each page of each form, the hashes its examples share. **How much
+    of the type's page is on the document's page** (the share of the type's hashes found
+    there) is the measure.
+  - **On an OCR page** there is no drawn order, so filled values are in the text and
+    misreadings break some runs. The same measure is used, from Textract's text; a filled
+    value adds runs the type does not have, which does not lower the share. The share
+    that counts as a match is lower for an OCR page, and is set from measurement on the
+    scanned made-up files.
+  - **Scoring**, out of 100: the fingerprint 60 (the mean share over the type's forms,
+    its pages taken in order); the form titles in order 15; a form number printed on the
+    page 10; pages a form and in total inside their ranges 10; the signing platform 5.
+  - **Threshold:** a type matches at 70 or more, with a mean share of 0.6 or more, every
+    required form at 0.4 or more, and 10 points clear of the next type. Otherwise the
+    envelope is unknown. **The numbers are to be set from measurement on made-up files
+    before anything is deployed.**
+  - **Evidence**, in numbers and fixed codes, with a type named by its ID: `matched`;
+    or `no_types_defined`, `below_threshold`, `fingerprint_low`, `form_missing`,
+    `forms_out_of_order`, `pages_outside_range`, `too_close_to_another_type`; and each
+    signal's points for the best type and the next.
+- **Tables** (each with `tenant_id` and forced row-level security; nothing is deleted).
+
+  | Table | Holds |
+  | --- | --- |
+  | `envelope_types` | `code` (unique in the tenant for ever, never updated), `title`, `status` (active, retired), the current definition version and policy version |
+  | `envelope_type_versions` | One row a version, insert only: the definition (forms with title, page range and whether expected; for each form its fields: key, name, kind, required, hint), the envelope's page range and platform, and the S3 version of its signals |
+  | `envelope_type_examples` | Which document and attempt taught which version, and who added it |
+  | `envelope_review_policies` | One row a version, insert only: rules of reason code, optional form, optional field, and review or waive |
+  | `document_envelopes` | For each attempt: matched or unknown, the type and version, the score, the evidence |
+  | `review_reasons` | For each attempt: each reason with its step, form and field where known, whether it was waived, and by which policy version |
+
+  - **A type's signals** (the hashes) are an object in the tenant's bucket under the
+    tenant's key, at a key made of IDs only. Not in the database.
+  - **Grants.** `app_tenant`: SELECT and INSERT on the four type tables, UPDATE on
+    `envelope_types` only (never its code), SELECT on the two result tables.
+    `app_worker`: INSERT by column on the two result tables, bound to its attempt, and
+    EXECUTE on a lookup function that answers its bound tenant's active types with their
+    definitions and policies; it reads no table. Its storage session also reads its
+    tenant's signal objects. The learning job (a pipeline Lambda) writes them.
+    `platform_reader`: for a recognise event, a state code and numbers; no code or title.
+- **Routes** (tenant admins, own tenant, unless said).
+
+  | Route | What |
+  | --- | --- |
+  | `GET /envelope-types`, `GET /envelope-types/{id}` | The types, a type with its versions and policy. Tenant users may read |
+  | `POST /envelope-types` | A new type from a document: the document, a title, a code |
+  | `POST /envelope-types/{id}/examples` | Add a document to an existing type |
+  | `PUT /envelope-types/{id}` | The title, the forms and their fields: a new version |
+  | `PUT /envelope-types/{id}/policy` | A new policy version |
+  | `POST /envelope-types/{id}/retire` | Retire it; its code stays taken |
+  | `GET /documents`, `GET /documents/{id}` | A filter for unknown envelopes and by type; the envelope's type, state and evidence; each reason with whether it was waived |
+
+  No master route. Every change writes an audit row.
+- **The extract step when a type matched.** Each of the type's forms is read with **one
+  fixed tool for every tenant-defined form**: a list of fields, each named by a fixed key
+  (`f01` to `f40`), with value, page, confidence and quote. **The tenant's names and
+  hints are in neither the instructions nor the tool**: they go in a block of data of
+  their own, between markers made for that call, beside the document's text. Code maps a
+  key back to its field and refuses a key the form does not have. Each value is stored by
+  its kind's rules, grounded as today. **Other values found are not recorded**: the tool
+  can name only the form's own fields. A form of the envelope the type does not define,
+  and every unknown envelope, is read exactly as today.
+- **Limits proposed for R6:** 50 types a tenant; 20 forms a type; 40 fields a form; a
+  name 1 to 60 characters; a hint up to 120; letters, digits, spaces and `- ' & . , / ( )`
+  only, one line; a type's definitions at most 8,000 characters in a call. **Tests with
+  hostile hints:** two types with different names and hints send a byte-identical system
+  prompt and tool; a hint that gives instructions, forges a marker or names another tool
+  changes no instruction, no page sent and no tenant; an answer is accepted only as the
+  fixed keys; a marker planted in a hint is in no log, event or audit row.
+- **Never waivable, proposed beside the owner's two:** `envelope_ids_disagree` and
+  `signers_disagree` (who signed, or which envelope, is in question), and `no_text`
+  (`ready` must mean search can find the document). For the owner's decision either way:
+  `signature_unchecked`, `signing_times_disagree`, `pages_unread`, `validation_failed`,
+  `extraction_incomplete`, `page_text_truncated`.
+- **The order of build, as slices that can each be deployed and checked.**
+  1. The pane: the document panel slides out from the right. Portal only.
+  2. Types by example, recognition and its evidence, the unknown filter. Nothing else
+     changes: the split, the extraction and every status are as today.
+  3. Adding a document to a type, and versions; the thresholds set from measurement.
+  4. Forms and fields, and extraction by definition for a matched envelope. A billed
+     measurement on made-up files first, told beforehand.
+  5. Required fields and the new code.
+  6. The review policy: reasons by form and field, waiving, the pane's button and
+     choices, audit rows.
+- **Made-up files it needs:** two kinds of envelope, three copies of each with different
+  filled values (one of each scanned); the same forms in another order; a copy with a
+  form missing; a copy with a page more; another template under the same titles; an
+  envelope of no kind; a copy with a required field left blank; a copy with a reason
+  that a policy may waive and one with a reason it may not.
+
+*Open questions for the owner.*
+
+1. Where it sits in the build order, and whether section 1's scope is amended as above.
+2. When a type matched, do its forms' pages come from the type, with no split call, or
+   does the split still run and the type only add fields?
+3. Do the five built-in form types stay as they are for unknown envelopes?
+4. May a field be marked sensitive by the tenant, and is a value so marked masked in the
+   database as the built-in ones are?
+5. Is the review policy for each type only, or also one for the tenant? Is there a
+   platform ceiling?
+6. Is a waived document `ready` and found by search with its flagged value, or is that
+   value left out as the requirement of 2026-12-03 said?
+7. What may a master role see: nothing of a type, its code, or its title? What may an
+   audit row about a type hold?
+8. A type's signals in the tenant's bucket (the worker then reads its tenant's signal
+   objects: a new permission) or in the database?
+9. May the companion file name the envelope's type?
+10. Is "a signature is expected" part of a type?
+11. May a type expect stipulations?
+12. "Process again" under a changed type or policy: the current version applies to the
+    new attempt, and earlier attempts keep what they recorded. Is that right?
+13. May a policy waive `required_field_missing`?
+14. Which of the reasons listed above can never be waived?
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 

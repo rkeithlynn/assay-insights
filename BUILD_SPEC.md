@@ -1983,6 +1983,35 @@ step 6**
   sign.
 - **Known (step 8; owner, 2026-12-04; no work now): a sensitive value of four or fewer
   characters shows as empty in its row.** Later it should show that a value is present.
+- **Known limit, step 8: a value in a header table** (owner, 2026-12-05; seen on a real
+  document through its evidence). Where a page prints a row of labels and, on the next
+  row, each label's value, a model quotes the label joined to its value. That quote is
+  not a run of the page's text, so the value is flagged, though the page prints it.
+  The text alone cannot tell the right column from the wrong one. **Planned, not
+  built: a check by the words' positions**: such a quote is grounded only when the
+  value's cell stands directly under the label's cell and overlaps it more than any
+  other; a value under another label stays flagged. `CLAUDE.md` has the plan, what
+  it needs (a wider check on `grounded_by`, one more value on the tenant's panel)
+  and made-up test file 45.
+- **Planned, not built (owner, 2026-12-05): the model's catalog name for each attempt,
+  in the document panel and the diagnostic file**, read from the attempt's own usage
+  rows. It would be the first read path to `ai_usage`.
+- **Requirement, envelope types (owner, 2026-12-05; the next major piece after step 6
+  closes; plan only, nothing built).** An envelope is one uploaded PDF. An envelope
+  type is the tenant's own data: a title, a code of up to 10 capital letters and
+  digits (unique in the tenant, never changed or reused), the forms expected, and for
+  each form its fields (name, kind, required or optional, a short hint). The system
+  recognises a type in code, with no model call, and says why by evidence codes; an
+  envelope of no known type is listed as unknown. A tenant admin teaches by example
+  from a document's panel. Names and hints reach a model only as data. Each type has
+  a review policy by reason, form and field; a waived reason is still stored and
+  shown, and a document changed after signing and a scan hold can never be waived. A
+  required field that is missing sets `needs_review` under a new code. The document
+  panel becomes a pane that slides out from the right. **It changes section 1's scope
+  ("tenant custom field definitions" is out of scope there) and needs a place in
+  section 12; it replaces the two requirements of 2026-12-03 above where they
+  differ, once the owner has answered the open questions.** `CLAUDE.md` has the
+  requirements R1 to R9, where this spec is silent, the plan and the questions.
 - **Known (steps 6 to 8): a model without the `strict` mark can still return a damaged
   tool call.** One of 20 calls to Claude Haiku 5.5 on 2026-12-04 sent its list as one
   garbled string (none of 176 before). The step's own check refuses such an answer and
