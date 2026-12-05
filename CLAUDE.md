@@ -2590,11 +2590,12 @@ be a field.**
 - What the code says today, not checked against that document: a field the model returns
   with an empty value is left out and counted (`fields_empty`), and a value of which
   nothing is left once it is cleaned is left out and flagged (`value_dropped`). **A
-  sensitive field is shown as its last four letters and digits**, so a reference number
-  whose value holds no letter or digit (a dash, a row of underscores) would be stored
-  whole in the fields object and show as nothing in the row. **Whether that is this
-  field is not known**: item 4's evidence would not say either, since the field is
-  grounded. To look at when the owner says.
+  sensitive field's row holds its last four letters and digits, and nothing at all of a
+  value that has four letters and digits or fewer** (`values.masked`: a value too short
+  for the mask to hide anything). So a reference number of four characters or fewer is
+  stored whole in the fields object, is grounded, and shows as an empty value in the row.
+  **Whether that is this field is not known**: item 4's evidence would not say either,
+  since the field is grounded. To look at when the owner says.
 
 ### Deploy 2 as applied: the owner's decisions of 2026-12-03, late night
 
