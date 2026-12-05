@@ -944,9 +944,22 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * DiagnosticEvidence
+         * @description What the diagnostic file has beside the panel's answer (owner, 2026-12-04; migration
+         *     0023): numbers and codes from fixed lists, and no text of a document. Sent only as
+         *     `assay_schemas.evidence` accepts it.
+         */
+        DiagnosticEvidence: {
+            /** Fields */
+            fields: (components["schemas"]["FieldEvidence"] | null)[];
+            /** Parts */
+            parts: (components["schemas"]["PageSplitEvidence"][] | null)[];
+        };
         /** DiagnosticFile */
         DiagnosticFile: {
             document: components["schemas"]["DocumentDetail"];
+            evidence: components["schemas"]["DiagnosticEvidence"];
             /**
              * Generated At
              * Format: date-time
@@ -1144,6 +1157,52 @@ export interface components {
             status: "uploaded" | "scanning" | "processing" | "ready" | "needs_review" | "quarantined" | "on_hold" | "failed" | "duplicate" | "discarded";
             /** Uploaded By */
             uploaded_by: string;
+        };
+        /**
+         * FieldEvidence
+         * @description How a field that is not grounded differs from its page. Numbers and codes only.
+         *
+         *     A "piece" is a word or a number as the grounding check compares them
+         *     (`grounding.pieces`). The page is the one the field is on; of a very long page, its
+         *     first pieces only (`grounding.MAX_EVIDENCE_PIECES`).
+         */
+        FieldEvidence: {
+            /** Break Kind */
+            break_kind?: ("word_not_on_page" | "number_not_on_page" | "number_written_differently" | "piece_elsewhere_on_page" | "characters_only") | null;
+            /** Gap Lines */
+            gap_lines?: number | null;
+            /** Gap Words */
+            gap_words?: number | null;
+            /** Longest Run */
+            longest_run?: number | null;
+            /** Page Placed */
+            page_placed: boolean;
+            /**
+             * Page Source
+             * @enum {string}
+             */
+            page_source: "native" | "ocr";
+            /** Pieces On Page */
+            pieces_on_page?: number | null;
+            /** Quote Pieces */
+            quote_pieces?: number | null;
+            /** Run From */
+            run_from?: number | null;
+            /** Two Runs */
+            two_runs?: boolean | null;
+            /** Value On Page */
+            value_on_page: number;
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
+            /**
+             * Why
+             * @enum {string}
+             */
+            why: "quote_not_on_page" | "value_not_in_quote" | "quote_and_value";
         };
         /**
          * FieldOut
@@ -1400,6 +1459,47 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /**
+         * PageSplitEvidence
+         * @description How one page came to be in its part. Numbers and codes only.
+         */
+        PageSplitEvidence: {
+            /** Confidence */
+            confidence?: number | null;
+            /**
+             * Joined
+             * @enum {string}
+             */
+            joined: "first_page" | "rule_title" | "rule_other_type" | "own_title" | "other_type" | "attached_after_rule_page" | "rule_continues" | "same_title" | "same_type" | "no_title_same_type" | "attached_heading";
+            /**
+             * Kept
+             * @enum {string}
+             */
+            kept: "loan_application" | "paystub" | "id_document" | "audit_trail" | "general_form";
+            /** Page */
+            page: number;
+            /**
+             * Placed By
+             * @enum {string}
+             */
+            placed_by: "rule" | "model" | "no_answer";
+            /** Rule */
+            rule?: ("title" | "numbered_page" | "running_title" | "no_text") | null;
+            /** Said */
+            said?: ("loan_application" | "paystub" | "id_document" | "audit_trail" | "general_form") | null;
+            /** Starts Part */
+            starts_part: boolean;
+            /** Title */
+            title?: ("counted" | "none_given" | "not_on_page" | "not_written_as_title" | "sentence_case_after_first_lines" | "line_of_page_before" | "section_heading" | "attached_heading") | null;
+            /** Title Given */
+            title_given?: boolean | null;
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
         };
         /** PdfLink */
         PdfLink: {

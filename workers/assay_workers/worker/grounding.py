@@ -53,12 +53,14 @@ only part of a longer one.
 
 from __future__ import annotations
 
+import bisect
 import datetime as dt
 import re
 import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 from assay_schemas.extraction import (
     AMOUNT,
@@ -612,3 +614,152 @@ def text_layer_match(quote: str, text_layer: str | None) -> str | None:
     # As written, as before the quote was also compared by words: this flag was not
     # part of that decision.
     return SAME if quote_as_written(quote, text_layer) else ABSENT
+
+
+# --- How a quote that is not on its page differs from it (owner, 2026-12-04) -----------------
+#
+# For a field that is not grounded, numbers and fixed codes that say how its quote and its
+# page differ: never a word of either. `assay_schemas.evidence.FieldEvidence` is the shape.
+
+# Of a very long page, the pieces that are compared: its first so many. A quote has at most
+# `MAX_QUOTE_CHARS` characters, so the work for one field is bounded by this.
+MAX_EVIDENCE_PIECES = 20_000
+_NOT_LETTER_OR_DIGIT = re.compile(r"[\W_]+")
+_NOT_DIGIT = re.compile(r"\D+")
+
+
+def _squashed(text: str) -> str:
+    """A text's letters and digits alone, compatibility forms and case folded: what is left
+    when every hyphen, apostrophe, ligature and space of any kind is taken out."""
+    return _NOT_LETTER_OR_DIGIT.sub("", unicodedata.normalize("NFKD", text).casefold())
+
+
+def _line_pieces(page_text: str) -> tuple[list[str], list[int]]:
+    """The page's pieces in order, and the line each is on (counted from 0)."""
+    found: list[str] = []
+    lines: list[int] = []
+    for index, line in enumerate(page_text.splitlines()):
+        for piece in pieces(line):
+            found.append(piece)
+            lines.append(index)
+            if len(found) >= MAX_EVIDENCE_PIECES:
+                return found, lines
+    return found, lines
+
+
+def _runs(needle: list[str], haystack: list[str]) -> int:
+    """How often `needle` is a run of `haystack`."""
+    if not needle:
+        return 0
+    size = len(needle)
+    return sum(
+        1
+        for at, piece in enumerate(haystack)
+        if piece == needle[0] and haystack[at : at + size] == needle
+    )
+
+
+def _longest_run(said: list[str], page: list[str]) -> tuple[int, int]:
+    """The longest run of `said` that is a run of `page`: its length, and where in `said`
+    it begins (counted from 0). The first such run of `said`, of equals."""
+    places: dict[str, list[int]] = {}
+    for at, piece in enumerate(said):
+        places.setdefault(piece, []).append(at)
+    best, start = 0, 0
+    before: dict[int, int] = {}
+    for piece in page:
+        here: dict[int, int] = {}
+        for at in places.get(piece, ()):
+            length = before.get(at - 1, 0) + 1
+            here[at] = length
+            first = at - length + 1
+            if length > best or (length == best and first < start):
+                best, start = length, first
+        before = here
+    return best, start
+
+
+def _prefix_at(said: list[str], page: list[str], at: int) -> int:
+    """How many of `said`'s first pieces the page has in a row from `at`."""
+    length = 0
+    while length < len(said) and at + length < len(page) and page[at + length] == said[length]:
+        length += 1
+    return length
+
+
+def _two_runs(said: list[str], page: list[str], lines: list[int]) -> tuple[bool, int, int]:
+    """Whether the quote is two runs of the page: the longest run from its start, and then
+    all the rest of it as one run after that. With the fewest of the page's pieces between
+    the two, and the line breaks between them."""
+    if len(said) < 2:
+        return False, 0, 0
+    starts = [at for at, piece in enumerate(page) if piece == said[0]]
+    lengths = {at: _prefix_at(said, page, at) for at in starts}
+    first = max(lengths.values(), default=0)
+    if not 0 < first < len(said):
+        return False, 0, 0
+    rest = said[first:]
+    seconds = [
+        at
+        for at, piece in enumerate(page)
+        if piece == rest[0] and page[at : at + len(rest)] == rest
+    ]
+    best: tuple[int, int] | None = None
+    for at in (at for at, length in lengths.items() if length == first):
+        end = at + first
+        # The first place at or after the first run's end (`seconds` is in page order).
+        nearest = bisect.bisect_left(seconds, end)
+        after = seconds[nearest] if nearest < len(seconds) else None
+        if after is not None and (best is None or after - end < best[0]):
+            best = (after - end, lines[after] - lines[end - 1])
+    if best is None:
+        return False, 0, 0
+    return True, best[0], best[1]
+
+
+def how_it_differs(quote: str, value: str, page_text: str) -> dict[str, Any]:
+    """How a quote that is not on its page differs from the page, and how often the value's
+    own writing is on it. Numbers, true or false, and one of `BreakKind`'s codes: the keys of
+    `FieldEvidence` that this module can say. Never a word of the quote or the page."""
+    page, lines = _line_pieces(page_text)
+    said = pieces(quote)
+    on_page = set(page)
+    out: dict[str, Any] = {
+        "value_on_page": _runs(pieces(value), page),
+        "quote_pieces": len(said),
+        "pieces_on_page": sum(1 for piece in said if piece in on_page),
+        "longest_run": 0,
+        "run_from": None,
+        "break_kind": None,
+        "two_runs": False,
+        "gap_words": None,
+        "gap_lines": None,
+    }
+    if not said:
+        return out
+    length, start = _longest_run(said, page)
+    out["longest_run"] = length
+    out["run_from"] = start + 1 if length else None
+    # The piece the run stops at: the one after it, or the one before it at the quote's end.
+    after = start + length if length else 0
+    stop = said[after] if after < len(said) else said[max(start - 1, 0)]
+    squashed = _squashed(quote)
+    if squashed and squashed in _squashed(page_text):
+        kind = "characters_only"
+    elif stop in on_page:
+        kind = "piece_elsewhere_on_page"
+    elif any(char.isdigit() for char in stop):
+        digits = _NOT_DIGIT.sub("", stop)
+        same = any(
+            _NOT_DIGIT.sub("", piece) == digits
+            for piece in on_page
+            if any(char.isdigit() for char in piece)
+        )
+        kind = "number_written_differently" if same else "number_not_on_page"
+    else:
+        kind = "word_not_on_page"
+    out["break_kind"] = kind
+    two, words_between, lines_between = _two_runs(said, page, lines)
+    if two:
+        out["two_runs"], out["gap_words"], out["gap_lines"] = True, words_between, lines_between
+    return out

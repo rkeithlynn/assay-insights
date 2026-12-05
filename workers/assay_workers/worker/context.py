@@ -209,6 +209,9 @@ class Part:
     method: str
     # The least confidence of a page the model assigned; none for a part found by rule.
     confidence: float | None
+    # How each of its pages came to be in it (`assay_schemas.evidence.PageSplitEvidence`,
+    # as plain values): numbers and fixed codes, never a word of a page.
+    evidence: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass

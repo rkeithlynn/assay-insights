@@ -59,8 +59,9 @@ def test_the_file_is_what_the_panel_shows_the_admin(
         f'attachment; filename="assay-diagnostic-{document}-attempt-{attempt}.json"'
     )
     body = json.loads(response.text)
-    assert set(body) == {"kind", "version", "generated_at", "notice", "document"}
-    assert (body["kind"], body["version"]) == ("assay-document-diagnostic", 1)
+    # E5: owner, 2026-12-04 (the file also holds the evidence; its version is 2).
+    assert set(body) == {"kind", "version", "generated_at", "notice", "document", "evidence"}
+    assert (body["kind"], body["version"]) == ("assay-document-diagnostic", 2)
     assert body["notice"] == documents.DIAGNOSTIC_NOTICE
     made = dt.datetime.fromisoformat(body["generated_at"])
     assert before - dt.timedelta(seconds=5) <= made <= dt.datetime.now(dt.UTC)
@@ -134,7 +135,7 @@ def test_every_download_writes_one_audit_row_with_no_file_name_and_no_value(
         "attempt": 1,
         "status": json.loads(response.text)["document"]["status"],
         "bytes": len(response.content),
-        "version": 1,
+        "version": 2,  # E6: owner, 2026-12-04
     }
     # The row names the document by its ID: no file name, and nothing a page says.
     row = json.dumps([label, detail])

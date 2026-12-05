@@ -918,10 +918,55 @@
         "title": "CompanionValues",
         "type": "object"
       },
+      "DiagnosticEvidence": {
+        "description": "What the diagnostic file has beside the panel's answer (owner, 2026-12-04; migration\n0023): numbers and codes from fixed lists, and no text of a document. Sent only as\n`assay_schemas.evidence` accepts it.",
+        "properties": {
+          "fields": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FieldEvidence"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "parts": {
+            "items": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/PageSplitEvidence"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields",
+          "parts"
+        ],
+        "title": "DiagnosticEvidence",
+        "type": "object"
+      },
       "DiagnosticFile": {
         "properties": {
           "document": {
             "$ref": "#/components/schemas/DocumentDetail"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/DiagnosticEvidence"
           },
           "generated_at": {
             "format": "date-time",
@@ -947,7 +992,8 @@
           "version",
           "generated_at",
           "notice",
-          "document"
+          "document",
+          "evidence"
         ],
         "title": "DiagnosticFile",
         "type": "object"
@@ -1522,6 +1568,160 @@
           "attempt"
         ],
         "title": "DocumentRow",
+        "type": "object"
+      },
+      "FieldEvidence": {
+        "additionalProperties": false,
+        "description": "How a field that is not grounded differs from its page. Numbers and codes only.\n\nA \"piece\" is a word or a number as the grounding check compares them\n(`grounding.pieces`). The page is the one the field is on; of a very long page, its\nfirst pieces only (`grounding.MAX_EVIDENCE_PIECES`).",
+        "properties": {
+          "break_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "word_not_on_page",
+                  "number_not_on_page",
+                  "number_written_differently",
+                  "piece_elsewhere_on_page",
+                  "characters_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Break Kind"
+          },
+          "gap_lines": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Lines"
+          },
+          "gap_words": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Words"
+          },
+          "longest_run": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longest Run"
+          },
+          "page_placed": {
+            "title": "Page Placed",
+            "type": "boolean"
+          },
+          "page_source": {
+            "enum": [
+              "native",
+              "ocr"
+            ],
+            "title": "Page Source",
+            "type": "string"
+          },
+          "pieces_on_page": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pieces On Page"
+          },
+          "quote_pieces": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Pieces"
+          },
+          "run_from": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run From"
+          },
+          "two_runs": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Two Runs"
+          },
+          "value_on_page": {
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Value On Page",
+            "type": "integer"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "why": {
+            "enum": [
+              "quote_not_on_page",
+              "value_not_in_quote",
+              "quote_and_value"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "why",
+          "page_source",
+          "page_placed",
+          "value_on_page"
+        ],
+        "title": "FieldEvidence",
         "type": "object"
       },
       "FieldOut": {
@@ -2235,6 +2435,154 @@
           "email"
         ],
         "title": "MeUser",
+        "type": "object"
+      },
+      "PageSplitEvidence": {
+        "additionalProperties": false,
+        "description": "How one page came to be in its part. Numbers and codes only.",
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "joined": {
+            "enum": [
+              "first_page",
+              "rule_title",
+              "rule_other_type",
+              "own_title",
+              "other_type",
+              "attached_after_rule_page",
+              "rule_continues",
+              "same_title",
+              "same_type",
+              "no_title_same_type",
+              "attached_heading"
+            ],
+            "title": "Joined",
+            "type": "string"
+          },
+          "kept": {
+            "enum": [
+              "loan_application",
+              "paystub",
+              "id_document",
+              "audit_trail",
+              "general_form"
+            ],
+            "title": "Kept",
+            "type": "string"
+          },
+          "page": {
+            "maximum": 10000000.0,
+            "minimum": 1.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "placed_by": {
+            "enum": [
+              "rule",
+              "model",
+              "no_answer"
+            ],
+            "title": "Placed By",
+            "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "enum": [
+                  "title",
+                  "numbered_page",
+                  "running_title",
+                  "no_text"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
+          },
+          "said": {
+            "anyOf": [
+              {
+                "enum": [
+                  "loan_application",
+                  "paystub",
+                  "id_document",
+                  "audit_trail",
+                  "general_form"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Said"
+          },
+          "starts_part": {
+            "title": "Starts Part",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "enum": [
+                  "counted",
+                  "none_given",
+                  "not_on_page",
+                  "not_written_as_title",
+                  "sentence_case_after_first_lines",
+                  "line_of_page_before",
+                  "section_heading",
+                  "attached_heading"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "title_given": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Given"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "placed_by",
+          "kept",
+          "starts_part",
+          "joined"
+        ],
+        "title": "PageSplitEvidence",
         "type": "object"
       },
       "PdfLink": {

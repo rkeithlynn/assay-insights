@@ -96,6 +96,7 @@ from typing import Any
 
 from sqlalchemy import text as sql
 
+from assay_schemas.evidence import FieldEvidence
 from assay_schemas.extraction import (
     AUDIT_TRAIL,
     CODE,
@@ -157,14 +158,17 @@ REFERENCE_NUMBER = "reference_number"
 # This step's field row. `grounded_by`: how a grounded value was found (migration 0017).
 # `not_grounded_why`: which rule refused one that is not (migration 0020).
 # `quote_by_words`: the quote is on its page by its words; `page_cited`: the page the
-# model gave, where code set another (migration 0021).
+# model gave, where code set another (migration 0021). `not_grounded_evidence`: how a value
+# that is not grounded differs from its page, in numbers and codes (migration 0023).
 FIELD_ROW = sql(
     "INSERT INTO assay.extracted_fields (tenant_id, document_id, attempt, part_id, field, "
     "value, page_no, confidence, schema_version, model_version, grounded, text_layer_match, "
-    "masked, grounded_by, parts_disagreed, not_grounded_why, quote_by_words, page_cited) "
+    "masked, grounded_by, parts_disagreed, not_grounded_why, not_grounded_evidence, "
+    "quote_by_words, page_cited) "
     "VALUES (:tenant, :document, "
     ":attempt, :part, :field, CAST(:value AS jsonb), :page, :confidence, :schema, :version, "
-    ":grounded, :layer, :masked, :by, :disagreed, :why, :by_words, :cited)"
+    ":grounded, :layer, :masked, :by, :disagreed, :why, CAST(:evidence AS jsonb), "
+    ":by_words, :cited)"
 )
 
 FORMATS = (
@@ -294,6 +298,9 @@ class Found:
     # The page the model cited, where code set another (`_found`; owner, 2026-12-04).
     # None: `page` is the page that was cited.
     page_cited: int | None = None
+    # For a value that is not grounded: how its quote and its page differ, in numbers and
+    # fixed codes (`evidence_of`; owner, 2026-12-04). None for a grounded value.
+    evidence: dict[str, Any] | None = None
 
     @property
     def field(self) -> str:
@@ -331,6 +338,29 @@ def _check(spec: FormSpec, pages: Sequence[int], given: Mapping[str, Any]) -> Ch
         outside = len(fields) - len(kept)
         fields = kept
     return Checked(fields, outside)
+
+
+def evidence_of(
+    *, on_page: bool, confirmed: bool, quote: str, value: str, page: Any
+) -> dict[str, Any] | None:
+    """For a value that is not grounded: why, which reading of the page its quote was
+    compared with, how often the value's own writing is on the page, and, where the quote
+    is not on the page, how the two differ (`grounding.how_it_differs`). Made through
+    `FieldEvidence`, so it is numbers, true or false and codes from fixed lists: **never a
+    word of the quote, the value or the page.**"""
+    why = not_grounded_why(False, on_page, confirmed)
+    if why is None:
+        return None
+    seen = grounding.how_it_differs(quote, value, page.text)
+    facts: dict[str, Any] = {
+        "why": why,
+        "page_source": page.source,
+        "page_placed": page.placed,
+        "value_on_page": seen["value_on_page"],
+    }
+    if not on_page:
+        facts.update({key: seen[key] for key in seen if key != "value_on_page"})
+    return FieldEvidence.model_validate(facts).model_dump()
 
 
 def _found(
@@ -403,6 +433,17 @@ def _found(
             grounding.text_layer_match(quote or "", page.text_layer) if page.source == OCR else None
         ),
         sensitive=raw.name in spec.sensitive,
+        evidence=(
+            None
+            if by is not None
+            else evidence_of(
+                on_page=on_page,
+                confirmed=confirmed,
+                quote=quote or "",
+                value=kept.value,
+                page=page,
+            )
+        ),
     )
 
 
@@ -549,6 +590,9 @@ def write_fields_object(
                         "parts_disagreed": f.disagreed,
                         # Why it is stored as the page writes it, if it is (`normal`).
                         "as_written": f.as_written,
+                        # For a value that is not grounded: how its quote and its page
+                        # differ, in numbers and fixed codes.
+                        "not_grounded_evidence": f.evidence,
                     }
                     for f in fields
                 ],
@@ -721,6 +765,9 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
             # code set another. A true or false and a page number: never a quote.
             "by_words": f.quote_by_words,
             "cited": f.page_cited,
+            # How a value that is not grounded differs from its page: numbers and fixed
+            # codes, made through `FieldEvidence`. Never a quote, never a value.
+            "evidence": None if f.grounded or f.evidence is None else json.dumps(f.evidence),
         }
         for part, fields in results
         for f in fields

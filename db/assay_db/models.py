@@ -566,6 +566,10 @@ class DocumentPart(Base):
         CheckConstraint("start_page >= 1 AND end_page >= start_page", name="pages"),
         CheckConstraint("confidence BETWEEN 0 AND 1", name="confidence"),
         CheckConstraint("attempt >= 1", name="attempt"),
+        CheckConstraint(
+            "split_evidence IS NULL OR jsonb_typeof(split_evidence) = 'array'",
+            name="split_evidence",
+        ),
         UniqueConstraint("tenant_id", "id"),
         # What a field's foreign key points at: a part of its own document and attempt.
         UniqueConstraint("tenant_id", "document_id", "attempt", "id"),
@@ -583,6 +587,10 @@ class DocumentPart(Base):
     confidence: Mapped[float | None]
     # Which attempt found the part (documents.content_attempt points at the current one).
     attempt: Mapped[int] = mapped_column(server_default=text("1"))
+    # How each page of the part came to be in it (migration 0023): a list with an entry a
+    # page, of numbers and fixed codes (`assay_schemas.evidence.PageSplitEvidence`). No text
+    # of a page. NULL: written before the column.
+    split_evidence: Mapped[json_doc | None]
 
 
 class DocumentLabel(Base):
@@ -900,6 +908,11 @@ class ExtractedField(Base):
             "OR not_grounded_why = 'value_not_in_quote'",
             name="quote_by_words",
         ),
+        CheckConstraint(
+            "not_grounded_evidence IS NULL OR "
+            "(grounded IS FALSE AND jsonb_typeof(not_grounded_evidence) = 'object')",
+            name="not_grounded_evidence",
+        ),
         child_of("document_parts", "part_id"),
         child_of("documents", "document_id"),
         same_attempt("document_parts", "part_id", "fk_extracted_fields_part_of_same_attempt"),
@@ -945,6 +958,10 @@ class ExtractedField(Base):
     # page and is on `page_no`, a page of the same form (migration 0021). NULL: the
     # row's page is the one cited, or written before the column.
     page_cited: Mapped[int | None]
+    # For a value that is not grounded: how its quote and its page differ (migration 0023),
+    # in numbers and fixed codes (`assay_schemas.evidence.FieldEvidence`). No quote and no
+    # value. NULL: grounded, or written before the column.
+    not_grounded_evidence: Mapped[json_doc | None]
 
 
 # --- AI questions ----------------------------------------------------------------------

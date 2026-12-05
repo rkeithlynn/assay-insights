@@ -45,6 +45,10 @@ class PageText:
     # The page's words, in the order the text object lists them (their boxes stay in the
     # object). For step 10's word positions; empty if the object's words are not usable.
     words: tuple[str, ...] = ()
+    # Pieces of the page's text that were drawn out of place were put where they are
+    # printed (the text object's `placed`). For the evidence of a field that is not
+    # grounded: which reading of the page its quote was compared with.
+    placed: bool = False
 
 
 def _page(value: Any, number: int) -> dict[str, Any]:
@@ -67,6 +71,7 @@ def _page(value: Any, number: int) -> dict[str, Any]:
         "text_layer": layer_text,
         "unread": value.get("problem") is not None,
         "words": _words(value.get("words")),
+        "placed": value.get("placed") is True,
     }
 
 

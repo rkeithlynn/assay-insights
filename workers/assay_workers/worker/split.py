@@ -48,6 +48,7 @@ Page text is content chosen by whoever made the PDF. It is shown to the model as
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import uuid
@@ -57,6 +58,7 @@ from typing import Any
 
 from sqlalchemy import text as sql
 
+from assay_schemas.evidence import STARTS_A_PART, PageSplitEvidence
 from assay_schemas.extraction import (
     AUDIT_TRAIL,
     GENERAL_FORM,
@@ -190,11 +192,28 @@ INSTRUCTIONS = (
     "page. For each, give your confidence between 0 and 1."
 )
 
+# `split_evidence`: how each page of the part came to be in it, in numbers and fixed codes
+# (migration 0023).
 PART_ROW = sql(
     "INSERT INTO assay.document_parts (id, tenant_id, document_id, attempt, start_page, "
-    "end_page, form_type, method, confidence) VALUES (:id, :tenant, :document, :attempt, "
-    ":start, :end, :form, :method, :confidence)"
+    "end_page, form_type, method, confidence, split_evidence) VALUES (:id, :tenant, "
+    ":document, :attempt, :start, :end, :form, :method, :confidence, "
+    "CAST(:evidence AS jsonb))"
 )
+
+# The rule that placed a page (`Placed.rule`), and what code made of the title a model
+# quoted (`Placed.verdict`): `assay_schemas.evidence.RuleCode` and `TitleCode`.
+BY_TITLE, BY_NUMBERED_PAGE, BY_RUNNING_TITLE, BY_NO_TEXT = (
+    "title",
+    "numbered_page",
+    "running_title",
+    "no_text",
+)
+COUNTED, NONE_GIVEN = "counted", "none_given"
+NOT_ON_PAGE, NOT_WRITTEN_AS_TITLE = "not_on_page", "not_written_as_title"
+SENTENCE_CASE_TOO_LATE = "sentence_case_after_first_lines"
+LINE_OF_PAGE_BEFORE, SECTION_HEADING = "line_of_page_before", "section_heading"
+ATTACHED_HEADING = "attached_heading"
 
 
 @dataclass
@@ -215,6 +234,13 @@ class Placed:
     # The line a model quoted is on the page as a title, and begins as a schedule, an
     # exhibit or the like does (`ATTACHED_LEAD`): the heading of something attached.
     attached: bool = False
+    # For the page's evidence (owner, 2026-12-04), codes only. Which rule placed it; for a
+    # page a model placed, whether it quoted a title and what code made of the quote
+    # (`title_verdict`); and that the model gave no answer that could be used.
+    rule: str | None = None
+    title_given: bool | None = None
+    verdict: str | None = None
+    no_answer: bool = False
 
 
 def _folded(text: str) -> str:
@@ -309,14 +335,22 @@ def by_rules(texts: PageTexts) -> dict[int, Placed]:
                 and title_lines.get(number - 1) == named[1]
             )
             placed[number] = Placed(
-                title, RULE, starts=not (numbered_on or running), title=title_lines.get(number)
+                title,
+                RULE,
+                starts=not (numbered_on or running),
+                title=title_lines.get(number),
+                rule=(
+                    BY_NUMBERED_PAGE if numbered_on else BY_RUNNING_TITLE if running else BY_TITLE
+                ),
             )
         elif before is not None and (not folded or (marker is not None and marker[0] > 1)):
             # No title: an empty page, or a later numbered page, goes on from the one before.
-            placed[number] = Placed(before.form_type, RULE)
+            placed[number] = Placed(
+                before.form_type, RULE, rule=BY_NO_TEXT if not folded else BY_NUMBERED_PAGE
+            )
         elif not folded:
             # An empty first page: nothing to ask a model about.
-            placed[number] = Placed(GENERAL_FORM, RULE)
+            placed[number] = Placed(GENERAL_FORM, RULE, rule=BY_NO_TEXT)
     return placed
 
 
@@ -482,6 +516,41 @@ def own_title(shown: str, evidence: str, before: str | None) -> str | None:
     return here
 
 
+def title_verdict(shown: str, evidence: str, before: str | None) -> str:
+    """What code makes of the line a model quoted as a page's title, as one fixed code
+    (owner, 2026-12-04): `COUNTED` exactly when `own_title` finds the page's own title, and
+    otherwise the first rule that refuses the quote. For the page's evidence: a code, never
+    the line."""
+    said = _folded(evidence)
+    if not said:
+        return NONE_GIVEN
+    here = own_line(shown, evidence, before)
+    if here is not None:
+        if SECTION_LEAD.match(here):
+            return SECTION_HEADING
+        if ATTACHED_LEAD.match(here):
+            return ATTACHED_HEADING
+        return COUNTED
+    # `own_line` refused it: say which of its rules did, for the first line that is quoted.
+    found = late = False
+    at = 0
+    for line in shown.splitlines():
+        folded = _folded(line)
+        if not folded:
+            continue
+        at += 1
+        if not (folded == said or _run_of(said, folded)):
+            continue
+        found = True
+        if written_as_a_title(line) or (at <= SENTENCE_TITLE_LINES and in_sentence_case(line)):
+            # A title by its form: `own_line` gave it up for the page before.
+            return LINE_OF_PAGE_BEFORE
+        late = late or in_sentence_case(line)
+    if not found:
+        return NOT_ON_PAGE
+    return SENTENCE_CASE_TOO_LATE if late else NOT_WRITTEN_AS_TITLE
+
+
 def attached_heading(shown: str, evidence: str, before: str | None) -> bool:
     """Whether the line a model quoted is on the page as a title and is the heading of
     something attached: a schedule, an exhibit, an appendix, an annex, an attachment,
@@ -514,6 +583,10 @@ def _check(
             said=entry.form_type,
             title=own_title(shown[entry.page], entry.evidence, (before or {}).get(entry.page)),
             attached=attached_heading(
+                shown[entry.page], entry.evidence, (before or {}).get(entry.page)
+            ),
+            title_given=bool(_folded(entry.evidence)),
+            verdict=title_verdict(
                 shown[entry.page], entry.evidence, (before or {}).get(entry.page)
             ),
         )
@@ -606,25 +679,62 @@ def continues(here: Placed, before: Placed, kind: str, title: str | None, said: 
     - **The heading of something attached (a schedule, an exhibit) joins a page a model
       placed, never a page a rule placed**: after an audit trail or a form placed by its
       title it starts a part of its own."""
+    return joining(here, before, kind, title, said)[0]
+
+
+def joining(
+    here: Placed, before: Placed, kind: str, title: str | None, said: str | None
+) -> tuple[bool, str]:
+    """`continues`, with the rule that decided it as one of `JoinedCode`'s codes (owner,
+    2026-12-04), for the page's evidence."""
     if here.method == RULE:
-        return here.form_type == kind and not here.starts
+        if here.form_type == kind and not here.starts:
+            return True, "rule_continues"
+        return False, "rule_title" if here.starts else "rule_other_type"
     if here.attached and before.method == RULE:
-        return False
+        return False, "attached_after_rule_page"
     if here.title is not None:
-        return here.form_type == kind and here.title == title
+        if here.form_type == kind and here.title == title:
+            return True, "same_title"
+        return False, "own_title"
     if here.form_type != GENERAL_FORM:
-        return here.form_type == kind
+        return (True, "same_type") if here.form_type == kind else (False, "other_type")
     # A page with no answer of a model's (it had none that could be used) is taken at
     # the type it was given.
-    return (here.said or here.form_type) == said
+    if (here.said or here.form_type) == said:
+        return True, "attached_heading" if here.attached else "no_title_same_type"
+    return False, "other_type"
+
+
+def page_evidence(number: int, here: Placed, kept: str, joined: str) -> dict[str, Any]:
+    """One page's evidence as plain values, made through `PageSplitEvidence`: numbers, true
+    or false and codes from fixed lists. **Never the page's title or any word of it.**
+    `kept`: the form type of the part the page is in."""
+    by_model = here.method == MODEL
+    return PageSplitEvidence.model_validate(
+        {
+            "page": number,
+            "placed_by": "no_answer" if here.no_answer else MODEL if by_model else RULE,
+            "rule": None if by_model else here.rule,
+            "said": here.said if by_model and not here.no_answer else None,
+            "kept": kept,
+            "confidence": None if here.confidence is None else float(here.confidence),
+            "title_given": here.title_given if by_model and not here.no_answer else None,
+            "title": here.verdict if by_model and not here.no_answer else None,
+            "starts_part": joined in STARTS_A_PART,
+            "joined": joined,
+        }
+    ).model_dump()
 
 
 def parts_of(placed: Mapping[int, Placed], total: int) -> list[Part]:
     """The pages as parts (`continues`): a page that does not go on in the part before it
-    begins the next. A page that goes on takes its part's form."""
+    begins the next. A page that goes on takes its part's form. Each part carries its
+    pages' evidence (`page_evidence`): which rule put each page in it."""
     parts: list[Part] = []
     first = 1
     kind = title = said = None
+    joined: dict[int, str] = {}
     for number in range(1, total + 2):
         here = placed.get(number)
         before = placed[number - 1] if number > 1 else None
@@ -632,21 +742,31 @@ def parts_of(placed: Mapping[int, Placed], total: int) -> list[Part]:
             if here is not None:
                 kind, title = here.form_type, here.title
                 said = here.said or here.form_type
+                joined[number] = "first_page"
             continue
-        if here is not None and kind is not None and continues(here, before, kind, title, said):
-            if here.method == MODEL:
-                said = here.said or here.form_type
-            continue
+        if here is not None and kind is not None:
+            goes_on, why = joining(here, before, kind, title, said)
+            joined[number] = why
+            if goes_on:
+                if here.method == MODEL:
+                    said = here.said or here.form_type
+                continue
         pages = [placed[n] for n in range(first, number)]
         scores = [p.confidence for p in pages if p.method == MODEL and p.confidence is not None]
+        form = kind if kind is not None else before.form_type
         parts.append(
             Part(
                 id=uuid.uuid4(),
                 start_page=first,
                 end_page=number - 1,
-                form_type=kind if kind is not None else before.form_type,
+                form_type=form,
                 method=MODEL if any(p.method == MODEL for p in pages) else RULE,
                 confidence=min(scores) if scores else None,
+                evidence=tuple(
+                    page_evidence(n, placed[n], form, joined[n])
+                    for n in range(first, number)
+                    if n in joined
+                ),
             )
         )
         first = number
@@ -688,7 +808,7 @@ def split(doc: Document, deps: Deps, source: Source) -> str:
     for number in left:
         if number not in placed:
             # No usable answer, twice: a general form, to be looked at.
-            placed[number] = Placed(GENERAL_FORM, MODEL, confidence=0.0)
+            placed[number] = Placed(GENERAL_FORM, MODEL, confidence=0.0, no_answer=True)
             review.add(VALIDATION_FAILED)
     threshold = deps.extract.split_threshold
     if any(
@@ -735,6 +855,9 @@ def split(doc: Document, deps: Deps, source: Source) -> str:
                     "form": part.form_type,
                     "method": part.method,
                     "confidence": part.confidence,
+                    # How each page came to be in the part: numbers and fixed codes, made
+                    # through `PageSplitEvidence`. Never a title, never a word of a page.
+                    "evidence": json.dumps(list(part.evidence)),
                 }
                 for part in parts
             ],

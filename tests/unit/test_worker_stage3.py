@@ -359,6 +359,8 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "parts_disagreed": False,
         "as_written": None,  # approved by the owner on 2026-11-30 (decision 6)
         "page_cited": None,  # N4: owner, 2026-12-04 (the page is the one the model cited)
+        # E4: owner, 2026-12-04 (a grounded value has no evidence of how it differs).
+        "not_grounded_evidence": None,
     }
     assert stored["audit_trail"]["signature_check"] == "not_available"
     assert stored["audit_trail"]["trails"][0]["signers"][0]["email"] == "signer@example.test"

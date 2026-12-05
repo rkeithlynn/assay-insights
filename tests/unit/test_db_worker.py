@@ -602,6 +602,9 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             "form_type",
             "method",
             "confidence",
+            # Migration 0023 (owner, 2026-12-04): how each page came to be in the part, in
+            # numbers and fixed codes.
+            "split_evidence",
         },
         ("extracted_fields", "INSERT"): {
             "tenant_id",
@@ -628,6 +631,9 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             # and the page the model cited where code put the field on another.
             "quote_by_words",
             "page_cited",
+            # Migration 0023 (owner, 2026-12-04): how a value that is not grounded differs
+            # from its page, in numbers and fixed codes.
+            "not_grounded_evidence",
         },
         ("signing_events", "INSERT"): {
             "tenant_id",

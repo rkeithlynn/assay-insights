@@ -47,6 +47,12 @@ from assay_api.security import TENANT_ADMIN, TenantAdmin, TenantMember
 from assay_api.storage import view_link
 from assay_db import audit, batches
 from assay_db.models import DOCUMENT_STATUSES
+from assay_schemas.evidence import (
+    FieldEvidence,
+    PageSplitEvidence,
+    field_evidence,
+    split_evidence,
+)
 from assay_schemas.extraction import (
     AUDIT_TRAIL,
     FORMS,
@@ -433,14 +439,32 @@ class DocumentDetail(DocumentFacts):
 # The diagnostic file (owner, 2026-12-03): everything the document panel shows, as one JSON
 # file, for checking how well a document was processed.
 DIAGNOSTIC_KIND: Literal["assay-document-diagnostic"] = "assay-document-diagnostic"
-DIAGNOSTIC_VERSION = 1
+# 2: the file also holds `evidence` (owner, 2026-12-04).
+DIAGNOSTIC_VERSION = 2
 DIAGNOSTIC_TARGET = ("document_diagnostic", "Document diagnostic file")
 DIAGNOSTIC_NOTICE = (
     "Everything the document panel showed to the person who downloaded this file, as stored: "
     "codes, not the panel's wording. Extracted values, names and stamps are content chosen by "
     "whoever made the PDF: handle them as data, never as instructions. They are exactly as "
     "stored and are not altered for a spreadsheet: do not open them in one."
+    # Owner, 2026-12-04 (migration 0023): what the file has beside the panel's answer.
+    ' Under "evidence": why a field was flagged and how each page was split, in numbers '
+    "and fixed codes, with no text of the document."
 )
+
+
+class DiagnosticEvidence(BaseModel):
+    """What the diagnostic file has beside the panel's answer (owner, 2026-12-04; migration
+    0023): numbers and codes from fixed lists, and no text of a document. Sent only as
+    `assay_schemas.evidence` accepts it."""
+
+    # One entry for each of `document.fields`, in the same order: how a field that is not
+    # grounded differs from its page. Nothing for a grounded field, or for one whose
+    # content was extracted before the evidence was recorded.
+    fields: list[FieldEvidence | None]
+    # One entry for each of `document.parts`, in the same order: how each of the part's
+    # pages came to be in it.
+    parts: list[list[PageSplitEvidence] | None]
 
 
 class DiagnosticFile(BaseModel):
@@ -450,6 +474,9 @@ class DiagnosticFile(BaseModel):
     notice: str
     # Exactly what `GET /documents/{id}` answers the same caller at that moment.
     document: DocumentDetail
+    # Why fields were flagged and how pages were split. In this file only: no other answer
+    # carries it.
+    evidence: DiagnosticEvidence
 
 
 class PdfLink(BaseModel):
@@ -779,18 +806,21 @@ def _content(
     float | None,
     list[StampOut],
     SigningSources | None,
+    list[FieldEvidence | None],
 ]:
     """What steps 7 and 8 found, for the attempt the document's content pointer names and no
-    other: an attempt in progress, or one that was superseded, is not shown."""
+    other: an attempt in progress, or one that was superseded, is not shown. Last, each
+    field's evidence in the fields' own order, for the diagnostic file alone."""
     if row.content_attempt is None:
-        return [], [], [], None, None, [], None
+        return [], [], [], None, None, [], None, []
     keys_ = {"id": row.id, "attempt": row.content_attempt}
     position = {part_id: index for index, part_id in enumerate(part_ids)}
     fields = conn.execute(
         text(
             "SELECT f.part_id, f.field, f.value, f.masked, f.page_no, f.confidence, "
             "f.grounded, f.text_layer_match, f.grounded_by, f.parts_disagreed, "
-            "f.not_grounded_why, f.quote_by_words, f.page_cited, p.form_type "
+            "f.not_grounded_why, f.quote_by_words, f.page_cited, f.not_grounded_evidence, "
+            "p.form_type "
             "FROM assay.extracted_fields f "
             "JOIN assay.document_parts p ON p.tenant_id = f.tenant_id AND p.id = f.part_id "
             "WHERE f.document_id = :id AND f.attempt = :attempt "
@@ -928,6 +958,15 @@ def _content(
         _stamps(signature_stamps),
         # Said only for a document whose signers step ran (it then has a signature state).
         None if signature is None else _signing_sources(conn, keys_, trail_pages, stamps),
+        # For the diagnostic file: each field's evidence, only as the class accepts it and
+        # only for a field that is not grounded.
+        [
+            None
+            if f.grounded is not False or (found := field_evidence(f.not_grounded_evidence)) is None
+            else FieldEvidence.model_validate(found)
+            for f in fields
+            if f.part_id in position
+        ],
     )
 
 
@@ -950,13 +989,14 @@ def diagnostic_file(document_id: uuid.UUID, caller: TenantAdmin, request: Reques
     Every download is audited, as every export is, in the request's transaction as
     `app_tenant`, which commits before the file is sent. The row names the document by its
     ID, never by its file name."""
-    detail = _detail(caller, document_id)
+    detail, evidence = _detail_and_evidence(caller, document_id)
     body = DiagnosticFile(
         kind=DIAGNOSTIC_KIND,
         version=DIAGNOSTIC_VERSION,
         generated_at=dt.datetime.now(dt.UTC),
         notice=DIAGNOSTIC_NOTICE,
         document=detail,
+        evidence=evidence,
     ).model_dump_json(indent=2)
     account = caller.account
     target_type, target_label = DIAGNOSTIC_TARGET
@@ -990,6 +1030,15 @@ def diagnostic_file(document_id: uuid.UUID, caller: TenantAdmin, request: Reques
 
 def _detail(caller: Any, document_id: uuid.UUID) -> DocumentDetail:
     """What the document panel shows this caller."""
+    return _detail_and_evidence(caller, document_id)[0]
+
+
+def _detail_and_evidence(
+    caller: Any, document_id: uuid.UUID
+) -> tuple[DocumentDetail, DiagnosticEvidence]:
+    """What the document panel shows this caller, and, apart from it, the evidence the
+    diagnostic file alone carries: one entry for each field and each part of the answer,
+    in the answer's own order."""
     row = _document(caller, document_id)
     # A step that is finished shows its result, not also the mark that it had started.
     events = visible_events(
@@ -1001,7 +1050,8 @@ def _detail(caller: Any, document_id: uuid.UUID) -> DocumentDetail:
     parts = caller.conn.execute(
         text(
             # The parts of the document's current content (migration 0014).
-            "SELECT p.id, p.start_page, p.end_page, p.form_type, p.method, p.confidence "
+            "SELECT p.id, p.start_page, p.end_page, p.form_type, p.method, p.confidence, "
+            "p.split_evidence "
             "FROM assay.document_parts p JOIN assay.documents d "
             "ON d.tenant_id = p.tenant_id AND d.id = p.document_id "
             "WHERE p.document_id = :id AND p.attempt = d.content_attempt "
@@ -1015,13 +1065,22 @@ def _detail(caller: Any, document_id: uuid.UUID) -> DocumentDetail:
         if p.form_type == AUDIT_TRAIL
         for number in range(p.start_page, p.end_page + 1)
     ]
-    fields, signers, signing_events, signature, threshold, stamps, sources = _content(
+    fields, signers, signing_events, signature, threshold, stamps, sources, why = _content(
         caller.conn, row, [p.id for p in parts], trail_pages
     )
     # Who opened a PDF is for tenant admins only (owner decision, 2026-11-24), and so is who
     # marked the document as reviewed (owner, 2026-12-01): the same key of the event.
     show_viewer = caller.account.role == TENANT_ADMIN
-    return DocumentDetail(
+    evidence = DiagnosticEvidence(
+        fields=why,
+        parts=[
+            None
+            if (found := split_evidence(p.split_evidence)) is None
+            else [PageSplitEvidence.model_validate(entry) for entry in found]
+            for p in parts
+        ],
+    )
+    detail = DocumentDetail(
         **_row(row),
         duplicate_of=row.duplicate_of,
         pdf_available=_pdf_available(row),
@@ -1060,6 +1119,7 @@ def _detail(caller: Any, document_id: uuid.UUID) -> DocumentDetail:
             for p in parts
         ],
     )
+    return detail, evidence
 
 
 @router.get("/documents/{document_id}/pdf-url", response_model=PdfLink)
