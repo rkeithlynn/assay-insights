@@ -147,6 +147,8 @@ def test_the_tenants_panel_shows_each_forms_fields_with_page_and_confidence(
         # Owner, 2026-12-04: the quote was found as written, on the page the model cited.
         "quote_by_words": False,
         "page_cited": None,
+        "grounded_by_position": False,
+        "label_check": "own_label_not_printed",
     }
     # A sensitive value: its last four characters, and marked as such. The whole value is in
     # no response at all.

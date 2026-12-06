@@ -634,6 +634,7 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             # Migration 0023 (owner, 2026-12-04): how a value that is not grounded differs
             # from its page, in numbers and fixed codes.
             "not_grounded_evidence",
+            "label_check",
         },
         ("signing_events", "INSERT"): {
             "tenant_id",

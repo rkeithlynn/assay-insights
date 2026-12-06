@@ -684,22 +684,8 @@ def test_the_step_stores_both_records_and_nothing_a_page_a_quote_or_a_title_says
     by_name = {row[0].split(":")[0]: row[1:] for row in fields}
     assert len(by_name) == len(fields) == 5
     assert by_name["party"] == (True, None, None)
-    assert by_name["title"][:2] == (False, "quote_not_on_page")
-    assert by_name["title"][2] == {
-        "version": 1,
-        "why": "quote_not_on_page",
-        "page_source": "native",
-        "page_placed": False,
-        "value_on_page": 1,
-        "quote_pieces": 4,
-        "pieces_on_page": 4,
-        "longest_run": 2,
-        "run_from": 1,
-        "break_kind": "piece_elsewhere_on_page",
-        "two_runs": True,
-        "gap_words": 4,
-        "gap_lines": 1,
-    }
+    assert by_name["title"][:2] == (True, None)
+    assert by_name["title"][2] is None
     assert by_name["amount"][:2] == (False, "quote_not_on_page")
     assert by_name["amount"][2]["break_kind"] == "number_written_differently"
     assert by_name["date"][:2] == (False, "value_not_in_quote")

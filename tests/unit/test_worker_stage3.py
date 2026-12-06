@@ -315,6 +315,8 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "fields_restated": 0,  # approved by the owner on 2026-12-01
         "fields_quote_by_words": 0,  # W2: approved by the owner on 2026-12-03
         "fields_page_corrected": 0,  # N4: owner, 2026-12-04
+        "fields_grounded_by_position": 0,
+        "fields_under_another_label": 0,
         "model_calls": 2,
         "model_retries": 0,
         "answers_refused": {},  # Q7 to Q10 (owner, 2026-12-06)
@@ -364,6 +366,7 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "page_cited": None,  # N4: owner, 2026-12-04 (the page is the one the model cited)
         # E4: owner, 2026-12-04 (a grounded value has no evidence of how it differs).
         "not_grounded_evidence": None,
+        "label_check": "label_matches",
     }
     assert stored["audit_trail"]["signature_check"] == "not_available"
     assert stored["audit_trail"]["trails"][0]["signers"][0]["email"] == "signer@example.test"
@@ -2440,6 +2443,7 @@ def test_the_note_codes_are_these_seven_and_only_extract_records_notes(
         "parts_disagreed",
         # Owner, 2026-12-04: a value cited to a page of its form that does not print it.
         "page_corrected",
+        "grounded_by_position",
     }
     doc_id, b, job = start(w, pdf(package()))
     deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=reads_the_package())
