@@ -78,6 +78,11 @@ MAX_DROP = 2
 MAX_PLACES = 20
 # A value's cell with more words than this beside it is a line of running text.
 RUNNING_TEXT_WORDS = 8
+# A line of running text: more than `RUNNING_TEXT_WORDS` words in its row, and a cell of
+# more than this many (a header table's row is short cells).
+RUNNING_CELL_WORDS = 4
+# What ends a sentence, or a label, at a line's end.
+_LINE_ENDS = (".", "!", "?", ":", ";")
 # A label beside a value is at most this far to its left, in ten-thousandths of the page.
 MAX_BESIDE_GAP = 3000
 # Words that say nothing about which label is which.
@@ -354,8 +359,12 @@ def _near_cells(
 
 def _aside(page: Layout, r: int, val: Box) -> list[int] | None:
     """The nearest cell wholly to the left of a value, on the row above or below its own,
-    within `MAX_BESIDE_GAP`, whose height overlaps the value's; or None."""
+    within `MAX_BESIDE_GAP`, whose height overlaps the value's; or, on the row below, a
+    printed label (it ends in a colon) whose top is less than half the value's height below
+    the value's foot: a value written just above the line its label is on (owner,
+    2026-12-06: the six-page document's page 2). None if there is neither."""
     best: tuple[float, list[int]] | None = None
+    tall = val[3] - val[2]
     for row in (r - 1, r + 1):
         if not 0 <= row < len(page.rows):
             continue
@@ -363,7 +372,13 @@ def _aside(page: Layout, r: int, val: Box) -> list[int] | None:
             span = _span(page, cell)
             if span[1] > val[0] or val[0] - span[1] > MAX_BESIDE_GAP:
                 continue
-            if min(span[3], val[3]) - max(span[2], val[2]) <= 0:
+            overlaps = min(span[3], val[3]) - max(span[2], val[2]) > 0
+            just_below = (
+                row == r + 1
+                and page.words[cell[-1]].endswith(":")
+                and 0 <= span[2] - val[3] < tall / 2
+            )
+            if not (overlaps or just_below):
                 continue
             if best is None or span[1] > best[0]:
                 best = (span[1], list(cell))
@@ -371,6 +386,49 @@ def _aside(page: Layout, r: int, val: Box) -> list[int] | None:
 
 
 def label_check(
+    words: Sequence[str],
+    boxes: Sequence[Box],
+    *,
+    quote: str,
+    value: str,
+    kind: str,
+    own: str,
+    others: Iterable[str],
+) -> str:
+    """Whether a grounded value is printed by the label it is stored under, as one code
+    (`ANOTHER_LABEL` flags the field). `own`: the label it is stored under; `others`: the
+    other labels of its form.
+
+    **A value reads `ANOTHER_LABEL` only on evidence of a swap** (owner, 2026-12-06): some
+    printed label on the page holds the stored label's own words, its words other than kind
+    words ("name", "number", "date", ...). If none does, the stored label is the model's own
+    wording for what the page prints, and the value reads `OWN_LABEL_NOT_PRINTED`."""
+    code = _label_code(words, boxes, quote=quote, value=value, kind=kind, own=own, others=others)
+    if code != ANOTHER_LABEL:
+        return code
+    page = layout(words, boxes)
+    if page is None or not _printed_whole(page, significant(own) - _KIND_WORDS):
+        return OWN_LABEL_NOT_PRINTED
+    return code
+
+
+def _printed_whole(page: Layout, words: frozenset[str]) -> bool:
+    """Whether some printed label on the page holds all of `words`: a cell, or its words up to
+    one that ends in a colon. Never for no words (a label of kind words only)."""
+    if not words:
+        return False
+    for row in page.rows:
+        for cell in row:
+            parts = [cell] + [
+                cell[: i + 1] for i, n in enumerate(cell) if page.words[n].endswith(":")
+            ]
+            for part in parts:
+                if words <= significant(" ".join(page.words[n] for n in part)):
+                    return True
+    return False
+
+
+def _label_code(
     words: Sequence[str],
     boxes: Sequence[Box],
     *,
@@ -395,6 +453,10 @@ def label_check(
     at = cells.pop()
     if len(page.rows[at[0]][at[1]]) - len(chosen) > RUNNING_TEXT_WORDS:
         return IN_RUNNING_TEXT
+    # The last words of a sentence that wraps onto a line of its own (owner, 2026-12-06:
+    # the five-page document's page 2) are running text too.
+    if _continues_a_sentence(page, at, chosen):
+        return IN_RUNNING_TEXT
     mine = significant(own)
     # Only a label that the page prints can be found in the wrong place: a value stored
     # under words the page never prints is not judged (owner, 2026-12-06).
@@ -408,8 +470,20 @@ def label_check(
     # A place above or below that is a label with its own value beside it ("Statement
     # number: SN-1" under a title) is that value's label, not this one's.
     vertical = [cell for cell in vertical if not _labels_its_own_value(page, cell)]
+    # A line of running text above or below is no label: a paragraph's line, or a heading
+    # that runs on into sentence text on its own line (owner, 2026-12-06). One that ends
+    # in a colon still is (a long caption over its blank).
+    vertical = [
+        cell
+        for cell in vertical
+        if page.words[cell[-1]].endswith(":") or not _running_line(page, page.where[cell[0]][0])
+    ]
     for places in (beside, vertical):
         near = [significant(" ".join(page.words[n] for n in cell)) for cell in places]
+        # A label that names only a kind ("Date:") is qualified by its row's leading label,
+        # unless the value's own label names only a kind too ("Date"): then it is its own.
+        if places is beside and mine - _KIND_WORDS:
+            near = [_qualified(page, cell, words) for cell, words in zip(places, near, strict=True)]
         # A printed label beside the value (it ends in a colon) that has a telling word its
         # own label lacks, while its own label has one the printed label lacks, is another
         # label, whatever word they share ("Account number:" by a value stored as a loan
@@ -445,6 +519,49 @@ def label_check(
             continue
         return LABEL_MATCHES if own_fit >= rival_fit else ANOTHER_LABEL
     return NO_LABEL_NEAR
+
+
+def _qualified(page: Layout, cell: Sequence[int], words: frozenset[str]) -> frozenset[str]:
+    """A label beside a value that names only a kind ("Date:") says whose by the printed
+    label that leads its row ("Borrower Signature: ____ Date: ____"): the nearest cell to
+    its left on the row that ends in a colon and has a telling word, with its words added.
+    Any other label is as it is (owner, 2026-12-06: the six-page document's page 2)."""
+    if not words or not words <= _KIND_WORDS:
+        return words
+    r, c = page.where[cell[0]]
+    for left in reversed(page.rows[r][:c]):
+        if not page.words[left[-1]].endswith(":"):
+            continue
+        lead = significant(" ".join(page.words[n] for n in left)) - _KIND_WORDS
+        if lead:
+            return words | lead
+    return words
+
+
+def _running_line(page: Layout, r: int) -> bool:
+    """Whether row `r` is a line of running text: more than `RUNNING_TEXT_WORDS` words,
+    and a cell of more than `RUNNING_CELL_WORDS`."""
+    row = page.rows[r]
+    return sum(map(len, row)) > RUNNING_TEXT_WORDS and any(
+        len(cell) > RUNNING_CELL_WORDS for cell in row
+    )
+
+
+def _continues_a_sentence(page: Layout, at: tuple[int, int], words: Sequence[int]) -> bool:
+    """Whether a value is the end of a sentence wrapped from the line above: the value's
+    row is its one cell; the row above is a line of running text that ends with no stop,
+    colon or semicolon, no further above it than a line's height, and begins where the
+    value begins (the paragraph's margin, within two heights)."""
+    r, _ = at
+    if r == 0 or len(page.rows[r]) != 1 or not _running_line(page, r - 1):
+        return False
+    above = page.rows[r - 1]
+    if page.words[above[-1][-1]].endswith(_LINE_ENDS):
+        return False
+    val = _span(page, words)
+    line = _span(page, [n for cell in above for n in cell])
+    tall = val[3] - val[2]
+    return val[2] - line[3] <= tall and abs(val[0] - line[0]) <= 2 * tall
 
 
 def _printed(page: Layout, label: frozenset[str]) -> bool:

@@ -352,6 +352,323 @@ def test_a_line_whose_height_does_not_overlap_the_values_is_never_beside_it() ->
     )
 
 
+def wrapped_party_page(above_ends: str = "with") -> tuple[list[str], list[positions.Box]]:
+    """A made-up paragraph whose sentence wraps its last words, a company's name, onto a line
+    of their own. The line above begins at the margin with two capitalised words that are a
+    rival label's ("Lender Name"), set apart by justified spacing; the line below begins with
+    a heading that ends in a full stop and runs on into sentence text; "Borrower Name:" with
+    its own value is printed further down (the kind of layout of the owner's five-page
+    document, page 2)."""
+    line1 = [
+        "Lender",
+        "Name",
+        "means",
+        "the",
+        "company",
+        "that",
+        "signs",
+        "this",
+        "Agreement",
+        "and",
+        "deals",
+        above_ends,
+    ]
+    value = ["Example", "Holdings", "LLC"]
+    line3 = [
+        "Payment",
+        "Terms.",
+        "The",
+        "Borrower",
+        "shall",
+        "pay",
+        "each",
+        "amount",
+        "when",
+        "due",
+        "under",
+        "this",
+        "Agreement.",
+    ]
+    line4 = ["Borrower", "Name:", "Uma", "Testperson"]
+    words = line1 + value + line3 + line4
+    boxes: list[positions.Box] = []
+
+    def put(line: list[str], x: float, top: float, wide_after: tuple[int, ...]) -> None:
+        for k, w in enumerate(line):
+            width = 90.0 * len(w)
+            boxes.append((x, top, width, 60.0))
+            x += width + (300.0 if k in wide_after else 60.0)
+
+    put(line1, 1180.0, 4950.0, (1,))
+    put(value, 1190.0, 5036.0, ())
+    put(line3, 600.0, 5170.0, (1,))
+    put(line4, 600.0, 6200.0, ())
+    return words, boxes
+
+
+def wrapped_code(words: list[str], boxes: list[positions.Box], own: str) -> str:
+    labels = ["Lender name", "Borrower name"]
+    return positions.label_check(
+        words,
+        boxes,
+        quote="Example Holdings LLC",
+        value="Example Holdings LLC",
+        kind="text",
+        own=own,
+        others=[label for label in labels if label != own],
+    )
+
+
+def test_a_value_that_ends_a_sentence_wrapped_from_the_line_above_is_running_text() -> None:
+    """The owner's case (2026-12-06): stored under a party label, the company's name that ends
+    a wrapped sentence is not judged, whatever words of a rival label the line above holds."""
+    words, boxes = wrapped_party_page()
+    page = positions.layout(words, boxes)
+    assert page is not None
+    assert len(page.rows[1]) == 1  # the value's own line
+    assert len(page.rows[0][0]) == 2  # "Lender Name", a cell of its own
+    assert wrapped_code(words, boxes, "Borrower name") == positions.IN_RUNNING_TEXT
+
+
+def test_a_line_of_running_text_above_or_below_is_no_label() -> None:
+    """With the line above ending its sentence (so the value does not continue it), neither
+    that line nor the heading that runs on into sentence text below is a label."""
+    words, boxes = wrapped_party_page(above_ends="fairly.")
+    assert wrapped_code(words, boxes, "Borrower name") == positions.NO_LABEL_NEAR
+
+
+def test_a_header_rows_short_cells_above_a_value_are_still_its_labels() -> None:
+    """A header table's row is short cells: not running text, so a value under the wrong
+    label is still flagged (file 45's kind)."""
+    words = [
+        "Principal",
+        "Loan",
+        "Date",
+        "Maturity",
+        "Loan",
+        "No",
+        "Branch",
+        "Initials",
+        "Telephone",
+        "Rate",
+        "TEST-F45-0101",
+    ]
+    boxes: list[positions.Box] = [
+        (600.0, 3000.0, 700.0, 80.0),
+        (1600.0, 3000.0, 300.0, 80.0),
+        (1950.0, 3000.0, 300.0, 80.0),
+        (2600.0, 3000.0, 600.0, 80.0),
+        (3500.0, 3000.0, 300.0, 80.0),
+        (3850.0, 3000.0, 200.0, 80.0),
+        (4400.0, 3000.0, 500.0, 80.0),
+        (5200.0, 3000.0, 500.0, 80.0),
+        (6000.0, 3000.0, 700.0, 80.0),
+        (7000.0, 3000.0, 300.0, 80.0),
+        (3500.0, 3120.0, 1200.0, 80.0),
+    ]
+    page = positions.layout(words, boxes)
+    assert page is not None
+    assert sum(map(len, page.rows[0])) > positions.RUNNING_TEXT_WORDS
+    labels = ["Principal", "Loan date", "Maturity", "Loan no", "Branch"]
+    code = positions.label_check(
+        words,
+        boxes,
+        quote="TEST-F45-0101",
+        value="TEST-F45-0101",
+        kind="code",
+        own="Branch",
+        others=[label for label in labels if label != "Branch"],
+    )
+    assert code == positions.ANOTHER_LABEL
+
+
+def caption_page(last: str) -> tuple[list[str], list[positions.Box]]:
+    words = [
+        "Full",
+        "legal",
+        "name",
+        "of",
+        "the",
+        "lender",
+        "as",
+        "shown",
+        "on",
+        "its",
+        last,
+        "Example",
+        "Lending",
+        "Company",
+    ]
+    boxes: list[positions.Box] = []
+    x = 600.0
+    for w in words[:11]:
+        boxes.append((x, 3000.0, 80.0 * len(w), 70.0))
+        x += 80.0 * len(w) + 50.0
+    x = 600.0
+    for w in words[11:]:
+        boxes.append((x, 3110.0, 80.0 * len(w), 70.0))
+        x += 80.0 * len(w) + 50.0
+    return words, boxes
+
+
+def caption_code(last: str) -> str:
+    words, boxes = caption_page(last)
+    return positions.label_check(
+        words,
+        boxes,
+        quote="Example Lending Company",
+        value="Example Lending Company",
+        kind="text",
+        own="Full legal name of the lender as shown on its licence",
+        others=["Borrower name"],
+    )
+
+
+def test_a_long_caption_ending_in_a_colon_over_a_value_is_still_its_label() -> None:
+    """A caption of many words over its blank ends in a colon: still a label."""
+    assert caption_code("licence:") == positions.LABEL_MATCHES
+
+
+def test_known_a_long_caption_with_no_colon_over_its_value_reads_as_running_text() -> None:
+    """Known limit (2026-12-06): the same caption with no colon reads as a sentence that
+    wraps onto the value's line, so the value is not judged. Never a flag."""
+    assert caption_code("licence") == positions.IN_RUNNING_TEXT
+
+
+def signature_date_page(raise_by: float) -> tuple[list[str], list[positions.Box]]:
+    """A made-up signature block: "Date of loan:" with an empty blank further up, then
+    "Borrower Signature: ____ Date: ____" with a date written on the second blank, drawn
+    `raise_by` above the line's top (the kind of layout of the owner's six-page document,
+    page 2)."""
+    words = [
+        "Date",
+        "of",
+        "loan:",
+        "Borrower",
+        "Signature:",
+        "Date:",
+        "03/14/2026",
+        "Lender",
+        "Signature:",
+        "Date:",
+    ]
+    boxes: list[positions.Box] = [
+        (600.0, 6585.0, 300.0, 85.0),
+        (950.0, 6585.0, 150.0, 85.0),
+        (1150.0, 6585.0, 400.0, 85.0),
+        (600.0, 7383.0, 650.0, 85.0),
+        (1300.0, 7383.0, 750.0, 85.0),
+        (6483.0, 7383.0, 362.0, 85.0),
+        (6978.0, 7383.0 - raise_by, 640.0, 86.0),
+        (600.0, 7705.0, 550.0, 85.0),
+        (1200.0, 7705.0, 750.0, 85.0),
+        (6483.0, 7705.0, 362.0, 85.0),
+    ]
+    return words, boxes
+
+
+def signature_date_code(raise_by: float, own: str) -> str:
+    words, boxes = signature_date_page(raise_by)
+    labels = ["Date of loan", "Borrower signature date", "Lender signature date"]
+    return positions.label_check(
+        words,
+        boxes,
+        quote="03/14/2026",
+        value="2026-03-14",
+        kind="date",
+        own=own,
+        others=[label for label in labels if label != own],
+    )
+
+
+def test_a_date_written_just_above_its_line_is_beside_the_date_label_on_that_line() -> None:
+    """Drawn 123 ten-thousandths above the line's top (its foot 37 above it), the date is
+    beside "Date:" on the borrower's signature line. Stored under the date of loan it is
+    flagged; under the borrower's signature date it matches."""
+    assert signature_date_code(123.0, "Date of loan") == positions.ANOTHER_LABEL
+    assert signature_date_code(123.0, "Borrower signature date") == positions.LABEL_MATCHES
+    assert signature_date_code(123.0, "Lender signature date") == positions.ANOTHER_LABEL
+
+
+def test_a_kind_word_label_says_whose_by_the_label_that_leads_its_row() -> None:
+    """On the line itself, "Date:" alone fits every date label; with the row's leading
+    label it is the borrower's signature date."""
+    assert signature_date_code(0.0, "Date of loan") == positions.ANOTHER_LABEL
+    assert signature_date_code(0.0, "Borrower signature date") == positions.LABEL_MATCHES
+
+
+def test_a_date_stored_under_a_bare_date_label_beside_date_matches() -> None:
+    """Stored under a label that names only a kind ("Date"), the date beside "Date:" is its
+    own label's: the row's leading label does not make it another."""
+    assert signature_date_code(123.0, "Date") == positions.LABEL_MATCHES
+    assert signature_date_code(0.0, "Date") == positions.LABEL_MATCHES
+
+
+def test_a_value_further_above_a_line_than_half_its_height_is_not_beside_it() -> None:
+    """Its foot more than half its height above the line's top: not that line's value."""
+    assert signature_date_code(200.0, "Date of loan") == positions.NO_LABEL_NEAR
+
+
+def test_a_flag_needs_the_stored_labels_own_words_printed_on_the_page() -> None:
+    """Owner, 2026-12-06 (the six-page document's page 1): a name written just above "Full
+    Name:", stored under the model's own wording ("Account holder name"), whose own words
+    no printed label holds, is the model's wording, not a swap: `own_label_not_printed`.
+    Under a label whose own words the page prints elsewhere ("Co-borrower name"), it is
+    flagged."""
+    words = ["Full", "Name:", "Ann", "Example", "Co-borrower", "Name:", "Lender", "Name:"]
+    boxes: list[positions.Box] = [
+        (600.0, 1344.0, 300.0, 86.0),
+        (950.0, 1344.0, 400.0, 86.0),
+        (1577.0, 1223.0, 400.0, 85.0),
+        (2020.0, 1223.0, 600.0, 85.0),
+        (600.0, 2400.0, 800.0, 86.0),
+        (1450.0, 2400.0, 400.0, 86.0),
+        (600.0, 3400.0, 500.0, 86.0),
+        (1150.0, 3400.0, 400.0, 86.0),
+    ]
+    labels = ["Account holder name", "Co-borrower name", "Lender name"]
+
+    def code(own: str) -> str:
+        return positions.label_check(
+            words,
+            boxes,
+            quote="Ann Example",
+            value="Ann Example",
+            kind="text",
+            own=own,
+            others=[label for label in labels if label != own],
+        )
+
+    assert code("Account holder name") == positions.OWN_LABEL_NOT_PRINTED
+    assert code("Co-borrower name") == positions.ANOTHER_LABEL
+    assert code("Lender name") == positions.ANOTHER_LABEL
+
+
+def test_a_label_of_kind_words_only_is_never_evidence_of_a_swap() -> None:
+    """A value stored under a label that names only a kind ("Name") is never flagged."""
+    words = ["Full", "Name:", "Ann", "Example", "Lender", "Name:"]
+    boxes: list[positions.Box] = [
+        (600.0, 1344.0, 300.0, 86.0),
+        (950.0, 1344.0, 400.0, 86.0),
+        (1577.0, 1344.0, 400.0, 86.0),
+        (2020.0, 1344.0, 600.0, 86.0),
+        (600.0, 3400.0, 500.0, 86.0),
+        (1150.0, 3400.0, 400.0, 86.0),
+    ]
+    assert (
+        positions.label_check(
+            words,
+            boxes,
+            quote="Ann Example",
+            value="Ann Example",
+            kind="text",
+            own="Name",
+            others=["Lender name"],
+        )
+        != positions.ANOTHER_LABEL
+    )
+
+
 def test_nothing_near_or_no_boxes_is_not_judged(script: ModuleType) -> None:  # noqa: F811
     page = page_of(script, "party_roles_files", "PARTY_ROLES_NAME", 2)
     words, boxes = words_and_boxes(page)
