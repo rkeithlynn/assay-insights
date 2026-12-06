@@ -56,7 +56,7 @@ requires_db = pytest.mark.skipif(
 )
 
 # The Alembic head every test database is migrated to.
-HEAD_REVISION = "0007"
+HEAD_REVISION = "0023"
 
 # Stands in for the Aurora master user (rds_superuser member, not a superuser).
 MASTER = "rds_master_test"
@@ -188,9 +188,11 @@ def _seed(url: str) -> Seed:
                 "INSERT INTO assay.batches (id, tenant_id, opened_by) VALUES (%s, %s, %s)",
                 (batch, tid, uid),
             )
+            # Its content is attempt 1's: since migration 0014 a part counts as a form found
+            # only if it belongs to the document's current content (the part below does).
             conn.execute(
                 "INSERT INTO assay.documents (id, tenant_id, batch_id, uploaded_by, file_name, "
-                "page_count, size_bytes) VALUES (%s, %s, %s, %s, %s, 3, 1000)",
+                "page_count, size_bytes, content_attempt) VALUES (%s, %s, %s, %s, %s, 3, 1000, 1)",
                 (doc, tid, batch, uid, f"secret-name-{tag}.pdf"),
             )
             conn.execute(

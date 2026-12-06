@@ -23,6 +23,11 @@ config:
   # Cognito managed login prefix domains (<prefix>.auth.us-east-1.amazoncognito.com).
   assay-platform:tenantAuthDomainPrefix: assay-dev-tenant
   assay-platform:platformAuthDomainPrefix: assay-dev-admin
+  # Refresh-token rotation, per app client (owner, 2026-11-25 and 2026-11-27): "true" is
+  # ALLOW_CUSTOM_AUTH as the only flow with rotation on; "false" is the way back (rotation
+  # off, the refresh flow restored); unset leaves the client as it was.
+  assay-platform:tenantRefreshTokenRotation: "true"
+  assay-platform:platformRefreshTokenRotation: "true"
   # The only principal that may assume the break-glass role: the owner's IAM Identity Center
   # AdministratorAccess role. Production needs a separate, approval-gated role instead.
   assay-platform:breakGlassPrincipalArn: arn:aws:iam::429100266783:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_d20a664f5ea3111b
@@ -30,33 +35,116 @@ config:
   assay-platform:vectorDimensions: "1024"
   # Deploys the in-VPC isolation test runner (tests/isolation). Development stacks only.
   assay-platform:isolationTests: "true"
+  # The two fixture tenants the isolation suite runs against ("Isolation Test A" and
+  # "Isolation Test B"): `uv run scripts/run_isolation.py` reads them when it is given no
+  # tenants, and so does waking the stack.
+  assay-platform:isolationTenantIds: "cfd08356-aac4-4dfe-a3f5-32a2f3294c4e,3f2d2180-2e99-4991-8cee-de1fd53bcbb5"
+  # Sleep and wake (owner, 2026-11-28; the light variant). Asleep: the API service has no
+  # task, the sweeper's and the partition job's schedules are disabled and the API's 5xx
+  # alarm sends nothing, so that the database pauses. Nothing is deleted. Do not edit `sleep`
+  # by hand: `uv run scripts/dev_sleep.py sleep` and `... wake` change it and run the update
+  # and the checks. `allowSleep` is on this stack only; the program refuses it on any other.
+  assay-platform:allowSleep: "true"
+  assay-platform:sleep: "false"
+  # The GuardDuty malware scan role reads and tags objects under inbox/ only, the one prefix
+  # each tenant's protection plan scans (owner, 2026-11-27). "false" (or unset) is the way
+  # back: the whole bucket, as AWS's page writes the role. One pulumi up either way; no
+  # tenant stack changes.
+  assay-platform:malwareScanInboxOnly: "true"
   # Alarm notifications (break-glass use, failed tenant provisioning) are emailed here.
   # SNS sends a confirmation link first; nothing is delivered until it is followed.
   assay-platform:alarmEmail: keith.lynn@pilartech.com
+  # Security notices (a quarantined upload) are emailed here, on their own topic, apart from
+  # the alarms. Blank until you set it; SNS then sends a confirmation link at `pulumi up`,
+  # to follow within 48 hours. Not used before build step 6, second half, part 2.
+  assay-platform:securityNoticeEmail: "aws@pilartech.com"
+  # The most worker tasks one tenant's documents may have running at once (1 to 50). A
+  # document waits for a slot; it never fails for lack of one.
+  assay-platform:workerMaxPerTenant: "5"
+  # Lambda reserved concurrency (owner decision, 2026-11-25): a cap of 50 on the scan
+  # function and a guaranteed 300 for the Tenant Storage Service. Set both or neither. They
+  # need an account that allows at least 750 concurrent executions (these two, a full
+  # batch's 200 steps and 200 for everything else); a new account allows 10, so raise the
+  # quota first: `uv run scripts/check_deployment.py --before-deploy`.
+  assay-platform:scanReservedConcurrency: "50"
+  assay-platform:tssReservedConcurrency: "300"
   # AWS WAF on CloudFront: requests allowed per IP address in any 5-minute window.
   assay-platform:wafRateLimit: "1000"
+  # The portal signs a user out after this many minutes without activity in any of its tabs,
+  # with a warning 2 minutes before (both hosts; 5 to 480).
+  assay-platform:portalIdleTimeoutMinutes: "60"
+  # The most documents one request may mark as reviewed (owner, 2026-12-03). The list
+  # shows at most 50 rows a page, and the portal selects from one page.
+  assay-platform:reviewManyMax: "50"
   # The model catalog (ai_models), loaded by scripts/seed.py as migrator through the migration
   # Lambda. Bedrock `us.` inference profiles only. Prices are US dollars per million tokens;
   # seed.py refuses to load the catalog while any price is blank.
+  # strictTools (owner, 2026-12-04): whether a request to the model marks its tool
+  # `strict`. Every entry says true or false; there is no default, and a preview stops on
+  # an entry without it. The two newer models run without the mark (measured 2026-12-04).
+  # longPromptTokens: only for a model AWS charges a higher price above that many prompt
+  # tokens. The worker holds each request to such a model under the number, so its one
+  # price here stays true. A model without it keeps its requests as they are.
+  # Each model has a spend alarm of its own, named after it (bedrockDailySpendAlarm).
   assay-platform:aiModels:
     - name: Claude Haiku 4.5
       profileId: us.anthropic.claude-haiku-4-5-20251001-v1:0
       jobs: [ingest, query]
       priceIn: "1.10"
       priceOut: "5.50"
+      strictTools: true
     - name: Claude Sonnet 4.6
       profileId: us.anthropic.claude-sonnet-4-6
       jobs: [ingest, query]
       priceIn: "3.30"
       priceOut: "16.50"
+      strictTools: true
     - name: Claude Opus 4.6
       profileId: us.anthropic.claude-opus-4-6-v1
       jobs: [ingest, query]
       priceIn: "5.50"
       priceOut: "27.50"
+      strictTools: true
+    - name: Claude Haiku 5.5
+      profileId: us.anthropic.claude-haiku-5-5
+      jobs: [ingest, query]
+      priceIn: "0.11"
+      priceOut: "0.55"
+      strictTools: false
+      longPromptTokens: 100000
+    - name: Claude Sonnet 5.5
+      profileId: us.anthropic.claude-sonnet-5-5
+      jobs: [ingest, query]
+      priceIn: "2.20"
+      priceOut: "11.00"
+      strictTools: false
+  # The embedding model (build step 6, second half, stage 4; BUILD_SPEC.md section 2): one
+  # for the platform, never a tenant's choice, because every tenant's vector index has its
+  # dimensions (vectorDimensions) for good. It has no `us.` inference profile, so it is
+  # named by its model ID and called in this Region: the one named exception to the Bedrock
+  # rule. scripts/seed.py loads it into ai_models with the job `embed`. priceIn is US dollars
+  # per million input tokens (an embedding has no output tokens); blank until you set it.
+  # While it is blank, `pulumi preview` stops (the Bedrock spend alarm prices its tokens) and
+  # seed.py refuses to load the catalog.
+  assay-platform:embeddingModel:
+    name: Amazon Titan Text Embeddings V2
+    modelId: amazon.titan-embed-text-v2:0
+    priceIn: "0.02"
+  # Zero data retention (owner, 2026-12-01): the Regions in which the account's Bedrock
+  # data-retention mode must read `none`, so that Bedrock stores no request and no response
+  # and refuses a model that requires retention. This stack's own Region, and the other
+  # Region the organization allows, where the `us.` profiles serve calls in practice. The
+  # owner sets the mode (`aws bedrock put-account-data-retention --mode none`, a Region at a
+  # time); `uv run scripts/check_deployment.py --ai-services` reads it and changes nothing.
+  assay-platform:zeroDataRetentionRegions: "us-east-1,us-east-2"
   # The models every new tenant starts with (section 7b). Must be aiModels profile IDs.
   assay-platform:defaultIngestModel: us.anthropic.claude-haiku-4-5-20251001-v1:0
   assay-platform:defaultQueryModel: us.anthropic.claude-sonnet-4-6
+  # The Bedrock spend guard (owner, 2026-11-28): an alarm, sent to the alarms topic, when the
+  # account's calls to the models above cost more than this many US dollars in 24 hours, at
+  # the prices above (every caller, the isolation probe included). An alert only: it stops
+  # nothing. Required: a stack without it fails `pulumi preview`.
+  assay-platform:bedrockDailySpendAlarm: "20"
   # scripts/seed.py (section 5). Display names default to the email address.
   assay-platform:seed:
     platform:
@@ -77,3 +165,47 @@ config:
         users:
           - email: keith@keithlynn.com
             role: tenant-user
+  # Step 5, text (build step 6, second half, stage 2). All four are required: a stack without
+  # one fails `pulumi preview`. The worker task gets the first three in its environment.
+  # What one Textract DetectDocumentText page costs, in US dollars. Recorded with every call
+  # (ai_usage.unit_price and cost). Set by the owner.
+  assay-platform:textractPricePerPage: "0.0015"
+  # A page whose quality score is below this goes to Textract (above 0, at most 1). With
+  # 0.90, an image over about a tenth of a page sends it there.
+  assay-platform:textQualityThreshold: "0.90"
+  # A document with more pages than this fails before any text is read (`too_many_pages`).
+  assay-platform:textMaxPages: "1000"
+  # The spend guard: an alarm, sent to the alarms topic, when Textract has read more than this
+  # many pages in a day across the account (every caller, the isolation probe included).
+  assay-platform:textractDailyPagesAlarm: "2000"
+  # Steps 6 to 8: split, signer details, field extraction (build step 6, second half, stage
+  # 3b). All five are required: a stack without one fails `pulumi preview`. The worker task
+  # gets the first three in its environment.
+  # A field whose confidence is below this is a reason for review (0 to 1). Recorded in
+  # stage 3, applied in stage 4.
+  assay-platform:fieldConfidenceThreshold: "0.7"
+  # So is a page the model assigned to a form with less than this (0 to 1).
+  assay-platform:splitConfidenceThreshold: "0.7"
+  # The most one attempt of one document may cost, Textract and Bedrock together, in US
+  # dollars (owner, 2026-11-28). Each call's worst case is reserved before it is sent.
+  assay-platform:attemptCostCap: "3"
+  # How a date written in numbers alone ("03/04/2026") is read when an extracted value is
+  # stored: month_first or day_first (owner, 2026-11-30). Left out, such a date is stored as
+  # the page writes it and flagged. A tenant's own date order replaces this default in the
+  # tenant-level phase.
+  assay-platform:defaultDateOrder: month_first
+  # How long one worker task may run, and how long its attempt grant lasts, in minutes
+  # (owner's decision 3: 60 and 70).
+  assay-platform:workerTimeoutMinutes: "60"
+  assay-platform:workerGrantMinutes: "70"
+  # Step 10 (stage 4b; owner's decision 2, 2026-11-30): how a page's text is cut into chunks
+  # for the search index, in characters. A chunk lies inside one page. It ends at the first
+  # good place (the end of a paragraph, a line, a sentence, a word) at or after the target,
+  # and at the most at the latest; the next begins the overlap before that end. All four are
+  # required.
+  assay-platform:chunkTargetChars: "1200"
+  assay-platform:chunkMaxChars: "1600"
+  assay-platform:chunkOverlapChars: "200"
+  # Which chunking this is. Every chunks row records it, so a later change can be told from
+  # an earlier one: raise it whenever a size above, or the worker's chunking rules, change.
+  assay-platform:chunkingVersion: "1"

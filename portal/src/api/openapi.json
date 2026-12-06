@@ -1,6 +1,66 @@
 {
   "components": {
     "schemas": {
+      "AdminCatalogModel": {
+        "description": "A catalog model as a master role sees it: also its two request settings.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "jobs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "long_prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Long Prompt Tokens"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price_in": {
+            "title": "Price In",
+            "type": "string"
+          },
+          "price_out": {
+            "title": "Price Out",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "strict_tools": {
+            "title": "Strict Tools",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "profile_id",
+          "jobs",
+          "price_in",
+          "price_out",
+          "strict_tools",
+          "long_prompt_tokens"
+        ],
+        "title": "AdminCatalogModel",
+        "type": "object"
+      },
       "AdminList": {
         "properties": {
           "admins": {
@@ -325,46 +385,1644 @@
         "title": "AvailableModel",
         "type": "object"
       },
-      "CatalogModel": {
+      "BatchIn": {
+        "additionalProperties": false,
         "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "BatchIn",
+        "type": "object"
+      },
+      "BatchList": {
+        "properties": {
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/BatchSummary"
+            },
+            "title": "Batches",
+            "type": "array"
+          }
+        },
+        "required": [
+          "batches"
+        ],
+        "title": "BatchList",
+        "type": "object"
+      },
+      "BatchOut": {
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "closes_by": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closes By"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
           },
-          "jobs": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Jobs",
-            "type": "array"
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
           },
           "name": {
-            "title": "Name",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
             "type": "string"
           },
-          "price_in": {
-            "title": "Price In",
+          "opened_by": {
+            "title": "Opened By",
             "type": "string"
           },
-          "price_out": {
-            "title": "Price Out",
-            "type": "string"
+          "pdf_count": {
+            "title": "Pdf Count",
+            "type": "integer"
           },
-          "profile_id": {
-            "title": "Profile Id",
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/BatchProblem"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "closed",
+              "discarded"
+            ],
+            "title": "Status",
             "type": "string"
           }
         },
         "required": [
           "id",
           "name",
-          "profile_id",
-          "jobs",
-          "price_in",
-          "price_out"
+          "status",
+          "opened_by",
+          "mine",
+          "opened_at",
+          "closed_at",
+          "pdf_count",
+          "files",
+          "problems",
+          "closes_by"
         ],
-        "title": "CatalogModel",
+        "title": "BatchOut",
+        "type": "object"
+      },
+      "BatchProblem": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          }
+        },
+        "required": [
+          "file_id",
+          "code"
+        ],
+        "title": "BatchProblem",
+        "type": "object"
+      },
+      "BatchSummary": {
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "opened_by": {
+            "title": "Opened By",
+            "type": "string"
+          },
+          "pdf_count": {
+            "title": "Pdf Count",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "closed",
+              "discarded"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "opened_by",
+          "mine",
+          "opened_at",
+          "closed_at",
+          "pdf_count"
+        ],
+        "title": "BatchSummary",
+        "type": "object"
+      },
+      "CeilingIn": {
+        "additionalProperties": false,
+        "properties": {
+          "max_pages_ceiling": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Max Pages Ceiling",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_pages_ceiling"
+        ],
+        "title": "CeilingIn",
+        "type": "object"
+      },
+      "CompanionFileOut": {
+        "description": "One companion upload of the document: the batch's, or one attached later.",
+        "properties": {
+          "applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/FileProblem"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "registered_at": {
+            "format": "date-time",
+            "title": "Registered At",
+            "type": "string"
+          },
+          "replacement": {
+            "title": "Replacement",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "error_code",
+          "errors",
+          "replacement",
+          "registered_at",
+          "applied_at",
+          "current"
+        ],
+        "title": "CompanionFileOut",
+        "type": "object"
+      },
+      "CompanionLabelOut": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "CompanionLabelOut",
+        "type": "object"
+      },
+      "CompanionSignerOut": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "phone",
+          "location"
+        ],
+        "title": "CompanionSignerOut",
+        "type": "object"
+      },
+      "CompanionValues": {
+        "description": "The companion file's current values (step 9). Tenant content: tenant routes only.",
+        "properties": {
+          "application_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Ref"
+          },
+          "cosigner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cosigner Name"
+          },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionLabelOut"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "loan_interest_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loan Interest Rate"
+          },
+          "loan_maturity_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loan Maturity Date"
+          },
+          "loan_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loan Number"
+          },
+          "loan_term_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loan Term Months"
+          },
+          "package_completed_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Completed On"
+          },
+          "package_created_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Created On"
+          },
+          "signers": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionSignerOut"
+            },
+            "title": "Signers",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "application_ref",
+          "loan_number",
+          "cosigner_name",
+          "package_created_on",
+          "package_completed_on",
+          "loan_term_months",
+          "loan_maturity_date",
+          "loan_interest_rate",
+          "signers",
+          "labels"
+        ],
+        "title": "CompanionValues",
+        "type": "object"
+      },
+      "DiagnosticEvidence": {
+        "description": "What the diagnostic file has beside the panel's answer (owner, 2026-12-04; migration\n0023): numbers and codes from fixed lists, and no text of a document. Sent only as\n`assay_schemas.evidence` accepts it.",
+        "properties": {
+          "fields": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FieldEvidence"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "parts": {
+            "items": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/PageSplitEvidence"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "refused": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StepRefusals"
+            },
+            "title": "Refused",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields",
+          "parts"
+        ],
+        "title": "DiagnosticEvidence",
+        "type": "object"
+      },
+      "DiagnosticFile": {
+        "properties": {
+          "document": {
+            "$ref": "#/components/schemas/DocumentDetail"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/DiagnosticEvidence"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "kind": {
+            "const": "assay-document-diagnostic",
+            "title": "Kind",
+            "type": "string"
+          },
+          "notice": {
+            "title": "Notice",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "version",
+          "generated_at",
+          "notice",
+          "document",
+          "evidence"
+        ],
+        "title": "DiagnosticFile",
+        "type": "object"
+      },
+      "DocumentDetail": {
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "batch_id": {
+            "format": "uuid",
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "batch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Name"
+          },
+          "companion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompanionValues"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "companion_files": {
+            "items": {
+              "$ref": "#/components/schemas/CompanionFileOut"
+            },
+            "title": "Companion Files",
+            "type": "array"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "duplicate_of": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Of"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentEventOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "fields": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FieldOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "forms_found": {
+            "title": "Forms Found",
+            "type": "integer"
+          },
+          "has_companion": {
+            "title": "Has Companion",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "low_confidence_below": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Confidence Below"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentPartOut"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "pdf_available": {
+            "title": "Pdf Available",
+            "type": "boolean"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignatureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SignerOut"
+            },
+            "title": "Signers",
+            "type": "array"
+          },
+          "signing_events": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SigningEventOut"
+            },
+            "title": "Signing Events",
+            "type": "array"
+          },
+          "signing_sources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SigningSources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "stamps": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StampOut"
+            },
+            "title": "Stamps",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "uploaded",
+              "scanning",
+              "processing",
+              "ready",
+              "needs_review",
+              "quarantined",
+              "on_hold",
+              "failed",
+              "duplicate",
+              "discarded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "uploaded_by": {
+            "title": "Uploaded By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "received_at",
+          "batch_id",
+          "batch_name",
+          "file_name",
+          "page_count",
+          "size_bytes",
+          "has_companion",
+          "status",
+          "error_code",
+          "forms_found",
+          "completed_at",
+          "duration_seconds",
+          "uploaded_by",
+          "duplicate_of",
+          "pdf_available",
+          "attempt",
+          "events",
+          "parts",
+          "companion",
+          "companion_files"
+        ],
+        "title": "DocumentDetail",
+        "type": "object"
+      },
+      "DocumentEventOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "page_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Limit"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text_pages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextPages"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "viewer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewer"
+          }
+        },
+        "required": [
+          "step",
+          "status",
+          "at",
+          "error_code",
+          "viewer",
+          "attempt"
+        ],
+        "title": "DocumentEventOut",
+        "type": "object"
+      },
+      "DocumentPage": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentRow"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "documents",
+          "total",
+          "page",
+          "page_size",
+          "start",
+          "end"
+        ],
+        "title": "DocumentPage",
+        "type": "object"
+      },
+      "DocumentPartOut": {
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "end_page": {
+            "title": "End Page",
+            "type": "integer"
+          },
+          "form_type": {
+            "title": "Form Type",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "start_page": {
+            "title": "Start Page",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start_page",
+          "end_page",
+          "form_type",
+          "method",
+          "confidence"
+        ],
+        "title": "DocumentPartOut",
+        "type": "object"
+      },
+      "DocumentRow": {
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "batch_id": {
+            "format": "uuid",
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "batch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Name"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "forms_found": {
+            "title": "Forms Found",
+            "type": "integer"
+          },
+          "has_companion": {
+            "title": "Has Companion",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "review": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Review",
+            "type": "array"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "status": {
+            "enum": [
+              "uploaded",
+              "scanning",
+              "processing",
+              "ready",
+              "needs_review",
+              "quarantined",
+              "on_hold",
+              "failed",
+              "duplicate",
+              "discarded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "uploaded_by": {
+            "title": "Uploaded By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "received_at",
+          "batch_id",
+          "batch_name",
+          "file_name",
+          "page_count",
+          "size_bytes",
+          "has_companion",
+          "status",
+          "error_code",
+          "forms_found",
+          "completed_at",
+          "duration_seconds",
+          "uploaded_by",
+          "attempt"
+        ],
+        "title": "DocumentRow",
+        "type": "object"
+      },
+      "FieldEvidence": {
+        "additionalProperties": false,
+        "description": "How a field that is not grounded differs from its page. Numbers and codes only.\n\nA \"piece\" is a word or a number as the grounding check compares them\n(`grounding.pieces`). The page is the one the field is on; of a very long page, its\nfirst pieces only (`grounding.MAX_EVIDENCE_PIECES`).",
+        "properties": {
+          "break_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "word_not_on_page",
+                  "number_not_on_page",
+                  "number_written_differently",
+                  "piece_elsewhere_on_page",
+                  "characters_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Break Kind"
+          },
+          "gap_lines": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Lines"
+          },
+          "gap_words": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Words"
+          },
+          "longest_run": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longest Run"
+          },
+          "page_placed": {
+            "title": "Page Placed",
+            "type": "boolean"
+          },
+          "page_source": {
+            "enum": [
+              "native",
+              "ocr"
+            ],
+            "title": "Page Source",
+            "type": "string"
+          },
+          "pieces_on_page": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pieces On Page"
+          },
+          "quote_pieces": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Pieces"
+          },
+          "run_from": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run From"
+          },
+          "two_runs": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Two Runs"
+          },
+          "value_on_page": {
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Value On Page",
+            "type": "integer"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "why": {
+            "enum": [
+              "quote_not_on_page",
+              "value_not_in_quote",
+              "quote_and_value"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "why",
+          "page_source",
+          "page_placed",
+          "value_on_page"
+        ],
+        "title": "FieldEvidence",
+        "type": "object"
+      },
+      "FieldOut": {
+        "description": "One extracted field of the document's current content. Tenant content.",
+        "properties": {
+          "as_written": {
+            "default": false,
+            "title": "As Written",
+            "type": "boolean"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "grounded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grounded"
+          },
+          "grounded_loosely": {
+            "default": false,
+            "title": "Grounded Loosely",
+            "type": "boolean"
+          },
+          "masked": {
+            "title": "Masked",
+            "type": "boolean"
+          },
+          "not_grounded_why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Grounded Why"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "page_cited": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Cited"
+          },
+          "part": {
+            "title": "Part",
+            "type": "integer"
+          },
+          "parts_disagreed": {
+            "default": false,
+            "title": "Parts Disagreed",
+            "type": "boolean"
+          },
+          "quote_by_words": {
+            "default": false,
+            "title": "Quote By Words",
+            "type": "boolean"
+          },
+          "text_layer_match": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Layer Match"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "part",
+          "field",
+          "value",
+          "masked",
+          "page",
+          "confidence",
+          "grounded",
+          "text_layer_match"
+        ],
+        "title": "FieldOut",
+        "type": "object"
+      },
+      "FileIn": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 104857600.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "size_bytes",
+          "sha256"
+        ],
+        "title": "FileIn",
+        "type": "object"
+      },
+      "FileOut": {
+        "properties": {
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/FileProblem"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pdf",
+              "companion"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "registered_at": {
+            "format": "date-time",
+            "title": "Registered At",
+            "type": "string"
+          },
+          "scanned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scanned At"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "size_bytes",
+          "status",
+          "error_code",
+          "errors",
+          "matched",
+          "document_id",
+          "registered_at",
+          "scanned_at"
+        ],
+        "title": "FileOut",
+        "type": "object"
+      },
+      "FileProblem": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "FileProblem",
+        "type": "object"
+      },
+      "FilesIn": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "FilesIn",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -378,6 +2036,286 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "IngestionDetail": {
+        "properties": {
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/IngestionEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "document_id",
+          "events"
+        ],
+        "title": "IngestionDetail",
+        "type": "object"
+      },
+      "IngestionEvent": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Type"
+          },
+          "page_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Limit"
+          },
+          "signature_why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature Why"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "text_pages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextPages"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "step",
+          "status",
+          "at",
+          "error_code",
+          "error_type"
+        ],
+        "title": "IngestionEvent",
+        "type": "object"
+      },
+      "IngestionPage": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/IngestionRow"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "documents",
+          "total",
+          "page",
+          "page_size",
+          "start",
+          "end"
+        ],
+        "title": "IngestionPage",
+        "type": "object"
+      },
+      "IngestionRow": {
+        "properties": {
+          "batch_id": {
+            "format": "uuid",
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "forms_found": {
+            "title": "Forms Found",
+            "type": "integer"
+          },
+          "has_companion": {
+            "title": "Has Companion",
+            "type": "boolean"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "status": {
+            "enum": [
+              "uploaded",
+              "scanning",
+              "processing",
+              "ready",
+              "needs_review",
+              "quarantined",
+              "on_hold",
+              "failed",
+              "duplicate",
+              "discarded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "tenant_name": {
+            "title": "Tenant Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "tenant_id",
+          "tenant_name",
+          "batch_id",
+          "status",
+          "error_code",
+          "page_count",
+          "size_bytes",
+          "has_companion",
+          "forms_found",
+          "received_at",
+          "completed_at",
+          "duration_seconds"
+        ],
+        "title": "IngestionRow",
         "type": "object"
       },
       "InviteIn": {
@@ -411,6 +2349,22 @@
           "role"
         ],
         "title": "InviteIn",
+        "type": "object"
+      },
+      "LimitIn": {
+        "additionalProperties": false,
+        "properties": {
+          "max_pages": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Max Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_pages"
+        ],
+        "title": "LimitIn",
         "type": "object"
       },
       "Me": {
@@ -491,6 +2445,417 @@
         "title": "MeUser",
         "type": "object"
       },
+      "PageSplitEvidence": {
+        "additionalProperties": false,
+        "description": "How one page came to be in its part. Numbers and codes only.",
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "joined": {
+            "enum": [
+              "first_page",
+              "rule_title",
+              "rule_other_type",
+              "own_title",
+              "other_type",
+              "attached_after_rule_page",
+              "rule_continues",
+              "same_title",
+              "same_type",
+              "no_title_same_type",
+              "no_title_same_kept_type",
+              "attached_heading"
+            ],
+            "title": "Joined",
+            "type": "string"
+          },
+          "kept": {
+            "enum": [
+              "loan_application",
+              "paystub",
+              "id_document",
+              "audit_trail",
+              "general_form"
+            ],
+            "title": "Kept",
+            "type": "string"
+          },
+          "kept_why": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_evidence_given",
+                  "no_line_names_the_type",
+                  "evidence_not_that_line",
+                  "part_of_a_line_not_a_title"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Why"
+          },
+          "page": {
+            "maximum": 10000000.0,
+            "minimum": 1.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "placed_by": {
+            "enum": [
+              "rule",
+              "model",
+              "no_answer"
+            ],
+            "title": "Placed By",
+            "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "enum": [
+                  "title",
+                  "numbered_page",
+                  "running_title",
+                  "no_text",
+                  "trail_continuation"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
+          },
+          "said": {
+            "anyOf": [
+              {
+                "enum": [
+                  "loan_application",
+                  "paystub",
+                  "id_document",
+                  "audit_trail",
+                  "general_form"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Said"
+          },
+          "starts_part": {
+            "title": "Starts Part",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "enum": [
+                  "counted",
+                  "none_given",
+                  "not_on_page",
+                  "not_written_as_title",
+                  "sentence_case_after_first_lines",
+                  "line_of_page_before",
+                  "section_heading",
+                  "attached_heading"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "title_given": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Given"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "placed_by",
+          "kept",
+          "starts_part",
+          "joined"
+        ],
+        "title": "PageSplitEvidence",
+        "type": "object"
+      },
+      "PdfLink": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "title": "PdfLink",
+        "type": "object"
+      },
+      "RefusedAnswer": {
+        "additionalProperties": false,
+        "description": "How many answers a step refused for one reason. A code and a number.",
+        "properties": {
+          "code": {
+            "enum": [
+              "no_tool_call",
+              "several_tool_calls",
+              "another_tool",
+              "cut_at_output_cap",
+              "not_stopped_for_the_call",
+              "unknown_key",
+              "missing_key",
+              "wrong_type",
+              "name_not_in_list",
+              "text_too_long",
+              "text_empty",
+              "list_too_long",
+              "number_out_of_range",
+              "refused_by_schema",
+              "pages_not_those_shown",
+              "refused_by_step"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "count"
+        ],
+        "title": "RefusedAnswer",
+        "type": "object"
+      },
+      "RegisteredFile": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "pdf",
+              "companion"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "upload": {
+            "$ref": "#/components/schemas/UploadOut"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "upload"
+        ],
+        "title": "RegisteredFile",
+        "type": "object"
+      },
+      "RegisteredFiles": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/RegisteredFile"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "RegisteredFiles",
+        "type": "object"
+      },
+      "Reprocessed": {
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "attempt"
+        ],
+        "title": "Reprocessed",
+        "type": "object"
+      },
+      "ReviewManyIn": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewOne"
+            },
+            "minItems": 1,
+            "title": "Documents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "documents"
+        ],
+        "title": "ReviewManyIn",
+        "type": "object"
+      },
+      "ReviewOne": {
+        "properties": {
+          "attempt": {
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "attempt"
+        ],
+        "title": "ReviewOne",
+        "type": "object"
+      },
+      "ReviewedCounts": {
+        "description": "How many documents of the request ended each way.",
+        "properties": {
+          "attempt_changed": {
+            "title": "Attempt Changed",
+            "type": "integer"
+          },
+          "marked": {
+            "title": "Marked",
+            "type": "integer"
+          },
+          "not_found": {
+            "title": "Not Found",
+            "type": "integer"
+          },
+          "not_needs_review": {
+            "title": "Not Needs Review",
+            "type": "integer"
+          },
+          "signature_modified": {
+            "title": "Signature Modified",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "marked",
+          "not_needs_review",
+          "attempt_changed",
+          "signature_modified",
+          "not_found"
+        ],
+        "title": "ReviewedCounts",
+        "type": "object"
+      },
+      "ReviewedMany": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ReviewedCounts"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewedOne"
+            },
+            "title": "Documents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "documents",
+          "counts"
+        ],
+        "title": "ReviewedMany",
+        "type": "object"
+      },
+      "ReviewedOne": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "marked",
+              "not_needs_review",
+              "attempt_changed",
+              "signature_modified",
+              "not_found"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "result"
+        ],
+        "title": "ReviewedOne",
+        "type": "object"
+      },
       "SelectionIn": {
         "additionalProperties": false,
         "properties": {
@@ -548,6 +2913,650 @@
         "title": "SettingsModels",
         "type": "object"
       },
+      "SignatureOut": {
+        "properties": {
+          "signatures": {
+            "title": "Signatures",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "not_checked",
+              "none",
+              "not_modified",
+              "modified",
+              "unchecked",
+              "older_method",
+              "unchanged_sha1"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "state",
+          "signatures"
+        ],
+        "title": "SignatureOut",
+        "type": "object"
+      },
+      "SignedOut": {
+        "additionalProperties": false,
+        "description": "Why the portal signed the user out: the Sign out button (`user`), or no activity in\nany of its tabs for the portal's idle timeout (`idle_timeout`, owner decision 2026-11-24).\nThe reason is the portal's report, like the rest of this row.",
+        "properties": {
+          "idle_minutes": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idle Minutes"
+          },
+          "reason": {
+            "default": "user",
+            "enum": [
+              "user",
+              "idle_timeout"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "SignedOut",
+        "type": "object"
+      },
+      "SignerOut": {
+        "description": "A signer the audit trail names (step 7). Tenant content.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "signed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed At"
+          },
+          "stamp": {
+            "anyOf": [
+              {
+                "enum": [
+                  "found",
+                  "not_found"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stamp"
+          },
+          "stamp_time_differs": {
+            "default": false,
+            "title": "Stamp Time Differs",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "signed_at"
+        ],
+        "title": "SignerOut",
+        "type": "object"
+      },
+      "SigningEventOut": {
+        "properties": {
+          "auth_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Method"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "ip_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Address"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
+          "signer": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signer"
+          }
+        },
+        "required": [
+          "signer",
+          "event",
+          "occurred_at",
+          "ip_address",
+          "auth_method"
+        ],
+        "title": "SigningEventOut",
+        "type": "object"
+      },
+      "SigningSources": {
+        "description": "Which sources of signing information were found in this PDF, and which were not\n(owner, 2026-12-01). Each has three states, never two: a document processed before stamps\nwere read says `not_read`, never `none`.",
+        "properties": {
+          "audit_trail": {
+            "enum": [
+              "found",
+              "not_found"
+            ],
+            "title": "Audit Trail",
+            "type": "string"
+          },
+          "audit_trail_pages": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Audit Trail Pages",
+            "type": "array"
+          },
+          "compared": {
+            "title": "Compared",
+            "type": "boolean"
+          },
+          "envelope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "found",
+                  "matches",
+                  "differs",
+                  "several"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envelope"
+          },
+          "envelope_pages": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Envelope Pages",
+            "type": "array"
+          },
+          "pages_unread": {
+            "title": "Pages Unread",
+            "type": "integer"
+          },
+          "stamp_count": {
+            "title": "Stamp Count",
+            "type": "integer"
+          },
+          "stamp_pages": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Stamp Pages",
+            "type": "array"
+          },
+          "stamps": {
+            "enum": [
+              "found",
+              "none",
+              "not_read"
+            ],
+            "title": "Stamps",
+            "type": "string"
+          }
+        },
+        "required": [
+          "audit_trail",
+          "audit_trail_pages",
+          "stamps",
+          "stamp_count",
+          "stamp_pages",
+          "pages_unread",
+          "compared",
+          "envelope",
+          "envelope_pages"
+        ],
+        "title": "SigningSources",
+        "type": "object"
+      },
+      "StampOut": {
+        "description": "A signature stamp the pages show (migration 0019): a name with a date and a time, as an\ne-signing service prints them. Tenant content. **What the page says, never a signer**:\nanyone can type such a line. The same name and time on several pages is one entry.",
+        "properties": {
+          "comparison": {
+            "anyOf": [
+              {
+                "enum": [
+                  "agrees",
+                  "who",
+                  "when",
+                  "not_comparable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "text_layer_match": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Layer Match"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time"
+          },
+          "time_written": {
+            "title": "Time Written",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "time_written",
+          "time",
+          "pages",
+          "platform",
+          "comparison",
+          "text_layer_match"
+        ],
+        "title": "StampOut",
+        "type": "object"
+      },
+      "StepCounts": {
+        "description": "What one of steps 6 to 8, or step 10, did. Numbers only.",
+        "properties": {
+          "chunks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunks"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "fields_flagged": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields Flagged"
+          },
+          "model_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Calls"
+          },
+          "model_retries": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Retries"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
+          },
+          "review_reasons": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Reasons"
+          },
+          "signers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signers"
+          },
+          "signing_events": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signing Events"
+          },
+          "stamps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stamps"
+          }
+        },
+        "title": "StepCounts",
+        "type": "object"
+      },
+      "StepRefusals": {
+        "additionalProperties": false,
+        "description": "The answers one step of one attempt refused, by reason. An empty list: it asked\nand refused none, or had nothing to ask.",
+        "properties": {
+          "attempt": {
+            "maximum": 10000000.0,
+            "minimum": 1.0,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "refused": {
+            "items": {
+              "$ref": "#/components/schemas/RefusedAnswer"
+            },
+            "title": "Refused",
+            "type": "array"
+          },
+          "step": {
+            "enum": [
+              "split",
+              "signers",
+              "extract"
+            ],
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "step",
+          "refused"
+        ],
+        "title": "StepRefusals",
+        "type": "object"
+      },
+      "StepSummary": {
+        "description": "A step's counts, as the master view has them, and what only the tenant sees.",
+        "properties": {
+          "chunks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunks"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "fields_flagged": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields Flagged"
+          },
+          "model_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Calls"
+          },
+          "model_retries": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Retries"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
+          },
+          "review": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Review",
+            "type": "array"
+          },
+          "review_reasons": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Reasons"
+          },
+          "signers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signers"
+          },
+          "signing_events": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signing Events"
+          },
+          "stamps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stamps"
+          },
+          "text_reused": {
+            "default": false,
+            "title": "Text Reused",
+            "type": "boolean"
+          }
+        },
+        "title": "StepSummary",
+        "type": "object"
+      },
       "TenantChange": {
         "additionalProperties": false,
         "properties": {
@@ -597,6 +3606,48 @@
         "title": "TenantIn",
         "type": "object"
       },
+      "TenantLimits": {
+        "description": "A tenant's page limit, and the most it may choose.",
+        "properties": {
+          "max_pages": {
+            "title": "Max Pages",
+            "type": "integer"
+          },
+          "max_pages_ceiling": {
+            "title": "Max Pages Ceiling",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_pages",
+          "max_pages_ceiling"
+        ],
+        "title": "TenantLimits",
+        "type": "object"
+      },
+      "TenantLimitsForAdmins": {
+        "properties": {
+          "max_pages": {
+            "title": "Max Pages",
+            "type": "integer"
+          },
+          "max_pages_ceiling": {
+            "title": "Max Pages Ceiling",
+            "type": "integer"
+          },
+          "platform_ceiling": {
+            "title": "Platform Ceiling",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_pages",
+          "max_pages_ceiling",
+          "platform_ceiling"
+        ],
+        "title": "TenantLimitsForAdmins",
+        "type": "object"
+      },
       "TenantList": {
         "properties": {
           "tenants": {
@@ -629,7 +3680,7 @@
           },
           "catalog": {
             "items": {
-              "$ref": "#/components/schemas/CatalogModel"
+              "$ref": "#/components/schemas/AdminCatalogModel"
             },
             "title": "Catalog",
             "type": "array"
@@ -711,6 +3762,68 @@
           "created_at"
         ],
         "title": "TenantOut",
+        "type": "object"
+      },
+      "TextPages": {
+        "description": "What the Text step did with a document's pages. Numbers only.",
+        "properties": {
+          "native": {
+            "title": "Native",
+            "type": "integer"
+          },
+          "ocr": {
+            "title": "Ocr",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "native",
+          "ocr",
+          "unread"
+        ],
+        "title": "TextPages",
+        "type": "object"
+      },
+      "UploadOut": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "method": {
+            "const": "PUT",
+            "default": "PUT",
+            "title": "Method",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "headers",
+          "expires_at"
+        ],
+        "title": "UploadOut",
         "type": "object"
       },
       "UserChange": {
@@ -943,7 +4056,9 @@
                     "auth",
                     "user",
                     "tenant",
-                    "audit"
+                    "audit",
+                    "security",
+                    "document"
                   ],
                   "type": "string"
                 },
@@ -1065,6 +4180,260 @@
           }
         ],
         "summary": "Audit History"
+      }
+    },
+    "/api/admin/ingestion": {
+      "get": {
+        "operationId": "ingestion_history_api_admin_ingestion_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "uploaded",
+                      "scanning",
+                      "processing",
+                      "ready",
+                      "needs_review",
+                      "quarantined",
+                      "on_hold",
+                      "failed",
+                      "duplicate",
+                      "discarded"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Batch Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "-received",
+              "enum": [
+                "received",
+                "-received",
+                "tenant",
+                "-tenant",
+                "batch",
+                "-batch",
+                "document",
+                "-document",
+                "pages",
+                "-pages",
+                "size",
+                "-size",
+                "companion",
+                "-companion",
+                "status",
+                "-status",
+                "forms",
+                "-forms",
+                "duration",
+                "-duration"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestionPage"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ingestion History"
+      }
+    },
+    "/api/admin/ingestion/{document_id}": {
+      "get": {
+        "operationId": "ingestion_detail_api_admin_ingestion__document_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestionDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ingestion Detail"
       }
     },
     "/api/admin/tenants": {
@@ -1230,6 +4599,104 @@
           }
         ],
         "summary": "Tenant Admins"
+      }
+    },
+    "/api/admin/tenants/{tenant_id}/limits": {
+      "get": {
+        "operationId": "tenant_limits_api_admin_tenants__tenant_id__limits_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantLimitsForAdmins"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Tenant Limits"
+      },
+      "put": {
+        "operationId": "set_tenant_ceiling_api_admin_tenants__tenant_id__limits_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CeilingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantLimitsForAdmins"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Tenant Ceiling"
       }
     },
     "/api/admin/tenants/{tenant_id}/models": {
@@ -1465,9 +4932,36 @@
     "/api/auth/signed-out": {
       "post": {
         "operationId": "signed_out_api_auth_signed_out_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SignedOut"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [
@@ -1476,6 +4970,882 @@
           }
         ],
         "summary": "Signed Out"
+      }
+    },
+    "/api/batches": {
+      "get": {
+        "operationId": "list_batches_api_batches_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed",
+                    "discarded"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mine",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Mine",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Batches"
+      },
+      "post": {
+        "operationId": "open_batch_api_batches_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Open Batch"
+      }
+    },
+    "/api/batches/{batch_id}": {
+      "delete": {
+        "operationId": "discard_batch_api_batches__batch_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Discard Batch"
+      },
+      "get": {
+        "operationId": "get_batch_api_batches__batch_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Batch"
+      }
+    },
+    "/api/batches/{batch_id}/close": {
+      "post": {
+        "description": "Refused with 409 `batch_not_ready` while anything blocks it; GET the batch to see what.",
+        "operationId": "close_batch_api_batches__batch_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Close Batch"
+      }
+    },
+    "/api/batches/{batch_id}/files": {
+      "post": {
+        "operationId": "register_files_api_batches__batch_id__files_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredFiles"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Register Files"
+      }
+    },
+    "/api/batches/{batch_id}/files/{file_id}": {
+      "delete": {
+        "operationId": "remove_file_api_batches__batch_id__files__file_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove File"
+      }
+    },
+    "/api/documents": {
+      "get": {
+        "operationId": "list_documents_api_documents_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "uploaded",
+                      "scanning",
+                      "processing",
+                      "ready",
+                      "needs_review",
+                      "quarantined",
+                      "on_hold",
+                      "failed",
+                      "duplicate",
+                      "discarded"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Batch Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z_]{1,40}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "-received",
+              "enum": [
+                "received",
+                "-received",
+                "batch",
+                "-batch",
+                "file_name",
+                "-file_name",
+                "pages",
+                "-pages",
+                "size",
+                "-size",
+                "companion",
+                "-companion",
+                "status",
+                "-status",
+                "forms",
+                "-forms",
+                "duration",
+                "-duration",
+                "uploaded_by",
+                "-uploaded_by"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPage"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Documents"
+      }
+    },
+    "/api/documents/reviewed": {
+      "post": {
+        "description": "Mark several documents as reviewed, in one transaction. Of the documents named, those\nthat need review at the attempt the list showed are marked; the rest are skipped, each\nwith its cause. A document whose PDF was changed after signing is refused here, by the\nserver: it is marked in its own panel, one at a time.",
+        "operationId": "mark_many_reviewed_api_documents_reviewed_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewManyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewedMany"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Many Reviewed"
+      }
+    },
+    "/api/documents/{document_id}": {
+      "get": {
+        "operationId": "get_document_api_documents__document_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Document"
+      }
+    },
+    "/api/documents/{document_id}/companion": {
+      "post": {
+        "operationId": "attach_companion_api_documents__document_id__companion_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Attach Companion"
+      }
+    },
+    "/api/documents/{document_id}/diagnostic": {
+      "get": {
+        "description": "The document panel's data as a file to download (owner, 2026-12-03). **Tenant admins\nonly, for now.** It holds what `get_document` answers this caller and nothing more: a\nsensitive value is its last four characters. No object is read.\n\n**A stated exception to the export rule** (owner, 2026-12-03): the values in it are\nexactly as stored and are not neutralised for spreadsheets. The file is JSON, read by\nprograms and people who compare values, and a changed value would spoil a comparison (a\nnegative amount would gain an apostrophe). Its notice says so.\n\nEvery download is audited, as every export is, in the request's transaction as\n`app_tenant`, which commits before the file is sent. The row names the document by its\nID, never by its file name.",
+        "operationId": "diagnostic_file_api_documents__document_id__diagnostic_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Diagnostic File"
+      }
+    },
+    "/api/documents/{document_id}/pdf-url": {
+      "get": {
+        "operationId": "pdf_url_api_documents__document_id__pdf_url_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfLink"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Pdf Url"
+      }
+    },
+    "/api/documents/{document_id}/reprocess": {
+      "post": {
+        "operationId": "reprocess_api_documents__document_id__reprocess_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reprocessed"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reprocess"
+      }
+    },
+    "/api/documents/{document_id}/reviewed": {
+      "post": {
+        "operationId": "mark_reviewed_api_documents__document_id__reviewed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Reviewed"
       }
     },
     "/api/me": {
@@ -1499,6 +5869,70 @@
           }
         ],
         "summary": "Me"
+      }
+    },
+    "/api/settings/limits": {
+      "get": {
+        "operationId": "settings_limits_api_settings_limits_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantLimits"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Settings Limits"
+      },
+      "put": {
+        "operationId": "set_limit_api_settings_limits_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LimitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantLimits"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Limit"
       }
     },
     "/api/settings/models": {

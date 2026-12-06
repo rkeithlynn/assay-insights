@@ -28,6 +28,8 @@ interface Screen {
   shell?: boolean;
   /** The Audit history table: Time and Actor on one line. */
   audit?: boolean;
+  /** The tenant's ingestion history: the File name column (see `checkFileNames`). */
+  fileNames?: boolean;
 }
 
 const SCREENS: Screen[] = [
@@ -44,8 +46,218 @@ const SCREENS: Screen[] = [
     },
   },
   { id: "tenant-admin-settings", persona: "tenant-admin", path: "/settings", ready: "Claude Sonnet" },
+  {
+    // A model's prices in the Ingest model list (owner, 2026-11-29): two decimal places, or as
+    // many as the price needs; never "$1.000000".
+    id: "tenant-admin-settings-prices",
+    persona: "tenant-admin",
+    path: "/settings",
+    ready: "Claude Sonnet",
+    setup: async (page) => {
+      await page.getByText("Claude Haiku", { exact: true }).first().click();
+      await expect(page.getByText("$1.00 in / $5.00 out per million tokens").first()).toBeVisible();
+      await expect(page.getByText("$3.00 in / $15.00 out per million tokens").first()).toBeVisible();
+      expect(await page.getByText(SIX_PLACES).count(), "no price shows six decimal places").toBe(0);
+    },
+  },
+  { id: "tenant-admin-upload", persona: "tenant-admin", path: "/upload", ready: "garcia-package.json" },
+  {
+    // Close with a rejected companion file asks what to do with its PDF (owner decision A1).
+    id: "tenant-admin-upload-rejected-companion",
+    persona: "tenant-admin",
+    path: "/upload",
+    ready: "garcia-package.json",
+    setup: async (page) => {
+      await page.getByRole("button", { name: "Close batch" }).click();
+      await page.getByRole("dialog").getByText("Close without the companion file").waitFor();
+    },
+  },
+  // A tenant admin's table has the selection checkboxes ("Process again"), which take width.
+  { id: "tenant-admin-ingestion", persona: "tenant-admin", path: "/ingestion", ready: "application-package-1.pdf", fileNames: true },
+  {
+    // "Mark reviewed" for several documents (owner, 2026-12-03): the confirmation says how
+    // many will be marked, how many are skipped, and each reason with its count, in the
+    // panel's words; no stored code shows. Six of the page's ten rows can be selected (the
+    // table offers only documents an action applies to), and one of them needs review.
+    id: "tenant-admin-ingestion-mark-reviewed",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-1.pdf",
+    setup: async (page) => {
+      await page.getByRole("checkbox", { name: "Select every document on this page" }).check();
+      await page.getByRole("button", { name: "Mark reviewed" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByText("Mark this document as reviewed?", { exact: true })).toBeVisible();
+      await expect(dialog.getByTestId("review-plan-line")).toHaveText([
+        "1 document will be marked as reviewed and becomes Ready.",
+        "5 selected documents do not need review and will be skipped.",
+      ]);
+      await expect(dialog.getByTestId("review-plan-reasons").locator("li")).toHaveText([
+        "Some values were not found on the page they were read from: 1 document",
+        "Some pages could not be read: 1 document",
+        "A page had more text than can be read at once, so its end was left out: 1 document",
+      ]);
+      await expect(dialog.getByTestId("review-plan-refused")).toHaveCount(0);
+      await expect(dialog.getByText("Check each document against its PDF before you mark it.")).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Mark reviewed" })).toBeVisible();
+      expect(await dialog.getByText(/ungrounded_value|pages_unread|page_text_truncated|signature_modified/).count()).toBe(0);
+    },
+  },
+  {
+    id: "tenant-admin-ingestion-detail",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-1.pdf",
+    setup: async (page) => {
+      await page.getByRole("link", { name: "application-package-1.pdf" }).click();
+      await page.getByRole("dialog").getByText("Fingerprint", { exact: true }).waitFor();
+    },
+  },
+  {
+    // The same panel, scrolled to its companion uploads. Two were rejected: their problems
+    // show in plain words, never as the stored codes (owner, 2026-11-25).
+    id: "tenant-admin-ingestion-companion-uploads",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-1.pdf",
+    setup: async (page) => {
+      await page.getByRole("link", { name: "application-package-1.pdf" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByText("LoanInterestRate must be a number").scrollIntoViewIfNeeded();
+      await dialog.getByText("The file is not valid JSON").waitFor();
+      expect(await dialog.getByText(/must_be_a_number|must_be_a_date|invalid_key|not_json/).count()).toBe(0);
+    },
+  },
+  {
+    // What was read from the PDF (stage 3b): each form with its fields. A masked value shows
+    // as bullets and its last four characters; what to check shows in plain words; a long
+    // value wraps; and no stored name or code is on the screen.
+    id: "tenant-admin-ingestion-extracted",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-2.pdf",
+    setup: async (page) => {
+      const dialog = await openExtracted(page);
+      await dialog.getByText("Loan application", { exact: true }).scrollIntoViewIfNeeded();
+      await checkExtracted(dialog);
+    },
+  },
+  {
+    // The same panel, scrolled to a field whose page the code set (owner, 2026-12-04): its
+    // row says which page the value was cited to, as a note.
+    id: "tenant-admin-ingestion-page-cited",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-2.pdf",
+    setup: async (page) => {
+      const dialog = await openExtracted(page);
+      const row = dialog.locator("tr").filter({ hasText: "Application date" });
+      await row.scrollIntoViewIfNeeded();
+      await expect(row.getByTestId("field-notes")).toBeInViewport();
+      await expect(row.getByTestId("field-notes")).toHaveText("Cited to page 1; found on this page");
+    },
+  },
+  {
+    // The same panel, scrolled to the audit trail's signers, signing events and the signature
+    // line, which claims no check that was not made.
+    id: "tenant-admin-ingestion-signing",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-2.pdf",
+    setup: async (page) => {
+      const dialog = await openExtracted(page);
+      await dialog.getByText("Signing events", { exact: true }).scrollIntoViewIfNeeded();
+      await checkSigning(dialog);
+    },
+  },
+  {
+    // The steps of the same document: a line per new step with its counts, and each step's
+    // reasons for review in plain words.
+    id: "tenant-admin-ingestion-steps-6-to-8",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-2.pdf",
+    setup: async (page) => {
+      const dialog = await openExtracted(page);
+      await dialog.getByText("Field extraction", { exact: true }).scrollIntoViewIfNeeded();
+      await checkStepLines(dialog);
+    },
+  },
+  {
+    // The same panel, scrolled to what people did with the document (owner, 2026-11-29): an
+    // opened PDF is under "Activity", below the steps, and never one of them.
+    id: "tenant-admin-ingestion-activity",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-2.pdf",
+    setup: async (page) => {
+      const dialog = await openExtracted(page);
+      await dialog.getByTestId("activity").scrollIntoViewIfNeeded();
+      await checkActivity(dialog);
+    },
+  },
+  {
+    // A document with an e-signature audit trail and signature stamps on its pages that do
+    // not agree (owner, 2026-12-01): which sources were found, the stamps' own table, and a
+    // mark on each row that disagrees.
+    id: "tenant-admin-ingestion-stamps",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-5.pdf",
+    setup: async (page) => {
+      await page.getByRole("link", { name: "application-package-5.pdf" }).click();
+      const dialog = page.getByRole("dialog").filter({ visible: true });
+      await dialog.getByTestId("signing-sources").waitFor();
+      await dialog.getByText("Signature stamps on the pages", { exact: true }).scrollIntoViewIfNeeded();
+      await checkStamps(dialog);
+      // For the screenshot: the stamps' rows with their marks, down to the last.
+      await dialog.getByRole("row").filter({ hasText: "Nov 2, 2026 15:05 CET" }).scrollIntoViewIfNeeded();
+    },
+  },
   { id: "tenant-user-home", persona: "tenant-user", path: "/", ready: "Welcome, Ada Lovelace" },
+  {
+    // A document the pipeline finished as Needs review (stage 4b): the notice with every
+    // reason in plain words, the Mark as reviewed button, and the Search index step's line.
+    id: "tenant-admin-ingestion-needs-review",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-1.pdf",
+    setup: async (page) => {
+      // The seventh row: the third of the documents with the long file name.
+      await page.getByRole("link", { name: "smith-package-final-signed-2026-10-28-with-cosigner.pdf" }).nth(2).click();
+      const dialog = page.getByRole("dialog").filter({ visible: true });
+      await dialog.getByTestId("needs-review").waitFor();
+      await checkNeedsReview(dialog);
+    },
+  },
+  {
+    // A tenant user sees the same forms and fields as a tenant admin.
+    id: "tenant-user-ingestion-extracted",
+    persona: "tenant-user",
+    path: "/ingestion",
+    ready: "application-package-2.pdf",
+    setup: async (page) => {
+      const dialog = await openExtracted(page);
+      await dialog.getByText("General form", { exact: true }).scrollIntoViewIfNeeded();
+      await checkExtracted(dialog);
+    },
+  },
+  { id: "tenant-user-ingestion", persona: "tenant-user", path: "/ingestion", ready: "application-package-1.pdf", fileNames: true },
   { id: "master-admin-tenants", persona: "master-admin", path: "/tenants", ready: "Northwind Credit" },
+  {
+    // The optional Tenant ID column, turned on in Preferences as a viewer would.
+    id: "master-admin-tenants-with-id",
+    persona: "master-admin",
+    path: "/tenants",
+    ready: "Northwind Credit",
+    setup: async (page) => {
+      await page.getByRole("button", { name: "Preferences" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByText("Tenant ID", { exact: true }).click();
+      await dialog.getByRole("button", { name: "Confirm" }).click();
+      await page.getByRole("columnheader", { name: "Tenant ID" }).waitFor();
+    },
+  },
   {
     id: "master-admin-tenant-detail",
     persona: "master-admin",
@@ -54,6 +266,53 @@ const SCREENS: Screen[] = [
     setup: async (page) => {
       await page.getByRole("radio", { name: "Infinity Loans" }).check();
       await page.getByText("user1@example.test").first().waitFor();
+    },
+  },
+  {
+    // The same page, scrolled to the Limits panel (the tenant page limit; owner, 2026-11-28):
+    // the ceiling the master admin sets, and the tenant's own limit beside it.
+    id: "master-admin-tenant-limits",
+    persona: "master-admin",
+    path: "/tenants",
+    ready: "Northwind Credit",
+    setup: async (page) => {
+      await page.getByRole("radio", { name: "Infinity Loans" }).check();
+      await page.getByText("The tenant's page limit").waitFor();
+      await page.getByRole("spinbutton", { name: "Page ceiling" }).scrollIntoViewIfNeeded();
+      await expect(page.getByRole("spinbutton", { name: "Page ceiling" })).toHaveValue("250");
+    },
+  },
+  {
+    // The same page, scrolled to the Models panel: each catalog model with its prices.
+    id: "master-admin-tenant-models",
+    persona: "master-admin",
+    path: "/tenants",
+    ready: "Northwind Credit",
+    setup: async (page) => {
+      await page.getByRole("radio", { name: "Infinity Loans" }).check();
+      const price = page.getByText("$15.00 in / $75.00 out per million tokens").first();
+      await price.scrollIntoViewIfNeeded();
+      await expect(price).toBeVisible();
+      await expect(page.getByText("$1.00 in / $5.00 out per million tokens \u00b7 selected by the tenant").first()).toBeVisible();
+      expect(await page.getByText(SIX_PLACES).count(), "no price shows six decimal places").toBe(0);
+      // Each model's two request settings (the catalog deploy): the mark, and the threshold
+      // only for the model that has one.
+      await expect(page.getByText("Strict tools: on").first()).toBeVisible();
+      await expect(page.getByText("Strict tools: off · Long-prompt threshold: 100,000 tokens").first()).toBeVisible();
+      expect(await page.getByText("Long-prompt threshold").count(), "one model has a threshold, in two lists").toBe(2);
+    },
+  },
+  {
+    // The master user sees the same panel and can change nothing in it.
+    id: "master-user-tenant-limits",
+    persona: "master-user",
+    path: "/tenants",
+    ready: "Northwind Credit",
+    setup: async (page) => {
+      await page.getByRole("radio", { name: "Infinity Loans" }).check();
+      const ceiling = page.getByRole("spinbutton", { name: "Page ceiling" });
+      await ceiling.scrollIntoViewIfNeeded();
+      await expect(ceiling).toBeDisabled();
     },
   },
   {
@@ -67,15 +326,339 @@ const SCREENS: Screen[] = [
     },
   },
   { id: "master-admin-audit", persona: "master-admin", path: "/audit", ready: "session_started", audit: true },
+  { id: "master-admin-ingestion", persona: "master-admin", path: "/ingestion", ready: "Northwind Credit" },
+  {
+    id: "master-admin-ingestion-detail",
+    persona: "master-admin",
+    path: "/ingestion",
+    ready: "Northwind Credit",
+    setup: async (page) => {
+      await page.getByRole("row").nth(1).click();
+      await page.getByRole("dialog").getByText("Fingerprint", { exact: true }).waitFor();
+    },
+  },
+  {
+    // The master view's lines for steps 6 to 8: counts only.
+    id: "master-admin-ingestion-counts",
+    persona: "master-admin",
+    path: "/ingestion",
+    ready: "Northwind Credit",
+    setup: async (page) => {
+      await page.getByRole("row").nth(1).click();
+      const dialog = page.getByRole("dialog").filter({ visible: true });
+      await dialog.getByText("Field extraction", { exact: true }).first().scrollIntoViewIfNeeded();
+      await checkMasterCounts(dialog);
+    },
+  },
   { id: "master-user-tenants", persona: "master-user", path: "/tenants", ready: "Northwind Credit" },
   { id: "master-user-audit", persona: "master-user", path: "/audit", ready: "session_started", audit: true },
+  { id: "master-user-ingestion", persona: "master-user", path: "/ingestion", ready: "Northwind Credit" },
 ];
+
+// A price as the API sends it: six decimal places. None may reach the screen.
+const SIX_PLACES = /\$\d+\.\d{6}/;
+
+// --- Steps 6 to 8 (stage 3b) -------------------------------------------------------------------
+
+// What must never show as it is stored: a form's type, a field's name, a reason's code, a
+// step's result code.
+const STORED_NAMES =
+  /loan_application|general_form|audit_trail|id_document|applicant_|loan_amount|loan_number|application_date|bank_account|employee_name|gross_pay|net_pay|reference_number|envelope_id|ungrounded_value|low_confidence|validation_failed|low_split_confidence|some_new_reason|text_reused|not_checked/;
+
+/** Open the panel of the fixtures' document that went through steps 6 to 8. */
+async function openExtracted(page: Page): Promise<Locator> {
+  await page.getByRole("link", { name: "application-package-2.pdf" }).click();
+  const dialog = page.getByRole("dialog").filter({ visible: true });
+  await dialog.getByText("Forms found", { exact: true }).waitFor();
+  return dialog;
+}
+
+/** Every piece of text in `scope` that is wider than the box it is in: a value that neither
+ * wraps nor is cut. */
+async function overflowing(scope: Locator): Promise<string[]> {
+  return scope.locator("td").evaluateAll((cells) =>
+    cells.filter((cell) => cell.scrollWidth > cell.clientWidth + 1).map((cell) => cell.textContent.trim().slice(0, 60)),
+  );
+}
+
+async function checkExtracted(dialog: Locator): Promise<void> {
+  // Each form by its plain name, with its pages and how it was found.
+  for (const text of ["Loan application", "Paystub", "General form", "E-signature audit trail"]) {
+    await expect(dialog.getByText(text, { exact: true })).toBeVisible();
+  }
+  await expect(dialog.getByText("Pages 1-4 \u00b7 By rule")).toBeVisible();
+  await expect(dialog.getByText("Pages 5-6 \u00b7 By the model (62%)")).toBeVisible();
+  // A masked value: bullets and the last four characters, and where the rest is.
+  await expect(dialog.getByText("\u2022\u2022\u2022\u2022 6789", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("\u2022\u2022\u2022\u2022 9012", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("The full value is in the PDF", { exact: false }).first()).toBeVisible();
+  // What to check, in plain words.
+  await expect(dialog.getByText("Not found on the page", { exact: true }).first()).toBeVisible();
+  await expect(dialog.getByText("Low confidence", { exact: true }).first()).toBeVisible();
+  await expect(dialog.getByText("Not in the page's text layer", { exact: true }).first()).toBeVisible();
+  // A value kept as the page writes it says so on its own row, on one line (owner, 2026-11-30).
+  const asWritten = dialog.locator("tr").filter({ hasText: "360 months" });
+  await expect(asWritten).toHaveCount(1);
+  const keptAsWritten = asWritten.getByText("Kept as the page writes it", { exact: true });
+  await expect(keptAsWritten).toBeVisible();
+  const keptLines = await keptAsWritten.evaluate((element) => {
+    const tops = new Set<number>();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
+    return tops.size;
+  });
+  expect(keptLines, "the as-written mark is on one line").toBe(1);
+  // A value the looser check found on the page says so on its own row, as a note and never
+  // as something to check (owner, 2026-12-01).
+  const loosely = dialog.locator("tr").filter({ hasText: "Net pay" });
+  await expect(loosely).toHaveCount(1);
+  await expect(loosely.getByTestId("field-notes").getByText("Found by a looser check", { exact: true })).toBeVisible();
+  await expect(loosely.getByTestId("field-checks")).toHaveCount(0);
+  // A value cited to the wrong page of its form says so on its own row, as a note (owner,
+  // 2026-12-04), and its words wrap only between words.
+  const cited = dialog.locator("tr").filter({ hasText: "Application date" });
+  await expect(cited).toHaveCount(1);
+  await expect(cited.getByTestId("field-notes").getByText("Cited to page 1; found on this page", { exact: true })).toBeVisible();
+  await expect(cited.getByTestId("field-checks")).toHaveCount(0);
+  // Notes are kept apart from what is to check (owner, 2026-11-30): a group of their own in
+  // the cell, under the one warning, and not drawn in the warning's colour.
+  const checks = dialog.getByTestId("field-checks");
+  const fieldNotes = dialog.getByTestId("field-notes");
+  expect(await checks.count(), "something is to check").toBeGreaterThan(0);
+  expect(await fieldNotes.count(), "something is noted").toBeGreaterThan(0);
+  for (const text of await checks.allInnerTexts()) expect(text.trim(), "only this is to check").toBe("Not found on the page");
+  for (const text of await fieldNotes.allInnerTexts()) expect(text, "a note is never to check").not.toContain("Not found on the page");
+  await expect(keptAsWritten.locator('xpath=ancestor::*[@data-testid="field-notes"]')).toHaveCount(1);
+  const warningColour = await checks.first().locator("span").last().evaluate((element) => getComputedStyle(element).color);
+  const noteColour = await fieldNotes.first().locator("span").last().evaluate((element) => getComputedStyle(element).color);
+  expect(noteColour, "a field's note is not drawn in the warning's colour").not.toBe(warningColour);
+  // A general form's field: the form's own label, and its kind.
+  await expect(dialog.getByText("Policy number", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Earnest money deposit", { exact: true })).toBeVisible();
+  // A flag is on one line: it never breaks inside a word.
+  const flagLines = await dialog.locator("td").evaluateAll((cells) =>
+    cells
+      .flatMap((cell) => [...cell.querySelectorAll("div")])
+      .filter((div) => /^(Not found on the page|Low confidence|Not in the page's text layer)$/.test(div.textContent.trim()))
+      .map((div) => {
+        const tops = new Set<number>();
+        const walker = document.createTreeWalker(div, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.textContent?.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
+        }
+        return tops.size;
+      }),
+  );
+  expect(flagLines.length, "the fixtures' flags are on the screen").toBeGreaterThan(3);
+  expect(flagLines.every((lines) => lines === 1), "every flag is on one line").toBe(true);
+  // No stored name or code anywhere in the panel, and no value wider than its cell.
+  expect(await dialog.getByText(STORED_NAMES).count(), "no stored name or code shows").toBe(0);
+  expect(await overflowing(dialog), "every value wraps inside its cell").toEqual([]);
+}
+
+async function checkSigning(dialog: Locator): Promise<void> {
+  await expect(dialog.getByText("Signers in the audit trail", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Envelope sent", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("2001:db8:85a3:8d3:1319:8a2e:370:7348", { exact: true })).toBeVisible();
+  const line = dialog.getByTestId("signature-line");
+  await expect(line).toHaveText("Digital signatures were not checked when this document was processed.");
+  // Which sources were found (owner, 2026-12-01). This document was processed before the
+  // stamps on the pages were read: it says so, and never "none found".
+  await expect(dialog.getByTestId("signing-sources").locator(":scope > *")).toHaveText([
+    "E-signature audit trail: found (pages 11 and 12).",
+    "Signature stamps on the pages: not read when this document was processed.",
+  ]);
+  await expect(dialog.getByText("Signature stamps on the pages", { exact: true })).toHaveCount(0);
+  // The line never says who signed, and claims no check that was not made.
+  expect(await line.innerText()).not.toMatch(/valid|trusted|verified|not modified|modified after|could not be checked/i);
+  expect(await dialog.getByText(/\b(valid|trusted|verified)\b/i).count(), 'nothing in the panel says "valid", "trusted" or "verified"').toBe(0);
+  expect(await overflowing(dialog), "every value wraps inside its cell").toEqual([]);
+}
+
+/** The Signing section of a document with an audit trail and stamps that do not agree
+ * (owner, 2026-12-01): the list of sources, exactly; the stamps' table under words that say
+ * what a stamp is; each disagreement on its own row; and nothing that calls a stamp a signer
+ * or anything "valid", "trusted" or "verified". */
+async function checkStamps(dialog: Locator): Promise<void> {
+  const sources = dialog.getByTestId("signing-sources");
+  await expect(sources.locator(":scope > *")).toHaveText([
+    "E-signature audit trail: found (pages 11 and 12).",
+    "Signature stamps on the pages: 7 found (pages 1-6 and 9). 1 page could not be read, so stamps on it are not known.",
+    "The signature stamps on the pages and the audit trail do not agree on who signed.",
+    "The signature stamps on the pages and the audit trail do not agree on when a signer signed.",
+    "Envelope ID stamped on the pages: found on 10 pages (pages 1-10). It does not match the audit trail's envelope ID.",
+  ]);
+  await expect(dialog.getByText("What the pages show. A stamp is text on a page: it does not show who signed.")).toBeVisible();
+  const row = (name: string) => dialog.getByRole("row").filter({ hasText: name });
+  // A stamp: its name, the time as the page writes it, its pages and its platform.
+  const other = row("Someone Otherperson");
+  await expect(other.getByText("Nov 2, 2026 09:07 EST", { exact: true })).toBeVisible();
+  await expect(other.getByText("Adobe Acrobat Sign", { exact: true })).toBeVisible();
+  await expect(other.getByText("Not among the audit trail's signers", { exact: true })).toBeVisible();
+  const late = row("Nov 2, 2026 10:05 EST");
+  await expect(late.getByText("1-4 and 6", { exact: true })).toBeVisible();
+  await expect(late.getByText("Time differs from the audit trail's", { exact: true })).toBeVisible();
+  await expect(late.getByText("Not in the page's text layer", { exact: true })).toBeVisible();
+  const zone = row("Nov 2, 2026 15:05 CET");
+  await expect(zone.getByText("Time could not be compared", { exact: true })).toBeVisible();
+  await expect(zone.getByText("Time zone not read: kept as the page writes it", { exact: true })).toBeVisible();
+  // The audit trail's signers: one whose stamp gives another time, one with no stamp (a note).
+  await expect(row("alexandra.richardson-whitfield@infinityloans.example").getByText("A stamp on the pages gives another time", { exact: true })).toBeVisible();
+  await expect(row("cosigner@example.test").getByText("No stamp found on the pages", { exact: true })).toBeVisible();
+  // A mark wraps between words, never inside one (owner, 2026-12-02: "Time zone not read:
+  // kept as the page writes it" broke in the middle of a word). Every word of every mark of
+  // the stamps' and the signers' tables is on one line.
+  const marks = await dialog.getByTestId("row-mark").evaluateAll((items) =>
+    items.map((item) => {
+      const broken: string[] = [];
+      const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent ?? "";
+        for (const word of text.matchAll(/\S+/g)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          const tops = new Set<number>();
+          for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
+          if (tops.size > 1) broken.push(word[0]);
+        }
+      }
+      return { text: item.textContent.trim(), broken };
+    }),
+  );
+  expect(marks.length, "the fixtures' marks are on the screen").toBeGreaterThan(6);
+  expect(
+    marks.filter((mark) => mark.broken.length > 0),
+    "no mark breaks inside a word",
+  ).toEqual([]);
+  // The step's line counts the stamps, and the notice has the three reasons in words.
+  await expect(dialog.getByText("Passed \u00b7 2 signers, 4 signing events, 7 signature stamps")).toBeVisible();
+  const notice = dialog.getByTestId("needs-review");
+  await expect(notice.getByText("The signature stamps on the pages and the audit trail do not agree on who signed.")).toBeVisible();
+  await expect(notice.getByText("The signature stamps on the pages and the audit trail do not agree on when a signer signed.")).toBeVisible();
+  await expect(
+    notice.getByText("The envelope ID stamped on the pages does not match the audit trail's, or the pages carry more than one."),
+  ).toBeVisible();
+  await expect(dialog.getByTestId("signature-line")).toHaveText("Digital signatures were not checked when this document was processed.");
+  expect(await dialog.getByText(/\b(valid|trusted|verified)\b/i).count(), 'nothing in the panel says "valid", "trusted" or "verified"').toBe(0);
+  expect(await dialog.getByText(STORED_NAMES).count(), "no stored name or code shows").toBe(0);
+  expect(await dialog.getByText(/acrobat_sign|not_comparable|signers_disagree|signing_times_disagree|envelope_ids_disagree/).count(), "no stored code shows").toBe(0);
+  expect(await overflowing(dialog), "every value wraps inside its cell").toEqual([]);
+}
+
+async function checkStepLines(dialog: Locator): Promise<void> {
+  await expect(dialog.getByText("Form split", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Signers", { exact: true }).first()).toBeVisible();
+  await expect(dialog.getByText("Passed \u00b7 4 forms found")).toBeVisible();
+  await expect(dialog.getByText("Passed \u00b7 2 signers, 4 signing events")).toBeVisible();
+  await expect(dialog.getByText("Passed \u00b7 27 fields, 3 to check")).toBeVisible();
+  await expect(dialog.getByText("Text reused from an earlier attempt", { exact: false })).toBeVisible();
+  // The reasons for review, in words; one with no wording has its underscores replaced.
+  await expect(dialog.getByText("To check: Some values were not found on the page they were read from.")).toBeVisible();
+  await expect(dialog.getByText("To check: Some pages may be assigned to the wrong form.")).toBeVisible();
+  await expect(dialog.getByText("To check: Some new reason.")).toBeVisible();
+  expect(await dialog.getByText(STORED_NAMES).count(), "no stored name or code shows").toBe(0);
+  // Extract passed and the Search index step never ran: the document rests at Processing
+  // from before that step existed, and the panel says so.
+  await expect(dialog.getByText("was last processed before the search index was added", { exact: false })).toBeVisible();
+}
+
+/** What people did is under "Activity", below the pipeline's steps and never among them; and
+ * a step's new reasons for review show in words (owner, 2026-11-29). */
+/** The Needs review notice (stage 4b): its reasons in plain words, what to do next, and the
+ * Search index step's own line below it. */
+async function checkNeedsReview(dialog: Locator): Promise<void> {
+  const notice = dialog.getByTestId("needs-review");
+  await expect(notice.getByText("This document needs review", { exact: true })).toBeVisible();
+  await expect(notice.getByText("Some values were not found on the page they were read from.")).toBeVisible();
+  await expect(notice.getByText("Some pages could not be read.")).toBeVisible();
+  await expect(
+    notice.getByText("A page had more text than can be read at once, so its end was left out."),
+  ).toBeVisible();
+  await expect(notice.getByText("It is left out of search until it is marked as reviewed.", { exact: false })).toBeVisible();
+  expect(await notice.getByText(STORED_NAMES).count(), "no stored name or code shows").toBe(0);
+  await expect(dialog.getByRole("button", { name: "Mark as reviewed" })).toBeVisible();
+  await dialog.getByText("Search index", { exact: true }).scrollIntoViewIfNeeded();
+  await expect(dialog.getByText("Passed \u00b7 41 passages indexed")).toBeVisible();
+  // A finished document is never one that rests at Processing.
+  await expect(dialog.getByTestId("resting-at-processing")).toHaveCount(0);
+  // This document has no e-signature audit trail page and no stamp (owner, 2026-12-01): the
+  // Signing section says which sources were found and which were not, and lists no signer.
+  const none = dialog.getByTestId("signing-sources");
+  await none.scrollIntoViewIfNeeded();
+  await expect(none.locator(":scope > *")).toHaveText([
+    "E-signature audit trail: not found.",
+    "Signature stamps on the pages: none of a kind that is read was found.",
+  ]);
+  await expect(dialog.getByText("Signers in the audit trail", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText("Passed \u00b7 0 signers, 0 signing events")).toBeVisible();
+  await expect(dialog.getByTestId("signature-line")).toHaveText("Digital signatures were not checked when this document was processed.");
+  expect(await dialog.getByText(/\b(valid|trusted|verified)\b/i).count(), 'nothing in the panel says "valid", "trusted" or "verified"').toBe(0);
+  expect(await overflowing(dialog), "every value wraps inside its cell").toEqual([]);
+}
+
+async function checkActivity(dialog: Locator): Promise<void> {
+  const steps = dialog.getByTestId("pipeline-steps");
+  const activity = dialog.getByTestId("activity");
+  await expect(activity.getByText("Activity", { exact: true })).toBeVisible();
+  await expect(
+    activity.getByText("PDF opened by alexandra.richardson-whitfield@infinityloans.example", { exact: true }),
+  ).toBeVisible();
+  // The opened PDF is one row of its own table, with no attempt and no error beside it.
+  expect(await activity.locator("tbody tr").count(), "one thing was done").toBe(1);
+  expect(await activity.getByText(/^(Attempt|Error)$/).count(), "Activity has no Attempt or Error column").toBe(0);
+  // "Pipeline steps" has the pipeline's steps and nothing a person did.
+  await expect(steps.getByText("Pipeline steps", { exact: true })).toBeVisible();
+  await expect(steps.getByText("Field extraction", { exact: true })).toBeVisible();
+  expect(await steps.getByText(/PDF opened|Opened/).count(), "no opened PDF among the pipeline's steps").toBe(0);
+  // The signers step left a value out: it says so in words, under its line.
+  await expect(steps.getByText("To check: A value was not in a form that could be stored, and was left out.")).toBeVisible();
+  expect(await dialog.getByText(/value_dropped|no_signer_read|no_signing_event_read/).count(), "no stored code shows").toBe(0);
+  // A note is printed as a note, not as something to check, and not drawn as a warning
+  // (owner, 2026-11-30).
+  const note = steps.getByTestId("step-note");
+  await expect(note).toHaveCount(1);
+  await expect(note).toBeVisible();
+  await expect(note).toHaveText(
+    "Note: A date, an amount or a number could not be put in its standard form, so it is kept as the page writes it.",
+  );
+  const toCheck = steps.getByText("To check: A value was not in a form that could be stored, and was left out.");
+  const noteColour = await note.evaluate((element) => getComputedStyle(element).color);
+  const warningColour = await toCheck.evaluate((element) => getComputedStyle(element).color);
+  expect(noteColour, "a note is not drawn in the warning's colour").not.toBe(warningColour);
+  expect(await dialog.getByText(/To check: A date, an amount|value_as_written/).count(), "the note is no reason for review").toBe(0);
+  // Activity comes after the steps, and the long address wraps inside its cell.
+  const stepsBox = await steps.boundingBox();
+  const activityBox = await activity.boundingBox();
+  expect(stepsBox !== null && activityBox !== null, "both tables are drawn").toBe(true);
+  expect(activityBox?.y ?? 0, "Activity is below the steps").toBeGreaterThanOrEqual((stepsBox?.y ?? 0) + (stepsBox?.height ?? 0));
+  expect(await overflowing(activity), "what was done wraps inside its cell").toEqual([]);
+}
+
+async function checkMasterCounts(dialog: Locator): Promise<void> {
+  await expect(dialog.getByText("Passed \u00b7 4 forms found, 1 reason for review, 1 model call")).toBeVisible();
+  await expect(dialog.getByText("Passed \u00b7 2 signers, 4 signing events, 1 model call")).toBeVisible();
+  await expect(dialog.getByText("Passed \u00b7 27 fields, 3 to check, 4 reasons for review, 4 model calls, 1 retried")).toBeVisible();
+  // Counts only: no reason is named, in words or as a code, and no form or field.
+  expect(await dialog.getByText(/To check:|ungrounded_value|low_split_confidence|some_new_reason|Loan application|Applicant/).count()).toBe(0);
+  // A master admin does see a failed step's stored code and error type, as before.
+  await expect(dialog.getByText("split_failed \u00b7 NoIngestModel")).toBeVisible();
+  await expect(dialog.getByText("TextNotInHand", { exact: false }).first()).toBeVisible();
+  await expect(dialog.getByText("attempt_cost_cap", { exact: true })).toBeVisible();
+}
 
 // Cloudscape draws the banner logo at most 32 px high (24 px below 688 px wide).
 const LOGO_HEIGHT = 32;
 // The navigation may be this much wider than its widest item, for padding and the collapse
 // button. Cloudscape's default (280 px) leaves about 170 px empty beside "Audit history".
 const NAV_SLACK = 90;
+// The screens whose navigation is also saved by itself: one of each portal, each on a page
+// that is not the first link, so the current link's colour and marker show among the others.
+const NAVIGATION_SHOTS = new Set(["tenant-admin-ingestion", "master-admin-audit"]);
 
 // What a dropdown shows: menu items and options, or (a date-range picker) its own buttons.
 const POPUP_PARTS = ['[role="menuitem"]', '[role="menuitemradio"]', '[role="menuitemcheckbox"]', '[role="option"]', "button"];
@@ -109,6 +692,46 @@ async function unreachable(item: Locator): Promise<string | null> {
     if (hit && (hit === el || el.contains(hit))) return null;
     return `is hidden under ${hit ? `${hit.tagName.toLowerCase()}.${(hit.getAttribute("class") ?? "").slice(0, 60)}` : "nothing"}`;
   });
+}
+
+/** A long list of options scrolls inside its own dropdown (the Reason filter has 17). Bring
+ * the option into view there, and nowhere else: only the scroller that belongs to the
+ * option's own listbox is moved, never the page, a table or a dialog, so a menu that a
+ * container clips still fails the hit test. Returns why the list itself cannot be used, or
+ * null. */
+async function showInOwnList(item: Locator, trigger: Locator): Promise<string | null> {
+  const opener = await trigger.elementHandle();
+  return item.evaluate((el, from) => {
+    const list = el.closest('[role="listbox"]');
+    if (!list) return null;
+    let box: HTMLElement | null = el.parentElement;
+    while (box && !(["auto", "scroll"].includes(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight + 1)) {
+      box = box.parentElement;
+    }
+    // No scroller, or one that is not the list's own (it also holds what opened the list).
+    if (!box || box === document.documentElement || box === document.body) return null;
+    if (box.contains(from)) return null;
+    if (!(box === list || list.contains(box) || box.contains(list))) return null;
+    const frame = box.getBoundingClientRect();
+    if (frame.top < 0 || frame.left < 0 || frame.bottom > window.innerHeight + 1 || frame.right > window.innerWidth + 1) {
+      return `scrolls in a box that is not wholly in the window (${Math.round(frame.top)} to ${Math.round(frame.bottom)})`;
+    }
+    const r = el.getBoundingClientRect();
+    if (r.bottom > frame.bottom) box.scrollTop += r.bottom - frame.bottom;
+    else if (r.top < frame.top) box.scrollTop -= frame.top - r.top;
+    return null;
+  }, opener);
+}
+
+/** Where the page stands, and every scroller that holds what opened a list (a table, a
+ * dialog, a panel): none of them may move while a dropdown's options are looked at. */
+async function scrollPositions(page: Page, trigger: Locator): Promise<number[]> {
+  const opener = await trigger.elementHandle();
+  return page.evaluate((from) => {
+    const at = [window.scrollX, window.scrollY];
+    for (let box = from.parentElement; box; box = box.parentElement) at.push(box.scrollLeft, box.scrollTop);
+    return at;
+  }, opener);
 }
 
 async function checkBanner(page: Page): Promise<void> {
@@ -179,10 +802,47 @@ async function checkNavigation(page: Page): Promise<void> {
     });
     const cut = list.filter((a) => a.scrollWidth > a.clientWidth + 1).map((a) => a.textContent);
     const r = panel?.getBoundingClientRect();
-    return { panelLeft: r?.left ?? 0, panelWidth: r?.width ?? 0, widest, overlaps, cut };
+    // Each link as it is drawn: its weight, the lines its label takes, its colour, and the
+    // marker of the current page's link, an underline in the link's own line (shell.css).
+    const items = list.map((a) => {
+      const range = document.createRange();
+      range.selectNodeContents(a);
+      const style = getComputedStyle(a);
+      const underlined = style.textDecorationLine.includes("underline");
+      return {
+        text: a.textContent,
+        weight: Number(style.fontWeight),
+        lines: new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size,
+        current: a.getAttribute("aria-current") === "page",
+        color: style.color,
+        marker: underlined ? parseFloat(style.textDecorationThickness) || 0 : 0,
+        markerColor: style.textDecorationColor,
+        panelColor: getComputedStyle(panel ?? document.body).backgroundColor,
+      };
+    });
+    return { panelLeft: r?.left ?? 0, panelWidth: r?.width ?? 0, widest, overlaps, cut, items };
   });
   expect.soft(facts.cut, "no navigation item is cut off").toEqual([]);
   expect.soft(facts.overlaps, "no navigation item runs under the collapse button").toBe(false);
+  // Every link is bold and on one line (owner, 2026-11-28).
+  for (const item of facts.items) {
+    expect.soft(item.weight, `"${item.text}" is bold`).toBeGreaterThanOrEqual(700);
+    expect.soft(item.lines, `"${item.text}" is on one line`).toBe(1);
+  }
+  // Weight no longer marks the current page's link, so colour and a marker must: exactly one
+  // link is the current one, no other link has its colour, and only it has the marker.
+  const current = facts.items.filter((item) => item.current);
+  const others = facts.items.filter((item) => !item.current);
+  expect.soft(current.map((item) => item.text), "exactly one link is the current page's").toHaveLength(1);
+  for (const item of current) {
+    expect.soft(others.map((other) => other.color), `no other link has the colour of "${item.text}"`).not.toContain(item.color);
+    expect.soft(item.marker, `"${item.text}" has its marker`).toBeGreaterThanOrEqual(2);
+    expect.soft(item.markerColor, "the marker stands out from the panel").not.toBe(item.panelColor);
+    expect.soft(item.markerColor, "the marker is not the label's own colour").not.toBe(item.color);
+  }
+  for (const item of others) {
+    expect.soft(item.marker, `"${item.text}" has no marker`).toBe(0);
+  }
   const contentWidth = facts.widest - facts.panelLeft;
   expect.soft(
     facts.panelWidth,
@@ -211,10 +871,15 @@ async function checkPopups(page: Page): Promise<number> {
     );
     await trigger.click();
     await expect(revealed.first(), `"${name}" opens`).toBeVisible();
+    // Only a dropdown's own list of options may scroll (owner, 2026-12-03): the page and
+    // every other scroller stay where they are while the options are looked at.
+    const before = await scrollPositions(page, trigger);
     for (const item of [revealed.first(), revealed.last()]) {
       const label = (await item.innerText()).trim() || ((await item.getAttribute("aria-label")) ?? "?");
+      expect.soft(await showInOwnList(item, trigger), `the list of "${name}" that holds "${label}"`).toBeNull();
       expect.soft(await unreachable(item), `"${label}" in "${name}" can be seen and clicked`).toBeNull();
     }
+    expect.soft(await scrollPositions(page, trigger), `nothing but the list of "${name}" scrolled`).toEqual(before);
     await page.keyboard.press("Escape");
     await expect(revealed).toHaveCount(0);
     await page.evaluate((seen) => {
@@ -279,6 +944,51 @@ async function checkAuditLines(page: Page): Promise<void> {
   expect.soft(wrapped, "Time, Actor and Outcome each fit on one line").toEqual([]);
 }
 
+/**
+ * Ingestion history's File name column (owner, 2026-11-25: with the selection checkboxes
+ * the names had wrapped into many short lines at 1280 px). Every name is on one line in a
+ * column at least 180 px wide; a name too long for it is cut with an ellipsis, and its full
+ * text is the tooltip.
+ */
+const FILE_NAME_COLUMN_MIN = 180;
+async function checkFileNames(page: Page): Promise<void> {
+  const cells = await page.locator("table").filter({ visible: true }).first().evaluate((table) => {
+    const names = [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim());
+    const index = names.findIndex((n) => n.startsWith("File name"));
+    const out: { text: string; title: string | null; width: number; lines: number; cut: boolean }[] = [];
+    for (const row of table.querySelectorAll("tbody tr")) {
+      const cell = row.children[index];
+      if (!cell) continue;
+      const name = cell.querySelector("span[title]");
+      const tops = new Set<number>();
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent?.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
+      }
+      out.push({
+        text: cell.textContent.trim(),
+        title: name ? name.getAttribute("title") : null,
+        width: cell.getBoundingClientRect().width,
+        lines: tops.size,
+        cut: name ? name.scrollWidth > name.clientWidth + 1 : false,
+      });
+    }
+    return out;
+  });
+  expect(cells.length, "the history has rows").toBeGreaterThan(0);
+  for (const cell of cells) {
+    expect.soft(cell.lines, `"${cell.text}" is on one line`).toBe(1);
+    expect.soft(cell.width, `the File name column is at least ${FILE_NAME_COLUMN_MIN} px wide`).toBeGreaterThanOrEqual(FILE_NAME_COLUMN_MIN);
+    expect.soft(cell.title, "the full name is the tooltip").toBe(cell.text);
+  }
+  // The fixtures' long name does not fit at either width: it must be cut, not wrapped.
+  expect.soft(cells.some((cell) => cell.cut), "a name too long for the column is cut with an ellipsis").toBe(true);
+  expect.soft(cells.some((cell) => !cell.cut), "a short name is shown whole").toBe(true);
+}
+
 for (const screen of SCREENS) {
   test(screen.id, async ({ page, context }, info) => {
     await signIn(context, screen.persona);
@@ -287,9 +997,16 @@ for (const screen of SCREENS) {
     if (screen.shell !== false) {
       await checkBanner(page);
       await checkNavigation(page);
+      // The navigation alone, one picture per portal and width, for a person to look at.
+      if (NAVIGATION_SHOTS.has(screen.id)) {
+        await page
+          .getByRole("navigation")
+          .screenshot({ path: shot(info, `${info.project.name}-navigation-${screen.persona}.png`), animations: "disabled" });
+      }
     }
     await checkTables(page);
     if (screen.audit) await checkAuditLines(page);
+    if (screen.fileNames) await checkFileNames(page);
     const opened = await checkPopups(page);
     // Outside a dialog every screen has at least the banner's user menu; a dialog may have none.
     if (!screen.setup || !(await page.getByRole("dialog").filter({ visible: true }).count())) {

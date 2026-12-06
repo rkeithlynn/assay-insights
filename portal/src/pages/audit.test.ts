@@ -49,7 +49,7 @@ describe("audit event panel", () => {
 describe("settings", () => {
   it("shows each model's price per million tokens", () => {
     expect(price({ price_in: "1.000000", price_out: "5.000000" })).toBe(
-      "$1.000000 in / $5.000000 out per million tokens",
+      "$1.00 in / $5.00 out per million tokens",
     );
   });
 });

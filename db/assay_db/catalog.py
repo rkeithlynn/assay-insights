@@ -4,6 +4,11 @@
   migration Lambda (`seed_models` command, started by `scripts/seed.py`). No application
   role can write `ai_models`. The models come from stack config (`aiModels`), never from
   code, and only Bedrock `us.` inference profiles are accepted (section 2).
+- **The embedding model** (stage 4a; stack config `embeddingModel`) is the one named exception
+  to that rule: it has no inference profile, so its catalog row carries its model ID, and its
+  one job is `embed`. It is the platform's, not a tenant's: it is in no tenant's list, and
+  exactly one may be active, because every tenant's vector index has its dimensions for
+  good. Seeding a different one retires the one before it.
 - `ensure_default_models` gives a business tenant the default ingest and query models when
   it has none: one row each in `tenant_models` and the two selections on `tenants`. It runs
   as `platform_writer`, when provisioning activates a tenant and when `seed.py` backfills
@@ -21,12 +26,18 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-from assay_db.models import JOBS
+from assay_db.models import CATALOG_JOBS, EMBED_JOB, JOBS
 
 STATUS_ACTIVE = "active"
+# An embedding model that another one replaced (`seed_models`).
+STATUS_RETIRED = "retired"
 # Bedrock rule (section 2): call models only through `us.` inference profiles.
 _PROFILE_ID = re.compile(r"^us\.[a-z0-9][a-z0-9.:-]{2,200}$")
+# The named exception: the embedding model's own ID. Never a profile's (`us.`, `global.`).
+_MODEL_ID = re.compile(r"^(?!us\.)(?!global\.)[a-z0-9][a-z0-9.:-]{2,200}$")
 MAX_NAME = 100
+# The least a long-prompt threshold may be (`ai_models.long_prompt_tokens`; migration 0022).
+MIN_LONG_PROMPT_TOKENS = 10_000
 
 
 class CatalogError(ValueError):
@@ -40,6 +51,12 @@ class CatalogModel:
     jobs: tuple[str, ...]
     price_in: Decimal  # US dollars per million input tokens
     price_out: Decimal
+    # Whether a request to the model marks its one tool `strict`. Stack config says so
+    # for every chat model, with no default; the embedding model is sent no tool.
+    strict_tools: bool
+    # The prompt tokens above which AWS charges the model's higher price, for a model
+    # that has one. None: one price.
+    long_prompt_tokens: int | None = None
 
     @classmethod
     def parse(cls, raw: Any) -> CatalogModel:
@@ -49,11 +66,42 @@ class CatalogModel:
         if not name or len(name) > MAX_NAME:
             raise CatalogError(f"model name must be 1 to {MAX_NAME} characters")
         profile_id = str(raw.get("profile_id") or "")
-        if not _PROFILE_ID.match(profile_id):
-            raise CatalogError(f"{name}: profile_id must be a us. inference profile ID")
         jobs = raw.get("jobs")
-        if not isinstance(jobs, list) or not jobs or any(job not in JOBS for job in jobs):
-            raise CatalogError(f"{name}: jobs must be a non-empty list from {list(JOBS)}")
+        if not isinstance(jobs, list) or not jobs or any(job not in CATALOG_JOBS for job in jobs):
+            raise CatalogError(f"{name}: jobs must be a non-empty list from {list(CATALOG_JOBS)}")
+        if EMBED_JOB in jobs:
+            # The embedding model: that job alone, and a model ID where every other entry has
+            # an inference profile (it has none).
+            if set(jobs) != {EMBED_JOB}:
+                raise CatalogError(f"{name}: an embedding model has the {EMBED_JOB} job alone")
+            if not _MODEL_ID.match(profile_id):
+                raise CatalogError(f"{name}: an embedding model is named by its model ID")
+            if raw.get("strict_tools") not in (None, False):
+                raise CatalogError(f"{name}: an embedding model is sent no tool")
+            if raw.get("long_prompt_tokens") is not None:
+                raise CatalogError(f"{name}: an embedding model has one price")
+            strict: bool = False
+            long_prompt: int | None = None
+        else:
+            if not _PROFILE_ID.match(profile_id):
+                raise CatalogError(f"{name}: profile_id must be a us. inference profile ID")
+            given = raw.get("strict_tools")
+            if not isinstance(given, bool):
+                raise CatalogError(
+                    f"{name}: strict_tools is not set; say true or false (whether a request "
+                    "to this model marks its tool strict)"
+                )
+            strict = given
+            long_prompt = raw.get("long_prompt_tokens")
+            if long_prompt is not None and (
+                isinstance(long_prompt, bool)
+                or not isinstance(long_prompt, int)
+                or long_prompt < MIN_LONG_PROMPT_TOKENS
+            ):
+                raise CatalogError(
+                    f"{name}: long_prompt_tokens must be a whole number of at least "
+                    f"{MIN_LONG_PROMPT_TOKENS}, or left out"
+                )
         prices = []
         for field in ("price_in", "price_out"):
             value = raw.get(field)
@@ -72,6 +120,8 @@ class CatalogModel:
             jobs=tuple(sorted(set(jobs))),
             price_in=prices[0],
             price_out=prices[1],
+            strict_tools=strict,
+            long_prompt_tokens=long_prompt,
         )
 
 
@@ -82,21 +132,30 @@ def parse_models(raw: Any) -> list[CatalogModel]:
     profiles = [m.profile_id for m in models]
     if len(set(profiles)) != len(profiles):
         raise CatalogError("a profile_id appears twice")
+    if sum(1 for m in models if EMBED_JOB in m.jobs) > 1:
+        raise CatalogError("only one embedding model")
     return models
 
 
 def seed_models(conn: Connection, models: list[CatalogModel]) -> dict[str, list[str]]:
-    """Insert or update each model by its profile ID. Models not listed are left alone."""
+    """Insert or update each model by its profile ID. Models not listed are left alone, with
+    one exception: an embedding model that is listed retires every other embedding model, so
+    that exactly one is active (`pipeline.worker_embed_model()` answers for one only)."""
     inserted: list[str] = []
     updated: list[str] = []
+    retired: list[str] = []
     for model in models:
         was_inserted = conn.execute(
             text(
-                "INSERT INTO assay.ai_models (name, profile_id, jobs, price_in, price_out, status) "
-                "VALUES (:name, :profile_id, :jobs, :price_in, :price_out, :status) "
+                "INSERT INTO assay.ai_models (name, profile_id, jobs, price_in, price_out, "
+                "status, strict_tools, long_prompt_tokens) "
+                "VALUES (:name, :profile_id, :jobs, :price_in, :price_out, :status, "
+                ":strict_tools, :long_prompt_tokens) "
                 "ON CONFLICT (profile_id) DO UPDATE SET name = EXCLUDED.name, "
                 "jobs = EXCLUDED.jobs, price_in = EXCLUDED.price_in, "
-                "price_out = EXCLUDED.price_out, status = EXCLUDED.status "
+                "price_out = EXCLUDED.price_out, status = EXCLUDED.status, "
+                "strict_tools = EXCLUDED.strict_tools, "
+                "long_prompt_tokens = EXCLUDED.long_prompt_tokens "
                 "RETURNING (xmax = 0)"
             ),
             {
@@ -106,10 +165,33 @@ def seed_models(conn: Connection, models: list[CatalogModel]) -> dict[str, list[
                 "price_in": model.price_in,
                 "price_out": model.price_out,
                 "status": STATUS_ACTIVE,
+                "strict_tools": model.strict_tools,
+                "long_prompt_tokens": model.long_prompt_tokens,
             },
         ).scalar_one()
         (inserted if was_inserted else updated).append(model.profile_id)
-    return {"inserted": inserted, "updated": updated}
+        if EMBED_JOB in model.jobs:
+            retired += [
+                str(row[0])
+                for row in conn.execute(
+                    text(
+                        "UPDATE assay.ai_models SET status = :retired "
+                        "WHERE :job = ANY(jobs) AND profile_id <> :profile_id "
+                        "AND status = :active RETURNING profile_id"
+                    ),
+                    {
+                        "retired": STATUS_RETIRED,
+                        "job": EMBED_JOB,
+                        "profile_id": model.profile_id,
+                        "active": STATUS_ACTIVE,
+                    },
+                ).all()
+            ]
+    result = {"inserted": inserted, "updated": updated}
+    if retired:
+        # Said only when it happened: an embedding model was replaced.
+        result["retired"] = sorted(retired)
+    return result
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,19 @@
+# Advisory lists the dependency audit reads beside pip-audit's database (owner, 2026-12-02).
+#
+# Some projects publish their advisories only on their own repository: PyPI's, OSV's and
+# GitHub's global databases then list none of them, and pip-audit cannot see them.
+# `uv run scripts/audit_dependencies.py` (CI's "Dependency audit" step) reads each list named
+# here on every run. It fails on an advisory whose range covers the locked version of a
+# package, **and no entry of audit-exceptions.toml covers such an advisory**. It also fails
+# if a list cannot be read, if an entry on it cannot be judged, and if a package named here
+# is not in the lock (correct the entry, or remove it).
+
+[[source]]
+repository = "MatthiasValvekens/pyHanko"
+packages = ["pyhanko", "pyhanko-certvalidator"]
+reason = """
+pyHanko reads uploaded PDFs for the signature check, in a sandbox child. Its advisories, \
+and those of pyhanko-certvalidator, are published only on this repository's own list \
+(checked on 2026-12-02 and 2026-12-03: nine there, none in PyPI's, OSV's or GitHub's global \
+database). Untrusted input reaches it, so an advisory against the locked version is fixed \
+at once or the package is not used: there is no dated exception for it."""
