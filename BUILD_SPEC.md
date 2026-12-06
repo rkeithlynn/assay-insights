@@ -2154,7 +2154,9 @@ step 6**
   `validation_failed`, `extraction_incomplete`, `page_text_truncated` and
   `supporting_file_hash_mismatch` (the system did not finish its own work, or the parts do
   not belong together). A policy may waive `signature_unchecked`, `signing_times_disagree`,
-  `low_split_confidence`, a field not grounded and `another_label`. It cannot waive a
+  `low_split_confidence`, a field not grounded, `another_label`, `role_term_differs` (a
+  party bound by a defined term to another role than its label names; owner, 2026-12-06)
+  and `value_beside_a_blank` (owner, 2026-12-06; built with item 2's change). It cannot waive a
   missing required field: the field is made optional instead.
 - A waived document is `ready`; a flagged value stays marked and is left out of search and
   AI answers.
