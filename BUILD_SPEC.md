@@ -32,15 +32,23 @@ In scope:
 7. Master admins and master users can view ingestion history across tenants, filtered by
    date and tenant, and an audit history of sign-ins, sign-outs, user changes and
    tenant changes.
-8. A tenant admin can upload stipulations (photos and files) tied to a primary PDF.
+8. Supporting files (identity verification photos, stipulations and other typed files)
+   arrive in the same upload as their PDF and companion file, are linked from the
+   companion file by file name, SHA-256 and a type code, and are stored with the PDF
+   they belong to.
 9. Underwriters (tenant admins and tenant users) can see an identity photo score and a
    stipulation authenticity score for each document, with reasons, and record a review.
    This is a first version, labelled experimental. Tuning and measuring accuracy is not
    part of this deployment.
+10. A tenant admin can define envelope types (the forms expected; each form's fields with
+    kind, required and sensitive marks, and hints; the supporting file types expected),
+    teach them by example, and set a review policy for each type within a platform list
+    of reasons that can never be waived. Envelopes of no known type are found by a filter
+    in Ingestion history.
 
 Out of scope (do not build, but do not block): bulk import (SFTP, DataSync), pooled
-storage for consumer tenants, tenant custom field definitions, standard reports, a review
-queue screen, text-to-SQL, linking PDFs to applications, vendor-specific audit-trail
+storage for consumer tenants, standard reports, a separate review queue screen,
+text-to-SQL, linking PDFs to applications, vendor-specific audit-trail
 parsers, tenant deletion, billing, cross-Region recovery,
 SES, IAM Identity Center federation for the portal, CI deploy pipeline.
 
@@ -684,24 +692,103 @@ booleans. No nesting, at most 50 custom keys, at most 64 KB.
 Companion values never overwrite what the pipeline reads from the PDF. Both are stored
 with their source.
 
-## 8a. Stipulations and fraud scoring
+### Companion file, version 2 (owner, 2026-12-06; designed, built with step 9)
+
+Version 1 as it is, and one more reserved key, `SupportingFiles`, the one key that may
+hold a list. A file that has it must also say `"CompanionVersion": 2`; a file without
+`CompanionVersion` is version 1 and is read exactly as today. Written as a contract a
+signing platform can export.
+
+```json
+{
+  "CompanionVersion": 2,
+  "ApplicationId": "APP-2026-00123",
+  "SupportingFiles": [
+    {"FileName": "smith-id-photo.jpg", "Sha256": "9f2c...", "TypeCode": "id_verification_photo"},
+    {"FileName": "smith-paystub.pdf", "Sha256": "41ab...", "TypeCode": "proof_of_income"}
+  ]
+}
+```
+
+| Key | Rule |
+| --- | --- |
+| `CompanionVersion` | Integer, 1 or 2. Required with `SupportingFiles` |
+| `SupportingFiles` | A list of at most 20 entries, each an object with exactly the three keys below; no other nesting |
+| `FileName` | 1 to 255 characters, no path, ending `.jpg`, `.jpeg`, `.png`, `.tif`, `.tiff` or `.pdf`; unique in the list; never the PDF's or the companion file's own name |
+| `Sha256` | 64 lowercase hexadecimal characters: the SHA-256 of the file's exact bytes |
+| `TypeCode` | One of the platform's codes (section 8a) |
+
+Keys are matched case-insensitively, as in version 1. The 64 KB limit and every version 1
+rule stay. An unknown key inside an entry, or an entry that breaks a rule, rejects the
+companion file with every problem listed, as today.
+
+## 8a. Supporting files and fraud scoring
 
 First version. Build it end to end; do not spend time tuning weights or thresholds.
 Show both scores in the portal with an "Experimental" label.
 
-### Stipulation files
+### Supporting files
 
-- Stipulations are separate files tied to one primary PDF. Accepted: PDF, JPEG, PNG, TIFF.
-- Pairing: the primary's base name plus `.stip{n}`: `smith-package.pdf`,
-  `smith-package.stip1.jpg`, `smith-package.stip2.pdf`. The portal also lets an admin
-  drop a file onto a primary document in the batch list, which records the same link.
-- A stipulation with no primary document blocks the batch from closing.
-- Each attachment is scanned, hashed and stored under
-  `originals/{doc_id}/attachments/`, then read (images go straight to Textract; convert
-  TIFF pages to PNG where a service needs it), classified by the extraction model into
-  an `attachments.kind`, extracted with the matching schema (`Paystub`, `IdDocument`,
-  otherwise `GeneralForm`), embedded and indexed. Attachments finish before the primary
-  document is set `ready`.
+Supporting files are separate files that belong to one primary PDF: identity verification
+photos, stipulations and other typed files. They are never pages of the signed PDF. A
+signing platform or the tenant exports them with the PDF and its companion file, and the
+companion file links each one (owner, 2026-12-06; this replaces upload by a tenant admin and
+pairing by file name).
+
+- **The link** is the companion file's `SupportingFiles` list (companion file version 2,
+  section 8): for each file its `FileName`, its `Sha256` (of the exact bytes exported) and
+  its `TypeCode`, from the platform's list: `id_verification_photo`, `id_document_front`,
+  `id_document_back`, `stipulation`, `proof_of_income`, `proof_of_address`. A tenant cannot
+  add a code.
+- **Arrival:** in the same batch upload as its PDF and companion file. A file is matched to
+  the PDF whose companion file names it, by its exact file name in that batch, and to
+  nothing else.
+- **Each with its own code:**
+  - a linked file that is not in the batch when it closes: `supporting_file_missing`; the
+    document needs review;
+  - a file no companion file links: it is held under `supporting_file_unlinked` and shown in
+    the batch, and **the batch still closes**: one stray file never blocks the documents
+    beside it (owner, 2026-12-06);
+  - a file whose stored bytes do not have the SHA-256 the companion file states: the file is
+    held, **and the document it belongs to is set to `needs_review` under
+    `supporting_file_hash_mismatch`**, which no envelope type's policy can ever waive.
+- **Scan and form:** scanned by GuardDuty like every upload (a threat quarantines the file,
+  with a security notice). Accepted: JPEG, PNG and TIFF up to 20 MB, PDF up to 100 MB,
+  told by the file's own bytes in a sandbox child, not by its name. The hash is checked
+  first, on the bytes as exported.
+- **Metadata** (location, device, times, a name) is removed in a sandbox child **without
+  re-encoding the pixels wherever the format allows**, because an identity photo's quality
+  matters to step 9's authenticity scoring (owner, 2026-12-06):
+
+  | Format | How | Pixels re-encoded |
+  | --- | --- | --- |
+  | JPEG | Drop the Exif and XMP (APP1), IPTC (APP13) and comment segments, and the Exif thumbnail with them (a thumbnail can show the photo before it was cropped). Keep the colour profile (APP2). Write back only the orientation, as a minimal Exif, so the photo still shows upright | No |
+  | PNG | Drop the `tEXt`, `zTXt`, `iTXt`, `eXIf` and `tIME` chunks | No |
+  | TIFF | Rewrite each image directory without the Exif, GPS, XMP and IPTC tags and the text tags (artist, software, date and time, description, make, model); the image data is copied as it is | No |
+  | PDF | Remove the document information dictionary and the XMP metadata stream, and write the file again; the pages' content is copied as it is | No |
+
+  **None of the accepted formats needs re-encoding.** Re-encoding is the fallback only for a
+  format added later whose metadata cannot be taken apart from its image (whether HEIC is
+  accepted is open, below). A file whose metadata cannot be parsed apart is held under its
+  own code, never re-encoded silently.
+- **Storage:** only in the tenant's bucket under the tenant's key,
+  `originals/{doc_id}/supporting/{file_id}.{ext}`; never in the database, which holds the
+  file's ID, name, type code, sizes and both hashes. An identity photo is always
+  sensitive: opening one is audited like opening a PDF, and no master view shows any
+  supporting file. **No supporting file goes to any AI service in this design**; scoring
+  is decided with the step that builds it.
+- **Envelope types** may list the supporting file types they expect (a code and how
+  many); one missing sets `needs_review` under `supporting_file_expected`.
+- **Sending a supporting file to Textract or Rekognition** (the fraud scores below) is
+  subject to the AI services checks (section 6, rule 6, and `check_deployment.py
+  --ai-services`) and to the owner's rule for third parties' documents (CLAUDE.md, working
+  rules), as every document is.
+- **Open questions for step 9, not decided:**
+  - whether HEIC is accepted: it depends on what the partner platform exports;
+  - a retention rule for `inbox/`, covering supporting files and PDFs alike, and whether an
+    original photo is kept anywhere once its stripped copy is stored. **Today every inbox
+    upload is kept and nothing deletes it** (known limit 10 of build step 6): a photo's
+    upload, its metadata included, stays in `inbox/` under Object Lock.
 
 ### Scores
 
@@ -916,9 +1003,12 @@ and `GET /me` decides the navigation.
    for tenants and for the master tenant. Built in two halves: the first (batches, uploads,
    scan routing, fingerprint, both histories) is complete; the second (steps 5 to 10) is in
    the four stages of section 8, of which stage 1 is complete (2026-11-27).
-7. AI questions with citations and the PDF viewer.
-8. Stipulation uploads, the two fraud scores and the Fraud review screen (section 8a).
-9. Acceptance checks below.
+7. Envelope types: tenant-defined types, recognition, extraction by definition, the review
+   policy (section 14, "Envelope types").
+8. AI questions with citations and the PDF viewer.
+9. Supporting files linked from the companion file, the two fraud scores and the Fraud
+   review screen (section 8a).
+10. Acceptance checks below.
 
 ## 13. Done when
 
@@ -951,8 +1041,10 @@ and `GET /me` decides the navigation.
       filters by tenant and shows no file names.
 - [ ] Global Finance users cannot see Infinity Loans documents in history, in chat
       answers or by guessing a document ID, and `tests/isolation` passes.
-- [ ] A batch with a primary PDF and two stipulations closes and all three are processed;
-      a stipulation with no primary blocks the batch.
+- [ ] A batch with a primary PDF, its companion file (version 2) and two supporting files
+      it links closes, and both files are stored with the PDF; a supporting file no
+      companion file links is held and shown in the batch, and the batch still closes; a
+      linked file whose SHA-256 differs is held and its document needs review.
 - [ ] Both scores appear with reasons in Fraud review and in ingestion history, and a
       review can be recorded. Master users see no scores.
 - [ ] An edited test paystub scores lower than its original, and the same test face
@@ -2046,3 +2138,35 @@ step 6**
   tool call.** One of 20 calls to Claude Haiku 5.5 on 2026-12-04 sent its list as one
   garbled string (none of 176 before). The step's own check refuses such an answer and
   asks once more.
+
+**Envelope types and supporting files (owner, 2026-12-06)**
+
+- Envelope types are build step 7, straight after step 6; section 1 brings tenant-defined
+  envelope types and the review policy into scope (goal 10). Steps 7 to 9 become 8 to 10.
+- A matched type's forms take their pages from the type, with no split call; pages it does
+  not claim go through today's split. The five built-in form types stay for envelopes of
+  no known type.
+- A tenant may mark a field sensitive (it can add masking, never remove the built-in
+  masking); a field's kind may be percent.
+- A review policy is for one type only; there is no tenant-wide policy. The platform's
+  ceiling is the list of reasons that can never be waived: changed after signing, a scan
+  hold, `envelope_ids_disagree`, `signers_disagree`, `no_text`, `pages_unread`,
+  `validation_failed`, `extraction_incomplete`, `page_text_truncated` and
+  `supporting_file_hash_mismatch` (the system did not finish its own work, or the parts do
+  not belong together). A policy may waive `signature_unchecked`, `signing_times_disagree`,
+  `low_split_confidence`, a field not grounded and `another_label`. It cannot waive a
+  missing required field: the field is made optional instead.
+- A waived document is `ready`; a flagged value stays marked and is left out of search and
+  AI answers.
+- A master role sees counts and state codes only. A platform audit row holds IDs, versions
+  and reason codes; the tenant's own audit row may hold the type's code.
+- A type's signals are objects in the tenant's bucket; the worker's new permission reads its
+  own tenant's type objects only (listed for decision with the build).
+- The companion file does not name a type.
+- A type may say "a digital signature is expected" and "an audit trail is expected"; one
+  missing sets `needs_review` under its own code.
+- A type may list the supporting file types it expects (section 8a); this replaces the
+  deferred question of stipulations.
+- "Process again" applies the type's and the policy's current version to the new attempt.
+- Supporting files are linked from the companion file (version 2, section 8), not uploaded
+  by a tenant admin or paired by file name (section 8a).
