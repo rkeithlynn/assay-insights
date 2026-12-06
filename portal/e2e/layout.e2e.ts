@@ -504,13 +504,28 @@ async function navigationIsOpen(page: Page): Promise<boolean> {
   return page.evaluate(() => [...document.querySelectorAll("nav a")].some((a) => a.getBoundingClientRect().width > 0));
 }
 
-/** Whether the pane's own body scrolls sideways (a table in it scrolls in its own box). */
+/** Whether the pane's own body scrolls sideways (a table in it scrolls in its own box). A
+ * table's sticky scrollbar, which only mirrors its own box, is part of that box. */
 async function paneScrollsSideways(page: Page): Promise<boolean> {
-  return page.getByTestId("document-pane").evaluate((pane) =>
-    [pane, ...pane.querySelectorAll<HTMLElement>("*")]
-      .filter((el) => !el.closest("table") && !el.querySelector("table") && ["auto", "scroll"].includes(getComputedStyle(el).overflowX))
-      .some((el) => el.scrollWidth > el.clientWidth + 1),
-  );
+  return page.getByTestId("document-pane").evaluate((pane) => {
+    const scrolls = (el: HTMLElement) => ["auto", "scroll"].includes(getComputedStyle(el).overflowX);
+    const mirrorsItsTable = (el: HTMLElement) => {
+      let holder = el.parentElement;
+      while (holder && holder !== pane && !holder.querySelector("table")) holder = holder.parentElement;
+      const tables = holder ? holder.querySelectorAll("table") : [];
+      if (tables.length !== 1) return false;
+      let box = tables[0].parentElement;
+      while (box && !scrolls(box)) box = box.parentElement;
+      return (
+        box !== null &&
+        Math.abs(box.scrollWidth - el.scrollWidth) <= 1 &&
+        Math.abs(box.clientWidth - el.clientWidth) <= 1
+      );
+    };
+    return [pane, ...pane.querySelectorAll<HTMLElement>("*")]
+      .filter((el) => !el.closest("table") && !el.querySelector("table") && scrolls(el) && !mirrorsItsTable(el))
+      .some((el) => el.scrollWidth > el.clientWidth + 1);
+  });
 }
 
 /** Every table in the pane either fits or scrolls sideways inside its own box, which stays
@@ -1036,11 +1051,14 @@ async function checkNavigation(page: Page): Promise<void> {
   ).toBeLessThanOrEqual(contentWidth + NAV_SLACK);
 }
 
-/** Open every dropdown on the screen (inside the open dialog, if there is one) and check
+/** Open every dropdown on the screen (inside the open dialog or pane, if there is one) and check
  * that the first and last things it shows can be seen and clicked. */
 async function checkPopups(page: Page): Promise<number> {
   const dialog = page.getByRole("dialog").filter({ visible: true });
-  const scope = (await dialog.count()) > 0 ? dialog.first() : page.locator("body");
+  // B (owner, 2026-12-06): the document's details are a pane, where they were a dialog.
+  const pane = page.getByTestId("document-pane").filter({ visible: true });
+  const scope =
+    (await dialog.count()) > 0 ? dialog.first() : (await pane.count()) > 0 ? pane.first() : page.locator("body");
   const triggers = scope.locator('[aria-haspopup]:not([aria-haspopup="false"])');
   const total = await triggers.count();
   const revealed = page.locator(POPUP_PARTS.map((s) => `${s}:not([${SEEN}])`).join(", ")).filter({ visible: true });
@@ -1076,11 +1094,18 @@ async function checkPopups(page: Page): Promise<number> {
   return opened;
 }
 
-/** Every table on the screen fits its container: no column starts off screen. */
+/** Every table on the screen fits its container: no column starts off screen. A table in the
+ * document pane may instead scroll sideways in its own box, which lies inside the pane; the
+ * page itself, and the pane, never scroll sideways (C, owner, 2026-12-06). */
 async function checkTables(page: Page): Promise<number> {
   const tables = page.locator("table").filter({ visible: true });
   const count = await tables.count();
+  let inPane = 0;
   for (let i = 0; i < count; i++) {
+    if (await tables.nth(i).evaluate((table) => table.closest('[data-testid="document-pane"]') !== null)) {
+      inPane += 1;
+      continue;
+    }
     const facts = await tables.nth(i).evaluate((table) => {
       // The container that scrolls the table sideways when it is too wide.
       let box: HTMLElement | null = table.parentElement;
@@ -1100,6 +1125,11 @@ async function checkTables(page: Page): Promise<number> {
     expect.soft(facts.offscreen, `no column of [${facts.headers.join(", ")}] starts or ends off screen`).toEqual([]);
     expect.soft(facts.overflow, `the table [${facts.headers.join(", ")}] does not scroll sideways`).toBeLessThanOrEqual(1);
   }
+  if (inPane > 0) {
+    await checkPaneTables(page);
+    expect.soft(await paneScrollsSideways(page), "the pane itself does not scroll sideways: only a table in it may").toBe(false);
+  }
+  expect.soft(await pageScrollsSideways(page), "the page does not scroll sideways").toBe(false);
   return count;
 }
 
@@ -1182,7 +1212,13 @@ for (const screen of SCREENS) {
     await page.screenshot({ path: shot(info, `${info.project.name}-${screen.id}.png`), animations: "disabled" });
     if (screen.shell !== false) {
       await checkBanner(page);
-      await checkNavigation(page);
+      // A (owner, 2026-12-06): the navigation is closed while the document pane is open on a
+      // window under 1488 px. It is checked where it is open, and is closed only beside the pane.
+      if (await navigationIsOpen(page)) await checkNavigation(page);
+      else
+        expect
+          .soft(await page.getByTestId("document-pane").isVisible(), "the navigation is closed only beside the document pane")
+          .toBe(true);
       // The navigation alone, one picture per portal and width, for a person to look at.
       if (NAVIGATION_SHOTS.has(screen.id)) {
         await page
@@ -1195,7 +1231,7 @@ for (const screen of SCREENS) {
     if (screen.fileNames) await checkFileNames(page);
     const opened = await checkPopups(page);
     // Outside a dialog every screen has at least the banner's user menu; a dialog may have none.
-    if (!screen.setup || !(await page.getByRole("dialog").filter({ visible: true }).count())) {
+    if (!screen.setup || !(await page.locator('[role="dialog"], [data-testid="document-pane"]').filter({ visible: true }).count())) {
       expect(opened, "at least one dropdown was opened and checked").toBeGreaterThan(0);
     }
   });

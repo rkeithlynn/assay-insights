@@ -68,6 +68,7 @@ function detail(base: DocumentRow, overrides: Partial<DocumentDetail> = {}): Doc
     stamps: [],
     signing_sources: null,
     low_confidence_below: null,
+    models: [],
     ...overrides,
   };
 }
