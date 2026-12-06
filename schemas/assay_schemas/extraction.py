@@ -82,6 +82,20 @@ STORED_FORM: Mapping[str, re.Pattern[str]] = {
 # How a grounded value was found (`extracted_fields.grounded_by`; owner, 2026-12-01): by its
 # quote (the two grounding rules held), or on the page itself (the looser check).
 GROUNDED_BY_QUOTE, GROUNDED_BY_PAGE = "quote", "page"
+# Or by its place under its label in a header table, by the words' boxes (owner,
+# 2026-12-06; migration 0024).
+GROUNDED_BY_POSITION = "position"
+# Whether the label a grounded value is stored under is the one beside, directly
+# above or directly below it (owner, 2026-12-06; migration 0024). Only
+# `another_label` is a reason for review.
+LABEL_CHECKS = (
+    "label_matches",
+    "another_label",
+    "no_label_near",
+    "in_running_text",
+    "positions_not_known",
+    "own_label_not_printed",
+)
 # Why a value is not grounded (`extracted_fields.not_grounded_why`; owner, 2026-12-03;
 # migration 0020): which of the two grounding rules refused it. A code, never text: the
 # quote is not on the named page; the quote does not confirm the value; or both.
@@ -117,6 +131,9 @@ NOTE_CODES = frozenset(
         # A value was cited to a page of its form that does not print its quote, and is
         # shown on the first page of the form that does (owner, 2026-12-04).
         "page_corrected",
+        # A value found under its label in a header table, by the words' boxes (owner,
+        # 2026-12-06).
+        "grounded_by_position",
     }
 )
 

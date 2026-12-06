@@ -36,6 +36,7 @@ const shownRow: DocumentRow = {
 const shown: DocumentDetail = {
   ...shownRow,
   duplicate_of: null,
+    models: [],
   pdf_available: false,
   attempt: 2,
   events: [],

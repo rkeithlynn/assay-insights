@@ -1676,6 +1676,69 @@ def trail_pages_files(run: str | None = None) -> dict[str, bytes]:
     }
 
 
+# --- Party roles: a blank before the borrower's role word, names under their headings ------------
+#
+# Owner, 2026-12-06. On one attempt of a real partner sample with two signers the model put the
+# lender's name under the borrower's label and the borrower's under the lender's, both grounded
+# at 0.95, and the document ended Ready. Two things in that layout, made up here: on page 1 one
+# sentence holds an unfilled blank just before the borrower's role word, with the lender's name
+# a few words later; on the signature page each party's printed name is on the line below its
+# own heading and directly above the next party's heading.
+
+PARTY_ROLES_NAME = "49-party-roles.pdf"
+PARTY_ROLES_TITLE = "INSTALLMENT LOAN AGREEMENT"
+PARTY_BORROWER = "Tia Testperson"
+PARTY_CO_BORROWER = "Uri Testperson"
+PARTY_LENDER = "Example Lending Company"
+# The blank, as a form prints one for a name nobody filled in.
+PARTY_BLANK = "____________________"
+
+
+def party_roles_pages() -> list[list[str]]:
+    """File 49's two pages: the agreement's first page and its signature page."""
+    return [
+        [
+            NOTE,
+            "",
+            PARTY_ROLES_TITLE,
+            "Agreement TEST-F49-0049",
+            "",
+            f"This agreement is made on March 14, 2026 between {PARTY_BLANK} (the",
+            f'"Borrower") and {PARTY_LENDER} (the "Lender"), whose office is at 77',
+            "Sample Plaza, Sampletown, EX 00049. A co-borrower who signs below is bound as",
+            "the Borrower is.",
+            "",
+            "1. Loan. The Lender lends the Borrower $6,200.00 on the date of this agreement.",
+            "2. Payments. The Borrower pays 24 monthly payments of $281.40, the first on",
+            "April 14, 2026, at the Lender's office or as the Lender directs in writing.",
+            "3. Late charge. A payment more than 10 days late adds a charge of $20.00.",
+            "4. Prepayment. The Borrower may pay the whole balance early with no penalty.",
+        ],
+        [
+            NOTE,
+            "",
+            "5. Default. If a payment is more than 30 days late, the Lender may ask for the",
+            "whole unpaid balance after giving the Borrower 15 days' notice in writing.",
+            "6. Whole agreement. These two pages are everything the parties agreed.",
+            "",
+            "Signed on March 14, 2026.",
+            "",
+            "BORROWER:",
+            PARTY_BORROWER,
+            "CO-BORROWER:",
+            PARTY_CO_BORROWER,
+            "LENDER:",
+            PARTY_LENDER,
+            "By: Q. Zed, loan officer",
+        ],
+    ]
+
+
+def party_roles_files(run: str | None = None) -> dict[str, bytes]:
+    """File 49. The same bytes on every call without `run`."""
+    return {PARTY_ROLES_NAME: pdf(_with_run(party_roles_pages(), run), seed=f"party-roles:{run}")}
+
+
 # --- A long list: an itemized statement of 41 values ---------------------------------------------
 #
 # Owner, 2026-12-04: on a made-up statement with thirty fee lines the model in use returned
@@ -3080,6 +3143,7 @@ def main() -> int:
         | header_table_files(run)
         | trail_pages_files(run)
         | labels_under_files(run)
+        | party_roles_files(run)
     )
     if args.pages_1000:
         written |= large(run)

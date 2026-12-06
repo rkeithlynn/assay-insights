@@ -28,6 +28,16 @@ For each part the split step found, except the audit trail (step 7 reads that):
    value or a code those rules refuse can still be grounded by the looser check**
    (`grounding.looser`: the page itself shows the value); it then carries a note,
    `grounded_loosely`, which is never a reason for review.
+   **A value whose quote joins a label to the value printed under it in a header table
+   is grounded by its place** (owner, 2026-12-06; `positions.header_pair`): only when,
+   by the words' boxes, the value's cell stands under the quoted label's cell and under
+   no other. It carries a note, `grounded_by_position`. Any other result stays flagged,
+   and the field's evidence says which (`position`).
+   **And the label a grounded value is stored under is checked** (owner, 2026-12-06;
+   `positions.label_check`): it must be the label beside, directly above or directly
+   below the value. Where its own label holds none of those places and another label
+   of the form holds one, the field is flagged: `value_under_another_label`, a reason
+   for review. The value stays grounded: it is on the page; its label is in question.
 4. **The text-layer flag**: for a value on a page read by OCR that kept its text layer,
    whether the quote is in that text layer too. Stored; never a reason for review.
 5. **Sensitive fields** (question A): government ID, account and routing numbers and a
@@ -112,7 +122,7 @@ from assay_schemas.extraction import (
     not_grounded_why,
     strict_schema,
 )
-from assay_workers.worker import ask, grounding, normal
+from assay_workers.worker import ask, grounding, normal, positions
 from assay_workers.worker.context import (
     CONTINUE,
     NOT_ELIGIBLE,
@@ -153,6 +163,12 @@ PARTS_DISAGREED = "parts_disagreed"
 # cited to and is on another page of the same form its call showed. Code sets the page
 # to the first such page (`_found`), and the value is then checked there as any other.
 PAGE_CORRECTED = "page_corrected"
+# A note (`NOTE_CODES`; owner, 2026-12-06): a value found under its label in a header
+# table, by the words' boxes.
+GROUNDED_BY_POSITION = "grounded_by_position"
+# A reason for review (owner, 2026-12-06): a grounded value printed by another label of
+# its form and not by its own (`positions.label_check`).
+VALUE_UNDER_ANOTHER_LABEL = "value_under_another_label"
 # The one sensitive name the whole-value exception applies to (owner, 2026-12-01).
 REFERENCE_NUMBER = "reference_number"
 
@@ -164,11 +180,12 @@ REFERENCE_NUMBER = "reference_number"
 FIELD_ROW = sql(
     "INSERT INTO assay.extracted_fields (tenant_id, document_id, attempt, part_id, field, "
     "value, page_no, confidence, schema_version, model_version, grounded, text_layer_match, "
-    "masked, grounded_by, parts_disagreed, not_grounded_why, not_grounded_evidence, "
+    "masked, grounded_by, parts_disagreed, label_check, not_grounded_why, not_grounded_evidence, "
     "quote_by_words, page_cited) "
     "VALUES (:tenant, :document, "
     ":attempt, :part, :field, CAST(:value AS jsonb), :page, :confidence, :schema, :version, "
-    ":grounded, :layer, :masked, :by, :disagreed, :why, CAST(:evidence AS jsonb), "
+    ":grounded, :layer, :masked, :by, :disagreed, :label_check, :why, "
+    "CAST(:evidence AS jsonb), "
     ":by_words, :cited)"
 )
 
@@ -312,6 +329,12 @@ class Found:
     # For a value that is not grounded: how its quote and its page differ, in numbers and
     # fixed codes (`evidence_of`; owner, 2026-12-04). None for a grounded value.
     evidence: dict[str, Any] | None = None
+    # For a quote that is not on its page: what the header-table check found
+    # (`positions.header_pair`; owner, 2026-12-06). None: not looked at.
+    position: str | None = None
+    # For a grounded value whose quote is on its page: whether the label it is stored
+    # under is beside, above or below it (`positions.label_check`). None: not judged.
+    label_check: str | None = None
 
     @property
     def field(self) -> str:
@@ -352,7 +375,13 @@ def _check(spec: FormSpec, pages: Sequence[int], given: Mapping[str, Any]) -> Ch
 
 
 def evidence_of(
-    *, on_page: bool, confirmed: bool, quote: str, value: str, page: Any
+    *,
+    on_page: bool,
+    confirmed: bool,
+    quote: str,
+    value: str,
+    page: Any,
+    position: str | None = None,
 ) -> dict[str, Any] | None:
     """For a value that is not grounded: why, which reading of the page its quote was
     compared with, how often the value's own writing is on the page, and, where the quote
@@ -371,6 +400,10 @@ def evidence_of(
     }
     if not on_page:
         facts.update({key: seen[key] for key in seen if key != "value_on_page"})
+        # What the header-table check found, where the quote is a label run then a
+        # value run of a page with boxes (owner, 2026-12-06). Nothing otherwise.
+        if position not in (None, positions.POSITIONS_NOT_KNOWN, positions.NOT_LABEL_THEN_VALUE):
+            facts["position"] = position
     return FieldEvidence.model_validate(facts).model_dump()
 
 
@@ -422,6 +455,19 @@ def _found(
         # The two rules refused it and the page itself shows it (a text value or a code
         # only): grounded, with a note that says how.
         by = grounding.BY_PAGE
+    position: str | None = None
+    if not on_page and quote is not None:
+        # A label joined to the value under it in a header table (owner, 2026-12-06):
+        # grounded by its place only when its cell stands under that label and no other.
+        position = positions.header_pair(
+            page.words,
+            page.boxes,
+            quote,
+            kept.value if kept.reason is None else value,
+            kind,
+        )
+        if by is None and position == positions.UNDER_OWN_LABEL:
+            by = grounding.BY_POSITION
     return Found(
         name=raw.name,
         label=label if spec.form_type == GENERAL_FORM else None,
@@ -444,6 +490,7 @@ def _found(
             grounding.text_layer_match(quote or "", page.text_layer) if page.source == OCR else None
         ),
         sensitive=raw.name in spec.sensitive,
+        position=position,
         evidence=(
             None
             if by is not None
@@ -453,9 +500,57 @@ def _found(
                 quote=quote or "",
                 value=kept.value,
                 page=page,
+                position=position,
             )
         ),
     )
+
+
+def own_label(spec: FormSpec, found: Found) -> str:
+    """The label a value is stored under, in words: a general form's own label, or the
+    name of any other form's field ("loan_amount" is "loan amount")."""
+    if spec.form_type == GENERAL_FORM and found.label:
+        return found.label
+    return found.name.replace("_", " ")
+
+
+def label_checked(spec: FormSpec, texts: PageTexts, fields: Sequence[Found]) -> list[Found]:
+    """Each grounded field whose quote is on its page, or that is grounded by its place
+    under a label, with whether the label it is stored under is beside, directly above or
+    directly below its value
+    (`positions.label_check`; owner, 2026-12-06). The other labels it is held against
+    are the form's other names and, for a general form, the other labels of the same
+    answer. Every other field as it was."""
+    labels = [own_label(spec, f) for f in fields]
+    if spec.form_type != GENERAL_FORM:
+        labels += [name.replace("_", " ") for name in spec.kinds]
+    checked: list[Found] = []
+    for f in fields:
+        page = texts.page(f.page) if f.grounded and f.quote else None
+        quote: str | None = None
+        if page is not None and f.quote_on_page:
+            quote = f.quote
+        elif page is not None and f.grounded_by == grounding.BY_POSITION:
+            # Grounded by its place under a label (owner, 2026-12-06: the label guard runs
+            # on these rows too): the value is found where the header-table check found it.
+            quote = positions.header_value(
+                page.words, page.boxes, f.quote, f.value, spec.kinds[f.name]
+            )
+        if page is None or quote is None:
+            checked.append(f)
+            continue
+        mine = own_label(spec, f)
+        code = positions.label_check(
+            page.words,
+            page.boxes,
+            quote=quote,
+            value=f.value,
+            kind=spec.kinds[f.name],
+            own=mine,
+            others=[label for label in labels if label != mine],
+        )
+        checked.append(dataclasses.replace(f, label_check=code))
+    return checked
 
 
 def merged(
@@ -604,6 +699,8 @@ def write_fields_object(
                         # For a value that is not grounded: how its quote and its page
                         # differ, in numbers and fixed codes.
                         "not_grounded_evidence": f.evidence,
+                        # Whether the label it is stored under is the one by the value.
+                        "label_check": f.label_check,
                     }
                     for f in fields
                 ],
@@ -678,7 +775,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         given = [raw for raw in answer.value.fields if raw.value.strip()]
         empty += len(answer.value.fields) - len(given)
         found = [_found(spec, texts, raw, deps.extract.date_order, shown) for raw in given]
-        per_part[index].append([f for f in found if f is not None])
+        per_part[index].append(label_checked(spec, texts, [f for f in found if f is not None]))
         dropped += sum(1 for f in found if f is None)
     if dropped:
         review.add(VALUE_DROPPED)
@@ -718,6 +815,14 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
     # A note of its own (owner, 2026-12-04): the row says which field and which page.
     if corrected:
         review.add(PAGE_CORRECTED)
+    # Owner, 2026-12-06: a note for a value found under its label in a header table, and a
+    # reason for review for one printed by another label than its own.
+    by_position = sum(1 for f in every if f.grounded_by == grounding.BY_POSITION)
+    under_another = sum(1 for f in every if f.label_check == positions.ANOTHER_LABEL)
+    if by_position:
+        review.add(GROUNDED_BY_POSITION)
+    if under_another:
+        review.add(VALUE_UNDER_ANOTHER_LABEL)
 
     with deps.engine.begin() as conn:
         current = conn.execute(
@@ -770,6 +875,8 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
             "masked": f.sensitive,
             "by": f.grounded_by,
             "disagreed": f.disagreed,
+            # Whether the label it is stored under is the one by the value: a code.
+            "label_check": f.label_check if f.grounded else None,
             # Which rule refused a value that is not grounded: a code, never a quote.
             "why": not_grounded_why(f.grounded, f.quote_on_page, f.value_in_quote),
             # The quote is on its page by its words; and the page the model cited, where
@@ -810,6 +917,10 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         # Amounts and whole numbers confirmed by a number in brackets read as a
         # restatement of the words before it, not as a negative (owner, 2026-12-01).
         "fields_restated": sum(1 for f in every if f.restated),
+        # Found under their label in a header table; printed by another label (owner,
+        # 2026-12-06).
+        "fields_grounded_by_position": by_position,
+        "fields_under_another_label": under_another,
         "model_calls": sum(answer.calls for answer in answers),
         "model_retries": sum(answer.retries for answer in answers),
         # Why each answer the step refused was refused: a fixed code to a count, and

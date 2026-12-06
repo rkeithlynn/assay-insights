@@ -1022,6 +1022,11 @@ export interface components {
             id: string;
             /** Low Confidence Below */
             low_confidence_below?: number | null;
+            /**
+             * Models
+             * @default []
+             */
+            models: components["schemas"]["ModelUsed"][];
             /** Page Count */
             page_count: number | null;
             /** Parts */
@@ -1189,6 +1194,8 @@ export interface components {
             page_source: "native" | "ocr";
             /** Pieces On Page */
             pieces_on_page?: number | null;
+            /** Position */
+            position?: ("under_own_label" | "under_another_label" | "not_below_its_label" | "not_one_cell" | "not_label_then_value" | "positions_not_known") | null;
             /** Quote Pieces */
             quote_pieces?: number | null;
             /** Run From */
@@ -1226,10 +1233,17 @@ export interface components {
             /** Grounded */
             grounded: boolean | null;
             /**
+             * Grounded By Position
+             * @default false
+             */
+            grounded_by_position: boolean;
+            /**
              * Grounded Loosely
              * @default false
              */
             grounded_loosely: boolean;
+            /** Label Check */
+            label_check?: string | null;
             /** Masked */
             masked: boolean;
             /** Not Grounded Why */
@@ -1464,6 +1478,20 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /**
+         * ModelUsed
+         * @description A catalog model a step of the document's current content called (owner,
+         *     2026-12-06): the step, the job and the model's catalog name. No cost and no token
+         *     count.
+         */
+        ModelUsed: {
+            /** Job */
+            job: string;
+            /** Model */
+            model: string;
+            /** Step */
+            step: string;
         };
         /**
          * PageSplitEvidence

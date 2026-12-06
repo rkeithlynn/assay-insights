@@ -42,6 +42,7 @@ function detail(id: string, name: string): DocumentDetail {
   return {
     ...row(id, name),
     duplicate_of: null,
+    models: [],
     pdf_available: false,
     attempt: 1,
     events: [],

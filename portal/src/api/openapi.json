@@ -1134,6 +1134,14 @@
             ],
             "title": "Low Confidence Below"
           },
+          "models": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ModelUsed"
+            },
+            "title": "Models",
+            "type": "array"
+          },
           "page_count": {
             "anyOf": [
               {
@@ -1664,6 +1672,25 @@
             ],
             "title": "Pieces On Page"
           },
+          "position": {
+            "anyOf": [
+              {
+                "enum": [
+                  "under_own_label",
+                  "under_another_label",
+                  "not_below_its_label",
+                  "not_one_cell",
+                  "not_label_then_value",
+                  "positions_not_known"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
           "quote_pieces": {
             "anyOf": [
               {
@@ -1766,10 +1793,26 @@
             ],
             "title": "Grounded"
           },
+          "grounded_by_position": {
+            "default": false,
+            "title": "Grounded By Position",
+            "type": "boolean"
+          },
           "grounded_loosely": {
             "default": false,
             "title": "Grounded Loosely",
             "type": "boolean"
+          },
+          "label_check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Check"
           },
           "masked": {
             "title": "Masked",
@@ -2443,6 +2486,30 @@
           "email"
         ],
         "title": "MeUser",
+        "type": "object"
+      },
+      "ModelUsed": {
+        "description": "A catalog model a step of the document's current content called (owner,\n2026-12-06): the step, the job and the model's catalog name. No cost and no token\ncount.",
+        "properties": {
+          "job": {
+            "title": "Job",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "job",
+          "model"
+        ],
+        "title": "ModelUsed",
         "type": "object"
       },
       "PageSplitEvidence": {

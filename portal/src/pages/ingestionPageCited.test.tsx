@@ -78,8 +78,8 @@ describe("the fields table", () => {
       parts: [{ start_page: 1, end_page: 2, form_type: "loan_application", method: "rule", confidence: null }],
       low_confidence_below: 0.7,
       fields: [
-        { part: 0, field: "applicant_name", value: "Hal Testperson", masked: false, page: 1, confidence: 0.95, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false, quote_by_words: false, page_cited: null },
-        { part: 0, field: "employer_name", value: "Example Employer, Inc.", masked: false, page: 2, confidence: 0.95, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false, quote_by_words: true, page_cited: 1 },
+        { part: 0, field: "applicant_name", value: "Hal Testperson", masked: false, page: 1, confidence: 0.95, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false, quote_by_words: false, grounded_by_position: false, page_cited: null },
+        { part: 0, field: "employer_name", value: "Example Employer, Inc.", masked: false, page: 2, confidence: 0.95, grounded: true, text_layer_match: null, as_written: false, grounded_loosely: false, parts_disagreed: false, quote_by_words: true, grounded_by_position: false, page_cited: 1 },
       ],
     };
     const { container } = render(<FormsFound detail={detail} />);

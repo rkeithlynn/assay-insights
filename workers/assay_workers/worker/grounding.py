@@ -67,6 +67,7 @@ from assay_schemas.extraction import (
     CODE,
     DATE,
     GROUNDED_BY_PAGE,
+    GROUNDED_BY_POSITION,
     GROUNDED_BY_QUOTE,
     INTEGER,
     PERCENT,
@@ -78,6 +79,8 @@ SAME, ABSENT = "same", "absent"
 # How a grounded value was found (`extracted_fields.grounded_by`): by its quote (the two
 # rules), or on the page itself (the looser check).
 BY_QUOTE, BY_PAGE = GROUNDED_BY_QUOTE, GROUNDED_BY_PAGE
+# Or by its place under its label in a header table (`positions.header_pair`).
+BY_POSITION = GROUNDED_BY_POSITION
 
 # The looser check's limits (owner, 2026-12-01). Each is held by a test that states it.
 MIN_WORDS_FROM_RUNS = 3

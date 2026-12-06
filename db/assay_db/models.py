@@ -890,8 +890,15 @@ class ExtractedField(Base):
             name="text_layer_match",
         ),
         CheckConstraint(
-            "grounded_by IS NULL OR (grounded IS TRUE AND grounded_by IN ('quote', 'page'))",
+            "grounded_by IS NULL OR "
+            "(grounded IS TRUE AND grounded_by IN ('quote', 'page', 'position'))",
             name="grounded_by",
+        ),
+        CheckConstraint(
+            "label_check IS NULL OR (grounded IS TRUE AND label_check IN ("
+            "'label_matches', 'another_label', 'no_label_near', 'in_running_text', "
+            "'positions_not_known', 'own_label_not_printed'))",
+            name="label_check",
         ),
         CheckConstraint(
             "not_grounded_why IS NULL OR (grounded IS FALSE AND not_grounded_why IN "
@@ -945,6 +952,12 @@ class ExtractedField(Base):
     # held, `page` when the looser check found the value on the page itself. NULL: not
     # grounded, or written before the column existed.
     grounded_by: Mapped[str | None]
+    # `position` too (migration 0024): found under its label in a header table, by the
+    # words' boxes.
+    # Whether the label a grounded value is stored under is beside, directly above or
+    # directly below it (migration 0024), as a fixed code. NULL: not judged, or written
+    # before the column.
+    label_check: Mapped[str | None]
     # A long form was read in several windows and they gave different values for this field;
     # the row holds the winning window's (migration 0018).
     parts_disagreed: Mapped[bool] = mapped_column(server_default=text("false"))

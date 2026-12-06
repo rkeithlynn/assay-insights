@@ -59,6 +59,8 @@ from assay_schemas.extraction import (
     AUDIT_TRAIL,
     FORMS,
     GROUNDED_BY_PAGE,
+    GROUNDED_BY_POSITION,
+    LABEL_CHECKS,
     NOT_GROUNDED_WHYS,
     in_stored_form,
 )
@@ -269,6 +271,25 @@ class FieldOut(BaseModel):
     # page of the same form (owner, 2026-12-04; migration 0021). A note, never a reason
     # for review. None: `page` is the page that was cited.
     page_cited: int | None = None
+    # The value's quote joins a label to the value printed under it in a header table,
+    # and the value's cell stands under that label by the words' boxes (owner,
+    # 2026-12-06; migration 0024). A note, never a reason for review.
+    grounded_by_position: bool = False
+    # For a grounded value whose quote is on its page: whether the label it is stored
+    # under is the one beside, directly above or directly below it, as a code (owner,
+    # 2026-12-06; migration 0024). `another_label` is a thing to check. None: not
+    # judged, or written before this was recorded.
+    label_check: str | None = None
+
+
+class ModelUsed(BaseModel):
+    """A catalog model a step of the document's current content called (owner,
+    2026-12-06): the step, the job and the model's catalog name. No cost and no token
+    count."""
+
+    step: str
+    job: str
+    model: str
 
 
 class SignerOut(BaseModel):
@@ -438,12 +459,18 @@ class DocumentDetail(DocumentFacts):
     # The confidence below which a field was flagged when this content was extracted (stack
     # config at the time, kept in the step's event), so the panel can mark the same fields.
     low_confidence_below: float | None = None
+    # The catalog models the steps of the document's current content called, from that
+    # attempt's own usage rows (owner, 2026-12-06): what was really called, also for an
+    # attempt made before this was shown. Empty for a document with no content yet.
+    models: list[ModelUsed] = []
 
 
 # The diagnostic file (owner, 2026-12-03): everything the document panel shows, as one JSON
 # file, for checking how well a document was processed.
 # The steps that ask a model, and the status of a step's result (`document_events`).
 REFUSING_STEPS = ("split", "signers", "extract")
+# The order of the steps that call a model, for the list of models used.
+STEP_ORDER = {"split": 0, "signers": 1, "extract": 2, "embed": 3}
 CONTINUE = "continue"
 DIAGNOSTIC_KIND: Literal["assay-document-diagnostic"] = "assay-document-diagnostic"
 # 2: the file also holds `evidence` (owner, 2026-12-04). 3: `evidence` also says why
@@ -837,6 +864,7 @@ def _content(
             "SELECT f.part_id, f.field, f.value, f.masked, f.page_no, f.confidence, "
             "f.grounded, f.text_layer_match, f.grounded_by, f.parts_disagreed, "
             "f.not_grounded_why, f.quote_by_words, f.page_cited, f.not_grounded_evidence, "
+            "f.label_check, "
             "p.form_type "
             "FROM assay.extracted_fields f "
             "JOIN assay.document_parts p ON p.tenant_id = f.tenant_id AND p.id = f.part_id "
@@ -945,6 +973,10 @@ def _content(
                     f.page_cited
                     if isinstance(f.page_cited, int) and f.page_cited != f.page_no
                     else None
+                ),
+                grounded_by_position=(f.grounded is True and f.grounded_by == GROUNDED_BY_POSITION),
+                label_check=(
+                    f.label_check if f.grounded is True and f.label_check in LABEL_CHECKS else None
                 ),
             )
             for f in fields
@@ -1076,6 +1108,24 @@ def _detail_and_evidence(
         ),
         {"id": document_id},
     ).all()
+    # The catalog models the content attempt's steps called (owner, 2026-12-06): the first
+    # read of `ai_usage`, for this tenant's own document (row security) and its current
+    # content's attempt. The model, the job and the step: never a cost or a token count.
+    used = caller.conn.execute(
+        text(
+            "SELECT DISTINCT u.step, u.job, m.name AS model "
+            "FROM assay.ai_usage u "
+            "JOIN assay.documents d ON d.tenant_id = u.tenant_id AND d.id = u.document_id "
+            "JOIN assay.ai_models m ON m.id = u.model_id "
+            "WHERE u.document_id = :id AND u.attempt = d.content_attempt AND u.service = 'bedrock' "
+            "AND u.step IS NOT NULL"
+        ),
+        {"id": document_id},
+    ).all()
+    models = sorted(
+        (ModelUsed(step=u.step, job=u.job, model=u.model) for u in used),
+        key=lambda m: (STEP_ORDER.get(m.step, len(STEP_ORDER)), m.step, m.job, m.model),
+    )
     trail_pages = [
         number
         for p in parts
@@ -1136,6 +1186,7 @@ def _detail_and_evidence(
         stamps=stamps,
         signing_sources=sources,
         low_confidence_below=threshold,
+        models=models,
         parts=[
             DocumentPartOut(
                 start_page=p.start_page,

@@ -51,6 +51,23 @@ BreakKind = Literal[
     "characters_only",
 ]
 
+# What the header-table check found for a quote that is not on its page (owner,
+# 2026-12-06; `positions.header_pair`).
+PositionCode = Literal[
+    # The value's cell stands under the quoted label's cell: grounded by position.
+    "under_own_label",
+    # It stands under another label of the same row.
+    "under_another_label",
+    # It is not in the rows just below the label, or something is printed between.
+    "not_below_its_label",
+    # The label or the value is not one cell of its row.
+    "not_one_cell",
+    # The quote is not a label run then a value run of the page that shows the value.
+    "not_label_then_value",
+    # The page has no boxes for its words.
+    "positions_not_known",
+]
+
 Count = Annotated[StrictInt, Field(ge=0, le=10_000_000)]
 Place = Annotated[StrictInt, Field(ge=1, le=10_000_000)]
 
@@ -90,6 +107,10 @@ class FieldEvidence(BaseModel):
     two_runs: StrictBool | None = None
     gap_words: Count | None = None
     gap_lines: Count | None = None
+    # Where the quote is not on the page and the page has boxes for its words: what the
+    # header-table check found (owner, 2026-12-06). Nothing in a record made before.
+    # Left out of a record when there is none, as in a record made before it existed.
+    position: PositionCode | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 # --- A page's place in its part ---------------------------------------------------------------

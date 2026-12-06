@@ -71,15 +71,16 @@ def flagged(w: World, document: str, evidence: object) -> Iterator[int]:  # noqa
     the worker would have written it. Gives the field's place in the panel's list, and puts
     the row back afterwards."""
     row = w.db.row(
-        "SELECT id, grounded_by FROM assay.extracted_fields "
+        "SELECT id, grounded_by, label_check FROM assay.extracted_fields "
         "WHERE document_id = %s AND field = %s AND grounded",
         document,
         FLAGGED,
     )
     assert row is not None
-    field_id, by = row
+    field_id, by, checked = row
     w.db.execute(
         "UPDATE assay.extracted_fields SET grounded = false, grounded_by = NULL, "
+        "label_check = NULL, "
         "not_grounded_why = 'quote_not_on_page', not_grounded_evidence = %s::jsonb "
         "WHERE id = %s",
         json.dumps(evidence),
@@ -93,8 +94,10 @@ def flagged(w: World, document: str, evidence: object) -> Iterator[int]:  # noqa
     finally:
         w.db.execute(
             "UPDATE assay.extracted_fields SET grounded = true, grounded_by = %s, "
-            "not_grounded_why = NULL, not_grounded_evidence = NULL WHERE id = %s",
+            "label_check = %s, not_grounded_why = NULL, not_grounded_evidence = NULL "
+            "WHERE id = %s",
             by,
+            checked,
             field_id,
         )
 

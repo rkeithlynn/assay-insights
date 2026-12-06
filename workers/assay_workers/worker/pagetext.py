@@ -49,6 +49,10 @@ class PageText:
     # printed (the text object's `placed`). For the evidence of a field that is not
     # grounded: which reading of the page its quote was compared with.
     placed: bool = False
+    # Each word's box, beside `words` and in its order: left, top, width and height, in
+    # ten-thousandths of the page (owner, 2026-12-06). For the checks by position
+    # (`positions`). Empty when the object's words carry no usable boxes.
+    boxes: tuple[tuple[float, float, float, float], ...] = ()
 
 
 def _page(value: Any, number: int) -> dict[str, Any]:
@@ -71,6 +75,7 @@ def _page(value: Any, number: int) -> dict[str, Any]:
         "text_layer": layer_text,
         "unread": value.get("problem") is not None,
         "words": _words(value.get("words")),
+        "boxes": _boxes(value.get("words")),
         "placed": value.get("placed") is True,
     }
 
@@ -86,6 +91,25 @@ def _words(value: Any) -> list[str]:
             return []
         words.append(item[4])
     return words
+
+
+def _boxes(value: Any) -> list[list[float]]:
+    """Each word's box, as the text object lists it: its first four numbers. Anything of
+    another shape gives no boxes at all, never some of them."""
+    if not isinstance(value, list):
+        return []
+    boxes: list[list[float]] = []
+    for item in value:
+        if not isinstance(item, list) or len(item) < 5:
+            return []
+        box = item[:4]
+        if not all(
+            isinstance(n, (int, float)) and not isinstance(n, bool) and n == n and n >= 0
+            for n in box
+        ):
+            return []
+        boxes.append([float(n) for n in box])
+    return boxes
 
 
 class PageTexts:
@@ -125,6 +149,7 @@ class PageTexts:
         self._reader.seek(self._offsets[number - 1])
         value = json.loads(self._reader.readline())
         value["words"] = tuple(value.get("words") or ())
+        value["boxes"] = tuple(tuple(box) for box in value.get("boxes") or ())
         return PageText(page=number, **value)
 
     def close(self) -> None:

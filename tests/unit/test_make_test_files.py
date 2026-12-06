@@ -469,6 +469,8 @@ def test_the_command_writes_every_file_and_no_key(
         script.TRAIL_PAGES_NAME,
         script.TRAIL_COUNTER_NAME,
         script.LABELS_UNDER_NAME,
+        # 49, party roles under their headings (owner, 2026-12-06; the standing approval).
+        script.PARTY_ROLES_NAME,
     }
     assert set(written) == expected
     assert all(name.endswith((".pdf", ".json")) for name in written)

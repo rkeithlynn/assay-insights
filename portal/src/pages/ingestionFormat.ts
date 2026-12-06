@@ -528,6 +528,12 @@ const REVIEW_TEXT: Record<string, string> = {
   // says which field and which page.
   page_corrected:
     "Some values were cited to a page of their form that does not print them. Each is shown on the first page of the form that does",
+  // A note (owner, 2026-12-06): a value found under its label in a header table.
+  grounded_by_position:
+    "Some values were found under their label in a table, by where they are printed on the page",
+  // A reason for review (owner, 2026-12-06): a value printed by another label of its form.
+  value_under_another_label:
+    "A value is printed beside or under another label of its form than the one it is stored under",
 };
 
 /** The pipeline's last step (stage 4b): it writes the search index and sets the final status. */
@@ -790,6 +796,12 @@ export interface ExtractedField {
    * page, another page of the same form (owner, 2026-12-04). A note; absent on older
    * answers. */
   page_cited?: number | null;
+  /** Found under its label in a header table, by where it is printed (owner,
+   * 2026-12-06). A note; absent on older answers. */
+  grounded_by_position?: boolean | null;
+  /** Whether the label it is stored under is the one by the value, as a code (owner,
+   * 2026-12-06). `another_label` is a thing to check; absent on older answers. */
+  label_check?: string | null;
 }
 
 export const NOT_GROUNDED = "Not found on the page";
@@ -798,6 +810,8 @@ export const NOT_IN_TEXT_LAYER = "Not in the page's text layer";
 export const AS_WRITTEN = "Kept as the page writes it";
 export const GROUNDED_LOOSELY = "Found by a looser check";
 export const PARTS_DISAGREED = "Read differently elsewhere";
+export const GROUNDED_BY_POSITION = "Found under its label in a table";
+export const UNDER_ANOTHER_LABEL = "Printed by another label";
 /** The row's note for a value whose page the code set (owner, 2026-12-04). */
 export function pageCitedNote(cited: number): string {
   return `Cited to page ${String(cited)}; found on this page`;
@@ -806,7 +820,9 @@ export function pageCitedNote(cited: number): string {
 /** What to check about a field (owner, 2026-11-30): only that its value was not found on
  * the page. Every other mark is a note (`fieldNotes`). */
 export function fieldChecks(field: ExtractedField): string[] {
-  return field.grounded === false ? [NOT_GROUNDED] : [];
+  if (field.grounded === false) return [NOT_GROUNDED];
+  // On the page, and printed by another label of its form (owner, 2026-12-06).
+  return field.label_check === "another_label" ? [UNDER_ANOTHER_LABEL] : [];
 }
 
 /** A field's notes, in plain words: they describe the value and are never a reason for
@@ -828,6 +844,8 @@ export function fieldNotes(field: ExtractedField, threshold: number | null | und
   if (field.as_written === true) notes.push(AS_WRITTEN);
   // Found on the page, though not by its exact quote: a note, and never something to check.
   if (field.grounded !== false && field.grounded_loosely === true) notes.push(GROUNDED_LOOSELY);
+  // Found under its label in a header table, by where it is printed (owner, 2026-12-06).
+  if (field.grounded !== false && field.grounded_by_position === true) notes.push(GROUNDED_BY_POSITION);
   // Another part of a long form gave another value for this field.
   if (field.parts_disagreed === true) notes.push(PARTS_DISAGREED);
   // Its quote is on this page and was cited to another page of the same form.

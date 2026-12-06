@@ -1,0 +1,460 @@
+"""Where a value is printed, by the boxes of the page's words (owner, 2026-12-06).
+
+Two checks, both pure code, both from the boxes the text object keeps for each word (left,
+top, width and height, in ten-thousandths of the page; `pagetext.PageText.boxes`):
+
+1. **A header table** (`header_pair`). A model's quote that is a label joined to its value,
+   where the page prints the label in a row of labels and the value under it in the next
+   row, is not on the page as written: other columns' text lies between the two. Such a
+   value is grounded *by position* only when all of this holds:
+   - the quote is two runs of the page: a label run, then a value run after it;
+   - the value run alone shows the value;
+   - each run lies in one cell of its row (a cell: words side by side; a gap wider than a
+     character and a half of the row's own writing begins another);
+   - the value's cell begins below the label's cell, no further down than `MAX_DROP` times
+     the taller of the two, and nothing is printed between them in the label's width;
+   - **the value's cell overlaps the label's cell across the page more than it overlaps any
+     other cell of the label's row, and no other cell of the value's row overlaps the
+     label's cell as much.** Left-aligned, centred and right-aligned columns meet that; a
+     value in the next column does not.
+   Anything else stays flagged as it was, with a code that says why (`PositionCode`).
+
+2. **A value under the wrong label** (`label_check`). For a grounded value whose quote is
+   on its page: the label the value is stored under must be the nearest label beside it,
+   directly above it, or directly below it. **Where its own label holds none of those
+   places and another label of the same form holds one, the field is flagged**
+   (`ANOTHER_LABEL`). A place holds a label when most of its words that tell labels apart
+   are that label's (`holds`). A place whose every telling word is in the stored label is
+   that label's; failing that, one whose every telling word is in another label is that
+   one's; failing both, of the labels that hold the nearest place, the one that matches it
+   most closely is the value's. A label beside the value decides alone; only a
+   value with nothing beside it is judged by the places above and below it. A value inside a
+   line of running text is not judged, and neither is one with no label near it.
+
+What the checks read is content chosen by whoever made the PDF and by a model: nothing here
+is logged, and what they answer is a code from a fixed list. Every search is bounded: the
+work grows with the page's words and the quote's pieces, and no faster.
+"""
+
+from __future__ import annotations
+
+import itertools
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+from assay_workers.worker import grounding
+
+Box = tuple[float, float, float, float]
+
+# The codes of the header-table check (`assay_schemas.evidence.PositionCode`).
+UNDER_OWN_LABEL = "under_own_label"
+UNDER_ANOTHER_LABEL = "under_another_label"
+NOT_BELOW_ITS_LABEL = "not_below_its_label"
+NOT_ONE_CELL = "not_one_cell"
+NOT_LABEL_THEN_VALUE = "not_label_then_value"
+POSITIONS_NOT_KNOWN = "positions_not_known"
+# Better first: a pairing that comes nearer to standing under its label is the one reported.
+_RANK = (
+    NOT_LABEL_THEN_VALUE,
+    NOT_ONE_CELL,
+    NOT_BELOW_ITS_LABEL,
+    UNDER_ANOTHER_LABEL,
+    UNDER_OWN_LABEL,
+)
+
+# The codes of the label check (`assay_schemas.extraction.LABEL_CHECKS`).
+LABEL_MATCHES = "label_matches"
+ANOTHER_LABEL = "another_label"
+NO_LABEL_NEAR = "no_label_near"
+IN_RUNNING_TEXT = "in_running_text"
+# The label the value is stored under is printed nowhere on its page (a title, a
+# model's own word such as "Signatory", a built-in form's field name): not judged.
+OWN_LABEL_NOT_PRINTED = "own_label_not_printed"
+
+# How far below its label a value may begin: this many times the taller of the two cells.
+MAX_DROP = 2
+# How many places on the page are tried for each run of a quote, at most.
+MAX_PLACES = 20
+# A value's cell with more words than this beside it is a line of running text.
+RUNNING_TEXT_WORDS = 8
+# A label beside a value is at most this far to its left, in ten-thousandths of the page.
+MAX_BESIDE_GAP = 3000
+# Words that say nothing about which label is which.
+_PLAIN = frozenset({"the", "and", "for", "with", "from"})
+# Words that name a kind of value and not whose it is: "Account number" and "Loan number"
+# differ in "account" and "loan", not in "number".
+_KIND_WORDS = frozenset({"number", "name", "date", "amount", "address", "code"})
+_LETTERS = re.compile(r"[a-z]+")
+# A hyphen inside a word: "co-borrower" is one word, and not "borrower".
+_HYPHEN = re.compile(r"(?<=[a-z])-(?=[a-z])")
+
+
+@dataclass(frozen=True)
+class Layout:
+    """A page's words in rows from the top down, each row in cells from the left."""
+
+    words: tuple[str, ...]
+    boxes: tuple[Box, ...]
+    rows: tuple[tuple[tuple[int, ...], ...], ...]
+    # For each word: its row and its cell in that row.
+    where: tuple[tuple[int, int], ...]
+
+
+def layout(words: Sequence[str], boxes: Sequence[Box]) -> Layout | None:
+    """The page as rows of cells, or None when its boxes are not one for each word."""
+    if not words or len(words) != len(boxes):
+        return None
+    rows: list[list[int]] = []
+    foot = 0.0
+    # The rule the sandbox uses for a page's rows (`jobs.rows_of`): a word joins the row
+    # before it when its middle is no lower than the foot of that row's first word.
+    for index in sorted(
+        range(len(words)), key=lambda i: (2 * boxes[i][1] + boxes[i][3], boxes[i][0], i)
+    ):
+        box = boxes[index]
+        if rows and 2 * box[1] + box[3] <= 2 * foot:
+            rows[-1].append(index)
+        else:
+            rows.append([index])
+            foot = box[1] + box[3]
+    cells: list[tuple[tuple[int, ...], ...]] = []
+    where = [(0, 0)] * len(words)
+    for r, row in enumerate(rows):
+        row.sort(key=lambda i: (boxes[i][0], i))
+        made = _cells(words, boxes, row)
+        cells.append(tuple(tuple(cell) for cell in made))
+        for c, cell in enumerate(made):
+            for index in cell:
+                where[index] = (r, c)
+    return Layout(tuple(words), tuple(boxes), tuple(cells), tuple(where))
+
+
+def _cells(words: Sequence[str], boxes: Sequence[Box], row: Sequence[int]) -> list[list[int]]:
+    chars = sum(len(words[i]) for i in row) or 1
+    wide = 1.5 * sum(boxes[i][2] for i in row) / chars
+    cells: list[list[int]] = [[row[0]]]
+    for before, index in itertools.pairwise(row):
+        gap = boxes[index][0] - (boxes[before][0] + boxes[before][2])
+        if gap > wide:
+            cells.append([index])
+        else:
+            cells[-1].append(index)
+    return cells
+
+
+def _span(page: Layout, cell: Iterable[int]) -> Box:
+    """A cell's box: left, right, top, foot."""
+    members = list(cell)
+    return (
+        min(page.boxes[i][0] for i in members),
+        max(page.boxes[i][0] + page.boxes[i][2] for i in members),
+        min(page.boxes[i][1] for i in members),
+        max(page.boxes[i][1] + page.boxes[i][3] for i in members),
+    )
+
+
+def _overlap(a: Box, b: Box) -> float:
+    return max(0.0, min(a[1], b[1]) - max(a[0], b[0]))
+
+
+def _pieces(page: Layout) -> tuple[list[str], list[int]]:
+    """The page's pieces word by word (`grounding.pieces`), and the word each is in. Of a
+    very long page, its first `grounding.MAX_EVIDENCE_PIECES` only."""
+    found: list[str] = []
+    of: list[int] = []
+    for index, word in enumerate(page.words):
+        for piece in grounding.pieces(word):
+            if len(found) >= grounding.MAX_EVIDENCE_PIECES:
+                return found, of
+            found.append(piece)
+            of.append(index)
+    return found, of
+
+
+def _places(page: list[str], run: Sequence[str], starts: dict[str, list[int]]) -> list[int]:
+    """Where `run` begins in the page's pieces: at most `MAX_PLACES` places."""
+    found = []
+    for at in starts.get(run[0], ()):
+        if page[at : at + len(run)] == list(run):
+            found.append(at)
+            if len(found) >= MAX_PLACES:
+                break
+    return found
+
+
+def _starts(page: list[str]) -> dict[str, list[int]]:
+    starts: dict[str, list[int]] = {}
+    for at, piece in enumerate(page):
+        starts.setdefault(piece, []).append(at)
+    return starts
+
+
+def _stands_under(page: Layout, label: tuple[int, int], value: tuple[int, int]) -> str:
+    lab = _span(page, page.rows[label[0]][label[1]])
+    val = _span(page, page.rows[value[0]][value[1]])
+    tall = max(lab[3] - lab[2], val[3] - val[2])
+    if not (value[0] > label[0] and lab[3] - tall / 4 <= val[2] <= lab[3] + MAX_DROP * tall):
+        return NOT_BELOW_ITS_LABEL
+    for r in range(label[0] + 1, value[0]):
+        if any(_overlap(_span(page, cell), lab) > 0 for cell in page.rows[r]):
+            return NOT_BELOW_ITS_LABEL
+    mine = _overlap(val, lab)
+    if mine <= 0:
+        return UNDER_ANOTHER_LABEL
+    for c, cell in enumerate(page.rows[label[0]]):
+        if c != label[1] and _overlap(val, _span(page, cell)) >= mine:
+            return UNDER_ANOTHER_LABEL
+    for c, cell in enumerate(page.rows[value[0]]):
+        if c != value[1] and _overlap(_span(page, cell), lab) >= mine:
+            return UNDER_ANOTHER_LABEL
+    return UNDER_OWN_LABEL
+
+
+def header_pair(
+    words: Sequence[str], boxes: Sequence[Box], quote: str, value: str, kind: str
+) -> str:
+    """The header-table check for a quote that is not on its page, as one code. Only
+    `UNDER_OWN_LABEL` grounds a value."""
+    return _header(words, boxes, quote, value, kind)[0]
+
+
+def header_value(
+    words: Sequence[str], boxes: Sequence[Box], quote: str, value: str, kind: str
+) -> str | None:
+    """For a quote the header-table check grounds: the words of the page that print the
+    value under its label, as text (the label check then finds the value there). None for
+    any other quote."""
+    code, shown = _header(words, boxes, quote, value, kind)
+    return shown if code == UNDER_OWN_LABEL else None
+
+
+def _header(
+    words: Sequence[str], boxes: Sequence[Box], quote: str, value: str, kind: str
+) -> tuple[str, str | None]:
+    page = layout(words, boxes)
+    if page is None:
+        return POSITIONS_NOT_KNOWN, None
+    pieces, of = _pieces(page)
+    said = grounding.pieces(quote)
+    if len(said) < 2:
+        return NOT_LABEL_THEN_VALUE, None
+    starts = _starts(pieces)
+    best = NOT_LABEL_THEN_VALUE
+    for cut in range(1, len(said)):
+        head, tail = said[:cut], said[cut:]
+        heads = _places(pieces, head, starts)
+        tails = _places(pieces, tail, starts)
+        for i in heads:
+            for j in tails:
+                if j < i + cut:
+                    continue
+                label_words = {of[n] for n in range(i, i + cut)}
+                value_words = sorted({of[n] for n in range(j, j + len(tail))})
+                shown = " ".join(page.words[n] for n in value_words)
+                if not grounding.confirms(kind, value, shown):
+                    code = NOT_LABEL_THEN_VALUE
+                else:
+                    label_at = {page.where[n] for n in label_words}
+                    value_at = {page.where[n] for n in value_words}
+                    if len(label_at) != 1 or len(value_at) != 1:
+                        code = NOT_ONE_CELL
+                    else:
+                        code = _stands_under(page, label_at.pop(), value_at.pop())
+                if _RANK.index(code) > _RANK.index(best):
+                    best = code
+                    if best == UNDER_OWN_LABEL:
+                        return best, shown
+    return best, None
+
+
+def significant(label: str) -> frozenset[str]:
+    """A label's words that tell it from another: letters, three or more, case-folded, a
+    hyphenated word as one ("co-borrower"), and not one of the words every label has
+    (`_PLAIN`)."""
+    joined = _HYPHEN.sub("", label.casefold())
+    return frozenset(
+        word for word in _LETTERS.findall(joined) if len(word) >= 3 and word not in _PLAIN
+    )
+
+
+def _value_words(page: Layout, quote: str, value: str, kind: str) -> list[int] | None:
+    """The words of the page that print the value: the fewest in a row, inside the quote's
+    own place on the page, that show it."""
+    pieces, of = _pieces(page)
+    said = grounding.pieces(quote)
+    if not said:
+        return None
+    places = _places(pieces, said, _starts(pieces))
+    if not places:
+        return None
+
+    def words_at(at: int) -> list[int]:
+        return sorted({of[n] for n in range(at, at + len(said))})
+
+    # A place where the quote is whole words of the page, not part of a longer one ("12"
+    # inside a date): the first such, or else the first place at all.
+    whole = [
+        at
+        for at in places
+        if grounding.pieces(" ".join(page.words[n] for n in words_at(at))) == said
+    ]
+    quoted = words_at((whole or places)[0])
+    for size in range(1, len(quoted) + 1):
+        for start in range(len(quoted) - size + 1):
+            chosen = quoted[start : start + size]
+            if grounding.confirms(kind, value, " ".join(page.words[n] for n in chosen)):
+                return chosen
+    return None
+
+
+def _near_cells(
+    page: Layout, value: tuple[int, int], words: Sequence[int]
+) -> tuple[list[list[int]], list[list[int]]]:
+    """The places a label may hold for a value: beside it (the words before it in its own
+    cell, and the nearest cell to its left on its row), and directly above and directly
+    below it (the nearest cell in each direction that overlaps it across the page)."""
+    r, c = value
+    cell = page.rows[r][c]
+    near: list[list[int]] = []
+    vertical: list[list[int]] = []
+    before = [i for i in cell if i not in words and cell.index(i) < cell.index(words[0])]
+    if before:
+        near.append(before)
+    val = _span(page, words)
+    if c > 0:
+        left = page.rows[r][c - 1]
+        if val[0] - _span(page, left)[1] <= MAX_BESIDE_GAP:
+            near.append(list(left))
+    tall = val[3] - val[2]
+    for step in (-1, 1):
+        row = r + step
+        while 0 <= row < len(page.rows):
+            hits = [
+                list(other)
+                for other in page.rows[row]
+                if _overlap(_span(page, other), (val[0], val[1], 0.0, 0.0)) > 0
+            ]
+            if hits:
+                span = _span(page, hits[0])
+                gap = val[2] - span[3] if step < 0 else span[2] - val[3]
+                if gap <= MAX_DROP * max(tall, span[3] - span[2]):
+                    vertical.append(max(hits, key=lambda h: _overlap(_span(page, h), val)))
+                break
+            row += step
+    return near, vertical
+
+
+def label_check(
+    words: Sequence[str],
+    boxes: Sequence[Box],
+    *,
+    quote: str,
+    value: str,
+    kind: str,
+    own: str,
+    others: Iterable[str],
+) -> str:
+    """Whether a grounded value is printed by the label it is stored under, as one code
+    (`ANOTHER_LABEL` flags the field). `own`: the label it is stored under; `others`: the
+    other labels of its form."""
+    page = layout(words, boxes)
+    if page is None:
+        return POSITIONS_NOT_KNOWN
+    chosen = _value_words(page, quote, value, kind)
+    if chosen is None:
+        return POSITIONS_NOT_KNOWN
+    cells = {page.where[n] for n in chosen}
+    if len(cells) != 1:
+        return NO_LABEL_NEAR
+    at = cells.pop()
+    if len(page.rows[at[0]][at[1]]) - len(chosen) > RUNNING_TEXT_WORDS:
+        return IN_RUNNING_TEXT
+    mine = significant(own)
+    # Only a label that the page prints can be found in the wrong place: a value stored
+    # under words the page never prints is not judged (owner, 2026-12-06).
+    if not _printed(page, mine):
+        return OWN_LABEL_NOT_PRINTED
+    rivals = [words_of for words_of in map(significant, others) if words_of and words_of != mine]
+    beside, vertical = _near_cells(page, at, chosen)
+    # The nearest place decides: a label beside the value, when one is there, and only
+    # otherwise the labels directly above and below it. Of the labels that hold a place
+    # there, the one that matches it most closely is the value's.
+    # A place above or below that is a label with its own value beside it ("Statement
+    # number: SN-1" under a title) is that value's label, not this one's.
+    vertical = [cell for cell in vertical if not _labels_its_own_value(page, cell)]
+    for places in (beside, vertical):
+        near = [significant(" ".join(page.words[n] for n in cell)) for cell in places]
+        # A printed label beside the value (it ends in a colon) that has a telling word its
+        # own label lacks, while its own label has one the printed label lacks, is another
+        # label, whatever word they share ("Account number:" by a value stored as a loan
+        # number; owner, 2026-12-06).
+        if places is beside and any(
+            words
+            and page.words[cell[-1]].endswith(":")
+            and (words - mine - _KIND_WORDS)
+            and (mine - words - _KIND_WORDS)
+            for cell, words in zip(places, near, strict=True)
+        ):
+            return ANOTHER_LABEL
+        # A place whose every telling word is in the value's own label ("Date:" beside a
+        # "signature date") is its own label's, whatever else would also fit it.
+        if any(cell and cell <= mine for cell in near):
+            return LABEL_MATCHES
+        if any(cell and cell <= rival for cell in near for rival in rivals):
+            return ANOTHER_LABEL
+        own_fit = max((_fit(cell, mine) for cell in near if holds(cell, mine)), default=0.0)
+        rival_fit = max(
+            (_fit(cell, rival) for cell in near for rival in rivals if holds(cell, rival)),
+            default=0.0,
+        )
+        if own_fit == 0.0 and rival_fit == 0.0:
+            # A printed label beside the value (its last word ends in a colon) that its own
+            # label does not match, and no label of its form holds, is another label: the
+            # value is printed by it, and its own label is printed elsewhere on the page.
+            if places is beside and any(
+                words and page.words[cell[-1]].endswith(":")
+                for cell, words in zip(places, near, strict=True)
+            ):
+                return ANOTHER_LABEL
+            continue
+        return LABEL_MATCHES if own_fit >= rival_fit else ANOTHER_LABEL
+    return NO_LABEL_NEAR
+
+
+def _printed(page: Layout, label: frozenset[str]) -> bool:
+    """Whether some cell of the page holds the label (most of the cell's telling words are
+    the label's), or is wholly of the label's words."""
+    if not label:
+        return False
+    for row in page.rows:
+        for cell in row:
+            # The whole cell, and each label part of it: its words up to one that ends in
+            # a colon ("Prepared by:" before its value in the same cell).
+            parts = [cell] + [
+                cell[: i + 1] for i, n in enumerate(cell) if page.words[n].endswith(":")
+            ]
+            for part in parts:
+                words = significant(" ".join(page.words[n] for n in part))
+                if words and (words <= label or holds(words, label)):
+                    return True
+    return False
+
+
+def _labels_its_own_value(page: Layout, cell: Sequence[int]) -> bool:
+    """Whether a cell is a printed label and its own value: a word ending in a colon with
+    more words after it."""
+    return any(page.words[n].endswith(":") for n in cell[:-1])
+
+
+def _fit(cell: frozenset[str], label: frozenset[str]) -> float:
+    """How closely a place matches a label: the words they share, of all their words."""
+    return len(cell & label) / len(cell | label)
+
+
+def holds(cell: frozenset[str], label: frozenset[str]) -> bool:
+    """Whether a place on the page holds a label: most of its words that tell labels apart
+    are that label's. A title line that shares one word with a label holds none."""
+    if not cell or not label:
+        return False
+    return len(cell & label) >= max(1, (len(cell) + 1) // 2)
