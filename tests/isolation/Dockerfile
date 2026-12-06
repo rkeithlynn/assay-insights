@@ -5,7 +5,7 @@
 
 FROM ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
 
-FROM public.ecr.aws/lambda/python:3.14@sha256:497df5d229e6d5c54279a6a48e7f597ff386bd02a9b3b37e788bb881108fc081 AS build
+FROM public.ecr.aws/lambda/python:3.14@sha256:696a370244496a9da31a2c3348392e1c5547947b3d681fb3cee3dbf8b0f312a6 AS build
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /src
 COPY pyproject.toml uv.lock ./
@@ -31,7 +31,7 @@ FROM scratch AS rds-ca
 ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b \
     https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /global-bundle.pem
 
-FROM public.ecr.aws/lambda/python:3.14@sha256:497df5d229e6d5c54279a6a48e7f597ff386bd02a9b3b37e788bb881108fc081
+FROM public.ecr.aws/lambda/python:3.14@sha256:696a370244496a9da31a2c3348392e1c5547947b3d681fb3cee3dbf8b0f312a6
 RUN install -d -m 0755 /opt/rds-ca
 COPY --from=rds-ca --chmod=0444 /global-bundle.pem /opt/rds-ca/global-bundle.pem
 # Two layers, in this order (owner, 2026-11-25). The dependencies change only with uv.lock;
