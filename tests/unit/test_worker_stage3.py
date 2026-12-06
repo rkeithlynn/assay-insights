@@ -317,6 +317,8 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "fields_page_corrected": 0,  # N4: owner, 2026-12-04
         "fields_grounded_by_position": 0,
         "fields_under_another_label": 0,
+        "fields_role_term_differs": 0,
+        "terms_after_blank": 0,
         "model_calls": 2,
         "model_retries": 0,
         "answers_refused": {},  # Q7 to Q10 (owner, 2026-12-06)
