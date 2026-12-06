@@ -38,7 +38,7 @@
     ],
     "api/lambda.Dockerfile": [
       "alembic==1.20.1",
-      "awslambdaric==4.2.2",
+      "awslambdaric==4.2.3",
       "boto3==1.43.127",
       "boto3==1.44.9",
       "botocore==1.43.127",
@@ -61,7 +61,7 @@
     ],
     "db/Dockerfile": [
       "alembic==1.20.1",
-      "awslambdaric==4.2.2",
+      "awslambdaric==4.2.3",
       "boto3==1.43.127",
       "boto3==1.44.9",
       "botocore==1.43.127",
@@ -85,7 +85,7 @@
     "tss/Dockerfile": [
       "alembic==1.20.1",
       "annotated-types==0.8.0",
-      "awslambdaric==4.2.2",
+      "awslambdaric==4.2.3",
       "boto3==1.43.127",
       "boto3==1.44.9",
       "botocore==1.43.127",
@@ -155,7 +155,7 @@
       "alembic==1.20.1",
       "annotated-types==0.8.0",
       "aws_lambda_powertools==3.39.0",
-      "awslambdaric==4.2.2",
+      "awslambdaric==4.2.3",
       "boto3==1.43.127",
       "boto3==1.44.9",
       "botocore==1.43.127",
@@ -226,7 +226,7 @@
     "tests/isolation/Dockerfile": [
       "alembic==1.20.1",
       "annotated-types==0.8.0",
-      "awslambdaric==4.2.2",
+      "awslambdaric==4.2.3",
       "boto3==1.43.127",
       "boto3==1.44.9",
       "botocore==1.43.127",

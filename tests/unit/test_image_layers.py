@@ -43,9 +43,9 @@ PINNED = {
     "ghcr.io/astral-sh/uv:0.13.9"
     "@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d",
     "public.ecr.aws/docker/library/python:3.14-slim"
-    "@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f",
+    "@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604",
     "public.ecr.aws/lambda/python:3.14"
-    "@sha256:497df5d229e6d5c54279a6a48e7f597ff386bd02a9b3b37e788bb881108fc081",
+    "@sha256:696a370244496a9da31a2c3348392e1c5547947b3d681fb3cee3dbf8b0f312a6",
 }
 # Images with no dependencies of their own: the Lambda base image and a few source files.
 CODE_ONLY = (
