@@ -322,10 +322,17 @@ def _near_cells(
     if before:
         near.append(before)
     val = _span(page, words)
-    if c > 0:
-        left = page.rows[r][c - 1]
-        if val[0] - _span(page, left)[1] <= MAX_BESIDE_GAP:
-            near.append(list(left))
+    if c > 0 and val[0] - _span(page, page.rows[r][c - 1])[1] <= MAX_BESIDE_GAP:
+        near.append(list(page.rows[r][c - 1]))
+    elif not before:
+        # A value filled in above or below its line (drawn on the blank, a little off the
+        # label's baseline) can fall into a row of its own. The nearest cell to its left on
+        # the row above or below whose height overlaps the value's is then beside it
+        # (owner, 2026-12-06: the six-page document's page 1). Lines of print never overlap
+        # in height, so a label on the line above or below is never taken for this.
+        aside = _aside(page, r, val)
+        if aside is not None:
+            near.append(aside)
     tall = val[3] - val[2]
     for step in (-1, 1):
         row = r + step
@@ -343,6 +350,24 @@ def _near_cells(
                 break
             row += step
     return near, vertical
+
+
+def _aside(page: Layout, r: int, val: Box) -> list[int] | None:
+    """The nearest cell wholly to the left of a value, on the row above or below its own,
+    within `MAX_BESIDE_GAP`, whose height overlaps the value's; or None."""
+    best: tuple[float, list[int]] | None = None
+    for row in (r - 1, r + 1):
+        if not 0 <= row < len(page.rows):
+            continue
+        for cell in page.rows[row]:
+            span = _span(page, cell)
+            if span[1] > val[0] or val[0] - span[1] > MAX_BESIDE_GAP:
+                continue
+            if min(span[3], val[3]) - max(span[2], val[2]) <= 0:
+                continue
+            if best is None or span[1] > best[0]:
+                best = (span[1], list(cell))
+    return None if best is None else best[1]
 
 
 def label_check(

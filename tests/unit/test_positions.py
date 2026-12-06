@@ -289,6 +289,69 @@ def test_a_label_above_with_its_own_value_beside_it_is_not_this_values(
     assert check(page, title, "Itemized statement", others) == positions.NO_LABEL_NEAR
 
 
+def raised_value_page(value_top: float) -> tuple[list[str], list[positions.Box]]:
+    """A made-up form line, "Account number:", with its value filled in on the blank to its
+    right and drawn a little above the line's baseline (the kind of layout of the owner's
+    six-page document, page 1), and a "Loan Number:" line with its own value further up."""
+    words = ["Loan", "Number:", "LN-0001", "Account", "number:", "000012345678", "Bank", "name:"]
+    boxes: list[positions.Box] = [
+        (590.0, 5000.0, 300.0, 90.0),
+        (900.0, 5000.0, 500.0, 90.0),
+        (1500.0, 5000.0, 400.0, 90.0),
+        (590.0, 6462.0, 600.0, 86.0),
+        (1200.0, 6462.0, 650.0, 86.0),
+        (2248.0, value_top, 973.0, 84.0),
+        (590.0, 6784.0, 300.0, 90.0),
+        (900.0, 6784.0, 350.0, 90.0),
+    ]
+    return words, boxes
+
+
+def test_a_value_filled_in_above_its_line_is_beside_the_label_on_that_line() -> None:
+    """Drawn 70 ten-thousandths above the baseline of "Account number:", the value falls into
+    a row of its own; its height still overlaps the label's, so the label is beside it.
+    Stored under the loan number's label it is flagged; under its own, it matches."""
+    words, boxes = raised_value_page(6392.0)
+    page = positions.layout(words, boxes)
+    assert page is not None
+    assert page.where[5][0] != page.where[3][0]  # a row of its own
+    value = "000012345678"
+    labels = ["Loan number", "Account number", "Bank name"]
+
+    def code(own: str) -> str:
+        return positions.label_check(
+            words,
+            boxes,
+            quote=value,
+            value=value,
+            kind="code",
+            own=own,
+            others=[label for label in labels if label != own],
+        )
+
+    assert code("Loan number") == positions.ANOTHER_LABEL
+    assert code("Account number") == positions.LABEL_MATCHES
+
+
+def test_a_line_whose_height_does_not_overlap_the_values_is_never_beside_it() -> None:
+    """The same value a line higher, its foot above the label's top: the label is on another
+    line of print and is not taken as beside it, so nothing is near."""
+    words, boxes = raised_value_page(6300.0)
+    value = "000012345678"
+    assert (
+        positions.label_check(
+            words,
+            boxes,
+            quote=value,
+            value=value,
+            kind="code",
+            own="Loan number",
+            others=["Account number", "Bank name"],
+        )
+        == positions.NO_LABEL_NEAR
+    )
+
+
 def test_nothing_near_or_no_boxes_is_not_judged(script: ModuleType) -> None:  # noqa: F811
     page = page_of(script, "party_roles_files", "PARTY_ROLES_NAME", 2)
     words, boxes = words_and_boxes(page)
