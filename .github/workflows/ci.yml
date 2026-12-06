@@ -161,6 +161,11 @@ jobs:
       - name: Dependency audit (what ships in the portal)
         run: npm audit --omit=dev --audit-level=low
 
+      # Development dependencies too, as a report: it never fails the build (owner, 2026-12-06).
+      - name: Dependency audit (every dependency, report only)
+        if: ${{ !cancelled() }}
+        run: npm audit --audit-level=low || true
+
   # The built portal rendered in headless Chromium at 1280 and 1800 px wide (portal/e2e):
   # banner, navigation and every dropdown on every screen of both hosts. jsdom has no layout,
   # so the unit tests above cannot see these. Same image and steps as
