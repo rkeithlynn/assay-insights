@@ -171,7 +171,7 @@ change. Where this file and the spec differ, the spec wins.
 | 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** **The next deploy and deploy 3 (migration `0021`) are deployed and verified in dev (owner, 2026-12-04), with two things to look at: two parts merged, and a stamp name cut short.** **Deployed by the owner's wake of 2026-12-04, late night (stack update 71; awake and verified at `0022`; the seed run done): the stamp fix (1d0030a; the rules' version 4) and the catalog deploy (37138a7; the two new models, migration `0022`).** **Deployed and verified in dev by the owner's second wake of that night (5 updated, 3 replaced, 367 unchanged; the revision stays `0022`; isolation 88, 28, 199 and 28): the title rule (fa035b3).** The merged parts were not a regression of `0021`: the split's title rule refused a title in sentence case. **Deployed (stack update 73 at d41a73d, 2026-12-05: 12 updated, 351 unchanged; the evidence is in the owner's diagnostic files): the title rule's condition (7b4f49f: a sentence-case title only among a page's first three lines shown) and the evidence build (09ec128; migration `0023`).** **No call has reached Claude Haiku 5.5 yet: it was never selected for the tenant.** **2026-12-06: the five builds and file 45 deployed and verified (owner's wake of aea5b69: 9 updated, 6 replaced; isolation 88, 28, 199 and 28). The header-table check, the label guard, the model's name (migration `0024`), Q13 and the pane on `build-step-6`, **deployed and verified in dev** (owner's wake of b774f3b, 2026-12-06, about 19:20 UTC: 12 replaced, 12 updated, 351 unchanged, as worked out; migration `0024`; isolation 88, 28, 199 and 28; the deployment check passed with the new retention lines).** See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: b774f3b is deployed (`0024`): the position build, Q13 and the pane (state on 2026-12-06, evening)
+## Start here: b774f3b is deployed (`0024`); the next head is e69fc56 on `build-step-6` (migration `0025`) (state on 2026-12-06, night)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
@@ -283,6 +283,158 @@ section is the record: read the part a task touches.
   (deploy 2).
 - **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
   cap can be lifted on 2026-12-14.
+
+### 2026-12-06, night: the owner's decisions on items 1 to 11; the head e69fc56 on `build-step-6`
+
+Where the sections below say the label guard's fixes, the defined-term check, the newer base
+images or cross-spawn 7.1.1 are in worktrees, this section is the present state. **Nothing of
+it is deployed.**
+
+**The head** (owner's approval, in one head): the label guard's fixes, the defined-term party
+check with R1 and R2, the newest pinned digests with B1 and B2, cross-spawn 7.1.1, and the spec
+line that a type's policy may waive `role_term_differs` and `value_beside_a_blank`. **Head to
+wake on: e69fc56.**
+- Tested: the whole Python suite in the main folder, nothing skipped: **5,188 passed, none failed**; ruff, the format check, mypy (394 files) and line endings pass; portal: type check, lint, **347 of 347**; the rendered check **117 passed, 3 skipped**.
+- **Expected preview from awake, worked out from the triggers:** every image's tag holds its
+  Dockerfile, and the digests change in all eleven, so all eleven images rebuild (the eight
+  and the three Cognito trigger images), with the API, worker and provisioning task
+  definitions and the portal build: **15 to replace**; the thirteen functions on those images
+  (nine, and the four on the trigger images), the API service and the two state machines:
+  **16 to update**; **344 unchanged**. Migration `0024` to `0025`. **Isolation: 88, 28, 199
+  and 28** (no check added).
+
+**The label guard, as applied** (`positions.label_check`):
+- A value that ends a sentence wrapped onto its own line (the line above is running text that
+  ends with no stop, colon or semicolon, at the value's margin) is `in_running_text`; a line
+  of running text (more than 8 words, a cell of more than 4) above or below is never a label,
+  unless it ends in a colon (the five-page document's page 2).
+- A value written less than half its height above the line of a printed label to its left
+  (ending in a colon) is beside it; a label that names only a kind ("Date:") is qualified by
+  the label that leads its row, unless the stored label names only a kind too (the six-page
+  document's page 2).
+- **A value reads `another_label` only on evidence of a swap** (owner): some printed label on
+  the page holds all of the stored label's own words (its words other than kind words).
+  Otherwise the stored label is the model's own wording: `own_label_not_printed` (the
+  six-page document's page 1: a name above "Full Name:", which names the same person).
+- Confirmed by numbers (offline, codes only): the six-page document's page-2 date under the
+  date-of-loan label is flagged; attempt 9's account number under the loan number's label is
+  still flagged; the page-1 name is no longer flagged; the five-page document's false flag is
+  gone. Four documents: six-page attempt 10 `another_label` 1 (the date), the other three 0.
+  Files 45, 48, 49 and every saved answer for 38, 48 and 49: unchanged.
+- **Known limits, each held by a test:** a long caption with no colon over its value reads as
+  running text (the value is not judged); a label of kind words only is never evidence of a
+  swap.
+
+**The defined-term party check, as applied** (`roles.judged`, `extract.role_checked`; migration
+`0025` widens `extracted_fields.label_check` by `role_term_differs`, no new column or grant):
+a general form's grounded party bound by a defined term (`NAME (the "Borrower")`, `NAME, as
+"Lender"`, `hereinafter the "Borrower"`) to another role than its label names reads
+`role_term_differs`, a reason for review of its own that a type's policy may waive. A term
+judges only when a party label of the document names it; a term after a blank is counted
+(`terms_after_blank`) and judges nothing; a field already `another_label` stays so. The extract
+event counts `fields_role_term_differs` and `terms_after_blank`. On the owner's four documents
+(latest attempts) it flags nothing; swapping every pair of their party labels: sample A 2,
+sample B 1, five-page 6.
+
+**Base images, as applied:** python:3.14-slim `9aaa474097d0…` to `f57c4c23b985…` (88 high to
+83 in the image; the libc and zlib findings cleared); lambda/python:3.14 `497df5d229e6…` to
+`696a37024449…` (11 high to 11; one medium cleared; awslambdaric 4.2.2 to 4.2.3 in the five
+Lambda images, B2). No unpinned upgrade step (owner).
+
+**Accepted until a fixed base image is published** (owner, 2026-12-06; **review on
+2026-12-10**, when the semver change rebuilds the images again; the scheduled scan shows when
+they clear):
+
+| Base | Package | In the image | Fixed in | Advisories |
+| --- | --- | --- | --- | --- |
+| python:3.14-slim | openssl, libssl3t64, openssl-provider-legacy | 3.5.9-1~deb13u1 | 3.5.10-1~deb13u1 | CVE-2026-84786, -88823, -95691, -95692, -107493, -107494, -107496, -121482, -124709 |
+| python:3.14-slim and lambda/python:3.14 | python | 3.14.10 | 3.14.11 | CVE-2026-119170 |
+| lambda/python:3.14 | glibc, glibc-common, glibc-langpack-en, glibc-minimal-langpack | 2.34-231.amzn2023.0.6 | 2.34-231.amzn2023.0.7 | ALAS2023-2026-3571 |
+| lambda/python:3.14 | rpm, rpm-libs | 4.16.1.3-29.amzn2023.0.9 | 4.16.1.3-29.amzn2023.0.10 | ALAS2023-2026-3430 |
+| lambda/python:3.14 | krb5-libs | 1.21.3-8.amzn2023.0.2 | 1.21.3-8.amzn2023.0.3 | ALAS2023-2026-3525 |
+| lambda/python:3.14 | gpgme | 1.23.2-182.amzn2023.0.1 | 1.23.2-183.amzn2023 | ALAS2023-2026-3527 |
+| lambda/python:3.14 | sqlite, sqlite-libs | 3.40.0-1.amzn2023.0.9 (libs .0.8) | 3.40.0-1.amzn2023.0.10 | ALAS2023-2026-3573 |
+
+**Not a base image's, for the owner's decision:** the provisioning image's pinned Pulumi AWS
+provider plugin (`resource-aws-v7.55.0`) holds `github.com/klauspost/compress` v1.18.7, high
+GO-2026-6865 ("panic on two-block frames"), fixed in 1.20.2. Its input there is AWS's own
+responses to the provisioning task. A fix is a newer `pulumi-aws` in `uv.lock` with the
+plugin and its checksum together. And semver 3.1.2 (fixed on 2026-12-10, below).
+
+**cross-spawn 7.1.1, as applied**, pinned with its integrity hash; `eslint` 10.14.0 is its only
+dependent (development only). The audit then lists only the 9 moderate minimatch findings.
+
+**Item 2 (tables) measured, nothing built; file 50 in the worktree `wt-m`, not applied:**
+
+Billed: **130 calls, 259,565 tokens in, 214,201 out, $0.1464 of the $0.35** (Claude Haiku 5.5,
+the extract step's own request, made-up pages only). Ten answers a page an arm. `today`: the
+deployed wording; `table`: the deployed wording and the table sentence; `retry`: the second ask
+on file 50 with the retry sentence.
+
+| Page | Arm | Usable of 10 | `list_too_long` | Entries | Amounts kept | Dates kept | Totals kept |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 21 invoice | today; table | 10; 10 | 0; 0 | 9; 9 | 3 of 3; 3 of 3 | 2 of 2; 2 of 2 | 1 of 1; 1 of 1 |
+| 41, the schedule's page | today; table | 8; 10 | 2; 0 | 18.8; 6.0 | 1.8 of 37; 1.0 | 12 of 12; 0 | 1 of 1; 1 of 1 |
+| 42 statement | today; table | 10; 10 | 0; 0 | 41; 11 | 31 of 31; 1 | 4 of 4; 4 of 4 | 1 of 1; 1 of 1 |
+| 44, the schedule's page | today; table | 6; 10 | 4; 0 | 29.7; 4.9 | 13.3 of 37; 1.0 | 12 of 12; 0 | 1 of 1; 1 of 1 |
+| 50 schedule | today; table | 1; 10 | 9; 0 | 29; 6 | 5 of 62; 2 | 20 of 20; 0 | 2 of 2; 2 of 2 |
+| 50 schedule | retry | 10 | 0 | 6 | 2 of 62 | 0 | 2 of 2 |
+| 01 application (control) | today; table | 10; 10 | 0; 0 | 7; 7 | 1 of 1; 1 of 1 | 1 of 1; 1 of 1 | - |
+
+- **File 50 reproduces the real case: 9 of 10 first answers are `list_too_long`. The retry
+  sentence clears it 10 of 10**, keeping the title and both totals.
+- **File 42 keeps 41 of 41 today and 11 of 41 with the table sentence** (its thirty fee lines
+  are left out as rows). Under the owner's preferred minimal change it keeps 41 of 41: its
+  list is never too long.
+- The table sentence ends every `list_too_long` and keeps every title and total, but it leaves
+  out every row, also of tables that fit today.
+
+
+**Item 4, approved; built with item 2's change:** a value's blank marks (a run of three
+underscores or more) are stripped; nothing left means the field is a blank, left out and
+counted; a word left is stored and flagged `value_beside_a_blank`, which a type's policy may
+waive.
+
+**Item 5, the two removed files (read-only):** no audit row is written for removing a file,
+closing or discarding a batch (the routes write none). The access logs show one browser
+session (one viewer and one browser string, from the sign-in at 17:38:09 UTC, whose
+`session_started` audit row names the user) on the Upload page: one removal at 17:53:40 UTC (the
+row menu's "Remove", a single removal), and at 17:54:29 UTC the companion of file 05 then its
+PDF, then the close, in the same second: the close dialog's "Remove the PDF". Only the batch's
+opener may remove its files. `scripts/ingest_check.py` never removes a single file. The file
+removed at 17:53:40 is not named by any log (removed files are not listed in the batch); a
+document of it would be `discarded`. **File 49 was not made** because the script's run that
+wrote the batch's files (17:18 UTC) came nine minutes before the commit that added file 49 to
+the command reached `build-step-6` (716869a, 17:27 UTC); the script at today's head writes it
+(the file-set assertion holds it).
+
+**Item 6, companion signers: a plan and a question for the owner, nothing built.** Today the
+companion's signers are compared with nothing (the spec: extracted values are never compared
+with companion values). The plan, if the spec is amended: compare the companion's signers with
+the audit trail's: the name by the stamp rule (one name's words all in the other's, the
+shorter of two words at least), the email exactly; a same name with another email reads
+`companion_signer_email_differs`, a companion signer the trail lacks
+`companion_signer_not_in_trail` (both reasons a type's policy may waive); a trail signer the
+companion lacks is a note. It needs a lookup function giving the worker its document's current
+companion signers (name and email): a new grant. **The question: amend the spec's rule?**
+
+**Item 8, semver on 2026-12-10:** `uv lock --upgrade-package semver==3.1.3` (the fix, two weeks
+old that day; 3.2.1 is from 2026-12-06), `uv run scripts/image_packages.py --write` (the
+provisioning image's semver line, shown first), and the exception removed from
+`audit-exceptions.toml`. A lock change rebuilds the eight images: 11 to replace, 12 to update.
+
+**Item 10, split confidence on Claude Haiku 5.5 (recorded, no work):** on the owner's documents
+3 of 22 model-placed parts were below 0.7 (each 0.6), all correct (owner). No change, no
+counting script.
+
+**Item 11, throughput (recorded, for sizing a partner's volumes):** the made-up batch of
+2026-12-06 (41 documents reached the worker) took 11.6 minutes. A worker slot is held about 66
+seconds a document: task start 28 seconds (17 to 50), the steps 10 (6 to 18), Fargate's
+teardown 27 (24 to 31); waiting for a slot took a median of 242 seconds (up to 604). Five slots
+(`workerMaxPerTenant`) were all in use. A 500-file batch would take about 2¼ hours today. Three
+ways to raise it: release the slot at the task's last write, before the teardown (about 27
+seconds a document; the final status is set inside the task); more slots per tenant (a cost
+decision); a shorter wait loop than 30 seconds.
 
 ### 2026-12-06, evening, later: the wake of b774f3b
 
