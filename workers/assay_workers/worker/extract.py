@@ -122,7 +122,7 @@ from assay_schemas.extraction import (
     not_grounded_why,
     strict_schema,
 )
-from assay_workers.worker import ask, grounding, normal, positions
+from assay_workers.worker import ask, grounding, normal, positions, roles
 from assay_workers.worker.context import (
     CONTINUE,
     NOT_ELIGIBLE,
@@ -169,6 +169,9 @@ GROUNDED_BY_POSITION = "grounded_by_position"
 # A reason for review (owner, 2026-12-06): a grounded value printed by another label of
 # its form and not by its own (`positions.label_check`).
 VALUE_UNDER_ANOTHER_LABEL = "value_under_another_label"
+# A reason for review of its own, which a type's policy may waive (owner, 2026-12-06):
+# a party bound by a defined term to another role than its label names (`roles`).
+ROLE_TERM_DIFFERS = roles.ROLE_TERM_DIFFERS
 # The one sensitive name the whole-value exception applies to (owner, 2026-12-01).
 REFERENCE_NUMBER = "reference_number"
 
@@ -553,6 +556,44 @@ def label_checked(spec: FormSpec, texts: PageTexts, fields: Sequence[Found]) -> 
     return checked
 
 
+def role_checked(
+    texts: PageTexts, results: Sequence[tuple[Part, list[Found]]]
+) -> tuple[list[tuple[Part, list[Found]]], int, int]:
+    """Each general form's parties held to the defined terms of its pages, a term judging
+    when any party label of the document names it (`roles.judged`; owner, 2026-12-06): a
+    grounded party bound to another role than its label names gets `label_check`
+    `role_term_differs`. A field already printed by another label stays so. Also: how many
+    were, and how many terms of the forms' pages stand after a blank."""
+    out: list[tuple[Part, list[Found]]] = []
+    differs = 0
+    after_blank = 0
+    labels = [
+        f.label
+        for part, fields in results
+        if part.form_type == GENERAL_FORM
+        for f in fields
+        if f.name == roles.PARTY
+    ]
+    for part, fields in results:
+        if part.form_type != GENERAL_FORM:
+            out.append((part, fields))
+            continue
+        pages = [texts.page(n).text for n in range(part.start_page, part.end_page + 1)]
+        parties = [k for k, f in enumerate(fields) if f.name == roles.PARTY]
+        judged, blanks = roles.judged(
+            [(fields[k].label, fields[k].value) for k in parties], pages, labels
+        )
+        after_blank += blanks
+        changed = list(fields)
+        for k, bound_elsewhere in zip(parties, judged, strict=True):
+            f = fields[k]
+            if bound_elsewhere and f.grounded and f.label_check != positions.ANOTHER_LABEL:
+                changed[k] = dataclasses.replace(f, label_check=ROLE_TERM_DIFFERS)
+                differs += 1
+        out.append((part, changed))
+    return out, differs, after_blank
+
+
 def merged(
     spec: FormSpec, windows: Sequence[Sequence[Found]], *, threshold: float
 ) -> tuple[list[Found], int]:
@@ -793,6 +834,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
             review.add(EMPTY_FORM)
     # Every form is read: a reference number the document already stores whole stays whole.
     results, unmasked = stored_whole(results, source.envelope_ids)
+    results, role_differs, after_blank = role_checked(texts, results)
     every = [f for _part, fields in results for f in fields]
     ungrounded = sum(1 for f in every if not f.grounded)
     loosely = sum(1 for f in every if f.grounded_by == grounding.BY_PAGE)
@@ -823,6 +865,8 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         review.add(GROUNDED_BY_POSITION)
     if under_another:
         review.add(VALUE_UNDER_ANOTHER_LABEL)
+    if role_differs:
+        review.add(ROLE_TERM_DIFFERS)
 
     with deps.engine.begin() as conn:
         current = conn.execute(
@@ -921,6 +965,8 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         # 2026-12-06).
         "fields_grounded_by_position": by_position,
         "fields_under_another_label": under_another,
+        "fields_role_term_differs": role_differs,
+        "terms_after_blank": after_blank,
         "model_calls": sum(answer.calls for answer in answers),
         "model_retries": sum(answer.retries for answer in answers),
         # Why each answer the step refused was refused: a fixed code to a count, and

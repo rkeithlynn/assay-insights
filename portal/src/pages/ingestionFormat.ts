@@ -534,6 +534,9 @@ const REVIEW_TEXT: Record<string, string> = {
   // A reason for review (owner, 2026-12-06): a value printed by another label of its form.
   value_under_another_label:
     "A value is printed beside or under another label of its form than the one it is stored under",
+  // A reason for review (owner, 2026-12-06): a party bound to another role by a defined term.
+  role_term_differs:
+    "A party is named in the document as another role than the label it is stored under",
 };
 
 /** The pipeline's last step (stage 4b): it writes the search index and sets the final status. */
@@ -812,6 +815,7 @@ export const GROUNDED_LOOSELY = "Found by a looser check";
 export const PARTS_DISAGREED = "Read differently elsewhere";
 export const GROUNDED_BY_POSITION = "Found under its label in a table";
 export const UNDER_ANOTHER_LABEL = "Printed by another label";
+export const ROLE_TERM_DIFFERS = "Named as another role in the document";
 /** The row's note for a value whose page the code set (owner, 2026-12-04). */
 export function pageCitedNote(cited: number): string {
   return `Cited to page ${String(cited)}; found on this page`;
@@ -822,7 +826,9 @@ export function pageCitedNote(cited: number): string {
 export function fieldChecks(field: ExtractedField): string[] {
   if (field.grounded === false) return [NOT_GROUNDED];
   // On the page, and printed by another label of its form (owner, 2026-12-06).
-  return field.label_check === "another_label" ? [UNDER_ANOTHER_LABEL] : [];
+  if (field.label_check === "another_label") return [UNDER_ANOTHER_LABEL];
+  // Bound by a defined term to another role than its label names (owner, 2026-12-06).
+  return field.label_check === "role_term_differs" ? [ROLE_TERM_DIFFERS] : [];
 }
 
 /** A field's notes, in plain words: they describe the value and are never a reason for

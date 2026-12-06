@@ -897,7 +897,7 @@ class ExtractedField(Base):
         CheckConstraint(
             "label_check IS NULL OR (grounded IS TRUE AND label_check IN ("
             "'label_matches', 'another_label', 'no_label_near', 'in_running_text', "
-            "'positions_not_known', 'own_label_not_printed'))",
+            "'positions_not_known', 'own_label_not_printed', 'role_term_differs'))",
             name="label_check",
         ),
         CheckConstraint(

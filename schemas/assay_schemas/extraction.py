@@ -95,6 +95,9 @@ LABEL_CHECKS = (
     "in_running_text",
     "positions_not_known",
     "own_label_not_printed",
+    # A party bound by a defined term to another role than its label names (owner,
+    # 2026-12-06; migration 0025): a reason for review of its own.
+    "role_term_differs",
 )
 # Why a value is not grounded (`extracted_fields.not_grounded_why`; owner, 2026-12-03;
 # migration 0020): which of the two grounding rules refused it. A code, never text: the
