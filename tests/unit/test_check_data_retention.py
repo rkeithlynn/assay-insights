@@ -54,9 +54,10 @@ def listed(*models: dict[str, Any], status: int = 200, **more: Any) -> Any:
 
 
 def entry(name: str, modes: Any = EVERY_MODE, **more: Any) -> dict[str, Any]:
-    """One model as the models endpoint lists it. Its own effective mode reads `default`,
-    as it does in dev: that endpoint's setting is its own, and is not judged."""
-    retention = {"allowed_modes": modes, "mode": "default", "source": "model_default"}
+    """One model as the models endpoint lists it. Its own effective mode reads `none`, from
+    the account, as it does in dev since the owner set that endpoint's setting to none
+    (2026-12-06)."""
+    retention = {"allowed_modes": modes, "mode": "none", "source": "account"}
     return {
         "id": name,
         "object": "model",
@@ -263,7 +264,8 @@ def test_the_endpoints_own_mode_and_a_models_status_are_not_judged(
 ) -> None:
     """The models endpoint keeps an account setting of its own, for calls made through it,
     and a model's `mode` there follows that one (it read `default` in dev while the account
-    read `none`). Nothing of this build calls that endpoint: only `allowed_modes` counts."""
+    read `none`). In this part only `allowed_modes` counts; the endpoint's own setting and each
+    model's effective mode are judged by parts of their own (Q13, 2026-12-06)."""
     for mode in ("default", "inherit", "none", "aws_review"):
         model = entry("example.small-4-5")
         model["data_retention"]["mode"] = mode
@@ -380,9 +382,18 @@ def both(
         )
         for region, answer in modes.items()
     }
+
+    # Setup only (2026-12-06): the models endpoint, in any Region, reads its own account
+    # setting as none and lists what `listing` lists.
+    def endpoint(region: str, path: str) -> tuple[int, bytes]:
+        if path == module.DATA_RETENTION_PATH:
+            return 200, b'{"mode": "none"}'
+        return listing()  # type: ignore[no-any-return]
+
     passed, lines = module.data_retention_report(
         lambda region: fakes[region],
         listing,
+        endpoint=endpoint,
         region=HOME,
         regions_setting=setting,
         models=CONFIGURED[:1],
@@ -392,6 +403,16 @@ def both(
 
 
 GOOD_LISTING = listed(entry("example.small-4-5"))
+# The passing verdict for `both` with every named Region at none (R1, 2026-12-02; Q13,
+# 2026-12-06: it also names the models endpoint's own setting and the effective modes).
+VERDICT = (
+    f"Bedrock data retention: ok. Tested: the account's mode reads none in {HOME} and "
+    f"{OTHER}; the models endpoint's own account setting reads none in {HOME} and {OTHER}; "
+    "1 catalog model the models endpoint lists allows none; the effective mode of every "
+    f"catalog model the models endpoint lists reads none (1 in {HOME} and 1 in {OTHER}). "
+    f"Not tested: {THIRD}, where a catalog inference profile may route a call; the catalog "
+    f"models the endpoint does not list (1 in {HOME} and 1 in {OTHER})."
+)
 BAD_LISTING = listed(entry("example.small-4-5", ["aws_review"]))
 EVERYWHERE = {HOME: NONE, OTHER: NONE}
 
@@ -436,15 +457,28 @@ def test_the_whole_report_as_dev_gave_it(script: ModuleType) -> None:  # noqa: F
         f"  not checked: {THIRD}: a catalog inference profile may route a call there, "
         "and the stack's zeroDataRetentionRegions does not name it.",
         "",
+        # Q13 (owner, 2026-12-06): the models endpoint's own account setting, a Region.
+        "Bedrock data retention (the models endpoint's own account setting, a Region):",
+        f"  ok: {HOME}: none",
+        f"  ok: {OTHER}: none",
+        f"  not readable: {THIRD}: a catalog inference profile may route a call there, and the "
+        "stack's zeroDataRetentionRegions does not name it, so it is not asked.",
+        "",
         f"Bedrock models that allow zero data retention (the models endpoint, {HOME}):",
         "  ok: Small: allows none (listed as example.small-4-5)",
         "  cannot be read: Embedding: the models endpoint does not list it.",
         "",
+        # Q13: each listed catalog model's effective mode, a Region.
+        "Bedrock models' effective data-retention mode (the models endpoint, a Region):",
+        f"  ok: {HOME}: Small: effective mode none, source account (listed as example.small-4-5)",
+        f"  not read: {HOME}: Embedding: the models endpoint does not list it.",
+        f"  ok: {OTHER}: Small: effective mode none, source account (listed as example.small-4-5)",
+        f"  not read: {OTHER}: Embedding: the models endpoint does not list it.",
+        f"  not readable: {THIRD}: a catalog inference profile may route a call there, and the "
+        "stack's zeroDataRetentionRegions does not name it, so it is not asked.",
+        "",
         # R1 (owner, 2026-12-02): the verdict says only what was tested.
-        f"Bedrock data retention: ok. Tested: the account's mode reads none in {HOME} and "
-        f"{OTHER}; 1 catalog model the models endpoint lists allows none. Not tested: "
-        f"{THIRD}, where a catalog inference profile may route a call; 1 catalog model the "
-        "endpoint does not list.",
+        VERDICT,
     ]
     # Read-only: the two reads, and nothing that sets a mode.
     for fake in fakes.values():
@@ -545,9 +579,9 @@ def test_the_dev_stack_names_its_regions_and_the_script_reads_that_setting(
 
 
 def test_nothing_else_in_the_project_calls_the_models_endpoint() -> None:
-    """The check does not judge that endpoint's own account setting, because nothing of this
-    build sends a request through it: every call is on `bedrock-runtime`. If that changes,
-    this fails, and the check must then read that setting too."""
+    """Nothing of this build sends a model request through that endpoint: every call is on
+    `bedrock-runtime`. Only the two scripts read it (and, on the owner's request, set its
+    account setting to none). If anything else reaches it, this fails."""
     found = []
     for folder in ("api", "db", "infra", "schemas", "scripts", "tss", "workers", "portal/src"):
         for path in (REPO_ROOT / folder).rglob("*"):
@@ -578,12 +612,7 @@ def test_the_passing_verdict_names_what_was_tested_and_what_was_not(
         script, modes=EVERYWHERE, listing=GOOD_LISTING, setting=f"{HOME},{OTHER}"
     )
     assert passed
-    assert text.splitlines()[-1] == (
-        f"Bedrock data retention: ok. Tested: the account's mode reads none in {HOME} and "
-        f"{OTHER}; 1 catalog model the models endpoint lists allows none. Not tested: "
-        f"{THIRD}, where a catalog inference profile may route a call; 1 catalog model the "
-        "endpoint does not list."
-    )
+    assert text.splitlines()[-1] == VERDICT
 
 
 @pytest.mark.parametrize("claim", ["is stored", "not stored", "nothing is", "No request", "retain"])

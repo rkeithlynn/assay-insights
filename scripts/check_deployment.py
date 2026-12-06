@@ -24,14 +24,25 @@ event and no object, only whether one exists.
      refuses a model that requires retention. A Region that cannot be read fails, and is
      said apart from one that reads another mode. A Region a catalog inference profile may
      route a call to that the stack does not name is reported as not checked.
+   - The models endpoint's own account setting (owner, 2026-12-06) must read `none` in every
+     Region the stack names (`GET /v1/data_retention` on `bedrock-mantle`). The account has
+     two such settings, and AWS's pages do not say whether they are one. One that cannot be
+     read (an error, an answer that is not 200, not JSON or has no mode) fails.
    - Each catalog model that Bedrock's models endpoint lists must allow `none`
      (`allowed_modes`). A catalog model the endpoint does not list is reported as "cannot
      be read", which is not a failure: the setting above is what refuses it. An endpoint
      that cannot be read at all fails.
+   - Each catalog model's effective mode (owner, 2026-12-06): in every Region the stack
+     names, a catalog model the models endpoint lists must have the effective mode `none`
+     (`data_retention.mode` of its record); its mode and the mode's source are printed. A
+     catalog model the endpoint does not list there is reported as "not read", which is no
+     failure. A Region a catalog inference profile may route a call to that the stack does
+     not name is reported as "not readable", which is no failure. Each Region's listing is
+     read once, and the stack Region's is the one the part above read.
    - The verdict says only what was tested, and what was not (owner, 2026-12-02): it names
-     the Regions read and counts the models seen to allow `none`, and beside them the
-     Regions not checked and the models that could not be read. It never says that nothing
-     is stored: that is more than the check can see.
+     the Regions read and counts the models seen to allow `none` and to have the effective
+     mode `none`, and beside them the Regions not checked and the models that could not be
+     read. It never says that nothing is stored: that is more than the check can see.
 
 1. Lambda concurrency.
    - The account's limit (a warning). It must cover the two reservations below and what
@@ -95,6 +106,7 @@ import subprocess  # nosec B404
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import partial
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -288,9 +300,11 @@ def ai_services_report(organizations: Any, bedrock: Any, region: str) -> tuple[b
 #   names. That is the setting AWS documents for calls on the `bedrock-runtime` endpoint
 #   (Converse, InvokeModel), which is how every call of this build is made.
 # - Each catalog model's `allowed_modes`, from Bedrock's models endpoint: AWS's page says the
-#   control plane has no such signal a model. That endpoint keeps an account setting and an
-#   effective mode of its own, for calls made through it. Nothing of this build calls it, so
-#   neither is judged here: only whether a model allows `none`.
+#   control plane has no such signal a model.
+# - The models endpoint's own account setting, and each listed catalog model's effective
+#   mode there (owner, 2026-12-06). Nothing of this build sends a model request through that
+#   endpoint, but the account has the two settings and AWS's pages do not say whether they
+#   are one, so both must read `none`.
 
 RETENTION_REGIONS_KEY = "zeroDataRetentionRegions"
 CATALOG_KEY = "aiModels"
@@ -300,7 +314,14 @@ ZERO_RETENTION = "none"
 # signed for. The SDK has no client for it.
 MODELS_SERVICE = "bedrock-mantle"
 MODELS_PATH = "/v1/models"
+DATA_RETENTION_PATH = "/v1/data_retention"
 MODELS_TIMEOUT_SECONDS = 30
+# A mode or a source as the models endpoint writes one. Anything else it sends is printed as
+# "not given": these answers are AWS's, and still not ours to echo blindly.
+_SAFE_WORD = re.compile(r"[a-z_]{1,40}")
+NOT_GIVEN = "not given"
+# One signed GET of the models endpoint: (Region, path) to (status, body).
+EndpointGet = Callable[[str, str], tuple[int, bytes]]
 _REGION = re.compile(r"[a-z]{2}(-[a-z]+)+-[0-9]")
 _FOUNDATION_MODEL = re.compile(
     r"arn:aws:bedrock:(?P<region>[a-z0-9-]+)::foundation-model/(?P<id>[A-Za-z0-9._:-]+)"
@@ -449,40 +470,198 @@ def model_modes_report(
     return passed, lines
 
 
+def safe_word(value: Any) -> str:
+    """A mode or a source as the models endpoint writes one, or "not given"."""
+    if isinstance(value, str) and _SAFE_WORD.fullmatch(value):
+        return value
+    return NOT_GIVEN
+
+
+def read_once(read: Callable[[], tuple[int, bytes]]) -> Callable[[], tuple[int, bytes]]:
+    """`read`, asked at most once: every later call gets the first answer, or the same error."""
+    kept: list[tuple[int, bytes] | BotoCoreError] = []
+
+    def again() -> tuple[int, bytes]:
+        if not kept:
+            try:
+                kept.append(read())
+            except BotoCoreError as error:
+                kept.append(error)
+        answer = kept[0]
+        if isinstance(answer, BotoCoreError):
+            raise answer
+        return answer
+
+    return again
+
+
+def _endpoint_json(read: Callable[[], tuple[int, bytes]]) -> tuple[Any, str | None]:
+    """The models endpoint's answer as JSON, or what kept it from being read."""
+    try:
+        status, body = read()
+    except BotoCoreError as error:
+        return None, f"could not be read ({type(error).__name__})"
+    if status != HTTPStatus.OK:
+        return None, f"could not be read (HTTP {status})"
+    try:
+        return json.loads(body), None
+    except ValueError:
+        return None, "could not be read (not JSON)"
+
+
+def _not_readable(region: str) -> str:
+    return (
+        f"  not readable: {region}: a catalog inference profile may route a call there, and "
+        f"the stack's {RETENTION_REGIONS_KEY} does not name it, so it is not asked."
+    )
+
+
+def endpoint_settings_report(
+    endpoint: EndpointGet, regions: Iterable[str], routed: Iterable[str]
+) -> tuple[bool, list[str]]:
+    """The models endpoint's own account setting in each named Region: `none`, or a failure.
+    One that cannot be read fails: an error is not an answer. `routed`: every Region a
+    catalog model may be served in; one that is not named is said, and not judged."""
+    lines = ["Bedrock data retention (the models endpoint's own account setting, a Region):"]
+    named = tuple(regions)
+    passed = True
+    for region in named:
+        answer, problem = _endpoint_json(partial(endpoint, region, DATA_RETENTION_PATH))
+        mode = answer.get("mode") if isinstance(answer, dict) else None
+        if problem is None and not isinstance(mode, str):
+            problem = "could not be read (its answer gives no mode)"
+        if problem is not None:
+            passed = False
+            lines.append(f"  FAILED: {region}: {problem}.")
+        elif mode != ZERO_RETENTION:
+            passed = False
+            lines.append(f"  FAILED: {region}: {safe_word(mode)} (it must be {ZERO_RETENTION}).")
+        else:
+            lines.append(f"  ok: {region}: {ZERO_RETENTION}")
+    lines += [_not_readable(region) for region in sorted(set(routed) - set(named))]
+    return passed, lines
+
+
+def effective_modes_report(
+    listing_in: Callable[[str], Callable[[], tuple[int, bytes]]],
+    catalog: Iterable[CatalogModel],
+    regions: Iterable[str],
+    routed: Iterable[str],
+) -> tuple[bool, list[str]]:
+    """Each catalog model's effective mode in each named Region, with the mode's source: a
+    model the models endpoint lists there must read `none`. A model it does not list there is
+    "not read", and no failure. A listing that cannot be read fails. `routed`: as above."""
+    lines = ["Bedrock models' effective data-retention mode (the models endpoint, a Region):"]
+    named = tuple(regions)
+    models = list(catalog)
+    passed = True
+    for region in named:
+        answer, problem = _endpoint_json(listing_in(region))
+        failure = None if problem is None else f"the models endpoint {problem}"
+        listed: dict[str, Any] = {}
+        if failure is None:
+            try:
+                listed = {str(model["id"]): model for model in answer["data"]}
+            except KeyError, TypeError:
+                failure = "the models endpoint's answer is not in the form this check reads"
+            else:
+                if answer.get("has_more"):
+                    failure = "the models endpoint lists more than the one page this reads"
+        if failure is not None:
+            passed = False
+            lines.append(f"  FAILED: {region}: {failure}.")
+            continue
+        for model in models:
+            name = listed_as(model.model_id, listed)
+            if name is None:
+                lines.append(
+                    f"  not read: {region}: {model.name}: the models endpoint does not list it."
+                )
+                continue
+            record = listed[name].get("data_retention") if isinstance(listed[name], dict) else None
+            record = record if isinstance(record, dict) else {}
+            mode = record.get("mode")
+            said = f"effective mode {safe_word(mode)}, source {safe_word(record.get('source'))}"
+            if mode == ZERO_RETENTION:
+                lines.append(f"  ok: {region}: {model.name}: {said} (listed as {name})")
+            else:
+                passed = False
+                lines.append(
+                    f"  FAILED: {region}: {model.name}: {said} (it must be {ZERO_RETENTION}; "
+                    f"listed as {name})."
+                )
+    lines += [_not_readable(region) for region in sorted(set(routed) - set(named))]
+    return passed, lines
+
+
 def data_retention_report(
     bedrock_in: Callable[[str], Any],
     listing: Callable[[], tuple[int, bytes]],
     *,
+    endpoint: EndpointGet,
     region: str,
     regions_setting: str | None,
     models: Any,
     embedding: Any,
 ) -> tuple[bool, list[str]]:
-    """Both parts, always both, so one failure never hides the other.
+    """Every part, always every part, so one failure never hides another.
 
-    The last line says only what was tested (owner, 2026-12-02): the Regions whose mode was
-    read, and how many catalog models were seen to allow `none`; and, beside it, what was
-    not: a Region a profile may route to that the stack does not name, and each catalog
-    model the models endpoint does not list. It does not say that nothing is stored."""
+    `listing` is the stack Region's list of models; `endpoint` reads the models endpoint in
+    any Region. Each Region's list is read once: the stack Region's through `listing`, for
+    both parts that need it.
+
+    The last line says only what was tested (owner, 2026-12-02): the Regions whose two
+    settings were read, how many catalog models were seen to allow `none`, and how many were
+    seen with the effective mode `none` in each Region; and, beside it, what was not: a
+    Region a profile may route to that the stack does not name, and the catalog models the
+    models endpoint does not list. It does not say that nothing is stored."""
     catalog = catalog_models(bedrock_in(region), models, embedding, region)
+    routed = tuple(r for model in catalog for r in model.regions)
     named, wrong = retention_regions(regions_setting, region)
+    listings = {region: read_once(listing)}
+
+    def listing_in(name: str) -> Callable[[], tuple[int, bytes]]:
+        if name not in listings:
+            listings[name] = read_once(partial(endpoint, name, MODELS_PATH))
+        return listings[name]
+
     if wrong is None:
-        set_to_none, lines = retention_modes_report(
-            bedrock_in, named, (r for model in catalog for r in model.regions)
-        )
+        set_to_none, lines = retention_modes_report(bedrock_in, named, routed)
+        setting_none, setting_lines = endpoint_settings_report(endpoint, named, routed)
     else:
-        set_to_none = False
+        set_to_none = setting_none = False
         lines = ["Bedrock data retention (the account's mode, a Region):", f"  FAILED: {wrong}"]
-    allowed, more = model_modes_report(listing, catalog, region)
-    lines += ["", *more, ""]
-    if set_to_none and allowed:
-        lines.append(tested_verdict(named, catalog, more))
+        setting_lines = [
+            "Bedrock data retention (the models endpoint's own account setting, a Region):",
+            f"  FAILED: {wrong}",
+        ]
+    allowed, more = model_modes_report(listing_in(region), catalog, region)
+    if wrong is None:
+        effective_none, effective_lines = effective_modes_report(listing_in, catalog, named, routed)
+    else:
+        effective_none = False
+        effective_lines = [
+            "Bedrock models' effective data-retention mode (the models endpoint, a Region):",
+            f"  FAILED: {wrong}",
+        ]
+    lines += ["", *setting_lines, "", *more, "", *effective_lines, ""]
+    passed = set_to_none and setting_none and allowed and effective_none
+    if passed:
+        lines.append(
+            tested_verdict(
+                named,
+                catalog,
+                more,
+                setting_lines=setting_lines,
+                effective_lines=effective_lines,
+            )
+        )
     else:
         lines.append(
             "Bedrock data retention: FAILED. No document content may go to Bedrock until "
-            "both parts above are ok."
+            "every part above is ok."
         )
-    return set_to_none and allowed, lines
+    return passed, lines
 
 
 def _listed(names: Iterable[str]) -> str:
@@ -497,40 +676,91 @@ def _models(count: int) -> str:
     return f"{count} catalog model{'' if count == 1 else 's'}"
 
 
+def _by_region(lines: Iterable[str], start: str, regions: Iterable[str]) -> dict[str, int]:
+    """How many of `lines` begin `start` and then name each Region."""
+    counts = dict.fromkeys(regions, 0)
+    for line in lines:
+        if line.startswith(start):
+            where = line[len(start) :].split(":", 1)[0]
+            if where in counts:
+                counts[where] += 1
+    return counts
+
+
+def _counts(counts: dict[str, int]) -> str:
+    return _listed(f"{count} in {region}" for region, count in counts.items())
+
+
 def tested_verdict(
-    named: Iterable[str], catalog: Iterable[CatalogModel], model_lines: Iterable[str]
+    named: Iterable[str],
+    catalog: Iterable[CatalogModel],
+    model_lines: Iterable[str],
+    *,
+    setting_lines: Iterable[str] | None = None,
+    effective_lines: Iterable[str] | None = None,
 ) -> str:
-    """The passing verdict: what was tested, and what was not. Never more than that."""
+    """The passing verdict: what was tested, and what was not. Never more than that.
+
+    `setting_lines` and `effective_lines` are the two parts of 2026-12-06 (the models
+    endpoint's own account setting; each catalog model's effective mode). Each is said only
+    when it was run."""
     regions = tuple(named)
     routed = {region for model in catalog for region in model.regions}
     unnamed = sorted(routed - set(regions))
     lines = list(model_lines)
     allow = sum(line.startswith("  ok: ") for line in lines)
     unread = sum(line.startswith("  cannot be read: ") for line in lines)
-    said = (
-        f"Bedrock data retention: ok. Tested: the account's mode reads {ZERO_RETENTION} in "
-        f"{_listed(regions)}; {_models(allow)} the models endpoint lists "
-        f"{'allows' if allow == 1 else 'allow'} {ZERO_RETENTION}."
+    tested = [f"the account's mode reads {ZERO_RETENTION} in {_listed(regions)}"]
+    if setting_lines is not None:
+        settings_ok = _by_region(setting_lines, "  ok: ", regions)
+        read = [region for region, count in settings_ok.items() if count]
+        tested.append(
+            f"the models endpoint's own account setting reads {ZERO_RETENTION} in {_listed(read)}"
+        )
+    tested.append(
+        f"{_models(allow)} the models endpoint lists "
+        f"{'allows' if allow == 1 else 'allow'} {ZERO_RETENTION}"
     )
+    effective = None if effective_lines is None else list(effective_lines)
+    if effective is not None:
+        tested.append(
+            f"the effective mode of every catalog model the models endpoint lists reads "
+            f"{ZERO_RETENTION} ({_counts(_by_region(effective, '  ok: ', regions))})"
+        )
+    said = f"Bedrock data retention: ok. Tested: {'; '.join(tested)}."
     untested = []
     if unnamed:
         untested.append(f"{_listed(unnamed)}, where a catalog inference profile may route a call")
-    if unread:
-        untested.append(f"{_models(unread)} the endpoint does not list")
+    if effective is None:
+        if unread:
+            untested.append(f"{_models(unread)} the endpoint does not list")
+    else:
+        not_read = {
+            region: count
+            for region, count in _by_region(effective, "  not read: ", regions).items()
+            if count
+        }
+        if not_read:
+            untested.append(f"the catalog models the endpoint does not list ({_counts(not_read)})")
     return said + (f" Not tested: {'; '.join(untested)}." if untested else "")
 
 
-def models_listing(session: Any, region: str) -> Callable[[], tuple[int, bytes]]:
-    """One signed GET of the models endpoint's list, with the caller's own credentials."""
+def models_endpoint(session: Any) -> EndpointGet:
+    """Signed GETs of the models endpoint, in any Region, with the caller's own credentials."""
 
-    def get() -> tuple[int, bytes]:
-        url = f"https://{MODELS_SERVICE}.{region}.api.aws{MODELS_PATH}"
+    def get(region: str, path: str) -> tuple[int, bytes]:
+        url = f"https://{MODELS_SERVICE}.{region}.api.aws{path}"
         request = AWSRequest(method="GET", url=url)
         SigV4Auth(session.get_credentials(), MODELS_SERVICE, region).add_auth(request)
         reply = URLLib3Session(timeout=MODELS_TIMEOUT_SECONDS).send(request.prepare())
         return reply.status_code, reply.content
 
     return get
+
+
+def models_listing(session: Any, region: str) -> Callable[[], tuple[int, bytes]]:
+    """One signed GET of the models endpoint's list, with the caller's own credentials."""
+    return partial(models_endpoint(session), region, MODELS_PATH)
 
 
 # --- Lambda concurrency -----------------------------------------------------------------------
@@ -1192,6 +1422,9 @@ def main() -> int:
     retention_ok, lines = data_retention_report(
         lambda name: session.client("bedrock", region_name=name),
         models_listing(session, region),
+        # The models endpoint's own account setting, and each named Region's list of models
+        # (owner, 2026-12-06): read-only, with the caller's own credentials.
+        endpoint=models_endpoint(session),
         region=region,
         regions_setting=stack_values(args.stack).get(RETENTION_REGIONS_KEY),
         models=objects[CATALOG_KEY],
