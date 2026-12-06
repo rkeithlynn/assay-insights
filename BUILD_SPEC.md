@@ -2015,6 +2015,13 @@ step 6**
   grounded. A made-up page whose values share their labels' rows did not reproduce
   it (0 of 260 on either model). **Planned, not built:** a guard by the words'
   positions for a grounded value under the wrong label.
+- **Rule (owner, 2026-12-05, night): the owner's real documents go to Claude Haiku 5.5
+  or Claude Sonnet 5.5 only once the AI services check passes for both, with each
+  model's effective data-retention mode reading `none` in the source Region (the
+  models endpoint's own record of the model). Made-up files may.** Every call to the
+  two has been served in `us-west-2`; the owner's four documents ran on Claude Haiku
+  5.5 at 15:41 UTC on 2026-12-05, before this was known. The endpoint does not list
+  either model in `us-east-1`, so the check cannot pass today.
 - **Planned, not built (owner, 2026-12-05): the model's catalog name for each attempt,
   in the document panel and the diagnostic file**, read from the attempt's own usage
   rows. It would be the first read path to `ai_usage`.
@@ -2032,7 +2039,8 @@ step 6**
   panel becomes a pane that slides out from the right. **It changes section 1's scope
   ("tenant custom field definitions" is out of scope there) and needs a place in
   section 12; it replaces the two requirements of 2026-12-03 above where they
-  differ, once the owner has answered the open questions.** `CLAUDE.md` has the
+  differ, once the owner has answered the open questions.** **A type's policy may waive
+  `low_split_confidence`** (owner, 2026-12-05, night). `CLAUDE.md` has the
   requirements R1 to R9, where this spec is silent, the plan and the questions.
 - **Known (steps 6 to 8): a model without the `strict` mark can still return a damaged
   tool call.** One of 20 calls to Claude Haiku 5.5 on 2026-12-04 sent its list as one

@@ -62,9 +62,12 @@ change. Where this file and the spec differ, the spec wins.
   selected it: a made-up batch ran on it at 15:10 UTC and the owner's four documents
   at 15:42 UTC. Every call to Claude Haiku 5.5 and Claude Sonnet 5.5 seen so far was
   served in `us-west-2`, where this account can neither read nor set the retention
-  mode**, so "answered under `none`" is not shown for the Region that served them. Until then a
-  tenant whose ingest model is Claude Haiku 5.5 processes no real document; Infinity Loans
-  holds the owner's four. Nothing moves to Claude Sonnet 5.5 until step 7. **The evidence
+  mode**, so "answered under `none`" is not shown for the Region that served them. **The
+  owner's four documents ran on Claude Haiku 5.5 at 15:41 UTC on 2026-12-05, before this
+  was known. From 2026-12-05, night: until the per-model check (`--ai-services`, each
+  model's effective mode `none` in the source Region) passes for both new models, the
+  owner's real documents do not go to them; made-up files may.** It cannot pass today:
+  the models endpoint does not list either model in `us-east-1`. Nothing moves to Claude Sonnet 5.5 until step 7. **The evidence
   on retention the rule rests on:** neither model is on AWS's full list of models
   requiring retention; a model that requires it is refused under mode `none`; all 550
   calls to the two were answered under `none`.
@@ -210,12 +213,14 @@ section is the record: read the part a task touches.
     on Claude Haiku 4.5. **Since then** ("2026-12-05, later", below): a made-up batch
     at 15:10 UTC and the owner's four documents at 15:42 UTC ran on Claude Haiku 5.5.
     **Every call to the two new models is served in `us-west-2`.**
-  - **Proposed and waiting, nothing built:** a page with no title whose kept type is
-    the part's goes on (J1 to J5); a rule for an audit trail's continuation page; a
-    kind for a rate; a code for each answer a step refuses; the guard for a grounded
-    value under the wrong label (the labels may be under the blanks).
+  - **Built in a worktree, not applied (2026-12-05, night; "five builds in a
+    worktree", below):** the split fix with `kept_why`, the trail-continuation rule,
+    the percent kind, a code for each refused answer, the per-model retention line,
+    test files 46 to 48. Q1 to Q13 and H4 wait. Still planned, not built: the guard
+    for a grounded value under the wrong label.
   - **Billed on 2026-12-05:** one measurement on made-up file 38, 40 calls, $0.1424 of
-    the $0.15 approved. Neither model stored a value under a neighbouring label.
+    the $0.15 approved; the percent measurement, 80 calls, $0.1857 of $0.35; file 48,
+    40 calls, $0.1370 of $0.15. No model stored a value under a neighbouring label.
   - **Plans that wait for the owner, nothing built:** a header-table check by word
     positions (test file 45 is in a scratch worktree, not applied; H3 waits); the
     model's catalog name in the panel and the diagnostic file; **envelope types**
@@ -3179,6 +3184,9 @@ answers**).
   prompt and tool; a hint that gives instructions, forges a marker or names another tool
   changes no instruction, no page sent and no tenant; an answer is accepted only as the
   fixed keys; a marker planted in a hint is in no log, event or audit row.
+- **May be waived by a type's policy (owner, 2026-12-05, night): `low_split_confidence`**
+  (a matched type makes no split call; the threshold does not change and it stays a
+  reason for review).
 - **Never waivable, proposed beside the owner's two:** `envelope_ids_disagree` and
   `signers_disagree` (who signed, or which envelope, is in question), and `no_text`
   (`ready` must mean search can find the document). For the owner's decision either way:
@@ -3223,6 +3231,184 @@ answers**).
     new attempt, and earlier attempts keep what they recorded. Is that right?
 13. May a policy waive `required_field_missing`?
 14. Which of the reasons listed above can never be waived?
+
+### 2026-12-05, night: five builds in a worktree, two measurements, and the retention read
+
+Where the sections above say a split fix, a trail-continuation rule, a kind for a rate or a
+code for a refused answer is only proposed, this section is the present state. **Nothing
+of it is applied to the main folder.** The builds are one patch outside the repository
+(`builds-1205.patch` in the scratchpad, against 3fc38cb; the scratch worktree
+`wt-builds`).
+
+**The owner's decisions** (2026-12-05, night).
+
+| What | Decision |
+| --- | --- |
+| The retention rule | **Stands, on this reading of AWS's pages**: the mode is checked in the source Region; under `none` nothing is written to durable storage; neither new model requires retention. Question 4 stays on the AWS list |
+| A per-model check | Say whether the per-model read can be made read-only in the source Region; if it needs no new permission on a deployed role, add it to `--ai-services`, one line a model, failing unless the effective mode is `none` |
+| **Real documents and the two new models** | **Until that check passes for both new models, the owner's real documents do not go to them. Made-up files may** |
+| Recorded | **Every call to Claude Haiku 5.5 and Claude Sonnet 5.5 was served in `us-west-2`, and the owner's four documents ran on Claude Haiku 5.5 at 15:41 UTC on 2026-12-05, before this was known** |
+| The split fix | **Build it**: J1 to J5 as listed, the new code `no_title_same_kept_type`, and one more evidence key with its own codes saying why a kept type differs from the said type. No existing code changes its meaning |
+| The trail-continuation rule | **Build it** as planned, with its own evidence code, a made-up trail on two pages and a counter-example that must not be read as trail |
+| The percent kind | **Build it** as proposed; rows already stored under `interest_rate` as an amount are left as they are; measured on made-up pages on Claude Haiku 4.5 and 5.5 first (up to $0.35) |
+| A code for a refused answer | **Build it**: a fixed code for each refused answer, nothing of the answer, shown in the diagnostic file |
+| The labels-under-blanks page | **Approved**: the page, and 20 answers on each of the two models (up to $0.15) |
+| Split confidence | **No change to the threshold; `low_split_confidence` stays a reason for review. For envelope types, `low_split_confidence` is among the reasons a type's policy may waive** |
+
+**1. The per-model retention read** (read-only and free, 2026-12-05, the owner's own
+credentials).
+
+- **The read is the models endpoint's** (`bedrock-mantle`, `GET /v1/models` and
+  `GET /v1/models/{id}`): for each model it lists, `data_retention` with `mode` (the
+  effective mode), `source` and `allowed_modes`. Bedrock's control plane has no such field
+  a model (`GetFoundationModel` has none). **No deployed role is involved**: the check runs
+  with the caller's own credentials (`bedrock-mantle:ListModels`, already used since
+  2026-12-01). No permission was added.
+
+  | Region | The endpoint's own account setting | Listed |
+  | --- | --- | --- |
+  | `us-east-1` (the source Region) | `inherit` | 63 models. **Of the catalog only Claude Haiku 4.5: effective mode `default`, source `model_default`**, allowed modes include `none`. Claude Sonnet 4.6, Claude Opus 4.6, **Claude Haiku 5.5, Claude Sonnet 5.5** and the embedding model: **not listed; the per-model read answers 404, "does not exist"** |
+  | `us-east-2` | `inherit` | 50 models; the same answers |
+  | `us-west-2` | **refused by the SCP** (`bedrock-mantle:GetDataRetention`, `ListModels`: access denied) | - |
+
+- **So the check cannot pass for the two new models today: neither can be read in the
+  source Region.** By the owner's rule (c), the real documents do not go to them.
+- **Built in the worktree** (`check_deployment.model_effective_report`): one line a catalog
+  model, `ok` only for an effective mode of `none`; a model not listed fails ("not
+  read"). It reads the one listing the check already reads (read once for both parts).
+  **As the account stands it fails for every catalog model** (Haiku 4.5 reads `default`;
+  the rest are not listed), and **a failing AI services check fails every mode of
+  `check_deployment.py`, and so every wake.** That is why it is not applied.
+- What would make Haiku 4.5's line pass: the models endpoint's own account setting set to
+  `none` (`PUT /v1/data_retention` on that endpoint; the owner's, never code's). Nothing
+  makes the unlisted models readable from this account.
+
+**2. The split fix** (as built). `joining` also lets an untitled page go on when the type
+it keeps is the part's, whatever the model said (`no_title_same_kept_type`). Each page a
+model placed carries `kept_why` in its evidence: why the title-word gate did not keep the
+type the model gave (`no_evidence_given`, `no_line_names_the_type`,
+`evidence_not_that_line`, `part_of_a_line_not_a_title`; `split.gate_verdict`, and
+`kept_type` now asks it). Optional, so a record stored before it is still accepted.
+
+**3. The trail-continuation rule** (as built; `split.trail_goes_on`, rule code
+`trail_continuation`). A page straight after an audit-trail page a rule placed goes on
+from it, with no model call, when: it has at least one line that is a date and nothing
+else, followed by a line that is a time and nothing else; **every date line is also a
+line of the trail's page**; no amount of money; no line of its own above its first date;
+at most three other lines of its own a row. Placement (`placed.audit_trails`) does not
+count such a page as an audit trail, so no page's text changes.
+- **Offline, numbers only, on the owner's five copies and the made-up set: it places
+  sample B's page 6 and no other page.**
+- **Known limit, held by a test:** a page of another form with no heading whose few rows
+  are of the trail's own day is taken for the trail.
+- Test files **46** (`46-trail-two-pages.pdf`: a ten-row trail whose last five rows are on
+  a page of their own; all four pages placed by rule; the trail one part of pages 3 and 4)
+  and **47** (`47-dates-after-trail.pdf`: a visit log after a trail, six of its eleven own
+  lines dates or times, on other days, under its own heading; not placed by rule; a form
+  of its own).
+
+**4. The percent kind** (as built). `PERCENT = "percent"`, a sixth kind: the page's number
+as written, never divided by a hundred (`7.25` for "7.25%"; stored form `-?\d+(\.\d+)?`, as
+an amount's). A general form gains the name `rate` (repeatable, not sensitive); a loan
+application's `interest_rate` becomes of the kind. The quote must show the number as a
+percentage: a percent sign, or the word percent or per cent after it
+(`grounding.percentages`); a bare number or an amount of money confirms no rate.
+`SCHEMA_VERSION` 1 to 2. **Rows already stored are left as they are**: nothing rewrites a
+value, and the API reads an old `interest_rate` row exactly as before (the two kinds share
+one stored form; a test holds it).
+
+**The measurement** (made-up pages only: a promissory note with three rates, a disclosure
+whose rate is in a header table, a fee agreement with rates in words, a loan application;
+the extract step's own request, one try a call, 5 answers a page a model; **80 calls,
+$0.1857 of the $0.35**).
+
+| Printed rates (35 a model) | Haiku 4.5, today's tool | Haiku 4.5, changed | Haiku 5.5, today's tool | Haiku 5.5, changed |
+| --- | --- | --- | --- | --- |
+| Under a rate's name, grounded | 5 (the application only) | **30** | 5 | **35** |
+| Under a rate's name, not grounded | 0 | 3 | 0 | 0 |
+| Recorded as an amount of money | 0 | 0 | 0 | 0 |
+| Left out | 30 | 2 | 30 | 0 |
+| Printed amounts (40) recorded as amounts | 40 | 40 | 40 | 40 |
+| An amount recorded as a rate | 0 | 0 | 0 | 0 |
+| Cost | $0.0793 | $0.0876 | $0.0086 | $0.0103 |
+
+- Every stored rate is the page's number with the page's decimals (`7.250`, `18.00`, `5`,
+  `8.115`, `1.25`, `6.5`, `7.25`).
+- **The three not grounded are the header-table case, not the kind**: the quote joined the
+  table's label and the value in the row under it ("Annual Percentage Rate 8.115%").
+- Today's tool: on these pages no model recorded a general form's rate at all (a general
+  form had no name for one).
+
+**5. A code for a refused answer** (as built). `ask.Answer.refused` keeps one code from a
+fixed list for each answer a step refused (`assay_schemas.evidence.RefusedCode`, 16 codes:
+the reply's shape, the class's first objection by its kind, the step's own check). Each of
+the three steps' events gains `answers_refused` (a code to a count; `{}` when none). The
+diagnostic file (version 3) shows it under `evidence.refused`, one entry a step of an
+attempt, only as the fixed list accepts it. Nothing of an answer is read but its shape and
+the kind of an error.
+
+**6. The labels-under-blanks page** (test file **48**, `48-labels-under-blanks.pdf`: 13
+values drawn late, each just above its ruled blank, its label under the rule, sharing a
+row with no word of the form; as written each band is a line of values over a line of
+labels). **Measured: 40 calls, $0.1370 of the $0.15** (Haiku 4.5 $0.1181, Haiku 5.5 $0.0189).
+
+| Of 13 printed values, 20 answers each | Haiku 4.5 | Haiku 5.5 |
+| --- | --- | --- |
+| Under their own label | 240 of 260 | 240 of 260 |
+| **Under a neighbouring label** | **0** | **0** |
+| Left out | 20 (the payment day: a general form has no name for it) | 20 (the same) |
+| Confidence | 0.9 to 1.0 | 0.7 to 0.9 |
+
+- The driver first counted the payment day "12" as under the label "First payment date":
+  its own false match of "12" in the date 2026-11-12. The saved answers show the day was
+  never returned.
+- **The made-up page does not reproduce the owner's case either.** Placement writes each
+  band as values over labels in the same left-to-right order, and both models paired them
+  every time.
+
+**7. Envelope types: `low_split_confidence` is among the reasons a type's policy may
+waive** (owner). The threshold does not change, and it stays a reason for review.
+
+**The existing assertions the builds touch** (23 failing tests with every existing
+assertion untouched; all wait for the owner). Plus H4, which passes and would hold less.
+
+| # | Where (`tests/unit/`) | Was | Would be |
+| --- | --- | --- | --- |
+| Q1 | `test_evidence_schemas.py`, `test_the_lists_of_codes_are_exactly_these` | the rule codes, the joining codes | and `trail_continuation`, `no_title_same_kept_type`; and a new list, `KeptWhy`'s four |
+| Q2 | the same file, `test_the_codes_that_begin_a_part_are_six_of_the_eleven` | eleven joining codes, five go on | twelve, six go on; renamed |
+| Q3 | the same file, `test_a_text_in_any_fields_place_is_refused` (two cases) and `test_a_stored_record_is_sent_only_as_the_class_accepts_it` | a page's record dumps without `kept_why` | with `"kept_why": None` |
+| Q4 | `test_worker_evidence.py`, the joining table, case 11 (a general part the model called an application, then an untitled general page) | `(False, "other_type")` | `(True, "no_title_same_kept_type")` (J2) |
+| Q5 | the same file, the step test | parts 1-2, 3-4, 5-8 | parts 1-2, 3-8 (J3) |
+| Q6 | `test_worker_split_titles.py`, `test_a_page_with_no_title_goes_on_when_the_model_gave_it_the_type_of_the_page_before` | two parts | one part (J1) |
+| Q7 | the same file, `test_the_step_finds_three_forms_where_it_found_one_and_counts_the_titles` | its split event | and `"answers_refused": {}` |
+| Q8 | `test_worker_split_evidence.py`, `test_a_type_with_no_title_on_the_page_becomes_a_general_form_and_is_counted` | its split event | and `"answers_refused": {}` |
+| Q9 | `test_worker_stage3.py`: the package test, the model's assignment test, no audit trail | the split, signers and extract events | each and `"answers_refused": {}` |
+| Q10 | `test_worker_stamps_step.py`, two tests | the signers event | and `"answers_refused": {}` |
+| Q11 | `test_worker_normal.py`, `test_the_three_forms_are_these_and_text_and_codes_have_none` | three stored forms | four: and `percent` (the same pattern as an amount) |
+| Q12 | `test_api_diagnostic.py`, two tests; `test_api_diagnostic_evidence.py`, two tests | version 2; evidence keys `fields`, `parts`; the notice ends with the evidence sentence | version 3; and `refused`; the notice ends with the refused-answers sentence |
+| Q13 | `test_check_data_retention.py`: `test_both_parts_must_hold_...` (its passing case), `test_the_whole_report_as_dev_gave_it`, `test_the_passing_verdict_names_what_was_tested_and_what_was_not` | pass with Haiku 4.5's effective mode `default` and the embedding model not listed | each listing gives every catalog model with effective mode `none`; the whole report gains the per-model section; the verdict ends "Every catalog model's effective mode reads none."; the fixture's docstring ("that endpoint's setting ... is not judged") changes |
+| H4 | `test_placed_text_pages.py`, `test_of_the_commands_test_files_only_files_38_41_43_and_44_are_changed` | does not walk files 46 to 48: passes and would hold less | walks them; renamed `..._38_41_43_44_and_48_are_changed`; file 48's page `(3, 13, 15)`; `read >= 209` |
+
+- The file-set assertion gains files 46, 47 and 48 (the standing approval).
+- One test of `test_placed_text_apply.py` failed in the first build (the rule asked for the
+  page before's text a second time); the build was changed to keep that text in hand, and
+  the test passes unchanged.
+
+**Tested in the worktree** (its own test PostgreSQL, image tests required, nothing
+skipped): with every existing assertion untouched **5,027 passed and 23 failed**, exactly
+Q1 to Q13 (4,867 at the base; 183 new tests). Ruff, the format check, mypy, Bandit and
+line endings pass. Portal: generated types regenerated, type check and lint pass, 323 of
+323. The rendered check was not run: nothing on screen changes.
+
+**No migration, no grant, no permission, no endpoint or IAM change.** New read path:
+`evidence.refused` and a page's `kept_why` in the diagnostic file (tenant admins). New
+event keys no view shows: `answers_refused`. **Expected preview** (worked out, not made;
+the same files as the evidence build): 12 to update, 12 to replace, 351 unchanged awake
+(the eight images, three task definitions, the portal build; nine functions, two state
+machines, the API service).
+
+**Billed this round: $0.3227** (the percent measurement $0.1857, the labels-under-blanks
+measurement $0.1370). Read-only and free: the models endpoint, Bedrock's control plane.
 
 ### 2026-12-05, later: the four documents and a made-up batch on Claude Haiku 5.5; every call to it is served in `us-west-2`
 
