@@ -55,10 +55,14 @@ def test_only_the_content_attempts_rows_are_read(
 ) -> None:
     document = extracted["id"]
     before = panel(w, document)["models"]
-    tenant, attempt = w.db.row(
+    found = w.db.row(
         "SELECT tenant_id, content_attempt FROM assay.documents WHERE id = %s", document
     )
-    model = w.db.row("SELECT id FROM assay.ai_models WHERE status = 'active' LIMIT 1")[0]
+    assert found is not None
+    tenant, attempt = found
+    active = w.db.row("SELECT id FROM assay.ai_models WHERE status = 'active' LIMIT 1")
+    assert active is not None
+    model = active[0]
     row = uuid.uuid4()
     w.db.execute(
         "INSERT INTO assay.ai_usage (id, tenant_id, job, service, operation, model_id, step, "

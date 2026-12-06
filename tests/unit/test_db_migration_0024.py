@@ -10,6 +10,8 @@ own tenant; no master role and no view in schema `platform` has the new column.
 
 from __future__ import annotations
 
+from typing import Any
+
 import psycopg
 import pytest
 from psycopg import errors
@@ -59,7 +61,7 @@ def test_the_worker_writes_position_and_each_code_for_its_own_attempt(
                     (part, tenant, document, attempt, "p24_x", True, "quote", "label_matches"),
                 )
     with psycopg.connect(db.url) as conn:
-        stored = dict(
+        stored: dict[Any, Any] = dict(
             conn.execute(
                 "SELECT field, coalesce(label_check, grounded_by) FROM assay.extracted_fields "
                 "WHERE part_id = %s",
@@ -120,7 +122,7 @@ def test_the_migration_adds_one_column_one_check_one_grant_and_widens_one_check(
     db: TestDb,
 ) -> None:
     with psycopg.connect(db.url) as conn:
-        checks = dict(
+        checks: dict[Any, Any] = dict(
             conn.execute(
                 "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
                 "WHERE conrelid = 'assay.extracted_fields'::regclass AND contype = 'c' "
