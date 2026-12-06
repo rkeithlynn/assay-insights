@@ -114,6 +114,55 @@ const SCREENS: Screen[] = [
     },
   },
   {
+    // The document pane (envelope types, slice 1; owner, 2026-12-06): it slides out from the
+    // right, beside the table and not over it. The table keeps its key columns and every
+    // selection checkbox can still be seen and clicked; nothing scrolls sideways.
+    id: "tenant-admin-ingestion-pane",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-1.pdf",
+    setup: async (page) => {
+      await page.getByRole("link", { name: "application-package-1.pdf" }).click();
+      const pane = page.getByTestId("document-pane");
+      await pane.getByText("Fingerprint", { exact: true }).waitFor();
+      await checkPane(page, { selectable: true });
+    },
+  },
+  {
+    // The pane's close button closes the document: the pane is gone, and the table has its
+    // columns back, every one where it was.
+    id: "tenant-admin-ingestion-pane-closed",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-1.pdf",
+    setup: async (page) => {
+      const before = await historyHeaders(page);
+      await page.getByRole("link", { name: "application-package-1.pdf" }).click();
+      const pane = page.getByTestId("document-pane");
+      await pane.getByText("Fingerprint", { exact: true }).waitFor();
+      expect(await historyHeaders(page)).toEqual(PANE_COLUMNS);
+      await pane.getByRole("button", { name: "Close document" }).click();
+      await expect(page.getByText("Pipeline steps")).toHaveCount(0);
+      await expect(pane.filter({ visible: true })).toHaveCount(0);
+      expect(await historyHeaders(page), "the table has its columns back").toEqual(before);
+      expect(await pageScrollsSideways(page), "the page does not scroll sideways").toBe(false);
+    },
+  },
+  {
+    // The same pane for a document that needs review, scrolled to its buttons and notice.
+    id: "tenant-admin-ingestion-pane-needs-review",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-1.pdf",
+    setup: async (page) => {
+      await page.getByRole("link", { name: "smith-package-final-signed-2026-10-28-with-cosigner.pdf" }).nth(2).click();
+      const pane = page.getByTestId("document-pane");
+      await pane.getByTestId("needs-review").waitFor();
+      await expect(pane.getByRole("button", { name: "Mark as reviewed" })).toBeVisible();
+      await checkPane(page, { selectable: true });
+    },
+  },
+  {
     // The same panel, scrolled to its companion uploads. Two were rejected: their problems
     // show in plain words, never as the stored codes (owner, 2026-11-25).
     id: "tenant-admin-ingestion-companion-uploads",
@@ -243,6 +292,21 @@ const SCREENS: Screen[] = [
     },
   },
   { id: "tenant-user-ingestion", persona: "tenant-user", path: "/ingestion", ready: "application-package-1.pdf", fileNames: true },
+  {
+    // A tenant user's pane: the same, with no admin's buttons and no selection column.
+    id: "tenant-user-ingestion-pane",
+    persona: "tenant-user",
+    path: "/ingestion",
+    ready: "application-package-1.pdf",
+    setup: async (page) => {
+      await page.getByRole("link", { name: "application-package-1.pdf" }).click();
+      const pane = page.getByTestId("document-pane");
+      await pane.getByText("Fingerprint", { exact: true }).waitFor();
+      await expect(pane.getByRole("button", { name: "Open PDF" })).toBeVisible();
+      await expect(pane.getByRole("button", { name: "Process again" })).toHaveCount(0);
+      await checkPane(page, { selectable: false });
+    },
+  },
   { id: "master-admin-tenants", persona: "master-admin", path: "/tenants", ready: "Northwind Credit" },
   {
     // The optional Tenant ID column, turned on in Preferences as a viewer would.
@@ -354,6 +418,60 @@ const SCREENS: Screen[] = [
   { id: "master-user-audit", persona: "master-user", path: "/audit", ready: "session_started", audit: true },
   { id: "master-user-ingestion", persona: "master-user", path: "/ingestion", ready: "Northwind Credit" },
 ];
+
+/** The history's columns beside an open document (`BESIDE_THE_PANE`). */
+const PANE_COLUMNS = ["File name", "Status"];
+
+/** The history table's column headers, in order (the pane has tables of its own). */
+async function historyHeaders(page: Page): Promise<string[]> {
+  const table = page.locator("table").filter({ has: page.getByRole("columnheader", { name: /File name/ }) }).first();
+  return table.evaluate((t) =>
+    [...t.querySelectorAll("thead th")].map((th) => th.textContent.trim()).filter((text) => text !== ""),
+  );
+}
+
+async function pageScrollsSideways(page: Page): Promise<boolean> {
+  return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+}
+
+/**
+ * The open document pane: on the right of the window, wholly in it, beside the table and not
+ * over it; the table keeps its key columns, and each of its selection checkboxes (a tenant
+ * admin's) can be seen and clicked at its centre; the page does not scroll sideways.
+ */
+async function checkPane(page: Page, { selectable }: { selectable: boolean }): Promise<void> {
+  const pane = page.getByTestId("document-pane");
+  await expect(pane).toBeVisible();
+  const box = await pane.boundingBox();
+  const width = page.viewportSize()?.width ?? 0;
+  if (!box) throw new Error("the pane has no box");
+  expect.soft(Math.abs(box.x + box.width - width), "the pane reaches the window's right edge").toBeLessThanOrEqual(2);
+  expect.soft(box.x, "the pane is in the window's right half").toBeGreaterThan(width / 2);
+  expect.soft(box.width, "the pane is wide enough to read").toBeGreaterThanOrEqual(320);
+  const table = page.locator("table").filter({ has: page.getByRole("columnheader", { name: /File name/ }) }).first();
+  const tableBox = await table.boundingBox();
+  if (!tableBox) throw new Error("the table has no box");
+  expect.soft(tableBox.x + tableBox.width, "the table ends where the pane begins, not under it").toBeLessThanOrEqual(box.x + 1);
+  expect.soft(await historyHeaders(page), "beside the pane the table keeps its key columns").toEqual(PANE_COLUMNS);
+  const boxes = table.getByRole("checkbox");
+  const count = await boxes.count();
+  if (selectable) {
+    expect.soft(count, "the table has its selection checkboxes").toBeGreaterThan(1);
+    for (let i = 0; i < count; i++) {
+      const label = (await boxes.nth(i).getAttribute("aria-label")) ?? `checkbox ${i}`;
+      // A row below the window's edge is scrolled to, as a viewer would; the pane stays put.
+      await boxes.nth(i).scrollIntoViewIfNeeded();
+      expect.soft(await unreachable(boxes.nth(i)), `"${label}" can be seen and clicked`).toBeNull();
+    }
+    // And one is clicked, which the page's own buttons then act on.
+    await boxes.nth(1).check();
+    await expect(boxes.nth(1)).toBeChecked();
+    await boxes.nth(1).uncheck();
+  } else {
+    expect.soft(count, "a tenant user's table has no selection").toBe(0);
+  }
+  expect.soft(await pageScrollsSideways(page), "the page does not scroll sideways").toBe(false);
+}
 
 // A price as the API sends it: six decimal places. None may reach the screen.
 const SIX_PLACES = /\$\d+\.\d{6}/;

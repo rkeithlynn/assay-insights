@@ -1,0 +1,12 @@
+/*
+ * The document pane is narrower than the dialog it replaced (820 px). A table in it wraps its
+ * text between words, and breaks inside a word only when the word alone is wider than its
+ * column: Cloudscape's tables otherwise break a short label ("Fingerprint") to share the
+ * width with a long cell beside it. A value that may break anywhere (a file name) keeps its
+ * own style.
+ */
+.side-pane-content th,
+.side-pane-content td {
+  word-break: normal;
+  overflow-wrap: break-word;
+}

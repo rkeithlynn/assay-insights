@@ -15,6 +15,9 @@
  * Cloudscape's 280 px: room for the longest title and the collapse button, no more.
  * Its links are all bold; the current page's link keeps its colour and is underlined
  * (`shell.css`).
+ *
+ * The app layout also hosts a page's side pane (`components/SidePane.tsx`): the split panel
+ * that slides out from the right, as the tenant's ingestion history opens a document.
  */
 
 import AppLayout from "@cloudscape-design/components/app-layout";
@@ -25,6 +28,7 @@ import { useLocation, useNavigate } from "react-router";
 
 import markUrl from "@assets/assay-insights-mark-banner.svg";
 
+import { useSidePaneHost } from "./components/SidePane";
 import { navigationWidth, screensFor } from "./navigation";
 import { ChangePassword } from "./pages/ChangePassword";
 import { useSession } from "./session";
@@ -41,6 +45,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [changingPassword, setChangingPassword] = useState(false);
   const screens = screensFor(me.role);
   const home = screens[0]?.path ?? "/";
+  const pane = useSidePaneHost();
 
   return (
     <>
@@ -85,6 +90,7 @@ export function Shell({ children }: { children: ReactNode }) {
         headerSelector="#top-nav"
         navigationWidth={navigationWidth(screens)}
         toolsHide
+        {...pane.layout}
         navigation={
           <div className="portal-navigation">
             <SideNavigation
@@ -97,7 +103,7 @@ export function Shell({ children }: { children: ReactNode }) {
             />
           </div>
         }
-        content={children}
+        content={pane.provide(children)}
       />
       <ChangePassword visible={changingPassword} onDismiss={() => setChangingPassword(false)} />
     </>

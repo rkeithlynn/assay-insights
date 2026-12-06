@@ -26,6 +26,13 @@
  * found, duration, uploaded by. Master columns (`AdminIngestion`): received, tenant, batch
  * ID, document ID, pages, size, companion file, status, forms found, duration; never a file
  * name. Discarded documents are left out unless the status filter asks for them.
+ *
+ * The tenant's document opens in a pane that slides out from the right (envelope types,
+ * slice 1; owner, 2026-12-06), beside the table, not over it: Cloudscape's split panel on
+ * the side (`components/SidePane.tsx`). It shows what the dialog showed, in the same order,
+ * with the same buttons. Its close button closes the document. While it is open the table
+ * beside it shows its key columns only (`BESIDE_THE_PANE`), so that it still fits without
+ * scrolling sideways; the viewer's own choice of columns is back when the pane closes.
  */
 
 import Alert from "@cloudscape-design/components/alert";
@@ -37,10 +44,10 @@ import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
 import KeyValuePairs from "@cloudscape-design/components/key-value-pairs";
 import Link from "@cloudscape-design/components/link";
-import Modal from "@cloudscape-design/components/modal";
 import Multiselect, { type MultiselectProps } from "@cloudscape-design/components/multiselect";
 import Pagination from "@cloudscape-design/components/pagination";
 import Select, { type SelectProps } from "@cloudscape-design/components/select";
+import SplitPanel from "@cloudscape-design/components/split-panel";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Table, { type TableProps } from "@cloudscape-design/components/table";
@@ -50,6 +57,7 @@ import { useSearchParams } from "react-router";
 import { type Api, call, type DocumentDetail, type DocumentRow, type DocumentStatus, errorFrom } from "../api/client";
 import type { paths } from "../api/schema";
 import { Confirm, type ConfirmRequest } from "../components/Confirm";
+import { SIDE_PANE_PANEL, SidePane, SidePaneContent } from "../components/SidePane";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { putFile, sha256Hex } from "../upload";
@@ -560,6 +568,12 @@ export const TENANT_COLUMNS: ColumnChoice[] = [
   { id: "uploaded_by", label: "Uploaded by" },
 ];
 
+/** The columns the table keeps while a document's pane is open beside it. */
+export const BESIDE_THE_PANE: readonly string[] = ["file_name", "status"];
+
+/** The label of the pane's close button. */
+export const PANE_CLOSE_LABEL = "Close document";
+
 type Sort = NonNullable<NonNullable<paths["/api/documents"]["get"]["parameters"]["query"]>["sort"]>;
 
 function query(filters: Filters, sort: Sort, page: number) {
@@ -949,6 +963,17 @@ function DocumentPanel({
   const notice = raisedNotice && raisedNotice.id === id ? raisedNotice.text : null;
   const setLinkError = (text: string | null) => setRaisedError(text === null || !id ? null : { id, text });
   const setNotice = (text: string | null) => setRaisedNotice(text === null || !id ? null : { id, text });
+  // Closing the pane closes the document: what was raised for it goes (the dialog's dismiss
+  // did this). Set during render when the document goes, as React advises for state that
+  // follows a prop.
+  const [shownFor, setShownFor] = useState(id);
+  if (shownFor !== id) {
+    setShownFor(id);
+    if (id === null) {
+      setRaisedError(null);
+      setRaisedNotice(null);
+    }
+  }
   const [opening, setOpening] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1079,130 +1104,130 @@ function DocumentPanel({
   };
 
   return (
-    <Modal
-      visible={id !== null}
-      onDismiss={() => {
-        setLinkError(null);
-        setNotice(null);
-        onDismiss();
-      }}
-      header={detail?.file_name ?? "Document"}
-      size="large"
-    >
-      <SpaceBetween size="l">
-        {error && <Alert type="error">{error}</Alert>}
-        {notice && (
-          <Alert type="success" dismissible onDismiss={() => setNotice(null)}>
-            {notice}
-          </Alert>
-        )}
-        {!detail && !error && <StatusIndicator type="loading">Loading</StatusIndicator>}
-        {detail && (
-          <>
-            <KeyValuePairs
-              columns={3}
-              items={[
-                { label: "Status", value: <StatusCell status={detail.status} /> },
-                {
-                  label: "Problem",
-                  value:
-                    detail.error_code === OVER_PAGE_LIMIT
-                      ? pageLimitText(detail.page_count, rejectedAtLimit(detail.events))
-                      : errorText(detail.error_code) || "-",
-                },
-                { label: "Received", value: new Date(detail.received_at).toLocaleString() },
-                { label: "Batch", value: detail.batch_name ?? detail.batch_id },
-                { label: "Uploaded by", value: detail.uploaded_by },
-                { label: "Pages", value: detail.page_count ?? "-" },
-                { label: "Size", value: formatBytes(detail.size_bytes) },
-                { label: "Companion file", value: detail.has_companion ? "Yes" : "No" },
-                // The current attempt's: a document processed again is timed from then.
-                { label: detail.attempt > 1 ? `Duration (attempt ${detail.attempt})` : "Duration", value: formatDuration(detail.duration_seconds) },
-              ]}
-            />
-            {detail.status === "needs_review" && <NeedsReview events={detail.events} canAct={canAct} />}
-            <SpaceBetween direction="horizontal" size="xs">
-              {detail.pdf_available && (
-                <Button iconName="external" iconAlign="right" loading={opening} onClick={() => void openPdf()}>
-                  Open PDF
-                </Button>
-              )}
-              {canAct && (
-                <Button iconName="download" loading={downloading} onClick={() => void downloadDiagnostic()}>
-                  Download diagnostic file
-                </Button>
-              )}
-              {canAct && canReprocess(detail.status) && (
-                <Button disabled={busy} onClick={processAgain}>
-                  Process again
-                </Button>
-              )}
-              {canAct && detail.status === "needs_review" && (
-                <Button disabled={busy} onClick={() => void markReviewed()}>
-                  Mark as reviewed
-                </Button>
-              )}
-              {canAct && COMPANION_REPLACEABLE.includes(detail.status) && (
-                <>
-                  <input
-                    ref={fileInput}
-                    type="file"
-                    accept=".json,application/json"
-                    hidden
-                    aria-label="Companion file"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      event.target.value = "";
-                      if (file) void attachCompanion(file);
-                    }}
-                  />
-                  <Button disabled={busy || waiting} loading={busy} iconName="upload" onClick={() => fileInput.current?.click()}>
-                    {detail.has_companion ? "Replace companion file" : "Attach companion file"}
-                  </Button>
-                </>
-              )}
-            </SpaceBetween>
-            <Steps events={detail.events} documentStatus={detail.status} pageCount={detail.page_count} />
-            {detail.companion && <CompanionValues companion={detail.companion} />}
-            {detail.companion_files.length > 0 && (
-              <Table
-                variant="embedded"
-                items={detail.companion_files}
-                wrapLines
-                header={<Header variant="h3">Companion file uploads</Header>}
-                columnDefinitions={[
-                  { id: "name", header: "File", cell: (f) => <span style={WRAP_NAME}>{f.name}</span> },
-                  { id: "status", header: "Status", cell: (f) => companionFileText(f) },
-                  {
-                    id: "problems",
-                    header: "Problems",
-                    // Plain words, as on the Upload screen; never the stored codes.
-                    cell: (f) => <CompanionProblems errors={f.errors} />,
-                  },
-                  {
-                    id: "uploaded",
-                    header: "Uploaded",
-                    cell: (f) => <span style={ONE_LINE}>{formatShortTime(f.registered_at)}</span>,
-                  },
-                ]}
-              />
+    <SidePane open={id !== null} onClose={onDismiss}>
+      <SplitPanel
+        {...SIDE_PANE_PANEL}
+        data-testid="document-pane"
+        header={detail?.file_name ?? "Document"}
+        i18nStrings={{ closeButtonAriaLabel: PANE_CLOSE_LABEL, resizeHandleAriaLabel: "Pane width" }}
+      >
+        <SidePaneContent>
+          <SpaceBetween size="l">
+            {error && <Alert type="error">{error}</Alert>}
+            {notice && (
+              <Alert type="success" dismissible onDismiss={() => setNotice(null)}>
+                {notice}
+              </Alert>
             )}
-            <FormsFound detail={detail} />
-            <Signing detail={detail} />
-          </>
-        )}
-      </SpaceBetween>
-      <Confirm
-        request={confirm}
-        busy={busy}
-        onCancel={() => setConfirm(null)}
-        onConfirm={() => {
-          const request = confirm;
-          setConfirm(null);
-          void request?.run();
-        }}
-      />
-    </Modal>
+            {!detail && !error && <StatusIndicator type="loading">Loading</StatusIndicator>}
+            {detail && (
+              <>
+                <KeyValuePairs
+                  columns={3}
+                  items={[
+                    { label: "Status", value: <StatusCell status={detail.status} /> },
+                    {
+                      label: "Problem",
+                      value:
+                        detail.error_code === OVER_PAGE_LIMIT
+                          ? pageLimitText(detail.page_count, rejectedAtLimit(detail.events))
+                          : errorText(detail.error_code) || "-",
+                    },
+                    { label: "Received", value: new Date(detail.received_at).toLocaleString() },
+                    { label: "Batch", value: detail.batch_name ?? detail.batch_id },
+                    { label: "Uploaded by", value: detail.uploaded_by },
+                    { label: "Pages", value: detail.page_count ?? "-" },
+                    { label: "Size", value: formatBytes(detail.size_bytes) },
+                    { label: "Companion file", value: detail.has_companion ? "Yes" : "No" },
+                    // The current attempt's: a document processed again is timed from then.
+                    { label: detail.attempt > 1 ? `Duration (attempt ${detail.attempt})` : "Duration", value: formatDuration(detail.duration_seconds) },
+                  ]}
+                />
+                {detail.status === "needs_review" && <NeedsReview events={detail.events} canAct={canAct} />}
+                <SpaceBetween direction="horizontal" size="xs">
+                  {detail.pdf_available && (
+                    <Button iconName="external" iconAlign="right" loading={opening} onClick={() => void openPdf()}>
+                      Open PDF
+                    </Button>
+                  )}
+                  {canAct && (
+                    <Button iconName="download" loading={downloading} onClick={() => void downloadDiagnostic()}>
+                      Download diagnostic file
+                    </Button>
+                  )}
+                  {canAct && canReprocess(detail.status) && (
+                    <Button disabled={busy} onClick={processAgain}>
+                      Process again
+                    </Button>
+                  )}
+                  {canAct && detail.status === "needs_review" && (
+                    <Button disabled={busy} onClick={() => void markReviewed()}>
+                      Mark as reviewed
+                    </Button>
+                  )}
+                  {canAct && COMPANION_REPLACEABLE.includes(detail.status) && (
+                    <>
+                      <input
+                        ref={fileInput}
+                        type="file"
+                        accept=".json,application/json"
+                        hidden
+                        aria-label="Companion file"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = "";
+                          if (file) void attachCompanion(file);
+                        }}
+                      />
+                      <Button disabled={busy || waiting} loading={busy} iconName="upload" onClick={() => fileInput.current?.click()}>
+                        {detail.has_companion ? "Replace companion file" : "Attach companion file"}
+                      </Button>
+                    </>
+                  )}
+                </SpaceBetween>
+                <Steps events={detail.events} documentStatus={detail.status} pageCount={detail.page_count} />
+                {detail.companion && <CompanionValues companion={detail.companion} />}
+                {detail.companion_files.length > 0 && (
+                  <Table
+                    variant="embedded"
+                    items={detail.companion_files}
+                    wrapLines
+                    header={<Header variant="h3">Companion file uploads</Header>}
+                    columnDefinitions={[
+                      { id: "name", header: "File", cell: (f) => <span style={WRAP_NAME}>{f.name}</span> },
+                      { id: "status", header: "Status", cell: (f) => companionFileText(f) },
+                      {
+                        id: "problems",
+                        header: "Problems",
+                        // Plain words, as on the Upload screen; never the stored codes.
+                        cell: (f) => <CompanionProblems errors={f.errors} />,
+                      },
+                      {
+                        id: "uploaded",
+                        header: "Uploaded",
+                        cell: (f) => <span style={ONE_LINE}>{formatShortTime(f.registered_at)}</span>,
+                      },
+                    ]}
+                  />
+                )}
+                <FormsFound detail={detail} />
+                <Signing detail={detail} />
+              </>
+            )}
+          </SpaceBetween>
+          <Confirm
+            request={confirm}
+            busy={busy}
+            onCancel={() => setConfirm(null)}
+            onConfirm={() => {
+              const request = confirm;
+              setConfirm(null);
+              void request?.run();
+            }}
+          />
+        </SidePaneContent>
+      </SplitPanel>
+    </SidePane>
   );
 }
 
@@ -1470,8 +1495,10 @@ export function Ingestion() {
           trackBy="id"
           wrapLines
           columnDefinitions={columns}
-          columnDisplay={columnDisplay}
-          preferences={preferences}
+          // Beside an open document the table keeps its key columns, and the viewer's choice
+          // waits until the pane closes.
+          columnDisplay={open ? columnDisplay.map((c) => ({ ...c, visible: BESIDE_THE_PANE.includes(c.id) })) : columnDisplay}
+          preferences={open ? undefined : preferences}
           sortingColumn={{ sortingField: sort.replace(/^-/, "") }}
           sortingDescending={sort.startsWith("-")}
           onSortingChange={({ detail }) => {
