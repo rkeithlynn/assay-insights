@@ -508,13 +508,14 @@ async function navigationIsOpen(page: Page): Promise<boolean> {
  * table's sticky scrollbar, which only mirrors its own box, is part of that box. */
 async function paneScrollsSideways(page: Page): Promise<boolean> {
   return page.getByTestId("document-pane").evaluate((pane) => {
-    const scrolls = (el: HTMLElement) => ["auto", "scroll"].includes(getComputedStyle(el).overflowX);
-    const mirrorsItsTable = (el: HTMLElement) => {
+    const scrolls = (el: Element) => ["auto", "scroll"].includes(getComputedStyle(el).overflowX);
+    const mirrorsItsTable = (el: Element) => {
       let holder = el.parentElement;
       while (holder && holder !== pane && !holder.querySelector("table")) holder = holder.parentElement;
-      const tables = holder ? holder.querySelectorAll("table") : [];
-      if (tables.length !== 1) return false;
-      let box = tables[0].parentElement;
+      const tables = holder ? [...holder.querySelectorAll("table")] : [];
+      const [only] = tables;
+      if (tables.length !== 1 || only === undefined) return false;
+      let box = only.parentElement;
       while (box && !scrolls(box)) box = box.parentElement;
       return (
         box !== null &&
