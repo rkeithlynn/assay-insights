@@ -67,7 +67,14 @@ change. Where this file and the spec differ, the spec wins.
   was known. From 2026-12-05, night: until the per-model check (`--ai-services`, each
   model's effective mode `none` in the source Region) passes for both new models, the
   owner's real documents do not go to them; made-up files may.** It cannot pass today:
-  the models endpoint does not list either model in `us-east-1`. Nothing moves to Claude Sonnet 5.5 until step 7. **The evidence
+  the models endpoint does not list either model in `us-east-1`. **Replaced for the
+  owner's own documents by a risk decision (owner, 2026-12-06), word for word: "Infinity
+  Loans stays on Claude Haiku 5.5, and my own documents may go to it in dev, although its
+  effective retention mode cannot be read from this account and its calls are served in
+  us-west-2. This covers only my own documents. No third party's document goes to any
+  model until both account settings read none in every Region we call from, the model in
+  use is confirmed none (by the per-model read or by AWS's answer), and I have said so.
+  The same gate applies to prod before any document content."** Nothing moves to Claude Sonnet 5.5 until step 7. **The evidence
   on retention the rule rests on:** neither model is on AWS's full list of models
   requiring retention; a model that requires it is refused under mode `none`; all 550
   calls to the two were answered under `none`.
@@ -155,10 +162,10 @@ change. Where this file and the spec differ, the spec wins.
 | 3. Cognito pools, managed login branding, API skeleton with token verification, `GET /me` | **Complete** (2026-11-23) |
 | 4. Tenant Storage Service, tenant provisioning, `tests/isolation` | **Complete** (2026-11-23) |
 | 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py` | **Complete** (2026-11-24) |
-| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** **The next deploy and deploy 3 (migration `0021`) are deployed and verified in dev (owner, 2026-12-04), with two things to look at: two parts merged, and a stamp name cut short.** **Deployed by the owner's wake of 2026-12-04, late night (stack update 71; awake and verified at `0022`; the seed run done): the stamp fix (1d0030a; the rules' version 4) and the catalog deploy (37138a7; the two new models, migration `0022`).** **Deployed and verified in dev by the owner's second wake of that night (5 updated, 3 replaced, 367 unchanged; the revision stays `0022`; isolation 88, 28, 199 and 28): the title rule (fa035b3).** The merged parts were not a regression of `0021`: the split's title rule refused a title in sentence case. **Deployed (stack update 73 at d41a73d, 2026-12-05: 12 updated, 351 unchanged; the evidence is in the owner's diagnostic files): the title rule's condition (7b4f49f: a sentence-case title only among a page's first three lines shown) and the evidence build (09ec128; migration `0023`).** **No call has reached Claude Haiku 5.5 yet: it was never selected for the tenant.** Planned, not built: a header-table check by position (test file 45 is in a worktree), the model's name in the panel, and envelope types. See "Start here" below |
+| 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** **The next deploy and deploy 3 (migration `0021`) are deployed and verified in dev (owner, 2026-12-04), with two things to look at: two parts merged, and a stamp name cut short.** **Deployed by the owner's wake of 2026-12-04, late night (stack update 71; awake and verified at `0022`; the seed run done): the stamp fix (1d0030a; the rules' version 4) and the catalog deploy (37138a7; the two new models, migration `0022`).** **Deployed and verified in dev by the owner's second wake of that night (5 updated, 3 replaced, 367 unchanged; the revision stays `0022`; isolation 88, 28, 199 and 28): the title rule (fa035b3).** The merged parts were not a regression of `0021`: the split's title rule refused a title in sentence case. **Deployed (stack update 73 at d41a73d, 2026-12-05: 12 updated, 351 unchanged; the evidence is in the owner's diagnostic files): the title rule's condition (7b4f49f: a sentence-case title only among a page's first three lines shown) and the evidence build (09ec128; migration `0023`).** **No call has reached Claude Haiku 5.5 yet: it was never selected for the tenant.** **2026-12-06: the five builds and file 45 applied on a local branch (`apply-1206`), not pushed, waiting on P1 to P3; the header-table check, the label guard and the model's name built in a worktree (migration `0024`); slice 1 of envelope types built in a worktree.** See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: migration `0023` is deployed; no call has reached Claude Haiku 5.5; the header-table check and envelope types are plans that wait for the owner (state on 2026-12-05)
+## Start here: migration `0023` is deployed; the five builds and file 45 are applied on a local branch and wait on three assertions; three builds in worktrees (state on 2026-12-06)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
@@ -205,6 +212,16 @@ section is the record: read the part a task touches.
   `0022`; isolation 88, 28, 199 and 28): a quoted line in sentence case of at most four
   words also counts as a page's own title. T1 to T4 and S1 (69a02f0) are what the owner
   approved, and the isolation policy answer is accepted (owner, 2026-12-04).
+- **State on 2026-12-06** ("2026-12-06: the builds applied on a local branch", below):
+  - **The five builds (Q1 to Q12, H4) and test file 45 are applied on the local branch
+    `apply-1206`** of the scratch worktree `wt-apply`, with `scripts/data_retention.py`.
+    **Not on `build-step-6`, not pushed**: three existing assertions more (P1 to P3) wait
+    for the owner. Q13 (the per-model retention line) is not applied.
+  - **Built in worktrees, not applied:** the header-table check by position, the label
+    guard, the model's catalog name (all three with migration `0024`, `wt-pos`); slice 1
+    of envelope types, the slide-out document pane (`wt-pane`).
+  - **Party roles: not reproduced** (file 49, 40 calls, $0.1306 of $0.35; no swap).
+  - **Owner's documents on Claude Haiku 5.5 in dev: a risk accepted** (working rules).
 - **State on 2026-12-05** ("2026-12-05: `0023` deployed", below): the two commits of
   the next bullet are deployed (stack update 73; the database is at `0023`), and the
   owner has read the first evidence on a real document.
@@ -260,6 +277,205 @@ section is the record: read the part a task touches.
   (deploy 2).
 - **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
   cap can be lifted on 2026-12-14.
+
+### 2026-12-06: the builds applied on a local branch, the retention script, party roles, three builds in worktrees, and the envelope-type answers
+
+Where the sections above say the five builds, file 45 or the per-model line wait, or that
+the party-roles measurement is owed, this section is the present state. **Nothing is
+deployed. Nothing below is on `build-step-6` but this record.**
+
+**The owner's decisions** (2026-12-06).
+
+| What | Decision |
+| --- | --- |
+| The five builds | **Q1 to Q12 and H4 approved; Q13 not** (the per-model retention line is not applied) |
+| Test file 45 | In the same change. H3 merged with H4, combined numbers shown before applying |
+| Retention | The facts below recorded; a script to read the settings and to set the models endpoint's own to `none`; a plan for the foundation stack's rule; the risk decision (working rules, word for word) |
+| Header-table check, label guard, model's name, slice 1 of envelope types | Built in worktrees, reported before applying |
+| Party roles | Measured, up to $0.35 (below) |
+| Dropped | The file 42 re-measurement (the known gap corrected: "not reproduced in three pipeline batches since the cap rose to 8,192"); the billed measurement of the two validation failures (their refused-answer codes are read after the deploy, unbilled) |
+| Envelope types | The 14 answers below |
+
+**1. The builds and file 45: applied on a local branch, not on `build-step-6`.**
+
+- **Where:** the scratch worktree `wt-apply`, branch `apply-1206` (not pushed): dd49dba
+  (`builds-1205.patch`, file 45 spliced in, Q1 to Q12, the merged walk) and 6156cb2
+  (`scripts/data_retention.py`).
+- **Why not on `build-step-6`:** the whole suite there found two existing assertions more
+  (P1, P2), and the script a third (P3), none on the approved list. They wait for the owner.
+
+  | # | Where (`tests/unit/`) | Was | Would be |
+  | --- | --- | --- | --- |
+  | P1 | `test_placed_text_pages.py`, the walk (H3 and H4 merged) | file 45 not walked | file 45's two pages `[(0, 0, 0), (1, 0, 0)]`, both unchanged (page 2 has one line that goes back up and begins nothing) |
+  | P2 | `test_worker_evidence.py`, `CODES` (the stored-leaf check's fixed lists) | the evidence classes' code lists of 0023 | and `shapes.KeptWhy` (the four codes of the split fix): without it a stored `kept_why` reads as free text |
+  | P3 | `test_check_data_retention.py`, `test_nothing_else_in_the_project_calls_the_models_endpoint` | `["scripts/check_deployment.py"]` | and `"scripts/data_retention.py"` |
+
+- **The merged walk (H3 and H4):** renamed
+  `test_of_the_commands_test_files_only_files_38_41_43_44_and_48_are_changed`; it walks
+  files 45, 46, 47 and 48 more; file 45 unchanged (P1), files 46 and 47 unchanged, file 48
+  `[(3, 13, 15)]` changed; `read >= 211`.
+- **No migration**, no grant, no permission. **Expected preview, worked out:** awake 12 to
+  update, 12 to replace, 351 unchanged (the images, three task definitions and the portal
+  build; nine functions, two state machines, the API service).
+- **Item 1d:** the percent measurement and file 48 are recorded under "2026-12-05,
+  night". **File 48 does not reproduce the six-page document's case.**
+
+**2. Retention.**
+
+- **Recorded** (read 2026-12-06, `scripts/data_retention.py`, read-only):
+
+  | Region | Control plane's setting | Models endpoint's own setting | Catalog models the endpoint lists |
+  | --- | --- | --- | --- |
+  | `us-east-1` | `none` (set 2026-12-01 23:08:32 UTC) | `inherit` | Claude Haiku 4.5 only: effective `default`, source `model_default`, allows `none` |
+  | `us-east-2` | `none` (23:08:33 UTC) | `inherit` | The same |
+
+  Not listed in either Region: Claude Sonnet 4.6, Claude Opus 4.6, Claude Haiku 5.5,
+  Claude Sonnet 5.5, the embedding model. **Added to AWS question 5** (whether the two
+  settings are meant to be one): with the control plane at `none` and the endpoint at
+  `inherit`, the endpoint's per-model record gives Claude Haiku 4.5 an effective mode of
+  `default`.
+- **`scripts/data_retention.py`** (on `apply-1206`, with 5 tests): by default read-only, in
+  the stack's two Regions: the control plane's setting, the models endpoint's account
+  setting and each listed catalog model's record. `--set-none` sets the models endpoint's
+  account setting to `none` in those two Regions (`PUT /v1/data_retention`), asks first
+  (`--yes` to skip), then reads again and prints both settings. It changes nothing else.
+  No account ID or model ID in it: both come from stack config and Bedrock's listing.
+  - **Permissions:** reading needs `bedrock:GetAccountDataRetention`,
+    `bedrock:GetInferenceProfile`, `bedrock-mantle:GetAccountDataRetention` and
+    `bedrock-mantle:ListModels`; setting needs `bedrock-mantle:PutAccountDataRetention`.
+    **The owner's administrator role has all five in `us-east-1` and `us-east-2`**
+    (IAM's policy simulator, allowed by the organization too); `us-west-2` is denied by
+    the SCP.
+- **The plan for the foundation stack's rule** (not built; not in this project): two
+  statements, as AWS's own example SCP has them. One denies `bedrock:PutAccountDataRetention`,
+  `bedrock:CreateProject` and `bedrock:UpdateProject` unless `bedrock:DataRetentionMode`
+  is `none`; the other denies `bedrock-mantle:PutAccountDataRetention`,
+  `bedrock-mantle:CreateProject` and `bedrock-mantle:UpdateProject` unless
+  `bedrock-mantle:DataRetentionMode` is `none` (`StringNotEquals`, so a create without a
+  mode is denied too). AWS's service reference lists each action with its key.
+  - **Where the article and AWS's pages differ:** the article's control-plane statement
+    leaves out `bedrock:CreateProject` and `bedrock:UpdateProject`; AWS's example and the
+    service reference have them. **"Declare the mode in every Region before attaching"
+    is the article's, not AWS's**; it holds by reasoning (each Region keeps its own
+    setting and a stricter rule can block a correction). Here the SCP denies `us-west-2`,
+    so nothing can be set there at all.
+- **The per-model line** is proposed again after the owner has run the script.
+- **The risk decision** is in the working rules.
+
+**3. Item 4, party roles: measured, not reproduced.**
+
+- **File 44 has neither feature**, so `49-party-roles.pdf` was made (two made-up pages: a
+  blank before the borrower's role word on page 1 with the lender's name a few words
+  later; a signature page whose printed names stand under their own heading, each
+  directly above the next heading).
+- **Billed: 40 calls, $0.1306 of $0.35** (Claude Haiku 4.5: 37,080 tokens in, 13,136 out,
+  $0.1130; Claude Haiku 5.5: 40,920 in, 23,733 out, $0.0176). The extract step's own
+  request, 20 answers each.
+- **No swap on either model.** Borrower and co-borrower: their own names, grounded, page
+  2, 20 of 20 each, on both. Lender: its own name in 20 of 20 on both; the other lender
+  entries were a representative's name and an address, under their own labels.
+
+**4. Built in worktrees, not applied** (a to c in `wt-pos`, patch `pos.patch` in the
+scratchpad, 27 files; d in `wt-pane`, commit 1b28b99 on no branch, patch `pane.patch`).
+
+- **Migration `0024`** (a to c): `extracted_fields.grounded_by` may also be `position`;
+  `extracted_fields.label_check`, one of the five codes, on a grounded row only;
+  **INSERT on `label_check` for `app_worker`** (no read). No master role, lookup role or
+  platform view has it. `app_tenant` reads it under its table grant.
+- **New read paths:** `grounded_by_position` and `label_check` on each field of
+  `GET /documents/{id}` and in the diagnostic file (tenant members; tenant admins);
+  `models` on the same route (the first read of `ai_usage`, through `app_tenant`'s SELECT
+  of `0001`, its own tenant's rows); `position` in a field's evidence. No IAM change.
+- **Whole Python suite in `wt-pos`**, its own test PostgreSQL and the image tests required,
+  nothing skipped, every existing assertion untouched: **5,078 passed, 7 failed**: six
+  tests on the six assertions below, and the committed OpenAPI file (since regenerated).
+  With the six applied in a scratch run, then put back: the nine affected files, 290
+  passed. Ruff, the format check and line endings pass. Portal: types, lint, 328 of 328.
+- **Existing assertions it would change** (`tests/unit/`; X1 is in the worktree because
+  nothing runs without it):
+
+  | # | Where | Was | Would be |
+  | --- | --- | --- | --- |
+  | X1 | `pgtest.py` | `HEAD_REVISION = "0023"` | `"0024"` |
+  | X2 | `test_db_worker.py`, the worker's column grants | `extracted_fields` INSERT ends `"not_grounded_evidence"` | and `"label_check"` |
+  | X3 | `test_api_stage3b.py`, the tenant's panel (two cases) | a field ends `"page_cited": None` | and `"grounded_by_position": False, "label_check": "no_label_near"` (the stand-in's "Borrower:" is none of the form's names) |
+  | X4 | `test_worker_stage3.py`, the package test | the `extract` event; the fields object's `loan_amount` | the event and `"fields_grounded_by_position": 0, "fields_under_another_label": 0`; the field and `"label_check": "label_matches"` |
+  | X5 | `test_worker_stage3.py`, the note codes | seven | and `"grounded_by_position"` |
+  | X6 | `test_worker_evidence.py`, the step test, the field "title" | not grounded, `quote_not_on_page`, its evidence dict | grounded (by position: the label joined to the value on the row below is that case), no evidence |
+
+  Test setup changed, no assertion: the diagnostic test's helper clears and restores a
+  row's `label_check` when it ungrounds it; portal fixtures gain `grounded_by_position`
+  and `models`.
+- **Three faults the suite found, fixed in the build:** an unknown printed label beside a
+  value ("Borrower:") fell through to the line above and flagged it, now it decides alone;
+  a label above with its own value beside it ("Statement number: ...") is no longer taken
+  for the value's; a flagged field's evidence no longer carries an empty `position` key.
+  Replayed on every saved real answer for files 38, 48 and 49: still no false flag.
+- **Expected preview**, worked out: as the evidence build, awake 12 to update, 12 to
+  replace, 351 unchanged; wake runs `0023` to `0024`.
+- **The pane (d):** Cloudscape's side split panel, hosted by the shell; everything the
+  dialog showed, in the same order. **At 1280 px its tables scroll sideways** (19 to 187
+  px): four options for the owner. 12 existing rendered screens and 10 unit tests look for
+  a dialog: each needs a one-line change to find the pane, not made.
+
+- **a. The header-table check** (`worker/positions.py`, `header_pair`): a field whose
+  quote is not on its page, and is a label run then a value run of it, is grounded by
+  position when the value run alone shows the value, each run is one cell, the value's
+  cell is below the label's within twice the taller and nothing stands between, and the
+  value's cell overlaps the label's more than any other. `grounded_by = 'position'`, a
+  note (`grounded_by_position`), never a reason for review. Evidence gains `position`, a
+  fixed code: `under_own_label`, `under_another_label`, `not_below_its_label`,
+  `not_one_cell`, `not_label_then_value`, `positions_not_known`. The task keeps each
+  page's word boxes in its own page file (`PageText.boxes`).
+- **b. The label guard** (`label_check`): for a grounded value whose quote is on its page,
+  the label it is stored under must be the one beside it (decides alone), directly above
+  or directly below. Where another label of its form holds that place and its own does
+  not, the row reads `another_label` and the document needs review
+  (`value_under_another_label`). Codes on the row: `label_matches`, `another_label`,
+  `no_label_near`, `in_running_text`, `positions_not_known`.
+  - Tried on files 38, 44, 45, 48 and 49 and on every saved real answer for 38, 48 and 49
+    (about 1,440 fields): no false flag; every made-up swap flagged but the known limit.
+  - **Known limits:** a name moved to the heading directly below it, in a stack of heading,
+    name, heading, name, is not caught (held by a test); a value inside a sentence is not
+    judged; a field grounded by position gets no label check of its own; a reference
+    number of six characters or more is grounded by the looser check first.
+- **c. The model's catalog name** for each step of the content attempt: the first read of
+  `ai_usage`, as `app_tenant` for its own tenant's document (step, job, catalog name; no
+  cost, no token count, no profile), on `GET /documents/{id}` (`models`) and so in the
+  diagnostic file. No master route.
+- **d. Slice 1 of envelope types:** the document panel slides out from the right. Portal
+  only.
+
+**5. Recorded, no work now** (owner, 2026-12-06).
+
+- Payment-table accuracy does not matter now: left out of comparisons.
+- A reference number of six characters or more is grounded by the looser check whatever
+  label it is joined to.
+- `value_on_page` can count a date by accident (a run of the page across two dates).
+- Files 08 and 09 of the Claude Haiku 5.5 batch went to review with `value_dropped` from
+  the signers step (a signer's email left empty; the audit-trail page read by OCR).
+  **After the deploy:** say in codes what was dropped, unbilled; and read the refused-answer
+  codes of the two one-page validation failures.
+
+**6. Envelope types: the owner's answers** (2026-12-06; numbering and section 1's wording
+proposed for approval).
+
+| # | Answer |
+| --- | --- |
+| 1 | Its own build step straight after step 6; section 1 amended to bring tenant-defined envelope types and the review policy into scope |
+| 2 | A matched type's forms take their pages from the type, with no split call; unclaimed pages go through today's split |
+| 3 | The five built-in form types stay for unknown envelopes |
+| 4 | A tenant may mark a field sensitive (add only; built-in masking cannot be removed); a field's kind may be percent |
+| 5 | A policy for each type only; the platform's ceiling is the never-waivable list; no tenant-wide policy |
+| 6 | A waived document is `ready`; a flagged value stays marked and is left out of search and AI answers |
+| 7 | A master role sees counts and state codes only; a platform audit row holds IDs, versions and reason codes; the tenant's own audit row may hold the type's code |
+| 8 | Signals in the tenant's bucket; the worker's new permission reads its own tenant's type objects only; listed for decision with the build |
+| 9 | The companion file does not name a type |
+| 10 | A type may say "a digital signature is expected" and "an audit trail is expected"; one missing sets `needs_review` under its own code |
+| 11 | Stipulations deferred |
+| 12 | "Process again" applies the type's and policy's current version to the new attempt |
+| 13 | A policy cannot waive a missing required field: the field is made optional instead |
+| 14 | **Never waivable:** changed after signing, a scan hold, `envelope_ids_disagree`, `signers_disagree`, `no_text`, `pages_unread`, `validation_failed`, `extraction_incomplete`, `page_text_truncated` (the system did not finish its own work, or the parts do not belong together). **Waivable:** `signature_unchecked`, `signing_times_disagree`, `low_split_confidence`, a field not grounded |
 
 ### 2026-12-04: deploy 1 verified on the real documents, deploy 2 deployed, and the owner's decisions for the next deploy
 
@@ -11896,11 +12112,11 @@ Known gaps: things not proven, or proven only in part:
 - **The steps after `text` work from the task's memory** (stage 3b): a task repeated for the
   same attempt after its text step fails by name (`TextNotInHand`). Never seen: the state
   machine starts an attempt's task once.
-- **The model in use leaves out the repeated lines of a long list without a note, and the
-  document ends Ready** (owner, 2026-12-04). Measured 9 of 10 on a made-up statement of 41
-  values (Claude Haiku 4.5, as deployed: everything but the thirty fee lines); Claude
-  Haiku 5.5 returned all 41, 10 of 10. No guard is built for it. Test file 42 is that
-  statement.
+- **A long list cut short: not reproduced in three pipeline batches since the cap rose to
+  8,192** (owner, 2026-12-06; it corrects the known gap of 2026-12-04). Measured on
+  2026-12-04 at a cap of 4,096: 9 of 10 answers of Claude Haiku 4.5 left out the thirty fee
+  lines of made-up file 42, with no note. In the pipeline since the catalog deploy: 39, 41
+  and 41 of 41 fields. No guard is built; the re-measurement is dropped.
 - **Instructions in a document can still give a wrong value for that document** (stage 3b):
   words that are on the page ground a value taken from them.
 - **The price on the probe's `ai_usage` rows since update 43** has not been read: no read
