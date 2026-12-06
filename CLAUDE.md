@@ -299,9 +299,39 @@ mode `none`); "Awake and verified". The database is at migration `0024`.
 **Deployed with it:** the header-table check by position, the label guard (with the raised
 value's fix), the model's catalog name in the panel and the diagnostic file, Q13, the
 slide-out document pane, the spec, and the CI advisories (the scheduled workflow runs on
-GitHub, not in the stack). **Still owed by the owner after a wake:** the admin portal's
-Limits panel, and whether every step of attempt 4 of Infinity Loans' `04-with-companion.pdf`
-passed.
+GitHub, not in the stack).
+
+**Checked by the owner since** (2026-12-06; nothing owed from the wakes any more):
+
+- **The Limits panel** shows and saves a tenant's page ceiling (Infinity Loans set back to
+  100).
+- **File 04 of the fresh made-up batch** (received 17:52 UTC) passed every step with its
+  companion file stored and applied: the owed attempt-4 check is closed.
+- **Files 08 and 09** ended ready in that batch; the earlier `value_dropped` did not recur.
+- **The slide-out pane** works well in the portal.
+- **"Process again" on the owner's four documents at about 19:41 UTC, on b774f3b:** the
+  two-signer sample and the six-page document ready; the five-page document
+  (`value_under_another_label`, a false flag) and the sample with a receipt
+  (`validation_failed`, from two `list_too_long` refusals on its payment-table page) needs
+  review.
+- **File 05 is not missing:** in that batch the close dialog's "Remove the PDF" was chosen for
+  it (its companion, then its PDF, removed at 17:54:29 UTC, then the batch closed), so the
+  document is `discarded` (`error_code` `removed`), which the ingestion views and exports
+  leave out unless the status filter asks for it. Its inbox objects stay (known limit 10).
+  One other clean file of the batch was removed by itself at 17:53:40 UTC; the logs do not
+  name it.
+
+**Loan numbers: option 2 is the design** (owner, 2026-12-06): masked in the database, with a
+keyed hash under the tenant's key for exact-match search. **Built together with the keyed
+hash the supporting-files step needs, not now.**
+
+**Built in worktrees, not applied** ("2026-12-06, night", the report of that night):
+
+- `wt-g2` on 6bace14: the label guard's running-text rule (3823b20; the five-page document's
+  false flag); the guard's "just above its line" and kind-word rules (64052a7, a proposal);
+  the defined-term party check with migration `0025` (`role_term_differs`).
+- `wt-base`: the base images' newest digests (they clear part of the high findings only).
+- `wt-npm`: cross-spawn 7.1.1 in the portal's lockfile (not committed).
 
 ### 2026-12-06, evening: the wake of aea5b69; the raised value; the next head on `build-step-6`; supporting files in the spec
 
