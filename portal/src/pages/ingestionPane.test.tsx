@@ -4,13 +4,23 @@
  * pane closes the document. Rendered (jsdom: no layout, so where the pane is drawn is the
  * rendered check's, `e2e/layout.e2e.ts`). */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { AppLayoutProps } from "@cloudscape-design/components/app-layout";
+import { type ReactNode, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DocumentDetail, DocumentRow, Me } from "../api/client";
-import { defaultPaneWidth, SIDE_PANE_PANEL, SIDE_PANE_PREFERENCES } from "../components/SidePane";
+import {
+  CLOSED_NAVIGATION_WIDTH,
+  defaultPaneWidth,
+  navigationClosesBelow,
+  SIDE_PANE_PANEL,
+  SIDE_PANE_PREFERENCES,
+  SidePane,
+  useSidePaneHost,
+} from "../components/SidePane";
 import { type Session, SessionContext } from "../session";
 import { Shell } from "../Shell";
 import { BESIDE_THE_PANE, Ingestion, PANE_CLOSE_LABEL, TENANT_COLUMNS } from "./Ingestion";
@@ -257,9 +267,131 @@ describe("the document pane", () => {
 
 describe("the pane's width when it first opens", () => {
   it("is the dialog's 820 px where the window has room, and what is left beside the table where not", () => {
-    expect(defaultPaneWidth(1280)).toBe(590);
-    expect(defaultPaneWidth(1510)).toBe(820);
-    expect(defaultPaneWidth(1800)).toBe(820);
-    expect(defaultPaneWidth(800)).toBe(320);
+    // Beside the open navigation (218 px).
+    expect(defaultPaneWidth(1800, 218)).toBe(820);
+    expect(defaultPaneWidth(1488, 218)).toBe(820);
+    expect(defaultPaneWidth(1280, 218)).toBe(612);
+    // Beside the navigation closed to its 60 px rail.
+    expect(defaultPaneWidth(1280, CLOSED_NAVIGATION_WIDTH)).toBe(770);
+    expect(defaultPaneWidth(800, CLOSED_NAVIGATION_WIDTH)).toBe(320);
+    // The navigation closes for the pane below 1488 px, where the pane would be under 820 px.
+    expect(navigationClosesBelow(218)).toBe(1488);
+  });
+});
+
+// --- The navigation beside the pane (owner, 2026-12-06) ------------------------------------------
+
+type NavigationChange = Parameters<NonNullable<AppLayoutProps["onNavigationChange"]>>[0];
+
+function navigationChange(open: boolean): NavigationChange {
+  return new CustomEvent("change", { detail: { open } });
+}
+
+/** The shell's side of the pane, alone: what it would hand its app layout. Like the shell, it
+ * renders the page it is given, so the page is not rendered again with it. */
+function Host({ children }: { children: ReactNode }) {
+  const host = useSidePaneHost(218);
+  return (
+    <>
+      <output data-testid="navigation">{host.layout.navigationOpen ? "open" : "closed"}</output>
+      <output data-testid="size">{host.layout.splitPanelSize}</output>
+      <button type="button" onClick={() => host.layout.onNavigationChange?.(navigationChange(true))}>Open the navigation</button>
+      <button type="button" onClick={() => host.layout.onNavigationChange?.(navigationChange(false))}>Close the navigation</button>
+      {host.provide(children)}
+    </>
+  );
+}
+
+/** A page with a pane, opened and closed by two buttons. */
+function Page() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>Open the pane</button>
+      <button type="button" onClick={() => setOpen(false)}>Close the pane</button>
+      <SidePane open={open} onClose={() => setOpen(false)}>
+        <span>made-up pane</span>
+      </SidePane>
+    </>
+  );
+}
+
+const JSDOM_WIDTH = window.innerWidth;
+
+function windowOf(width: number) {
+  Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
+}
+
+describe("the navigation beside the pane", () => {
+  afterEach(() => windowOf(JSDOM_WIDTH));
+
+  const navigation = () => screen.getByTestId("navigation").textContent;
+  const size = () => Number(screen.getByTestId("size").textContent);
+  const click = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+
+  it("closes while the pane is open on a window under 1488 px, and comes back when it closes", async () => {
+    windowOf(1280);
+    render(<Host><Page /></Host>);
+    expect(navigation()).toBe("open");
+    await click("Open the pane");
+    expect(navigation()).toBe("closed");
+    expect(size()).toBe(770);
+    await click("Close the pane");
+    expect(navigation()).toBe("open");
+  });
+
+  it("stays open beside the pane on a window of 1488 px or more", async () => {
+    windowOf(1800);
+    render(<Host><Page /></Host>);
+    await click("Open the pane");
+    expect(navigation()).toBe("open");
+    expect(size()).toBe(820);
+    windowOf(1488);
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+      await Promise.resolve();
+    });
+    expect(navigation()).toBe("open");
+  });
+
+  it("closes when the window narrows under 1488 px while the pane is open", async () => {
+    windowOf(1800);
+    render(<Host><Page /></Host>);
+    await click("Open the pane");
+    windowOf(1487);
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+      await Promise.resolve();
+    });
+    expect(navigation()).toBe("closed");
+  });
+
+  it("opens if the viewer opens it beside the pane, until the pane closes", async () => {
+    windowOf(1280);
+    render(<Host><Page /></Host>);
+    await click("Open the pane");
+    await click("Open the navigation");
+    expect(navigation()).toBe("open");
+    await click("Close the pane");
+    expect(navigation()).toBe("open");
+    // The next document starts with the navigation closed again.
+    await click("Open the pane");
+    expect(navigation()).toBe("closed");
+  });
+
+  it("keeps the viewer's own choice when the pane is not open, or does not crowd it", async () => {
+    windowOf(1800);
+    render(<Host><Page /></Host>);
+    await click("Close the navigation");
+    await click("Open the pane");
+    expect(navigation()).toBe("closed");
+    await click("Close the pane");
+    expect(navigation()).toBe("closed");
+  });
+
+  it("starts closed on a window Cloudscape counts as a phone's", () => {
+    windowOf(600);
+    render(<Host><Page /></Host>);
+    expect(navigation()).toBe("closed");
   });
 });

@@ -89,8 +89,8 @@ function renderHistory(pages: DocumentRow[][], shown: DocumentDetail) {
  * the confirmation and the table's preferences.) */
 async function openPanel(): Promise<HTMLElement> {
   const steps = await screen.findByText("Pipeline steps");
-  const dialog = steps.closest<HTMLElement>('[role="dialog"]');
-  if (!dialog) throw new Error("the steps are not in a dialog");
+  const dialog = steps.closest<HTMLElement>('[data-testid="document-pane"]');
+  if (!dialog) throw new Error("the steps are not in the document pane");
   return dialog;
 }
 
@@ -111,12 +111,17 @@ describe("the row behind an open panel (owner, 2026-11-29)", () => {
     expect(historyCalls()).toBe(1);
 
     await userEvent.click(within(table).getByRole("link", { name: "01-normal.pdf" }));
-    await openPanel();
+    const panel = await openPanel();
 
     // The panel's detail says Ready with 3 pages: the row behind it must say so too.
     await waitFor(() => expect(historyCalls()).toBe(2));
     await waitFor(() => expect(within(table).getByText("Ready")).toBeInTheDocument());
     expect(within(table).queryByText("Failed")).not.toBeInTheDocument();
+    // Beside the pane the table shows its key columns only: its Pages column is back once the
+    // document is closed (which reads the table once more, as it always did).
+    await userEvent.click(within(panel).getByRole("button", { name: "Close document" }));
+    await waitFor(() => expect(historyCalls()).toBe(3));
+    await within(table).findByRole("columnheader", { name: "Pages" });
     const cells = within(within(table).getByRole("link", { name: "01-normal.pdf" }).closest("tr") as HTMLElement);
     expect(cells.getByText("3")).toBeInTheDocument();
   });
@@ -140,9 +145,7 @@ describe("the row behind an open panel (owner, 2026-11-29)", () => {
     expect(historyCalls()).toBe(1);
 
     // The panel's own close button (Cloudscape's dismiss control; it has no name of its own).
-    const close = dialog.querySelector<HTMLElement>('button[class*="dismiss-control"]');
-    if (!close) throw new Error("the panel has no close button");
-    await userEvent.click(close);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close document" }));
     await waitFor(() => expect(historyCalls()).toBe(2));
     await waitFor(() => expect(within(table).getByText("Needs review")).toBeInTheDocument());
   });

@@ -17,7 +17,9 @@
  * (`shell.css`).
  *
  * The app layout also hosts a page's side pane (`components/SidePane.tsx`): the split panel
- * that slides out from the right, as the tenant's ingestion history opens a document.
+ * that slides out from the right, as the tenant's ingestion history opens a document. On a
+ * window too narrow for the pane beside the navigation, the navigation closes while the pane is
+ * open and comes back when it closes, so the hook also holds the navigation's state.
  */
 
 import AppLayout from "@cloudscape-design/components/app-layout";
@@ -45,7 +47,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [changingPassword, setChangingPassword] = useState(false);
   const screens = screensFor(me.role);
   const home = screens[0]?.path ?? "/";
-  const pane = useSidePaneHost();
+  const pane = useSidePaneHost(navigationWidth(screens));
 
   return (
     <>

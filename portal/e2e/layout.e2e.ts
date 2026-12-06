@@ -110,7 +110,7 @@ const SCREENS: Screen[] = [
     ready: "application-package-1.pdf",
     setup: async (page) => {
       await page.getByRole("link", { name: "application-package-1.pdf" }).click();
-      await page.getByRole("dialog").getByText("Fingerprint", { exact: true }).waitFor();
+      await page.getByTestId("document-pane").getByText("Fingerprint", { exact: true }).waitFor();
     },
   },
   {
@@ -137,6 +137,7 @@ const SCREENS: Screen[] = [
     ready: "application-package-1.pdf",
     setup: async (page) => {
       const before = await historyHeaders(page);
+      expect(await navigationIsOpen(page), "the navigation is open before a document is").toBe(true);
       await page.getByRole("link", { name: "application-package-1.pdf" }).click();
       const pane = page.getByTestId("document-pane");
       await pane.getByText("Fingerprint", { exact: true }).waitFor();
@@ -145,7 +146,23 @@ const SCREENS: Screen[] = [
       await expect(page.getByText("Pipeline steps")).toHaveCount(0);
       await expect(pane.filter({ visible: true })).toHaveCount(0);
       expect(await historyHeaders(page), "the table has its columns back").toEqual(before);
+      expect(await navigationIsOpen(page), "the navigation is open again").toBe(true);
       expect(await pageScrollsSideways(page), "the page does not scroll sideways").toBe(false);
+    },
+  },
+  {
+    // The pane on the document with forms, fields, signers and signing events: its widest
+    // tables fit beside the closed navigation at 1280 px, or scroll inside their own box.
+    id: "tenant-admin-ingestion-pane-extracted",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-2.pdf",
+    setup: async (page) => {
+      await page.getByRole("link", { name: "application-package-2.pdf" }).click();
+      const pane = page.getByTestId("document-pane");
+      await pane.getByText("Forms found", { exact: true }).waitFor();
+      await checkPane(page, { selectable: true });
+      await pane.getByText("Signing events", { exact: true }).first().scrollIntoViewIfNeeded();
     },
   },
   {
@@ -171,7 +188,7 @@ const SCREENS: Screen[] = [
     ready: "application-package-1.pdf",
     setup: async (page) => {
       await page.getByRole("link", { name: "application-package-1.pdf" }).click();
-      const dialog = page.getByRole("dialog");
+      const dialog = page.getByTestId("document-pane");
       await dialog.getByText("LoanInterestRate must be a number").scrollIntoViewIfNeeded();
       await dialog.getByText("The file is not valid JSON").waitFor();
       expect(await dialog.getByText(/must_be_a_number|must_be_a_date|invalid_key|not_json/).count()).toBe(0);
@@ -255,7 +272,7 @@ const SCREENS: Screen[] = [
     ready: "application-package-5.pdf",
     setup: async (page) => {
       await page.getByRole("link", { name: "application-package-5.pdf" }).click();
-      const dialog = page.getByRole("dialog").filter({ visible: true });
+      const dialog = page.getByTestId("document-pane");
       await dialog.getByTestId("signing-sources").waitFor();
       await dialog.getByText("Signature stamps on the pages", { exact: true }).scrollIntoViewIfNeeded();
       await checkStamps(dialog);
@@ -274,7 +291,7 @@ const SCREENS: Screen[] = [
     setup: async (page) => {
       // The seventh row: the third of the documents with the long file name.
       await page.getByRole("link", { name: "smith-package-final-signed-2026-10-28-with-cosigner.pdf" }).nth(2).click();
-      const dialog = page.getByRole("dialog").filter({ visible: true });
+      const dialog = page.getByTestId("document-pane");
       await dialog.getByTestId("needs-review").waitFor();
       await checkNeedsReview(dialog);
     },
@@ -442,11 +459,15 @@ async function pageScrollsSideways(page: Page): Promise<boolean> {
 async function checkPane(page: Page, { selectable }: { selectable: boolean }): Promise<void> {
   const pane = page.getByTestId("document-pane");
   await expect(pane).toBeVisible();
+  await checkPaneTables(page);
   const box = await pane.boundingBox();
   const width = page.viewportSize()?.width ?? 0;
   if (!box) throw new Error("the pane has no box");
   expect.soft(Math.abs(box.x + box.width - width), "the pane reaches the window's right edge").toBeLessThanOrEqual(2);
-  expect.soft(box.x, "the pane is in the window's right half").toBeGreaterThan(width / 2);
+  // Under 1488 px the navigation closes while the pane is open, so the pane can be as wide as
+  // its tables need; at 1800 px it stays open (owner, 2026-12-06).
+  expect.soft(await navigationIsOpen(page), "the navigation is open only where the pane fits beside it").toBe(width >= NAVIGATION_CLOSES_BELOW);
+  expect.soft(box.width, "the pane is as wide as it can be beside the table").toBeGreaterThanOrEqual(Math.min(770, width - 700));
   expect.soft(box.width, "the pane is wide enough to read").toBeGreaterThanOrEqual(320);
   const table = page.locator("table").filter({ has: page.getByRole("columnheader", { name: /File name/ }) }).first();
   const tableBox = await table.boundingBox();
@@ -471,6 +492,53 @@ async function checkPane(page: Page, { selectable }: { selectable: boolean }): P
     expect.soft(count, "a tenant user's table has no selection").toBe(0);
   }
   expect.soft(await pageScrollsSideways(page), "the page does not scroll sideways").toBe(false);
+  expect.soft(await paneScrollsSideways(page), "the pane itself does not scroll sideways: only a table in it may").toBe(false);
+}
+
+/** The window width under which the navigation closes while the pane is open
+ * (`navigationClosesBelow` for the tenant portal's 218 px navigation). */
+const NAVIGATION_CLOSES_BELOW = 1488;
+
+/** Whether the side navigation is open: its links take room on the screen. */
+async function navigationIsOpen(page: Page): Promise<boolean> {
+  return page.evaluate(() => [...document.querySelectorAll("nav a")].some((a) => a.getBoundingClientRect().width > 0));
+}
+
+/** Whether the pane's own body scrolls sideways (a table in it scrolls in its own box). */
+async function paneScrollsSideways(page: Page): Promise<boolean> {
+  return page.getByTestId("document-pane").evaluate((pane) =>
+    [pane, ...pane.querySelectorAll<HTMLElement>("*")]
+      .filter((el) => !el.closest("table") && !el.querySelector("table") && ["auto", "scroll"].includes(getComputedStyle(el).overflowX))
+      .some((el) => el.scrollWidth > el.clientWidth + 1),
+  );
+}
+
+/** Every table in the pane either fits or scrolls sideways inside its own box, which stays
+ * within the pane, so no column is cut off by the pane's edge (owner, 2026-12-06). */
+async function checkPaneTables(page: Page): Promise<void> {
+  const pane = page.getByTestId("document-pane");
+  const paneBox = await pane.boundingBox();
+  if (!paneBox) throw new Error("the pane has no box");
+  const tables = await pane.locator("table").evaluateAll((all) =>
+    all.map((table) => {
+      let box: HTMLElement | null = table.parentElement;
+      while (box && !["auto", "scroll"].includes(getComputedStyle(box).overflowX)) box = box.parentElement;
+      const frame = (box ?? table).getBoundingClientRect();
+      return {
+        headers: [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim()).join(", "),
+        scrolls: box !== null,
+        left: frame.left,
+        right: frame.right,
+        overflow: box ? box.scrollWidth - box.clientWidth : table.scrollWidth - table.clientWidth,
+      };
+    }),
+  );
+  expect.soft(tables.length, "the pane has tables").toBeGreaterThan(0);
+  for (const table of tables) {
+    expect.soft(table.left, `the box of [${table.headers}] starts inside the pane`).toBeGreaterThanOrEqual(paneBox.x - 1);
+    expect.soft(table.right, `the box of [${table.headers}] ends inside the pane`).toBeLessThanOrEqual(paneBox.x + paneBox.width + 1);
+    if (table.overflow > 1) expect.soft(table.scrolls, `[${table.headers}] scrolls sideways in its own box`).toBe(true);
+  }
 }
 
 // A price as the API sends it: six decimal places. None may reach the screen.
@@ -486,7 +554,7 @@ const STORED_NAMES =
 /** Open the panel of the fixtures' document that went through steps 6 to 8. */
 async function openExtracted(page: Page): Promise<Locator> {
   await page.getByRole("link", { name: "application-package-2.pdf" }).click();
-  const dialog = page.getByRole("dialog").filter({ visible: true });
+  const dialog = page.getByTestId("document-pane");
   await dialog.getByText("Forms found", { exact: true }).waitFor();
   return dialog;
 }

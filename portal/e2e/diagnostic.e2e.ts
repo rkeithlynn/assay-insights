@@ -22,7 +22,7 @@ test("tenant-user: the panel has no diagnostic file button", async ({ page, cont
   await signIn(context, "tenant-user");
   await open(page, "tenant-user", "/ingestion");
   await page.getByRole("link", { name: "application-package-1.pdf" }).click();
-  const dialog = page.getByRole("dialog").filter({ hasText: "Pipeline steps" });
+  const dialog = page.getByTestId("document-pane");
   await dialog.getByText("Fingerprint", { exact: true }).waitFor();
   await expect(dialog.getByRole("button", { name: "Open PDF" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Download diagnostic file" })).toHaveCount(0);
@@ -43,7 +43,7 @@ for (const persona of ["tenant-admin"] as Persona[]) {
     });
     await open(page, persona, "/ingestion");
     await page.getByRole("link", { name: "application-package-1.pdf" }).click();
-    const dialog = page.getByRole("dialog").filter({ hasText: "Pipeline steps" });
+    const dialog = page.getByTestId("document-pane");
     await dialog.getByText("Fingerprint", { exact: true }).waitFor();
 
     const button = dialog.getByRole("button", { name: "Download diagnostic file" });

@@ -86,8 +86,8 @@ async function openPanel(): Promise<HTMLElement> {
   const table = await screen.findByRole("table");
   await userEvent.click(within(table).getByRole("link", { name: "01-normal.pdf" }));
   const steps = await screen.findByText("Pipeline steps");
-  const dialog = steps.closest<HTMLElement>('[role="dialog"]');
-  if (!dialog) throw new Error("the steps are not in a dialog");
+  const dialog = steps.closest<HTMLElement>('[data-testid="document-pane"]');
+  if (!dialog) throw new Error("the steps are not in the document pane");
   return dialog;
 }
 

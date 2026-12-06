@@ -99,8 +99,8 @@ async function openPanel(name: string): Promise<HTMLElement> {
   const table = await screen.findByRole("table");
   await userEvent.click(within(table).getByRole("link", { name }));
   const heading = await screen.findByRole("heading", { name });
-  const dialog = heading.closest<HTMLElement>('[role="dialog"]');
-  if (!dialog) throw new Error("the document is not in a dialog");
+  const dialog = heading.closest<HTMLElement>('[data-testid="document-pane"]');
+  if (!dialog) throw new Error("the document is not in the document pane");
   await within(dialog).findByText("Pipeline steps");
   return dialog;
 }
@@ -114,9 +114,7 @@ async function processAgain(panel: HTMLElement): Promise<void> {
 
 async function close(panel: HTMLElement): Promise<void> {
   // The dialog's own close control (it has no accessible name in this build).
-  const control = panel.querySelector<HTMLElement>('button[class*="dismiss-control"]');
-  if (!control) throw new Error("the panel has no close control");
-  await userEvent.click(control);
+  await userEvent.click(within(panel).getByRole("button", { name: "Close document" }));
 }
 
 afterEach(() => {
