@@ -724,14 +724,15 @@ def test_the_legible_share_and_the_score_do_not_move(script: ModuleType) -> None
 # --- Every other made-up test file ----------------------------------------------------------------
 
 
-def test_of_the_commands_test_files_only_files_38_41_43_and_44_are_changed(
+def test_of_the_commands_test_files_only_files_38_41_43_44_and_48_are_changed(
     script: ModuleType,  # noqa: F811
 ) -> None:
     """Every PDF the command writes, the hundred-page one and the two signed by the older
     method too. No page of them has a piece drawn out of place but file 38's two, file
-    41's five and file 44's seven (the notice drawn last) and file 43's three (the stamp
-    drawn last), so every other page's text is PDFium's own, byte for byte, with its
-    words in PDFium's order."""
+    41's five and file 44's seven (the notice drawn last), file 43's three (the stamp
+    drawn last) and file 48's one (values over labels under their blanks: H3 with H4,
+    owner, 2026-12-06), so every other page's text is PDFium's own, byte for byte, with
+    its words in PDFium's order."""
     made: dict[str, bytes] = (
         script.files(uuid.UUID(int=1))
         | script.signed_files()
@@ -750,6 +751,9 @@ def test_of_the_commands_test_files_only_files_38_41_43_and_44_are_changed(
         | script.long_statement_files()
         | script.stamp_pieces_files()
         | script.receipt_title_files()
+        | script.header_table_files()
+        | script.trail_pages_files()
+        | script.labels_under_files()
         | script.hundred_pages()
     )
     not_a_document = {
@@ -776,8 +780,16 @@ def test_of_the_commands_test_files_only_files_38_41_43_and_44_are_changed(
         if name == script.RECEIPT_TITLE_NAME:
             assert [counts(page)[1:] for page in pages] == [(1, 15)] * 7
             continue
+        if name == script.HEADER_TABLE_NAME:
+            # P1 (shown 2026-12-06): one step back up the page on page 2, nothing moved.
+            assert [counts(page) for page in pages] == [(0, 0, 0), (1, 0, 0)]
+            assert all(unchanged(page) for page in pages)
+            continue
+        if name == script.LABELS_UNDER_NAME:
+            assert [counts(page) for page in pages] == [(3, 13, 15)]
+            continue
         for page in pages:
             assert counts(page) == (0, 0, 0), name
             assert unchanged(page), name
     assert len(not_a_document & set(made)) == 3
-    assert read >= 201
+    assert read >= 211

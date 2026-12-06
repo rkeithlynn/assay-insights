@@ -6,6 +6,8 @@ document's diagnostic file:
 - `FieldEvidence`: for a field that is not grounded, how its quote and its page differ.
 - `PageSplitEvidence`: for each page of a document, what placed it, what code made of the
   title a model quoted for it, and why it is in its part.
+- `StepRefusals` (owner, 2026-12-05): for a step that asks a model, why each answer it
+  refused was refused, as a fixed code and a count. Nothing of the answer itself.
 
 **Both hold numbers, true or false, and codes from fixed lists, and nothing else: no word
 of a document, no quote, no value, no title.** That is the classes' own shape: every field
@@ -17,7 +19,7 @@ same class accepts it. `tests/unit/test_evidence_schemas.py` holds the shape.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
@@ -107,6 +109,10 @@ RuleCode = Literal[
     "running_title",
     # A page with no text.
     "no_text",
+    # A page straight after an audit-trail page a rule placed, with no heading of its
+    # own, that is little but the trail's last rows: dates the trail's page also has,
+    # each with its time on the next line (owner, 2026-12-05).
+    "trail_continuation",
 ]
 TitleCode = Literal[
     # The quoted line is the page's own title.
@@ -143,6 +149,9 @@ JoinedCode = Literal[
     "same_title",
     "same_type",
     "no_title_same_type",
+    # With no title of its own, and the type it keeps is the part's, whatever the
+    # model called the two pages (owner, 2026-12-05).
+    "no_title_same_kept_type",
     "attached_heading",
 ]
 STARTS_A_PART = frozenset(
@@ -155,6 +164,22 @@ STARTS_A_PART = frozenset(
         "attached_after_rule_page",
     }
 )
+
+
+# Why a page a model placed keeps another type than the model gave it (owner,
+# 2026-12-05): which test of the title-word gate (`split.kept_type`) the model's
+# evidence for a specific type did not pass. The page is then a general form.
+KeptWhy = Literal[
+    # The model gave a specific type and quoted no evidence for it.
+    "no_evidence_given",
+    # No line shown of the page holds one of the type's own title words.
+    "no_line_names_the_type",
+    # A line of the page names the type, and the quote is neither that line nor whole
+    # words in a row of it.
+    "evidence_not_that_line",
+    # The quote is part of a line that names the type and is not written as a title.
+    "part_of_a_line_not_a_title",
+]
 
 
 class PageSplitEvidence(BaseModel):
@@ -171,6 +196,10 @@ class PageSplitEvidence(BaseModel):
     # type it keeps.
     said: FormType | None = None
     kept: FormType
+    # For a page a model placed whose specific type the title-word gate did not keep:
+    # which of the gate's tests refused it. Nothing for any other page, and nothing in
+    # a record made before this key existed.
+    kept_why: KeptWhy | None = None
     confidence: Annotated[float, Field(strict=True, ge=0, le=1)] | None = None
     # For a page a model placed: whether it quoted a title, and what code made of it.
     title_given: StrictBool | None = None
@@ -179,6 +208,83 @@ class PageSplitEvidence(BaseModel):
     # before it.
     starts_part: StrictBool
     joined: JoinedCode
+
+
+# --- An answer a step refused --------------------------------------------------------------
+#
+# A step that asks a model keeps nothing of an answer it refuses (owner, 2026-12-05): only
+# why, as one of these codes. The first three groups are the three ways an answer is
+# refused (`ask.reply_refusal`, `ask.check_refusal`).
+
+RefusedStep = Literal["split", "signers", "extract"]
+RefusedCode = Literal[
+    # The reply is not one finished call of the request's tool.
+    # No call of the tool at all: words alone, or a decline.
+    "no_tool_call",
+    # More than one call of the tool.
+    "several_tool_calls",
+    # A call of a tool the request did not offer.
+    "another_tool",
+    # The reply stopped at the cap on its output.
+    "cut_at_output_cap",
+    # One call of the tool, and the model did not stop to make it.
+    "not_stopped_for_the_call",
+    # One finished call whose input the tool's own class refuses: the first thing the
+    # class objected to, by its kind.
+    "unknown_key",
+    "missing_key",
+    "wrong_type",
+    # A name, a form type or another value that is not one of the list it must be from.
+    "name_not_in_list",
+    # A text over its length, a text that may not be empty, a list over its size, a
+    # number outside its range.
+    "text_too_long",
+    "text_empty",
+    "list_too_long",
+    "number_out_of_range",
+    # Refused by the class for any other reason.
+    "refused_by_schema",
+    # One finished call the step's own check refuses.
+    # The pages it names are not exactly the pages it was shown (the split).
+    "pages_not_those_shown",
+    # Refused by the step for any other reason.
+    "refused_by_step",
+]
+REFUSED_CODES: frozenset[str] = frozenset(get_args(RefusedCode))
+
+
+class RefusedAnswer(BaseModel):
+    """How many answers a step refused for one reason. A code and a number."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: RefusedCode
+    count: Annotated[StrictInt, Field(ge=1, le=100_000)]
+
+
+class StepRefusals(BaseModel):
+    """The answers one step of one attempt refused, by reason. An empty list: it asked
+    and refused none, or had nothing to ask."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    attempt: Place
+    step: RefusedStep
+    refused: list[RefusedAnswer]
+
+
+def refused_answers(value: Any) -> list[dict[str, Any]] | None:
+    """A step event's stored count of refused answers (a code to a number) as the class
+    accepts it, in the codes' order, or nothing: what may be sent."""
+    if not isinstance(value, dict):
+        return None
+    try:
+        return [
+            RefusedAnswer.model_validate({"code": code, "count": count}).model_dump()
+            for code, count in sorted(value.items())
+        ]
+    except TypeError, ValueError:
+        return None
 
 
 def field_evidence(value: Any) -> dict[str, Any] | None:

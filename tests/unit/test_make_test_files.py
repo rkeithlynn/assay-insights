@@ -461,6 +461,14 @@ def test_the_command_writes_every_file_and_no_key(
         # 44, a table and then an unrelated receipt whose title is in sentence case (asked
         # for by the owner on 2026-12-04; joined under the standing approval above).
         script.RECEIPT_TITLE_NAME,
+        # 45, a header table: a row of labels over a row of values (asked for by the owner
+        # on 2026-12-05; joined under the standing approval above).
+        script.HEADER_TABLE_NAME,
+        # The standing approval (owner, 2026-11-30): files the owner asked for on
+        # 2026-12-05: a trail on two pages, its counter-example, labels under blanks.
+        script.TRAIL_PAGES_NAME,
+        script.TRAIL_COUNTER_NAME,
+        script.LABELS_UNDER_NAME,
     }
     assert set(written) == expected
     assert all(name.endswith((".pdf", ".json")) for name in written)

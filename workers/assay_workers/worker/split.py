@@ -6,7 +6,9 @@ document, the e-signature audit trail, or a general form (the fixed set in
 
 1. **Rules first, in code.** A page whose heading carries a form's title or an audit trail's
    markers is that form. A page with no title that says "Page 2 of 3" goes on from the page
-   before it. A page with no text at all goes on from the page before it too.
+   before it. A page with no text at all goes on from the page before it too. **A page
+   straight after an audit trail that holds only the trail's last rows goes on from it**
+   (`trail_goes_on`; owner, 2026-12-05).
 2. **The model for the rest.** The pages no rule placed are shown to the tenant's ingest
    model, the first 1,500 characters of each, at most 40 pages a call, and it names one of
    the five form types for each, with a confidence. Its answer must name exactly the pages it
@@ -209,11 +211,17 @@ BY_TITLE, BY_NUMBERED_PAGE, BY_RUNNING_TITLE, BY_NO_TEXT = (
     "running_title",
     "no_text",
 )
+BY_TRAIL_CONTINUATION = "trail_continuation"
 COUNTED, NONE_GIVEN = "counted", "none_given"
 NOT_ON_PAGE, NOT_WRITTEN_AS_TITLE = "not_on_page", "not_written_as_title"
 SENTENCE_CASE_TOO_LATE = "sentence_case_after_first_lines"
 LINE_OF_PAGE_BEFORE, SECTION_HEADING = "line_of_page_before", "section_heading"
 ATTACHED_HEADING = "attached_heading"
+# Why the title-word gate did not keep a specific type (`gate_verdict`):
+# `assay_schemas.evidence.KeptWhy`.
+NO_EVIDENCE_GIVEN, NO_LINE_NAMES_THE_TYPE = "no_evidence_given", "no_line_names_the_type"
+EVIDENCE_NOT_THAT_LINE = "evidence_not_that_line"
+PART_OF_A_LINE_NOT_A_TITLE = "part_of_a_line_not_a_title"
 
 
 @dataclass
@@ -241,6 +249,9 @@ class Placed:
     title_given: bool | None = None
     verdict: str | None = None
     no_answer: bool = False
+    # Why the gate did not keep the specific type the model gave (`gate_verdict`).
+    # None: the type was kept, or the model gave a general form.
+    kept_why: str | None = None
 
 
 def _folded(text: str) -> str:
@@ -297,11 +308,75 @@ def marker_of(text: str) -> tuple[int, int] | None:
     return next(iter(found)) if len(found) == 1 else None
 
 
+# An audit trail's last rows on a page of their own (owner, 2026-12-05). A line that is
+# a date and nothing else, and a line that is a time and nothing else, as an e-signing
+# service writes a row of its history: the date, the time under it, what happened
+# beside them. Matched against a case-folded line with its spacing collapsed; bounded
+# repeats only, because they run over document text.
+_DATE_LINE = re.compile(
+    r"^(?:\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2}"
+    r"|[a-z]{3,9}\.? \d{1,2},? \d{4}|\d{1,2} [a-z]{3,9}\.? \d{4})$"
+)
+_TIME_LINE = re.compile(
+    r"^\d{1,2}:\d{2}(?::\d{2})?(?: ?[ap]\.?m\.?)?(?: ?(?:[a-z]{2,5}|z|[+-]\d{2}:?\d{2}))?$"
+)
+_MONEY = re.compile(r"\$ ?\d")
+# How many lines of its own a row may have beside its date and its time.
+TRAIL_OWN_LINES_A_ROW = 3
+
+
+def trail_goes_on(raw: str, before: str) -> bool:
+    """Whether a page is the rest of the audit trail on the page before it: its last
+    rows and nothing of its own beside them (owner, 2026-12-05). `before`: the text of
+    the page before, which a rule placed as an audit trail. All of this:
+
+    - at least one row: a line that is a date and nothing else, with a line that is a
+      time and nothing else straight after it;
+    - **every date line is also a line of the trail's page before**: a trail's last
+      rows are of a day its earlier rows already name. A page of other days is not
+      taken for the trail, however much it looks like one;
+    - no amount of money anywhere on the page;
+    - **no line of its own above its first date**: a page of another form begins with
+      its heading. Lines the trail's page also has (a notice, a header) may stand
+      anywhere;
+    - at most `TRAIL_OWN_LINES_A_ROW` other lines of its own for each row.
+
+    Anything else goes to the model, as before this rule. Known: a trail whose last
+    rows are of a later day than every row before them, or that writes a date and its
+    time on one line, is not caught here; and a page of another form with no heading
+    whose few rows are of the trail's own day is."""
+    lines = [folded for line in raw.split("\n") if (folded := _folded(line))]
+    trail = {folded for line in before.split("\n") if (folded := _folded(line))}
+    rows = own = 0
+    dated = after_date = False
+    for line in lines:
+        if _MONEY.search(line) is not None:
+            return False
+        if _DATE_LINE.match(line) is not None:
+            if line not in trail:
+                return False
+            dated = after_date = True
+            continue
+        if after_date and _TIME_LINE.match(line) is not None:
+            rows += 1
+            after_date = False
+            continue
+        after_date = False
+        if line in trail:
+            continue
+        if not dated:
+            return False
+        own += 1
+    return rows >= 1 and own <= TRAIL_OWN_LINES_A_ROW * rows
+
+
 def by_rules(texts: PageTexts) -> dict[int, Placed]:
     """The pages the rules place. A page that is missing here goes to the model."""
     placed: dict[int, Placed] = {}
     markers: dict[int, tuple[int, int] | None] = {}
     title_lines: dict[int, str] = {}
+    # The text of the page before, and of no other: each page's text is asked for once.
+    previous_raw = ""
     for number in range(1, len(texts) + 1):
         raw = texts.page(number).text
         folded = _folded(raw)
@@ -348,9 +423,18 @@ def by_rules(texts: PageTexts) -> dict[int, Placed]:
             placed[number] = Placed(
                 before.form_type, RULE, rule=BY_NO_TEXT if not folded else BY_NUMBERED_PAGE
             )
+        elif (
+            before is not None
+            and before.form_type == AUDIT_TRAIL
+            and trail_goes_on(raw, previous_raw)
+        ):
+            # The trail's last rows, on a page of their own: no model is asked, and the
+            # signers step reads the page with the trail (owner, 2026-12-05).
+            placed[number] = Placed(AUDIT_TRAIL, RULE, rule=BY_TRAIL_CONTINUATION)
         elif not folded:
             # An empty first page: nothing to ask a model about.
             placed[number] = Placed(GENERAL_FORM, RULE, rule=BY_NO_TEXT)
+        previous_raw = raw
     return placed
 
 
@@ -424,21 +508,41 @@ def kept_type(shown: str, form_type: str, evidence: str) -> str:
     Anything else is a general form. **Known limits**, each held by a test: a sentence
     about a form, quoted whole, passes; so does a short line in a title's shape that holds
     the words and names something else ("Loan Application Status Notice")."""
+    return form_type if gate_verdict(shown, form_type, evidence) is None else GENERAL_FORM
+
+
+def gate_verdict(shown: str, form_type: str, evidence: str) -> str | None:
+    """Which test of the title-word gate the evidence for a specific type did not pass,
+    as one fixed code (`assay_schemas.evidence.KeptWhy`; owner, 2026-12-05), or None:
+    the type is kept (`kept_type`), or it is a general form, which needs no evidence.
+    For the page's evidence: a code, never the line.
+
+    - `no_evidence_given`: the model quoted nothing;
+    - `no_line_names_the_type`: no line shown holds one of the type's title words;
+    - `part_of_a_line_not_a_title`: the quote is whole words in a row of a line that
+      names the type, and that line is not written as a title;
+    - `evidence_not_that_line`: a line names the type, and the quote is neither it nor
+      part of it."""
     if form_type == GENERAL_FORM:
-        return GENERAL_FORM
+        return None
     said = _folded(evidence)
     patterns = [pattern for kind, pattern in TITLES if kind == form_type]
     if form_type in EVIDENCE_TITLES:
         patterns.append(EVIDENCE_TITLES[form_type])
-    if not said or not patterns:
-        return GENERAL_FORM
+    if not said:
+        return NO_EVIDENCE_GIVEN
+    named = part = False
     for line in shown.splitlines():
         folded = _folded(line)
         if not any(pattern.search(folded) for pattern in patterns):
             continue
+        named = True
         if folded == said or (written_as_a_title(line) and _run_of(said, folded)):
-            return form_type
-    return GENERAL_FORM
+            return None
+        part = part or _run_of(said, folded)
+    if not named:
+        return NO_LINE_NAMES_THE_TYPE
+    return PART_OF_A_LINE_NOT_A_TITLE if part else EVIDENCE_NOT_THAT_LINE
 
 
 # A line that is numbered like a section (owner, 2026-12-03). Matched against the start
@@ -571,10 +675,11 @@ def _check(
     answer = PageAssignments.model_validate(dict(given))
     named = [entry.page for entry in answer.pages]
     if sorted(named) != sorted(shown):
-        raise ValueError("not the pages that were shown")
+        raise ask.Refused("pages_not_those_shown")
     placed: dict[int, Placed] = {}
     for entry in answer.pages:
-        kept = kept_type(shown[entry.page], entry.form_type, entry.evidence)
+        why = gate_verdict(shown[entry.page], entry.form_type, entry.evidence)
+        kept = entry.form_type if why is None else GENERAL_FORM
         placed[entry.page] = Placed(
             kept,
             MODEL,
@@ -589,6 +694,7 @@ def _check(
             verdict=title_verdict(
                 shown[entry.page], entry.evidence, (before or {}).get(entry.page)
             ),
+            kept_why=why,
         )
     return placed
 
@@ -674,8 +780,11 @@ def continues(here: Placed, before: Placed, kind: str, title: str | None, said: 
       same title (a running title). **A different title starts a new part**, so three
       general forms in a row are three parts.
     - A page a model placed with no title of its own: when the model gave it the type
-      it gave the page before, whatever a gate then made of that type. A page of another
-      type starts a part.
+      it gave the page before, whatever a gate then made of that type; **or when the
+      type it keeps is the part's, whatever the model called the two pages** (owner,
+      2026-12-05: a page the model called an application, kept as a general form, and
+      an untitled general page after it are one part). A page of another kept type
+      starts a part.
     - **The heading of something attached (a schedule, an exhibit) joins a page a model
       placed, never a page a rule placed**: after an audit trail or a form placed by its
       title it starts a part of its own."""
@@ -703,6 +812,10 @@ def joining(
     # the type it was given.
     if (here.said or here.form_type) == said:
         return True, "attached_heading" if here.attached else "no_title_same_type"
+    if here.form_type == kind:
+        # The types the model said differ, and the types kept are the same (owner,
+        # 2026-12-05).
+        return True, "attached_heading" if here.attached else "no_title_same_kept_type"
     return False, "other_type"
 
 
@@ -718,6 +831,7 @@ def page_evidence(number: int, here: Placed, kept: str, joined: str) -> dict[str
             "rule": None if by_model else here.rule,
             "said": here.said if by_model and not here.no_answer else None,
             "kept": kept,
+            "kept_why": here.kept_why if by_model and not here.no_answer else None,
             "confidence": None if here.confidence is None else float(here.confidence),
             "title_given": here.title_given if by_model and not here.no_answer else None,
             "title": here.verdict if by_model and not here.no_answer else None,
@@ -829,6 +943,9 @@ def split(doc: Document, deps: Deps, source: Source) -> str:
         ),
         "model_calls": sum(answer.calls for answer in answers),
         "model_retries": sum(answer.retries for answer in answers),
+        # Why each answer the step refused was refused: a fixed code to a count, and
+        # nothing of an answer (owner, 2026-12-05).
+        "answers_refused": ask.refused_counts(answers),
         "review": sorted(review),
     }
     with deps.engine.begin() as conn:

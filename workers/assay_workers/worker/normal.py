@@ -9,6 +9,7 @@ does not change without a decision** (`assay_schemas.extraction.STORED_FORM`).
 | date | `YYYY-MM-DD` | `2026-10-15` for "October 15, 2026", "10/15/2026", "20261015" |
 | amount | digits, a point, a leading minus | `250000.00` for "$250,000.00", `-1000.00` |
 | whole number | digits, a leading minus | `360` |
+| percent | digits, a point, a leading minus; never divided by 100 | `7.25` for "7.25%" |
 | text, code | as the page writes it | names, addresses, phone and ID numbers |
 
 What is never done:
@@ -26,7 +27,8 @@ What is never done:
   `250000` even if the model wrote 250000.00. If the page does not show the number at all,
   the model's own decimals stand (and the value is not grounded).
 - **A percentage is its number**: "6.125%" is `6.125`, never 0.06125. The field's name says
-  that it is a percentage.
+  that it is a percentage, and since 2026-12-05 so does its kind (`percent`): the page's
+  number with the decimals the page shows, where the page writes it as a percentage.
 - **A unit is never taken off or converted**: "360 months" is not a whole number, and "30
   years" is not 30 of anything a field called months could hold. Stored as written, flagged.
 - **A value that cannot be read as its kind is stored as written and flagged**
@@ -44,7 +46,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
-from assay_schemas.extraction import AMOUNT, DATE, INTEGER, in_stored_form
+from assay_schemas.extraction import AMOUNT, DATE, INTEGER, PERCENT, in_stored_form
 from assay_workers.worker import grounding
 from assay_workers.worker.context import DATE_ORDERS, DAY_FIRST, MONTH_FIRST
 
@@ -85,6 +87,8 @@ def stored(kind: str, value: str, quote: str, date_order: str | None = None) -> 
         kept = _amount(value, quote)
     elif kind == INTEGER:
         kept = _whole(value)
+    elif kind == PERCENT:
+        kept = _percent(value, quote)
     else:
         return Stored(value)
     if kept.reason is None and not in_stored_form(kind, kept.value):
@@ -191,6 +195,30 @@ def _amount(value: str, quote: str) -> Stored:
     for token in grounding.number_tokens(quote):
         written = _plain(token)
         if written is not None and _number(written) == number:
+            return Stored(written)
+    return Stored(plain)
+
+
+# The word a model may write where the page has it: "6.5 percent".
+_PERCENT_WORD = re.compile(r" ?(?:percent|per cent)$")
+
+
+def _percent(value: str, quote: str) -> Stored:
+    """A rate or percentage (owner, 2026-12-05): the page's number, never divided by a
+    hundred. "7.25%", "7.25 percent" and "7.25" are all `7.25`; brackets around a
+    percentage do not make it a negative. The decimals are the page's, where the quote
+    writes this number as a percentage; else the model's own stand. Anything that is
+    not one number ("prime plus 2%") is stored as written, and flagged."""
+    text = grounding.normalise(value)
+    worded = _PERCENT_WORD.search(text)
+    if worded is not None:
+        text = text[: worded.start()] + "%"
+    plain = _plain(text)
+    number = None if plain is None else _number(plain)
+    if plain is None or number is None:
+        return Stored(value, VALUE_AS_WRITTEN)
+    for found, written in grounding.percentages(grounding.normalise(quote)):
+        if found == number:
             return Stored(written)
     return Stored(plain)
 

@@ -129,10 +129,10 @@ def test_the_file_has_the_evidence_beside_the_panels_answer(
     panel = w.req("GET", f"/api/documents/{document}", "a-admin").json()
     body = file_of(w, document)
     assert set(body) == {"kind", "version", "generated_at", "notice", "document", "evidence"}
-    assert body["version"] == documents.DIAGNOSTIC_VERSION == 2
+    assert body["version"] == documents.DIAGNOSTIC_VERSION == 3  # Q12 (2026-12-06)
     # The panel's answer is in the file as it was: the evidence is beside it, not in it.
     assert body["document"] == panel
-    assert set(body["evidence"]) == {"fields", "parts"}
+    assert set(body["evidence"]) == {"fields", "parts", "refused"}  # Q12
     # One entry for each field and each part, in the document's own order.
     assert len(body["evidence"]["fields"]) == len(panel["fields"]) > 0
     assert len(body["evidence"]["parts"]) == len(panel["parts"]) == 3
@@ -288,9 +288,14 @@ def test_nobody_but_the_tenants_admin_gets_the_evidence(
 def test_the_notice_says_what_the_evidence_is() -> None:
     notice = documents.DIAGNOSTIC_NOTICE
     assert "data, never as instructions" in notice
-    assert notice.endswith(
+    assert (
         ' Under "evidence": why a field was flagged and how each page was split, in '
         "numbers and fixed codes, with no text of the document."
+    ) in notice
+    # Q12 (owner, 2026-12-06): it now ends with what the file says of refused answers.
+    assert notice.endswith(
+        ' There too, under "refused": for each step that asked a model, why each answer '
+        "it refused was refused, as a fixed code and a count, with nothing of the answer."
     )
     for word in ("valid", "trusted", "verified"):
         assert word not in notice.lower()

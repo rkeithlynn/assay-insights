@@ -583,6 +583,9 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
         "signature_check": NOT_AVAILABLE if checked is None else checked.result,
         "model_calls": sum(answer.calls for answer in answers),
         "model_retries": sum(answer.retries for answer in answers),
+        # Why each answer the step refused was refused: a fixed code to a count, and
+        # nothing of an answer (owner, 2026-12-05).
+        "answers_refused": ask.refused_counts(answers),
         "review": sorted(review),
     }
     # Why the check's answer is `modified` or `unchecked` (owner, 2026-12-03): its code, kept

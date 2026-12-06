@@ -9,7 +9,16 @@ from __future__ import annotations
 
 import pytest
 
-from assay_schemas.extraction import AMOUNT, CODE, DATE, INTEGER, STORED_FORM, TEXT, in_stored_form
+from assay_schemas.extraction import (
+    AMOUNT,
+    CODE,
+    DATE,
+    INTEGER,
+    PERCENT,
+    STORED_FORM,
+    TEXT,
+    in_stored_form,
+)
 from assay_workers.worker import normal
 from assay_workers.worker.context import DAY_FIRST, MONTH_FIRST
 from assay_workers.worker.normal import DATE_ORDER_UNCLEAR, VALUE_AS_WRITTEN, stored
@@ -165,6 +174,8 @@ def test_the_three_forms_are_these_and_text_and_codes_have_none() -> None:
         DATE: r"\d{4}-\d{2}-\d{2}",
         AMOUNT: r"-?\d+(?:\.\d+)?",
         INTEGER: r"-?\d+",
+        # Q11 (owner, 2026-12-06): a rate or percentage, the page's number.
+        PERCENT: r"-?\d+(?:\.\d+)?",
     }
     for value in ("2026-10-15", "250000.00", "-1000.00", "6.125", "360", "-3"):
         assert any(in_stored_form(kind, value) for kind in STORED_FORM)

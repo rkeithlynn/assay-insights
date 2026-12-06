@@ -26,6 +26,8 @@ file name, a tenant's name or ID, a key or a path.
   caller's own check accepts its input. Anything else (prose, two calls, another tool, a
   reply cut off at the cap, a decline, input the check refuses) is asked once more; after
   that the question has no answer, and the caller records a reason for review.
+  **Why each such answer was refused is kept as one fixed code** (owner, 2026-12-05;
+  `Answer.refused`, `assay_schemas.evidence.RefusedCode`), and nothing of the answer.
 - **An answer the caller calls incomplete is asked once more too, and kept** (owner,
   2026-12-02; `Question.incomplete`). It passed the check, so it is an answer: if the second
   try is no better (incomplete again, unusable, or not sent for the cost cap), the first
@@ -59,14 +61,17 @@ from __future__ import annotations
 import json
 import logging
 import secrets
-from collections.abc import Callable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import text as sql
 
+from assay_schemas.evidence import REFUSED_CODES
 from assay_workers.worker import model
 from assay_workers.worker.billed import billed_call
 from assay_workers.worker.budget import (
@@ -134,6 +139,73 @@ class NoIngestModel(Exception):
     """The tenant has no usable ingest model selected. There is no fallback model."""
 
     error_type = NO_INGEST_MODEL
+
+
+class Refused(ValueError):
+    """A step's own check refuses an answer, and says why as one of
+    `assay_schemas.evidence.RefusedCode`'s codes. A ValueError, as every refusal of a
+    check is: the answer is asked once more."""
+
+    def __init__(self, code: str) -> None:
+        if code not in REFUSED_CODES:
+            raise RuntimeError("not a code for a refused answer")
+        super().__init__(code)
+        self.code = code
+
+
+# Bedrock's word for a reply that stopped at the cap on its output.
+STOPPED_AT_CAP = "max_tokens"
+# What the tool's class objected to first, by the kind of its objection: Pydantic's own
+# fixed names for its errors. Never the error's message or its input, which hold what
+# the model wrote.
+_SCHEMA_REFUSALS: Mapping[str, str] = {
+    "extra_forbidden": "unknown_key",
+    "missing": "missing_key",
+    "literal_error": "name_not_in_list",
+    "enum": "name_not_in_list",
+    "string_too_long": "text_too_long",
+    "string_too_short": "text_empty",
+    "too_long": "list_too_long",
+    "greater_than": "number_out_of_range",
+    "greater_than_equal": "number_out_of_range",
+    "less_than": "number_out_of_range",
+    "less_than_equal": "number_out_of_range",
+    "finite_number": "number_out_of_range",
+}
+
+
+def reply_refusal(reply: Reply) -> str:
+    """Why a reply is not one finished call of the request's tool (`Reply.single_call`
+    is nothing), as a fixed code. Made from the reply's shape alone: no word of it."""
+    if reply.stop_reason == STOPPED_AT_CAP:
+        return "cut_at_output_cap"
+    if reply.other_calls:
+        return "another_tool"
+    if len(reply.calls) > 1:
+        return "several_tool_calls"
+    if not reply.calls:
+        return "no_tool_call"
+    return "not_stopped_for_the_call"
+
+
+def check_refusal(error: ValueError) -> str:
+    """Why a check refused a tool call's input, as a fixed code: the step's own reason
+    (`Refused`), or the kind of the first thing the tool's class objected to. **Only
+    the kind is read**: an error's message and input hold what the model wrote, and
+    neither is looked at."""
+    if isinstance(error, Refused):
+        return error.code
+    if isinstance(error, ValidationError):
+        kinds = [
+            str(found["type"]) for found in error.errors(include_url=False, include_input=False)
+        ]
+        kind = kinds[0] if kinds else ""
+        if kind in _SCHEMA_REFUSALS:
+            return _SCHEMA_REFUSALS[kind]
+        if kind.endswith(("_type", "_parsing")):
+            return "wrong_type"
+        return "refused_by_schema"
+    return "refused_by_step"
 
 
 class NoRoomForText(Exception):
@@ -377,6 +449,9 @@ class Answer[T]:
     retries: int = 0
     # Not sent: the attempt's cost cap had no room for the call's worst case.
     skipped: bool = False
+    # Why each answer that was refused was refused, in the order they came: one of
+    # `RefusedCode`'s codes for each. Nothing of an answer is kept.
+    refused: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -533,12 +608,16 @@ def ask[T](
                 if attempt_number > 1:
                     answer.retries += 1
                 given = sent.reply.single_call
-                if given is not None:
+                if given is None:
+                    # Not one finished call of the tool: why, as a code.
+                    answer.refused.append(reply_refusal(sent.reply))
+                else:
                     try:
                         value = question.check(given)
-                    except ValueError:
-                        # Not what was asked for. Nothing of it is kept or logged.
-                        pass
+                    except ValueError as refusal:
+                        # Not what was asked for. Nothing of it is kept or logged:
+                        # only why it was refused, as a code.
+                        answer.refused.append(check_refusal(refusal))
                     else:
                         lacking = question.incomplete is not None and question.incomplete(value)
                         # An incomplete answer never takes the place of one already held.
@@ -551,3 +630,11 @@ def ask[T](
     if failure is not None:
         raise failure
     return answers
+
+
+def refused_counts(answers: Iterable[Answer[Any]]) -> dict[str, int]:
+    """How many answers were refused, by reason: a code (`RefusedCode`) to a number, in
+    the codes' order. For a step's event; empty when it refused none. An answer that was
+    kept and asked again for being incomplete was not refused, and is not counted."""
+    counted = Counter(code for answer in answers for code in answer.refused)
+    return {code: counted[code] for code in sorted(counted)}

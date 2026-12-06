@@ -951,6 +951,14 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "refused": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StepRefusals"
+            },
+            "title": "Refused",
+            "type": "array"
           }
         },
         "required": [
@@ -2466,6 +2474,7 @@
               "same_title",
               "same_type",
               "no_title_same_type",
+              "no_title_same_kept_type",
               "attached_heading"
             ],
             "title": "Joined",
@@ -2481,6 +2490,23 @@
             ],
             "title": "Kept",
             "type": "string"
+          },
+          "kept_why": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_evidence_given",
+                  "no_line_names_the_type",
+                  "evidence_not_that_line",
+                  "part_of_a_line_not_a_title"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Why"
           },
           "page": {
             "maximum": 10000000.0,
@@ -2504,7 +2530,8 @@
                   "title",
                   "numbered_page",
                   "running_title",
-                  "no_text"
+                  "no_text",
+                  "trail_continuation"
                 ],
                 "type": "string"
               },
@@ -2602,6 +2629,46 @@
           "expires_at"
         ],
         "title": "PdfLink",
+        "type": "object"
+      },
+      "RefusedAnswer": {
+        "additionalProperties": false,
+        "description": "How many answers a step refused for one reason. A code and a number.",
+        "properties": {
+          "code": {
+            "enum": [
+              "no_tool_call",
+              "several_tool_calls",
+              "another_tool",
+              "cut_at_output_cap",
+              "not_stopped_for_the_call",
+              "unknown_key",
+              "missing_key",
+              "wrong_type",
+              "name_not_in_list",
+              "text_too_long",
+              "text_empty",
+              "list_too_long",
+              "number_out_of_range",
+              "refused_by_schema",
+              "pages_not_those_shown",
+              "refused_by_step"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "count"
+        ],
+        "title": "RefusedAnswer",
         "type": "object"
       },
       "RegisteredFile": {
@@ -3317,6 +3384,41 @@
           }
         },
         "title": "StepCounts",
+        "type": "object"
+      },
+      "StepRefusals": {
+        "additionalProperties": false,
+        "description": "The answers one step of one attempt refused, by reason. An empty list: it asked\nand refused none, or had nothing to ask.",
+        "properties": {
+          "attempt": {
+            "maximum": 10000000.0,
+            "minimum": 1.0,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "refused": {
+            "items": {
+              "$ref": "#/components/schemas/RefusedAnswer"
+            },
+            "title": "Refused",
+            "type": "array"
+          },
+          "step": {
+            "enum": [
+              "split",
+              "signers",
+              "extract"
+            ],
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "step",
+          "refused"
+        ],
+        "title": "StepRefusals",
         "type": "object"
       },
       "StepSummary": {

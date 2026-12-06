@@ -62,6 +62,8 @@ CODES = frozenset(
         shapes.RuleCode,
         shapes.TitleCode,
         shapes.JoinedCode,
+        # P2 (shown 2026-12-06): why the title-word gate did not keep a type.
+        shapes.KeptWhy,
     )
     for code in get_args(kind)
 ) | frozenset(FORM_TYPES)
@@ -484,7 +486,12 @@ def test_the_type_the_model_gave_is_kept_beside_the_type_the_page_has() -> None:
         (by_model(LOAN, title="bank loan application"), by_model(PAYSTUB), (False, "other_type")),
         # A general form with no title of its own.
         (by_model(GENERAL, title="x"), by_model(GENERAL), (True, "no_title_same_type")),
-        (by_model(GENERAL, said=LOAN, title="x"), by_model(GENERAL), (False, "other_type")),
+        # Q4 (J2; owner, 2026-12-06): the types kept are the same.
+        (
+            by_model(GENERAL, said=LOAN, title="x"),
+            by_model(GENERAL),
+            (True, "no_title_same_kept_type"),
+        ),
         (by_model(GENERAL, title="x"), NO_ANSWER, (True, "no_title_same_type")),
     ],
 )
@@ -595,8 +602,9 @@ def assign(call: Call) -> dict[str, Any]:
 
 
 def record(call: Call) -> dict[str, Any]:
-    """The receipt's part (pages 3 and 4) gets four fields; every other part none."""
-    if tuple(call.pages) != (3, 4):
+    """The receipt's part (pages 3 and 4, and since 2026-12-06 the pages after it too)
+    gets four fields; every other part none."""
+    if 3 not in call.pages:
         return {"fields": []}
     return {
         "fields": [
@@ -642,9 +650,10 @@ def test_the_step_stores_both_records_and_nothing_a_page_a_quote_or_a_title_says
 
     # --- How each page was split -----------------------------------------------------------
     assert [p[:3] for p in parts] == [
+        # Q5 (J3; owner, 2026-12-06): page 5 is kept as a general form like the part
+        # before it, and goes on in it.
         (1, 2, GENERAL),
-        (3, 4, GENERAL),
-        (5, 8, GENERAL),
+        (3, 8, GENERAL),
     ]
     seen = {e["page"]: e for part in parts for e in part[3]}
     assert sorted(seen) == list(range(1, 9))
@@ -657,7 +666,7 @@ def test_the_step_stores_both_records_and_nothing_a_page_a_quote_or_a_title_says
         2: (GENERAL, False, "none_given", False, "no_title_same_type"),
         3: (GENERAL, True, "counted", True, "own_title"),
         4: (GENERAL, True, "sentence_case_after_first_lines", False, "no_title_same_type"),
-        5: (PAYSTUB, True, "not_on_page", True, "other_type"),
+        5: (PAYSTUB, True, "not_on_page", False, "no_title_same_kept_type"),  # Q5
         6: (PAYSTUB, True, "line_of_page_before", False, "no_title_same_type"),
         7: (PAYSTUB, True, "section_heading", False, "no_title_same_type"),
         8: (PAYSTUB, True, "attached_heading", False, "attached_heading"),

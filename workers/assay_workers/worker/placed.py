@@ -230,7 +230,14 @@ def audit_trails(total: int, text_of: Callable[[int], str]) -> set[int]:
     """The pages of a document the split's rules place as an e-signature audit trail, given
     each page's text. The rules are `split.by_rules`, as the split step runs them."""
     placed = split.by_rules(_Texts(total, text_of))
-    return {page for page, where in placed.items() if where.form_type == AUDIT_TRAIL}
+    # A page that only goes on from a trail (`split.trail_goes_on`; owner, 2026-12-05)
+    # is not one of them: its text is written as every other page's is, so no page's
+    # text changed when that rule was added.
+    return {
+        page
+        for page, where in placed.items()
+        if where.form_type == AUDIT_TRAIL and where.rule != split.BY_TRAIL_CONTINUATION
+    }
 
 
 def kept_as_drawn(

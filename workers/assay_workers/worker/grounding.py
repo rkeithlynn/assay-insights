@@ -69,6 +69,7 @@ from assay_schemas.extraction import (
     GROUNDED_BY_PAGE,
     GROUNDED_BY_QUOTE,
     INTEGER,
+    PERCENT,
     TEXT,
 )
 
@@ -479,6 +480,42 @@ def number_tokens(text: str) -> list[str]:
     ]
 
 
+# A number written as a percentage (owner, 2026-12-05): a percent sign after it, or the
+# word percent or per cent. A minus may touch it and an opening bracket may stand
+# before it. Matched against text in the compared form (`normalise`); no nested
+# repeat, because it runs over quotes.
+_PERCENTAGE = re.compile(
+    r"(?<![\w.])(?P<open>\()?(?P<number>-?\d[\d,]*(?:\.\d+)?) ?(?:%|percent\b|per cent\b)"
+)
+
+
+def percentages(text: str) -> list[tuple[Decimal, str]]:
+    """Every number `text` writes as a percentage: the number, and its own writing as
+    digits with a point and a leading minus (its decimals as written, no separators).
+    `text` is in the compared form (`normalise`).
+
+    **A bare number is none, and neither is an amount of money**: "7.25" under a
+    heading that says percent shows no percentage by itself. A percentage in brackets
+    after words that spell another number ("five percent (6%)") does not say the
+    number it shows, as everywhere else here (`restated`)."""
+    found: list[tuple[Decimal, str]] = []
+    for match in _PERCENTAGE.finditer(text):
+        written = match["number"].replace(",", "")
+        try:
+            number = Decimal(written)
+        except InvalidOperation:
+            continue
+        if not number.is_finite():
+            continue
+        if match["open"] is not None:
+            before = text[: match.start()]
+            token = f"({match['number']}%)"
+            if _spelled_before(before) is not None and not restated(text, match.start(), token):
+                continue
+        found.append((number, written))
+    return found
+
+
 def code(text: str) -> str:
     """A code as it is compared: case-folded, with no spacing, hyphens, dots, brackets or
     slashes."""
@@ -510,6 +547,14 @@ def confirms(kind: str, value: str, quote: str) -> bool:
         if kind == INTEGER and number != number.to_integral_value():
             return False
         return any(found == number for found in _numbers(normalise(quote)))
+    if kind == PERCENT:
+        # The quote must show that number as a percentage: with a percent sign, or the
+        # word percent or per cent after it (owner, 2026-12-05). A bare number and an
+        # amount of money confirm no rate.
+        number = _decimal(value)
+        if number is None:
+            return False
+        return any(found == number for found, _written in percentages(normalise(quote)))
     raise ValueError("unknown kind of value")
 
 
@@ -598,7 +643,7 @@ def code_on_page(value: str, page_text: str) -> bool:
 
 def looser(kind: str, value: str, quote: str, page_text: str) -> bool:
     """The looser check, for a value the two rules refused. Only a text value and a code can
-    pass it: a date, an amount and a whole number keep the two rules."""
+    pass it: a date, an amount, a whole number and a percentage keep the two rules."""
     if kind == TEXT:
         return text_by_words(value, quote, page_text) or text_in_runs(value, page_text)
     if kind == CODE:

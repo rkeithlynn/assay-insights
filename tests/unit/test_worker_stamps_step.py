@@ -198,6 +198,7 @@ def test_stamps_and_an_audit_trail_that_agree(w: World, tmp_path: Path, engines:
         "signature_check": "not_available",
         "model_calls": 1,
         "model_retries": 0,
+        "answers_refused": {},  # Q7 to Q10 (owner, 2026-12-06)
         "review": [],
     }
     assert doc(w, doc_id)[0] == "ready" and review_reasons(w, doc_id) == []
@@ -421,6 +422,7 @@ def test_stamps_with_no_audit_trail_are_ordinary(
         "signature_check": "not_available",
         "model_calls": 0,
         "model_retries": 0,
+        "answers_refused": {},  # Q7 to Q10 (owner, 2026-12-06)
         "review": [],
     }
     assert doc(w, doc_id)[0] == "ready" and review_reasons(w, doc_id) == []

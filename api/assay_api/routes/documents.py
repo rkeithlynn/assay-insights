@@ -50,7 +50,9 @@ from assay_db.models import DOCUMENT_STATUSES
 from assay_schemas.evidence import (
     FieldEvidence,
     PageSplitEvidence,
+    StepRefusals,
     field_evidence,
+    refused_answers,
     split_evidence,
 )
 from assay_schemas.extraction import (
@@ -98,6 +100,8 @@ STEP_EVENTS = (
     + ingestion_read.step_counts_sql("detail")
     + ", "
     + ingestion_read.tenant_summary_sql("detail")
+    # For the diagnostic file alone: how many answers a step refused, by a fixed code.
+    + ", detail -> 'answers_refused' AS answers_refused"
     + " FROM assay.document_events WHERE document_id = :id ORDER BY at, id"
 )
 
@@ -438,9 +442,14 @@ class DocumentDetail(DocumentFacts):
 
 # The diagnostic file (owner, 2026-12-03): everything the document panel shows, as one JSON
 # file, for checking how well a document was processed.
+# The steps that ask a model, and the status of a step's result (`document_events`).
+REFUSING_STEPS = ("split", "signers", "extract")
+CONTINUE = "continue"
 DIAGNOSTIC_KIND: Literal["assay-document-diagnostic"] = "assay-document-diagnostic"
-# 2: the file also holds `evidence` (owner, 2026-12-04).
-DIAGNOSTIC_VERSION = 2
+# 2: the file also holds `evidence` (owner, 2026-12-04). 3: `evidence` also says why
+# each answer a step refused was refused, and a page's evidence may say why it keeps
+# another type than the model gave it (owner, 2026-12-05).
+DIAGNOSTIC_VERSION = 3
 DIAGNOSTIC_TARGET = ("document_diagnostic", "Document diagnostic file")
 DIAGNOSTIC_NOTICE = (
     "Everything the document panel showed to the person who downloaded this file, as stored: "
@@ -450,6 +459,9 @@ DIAGNOSTIC_NOTICE = (
     # Owner, 2026-12-04 (migration 0023): what the file has beside the panel's answer.
     ' Under "evidence": why a field was flagged and how each page was split, in numbers '
     "and fixed codes, with no text of the document."
+    # Owner, 2026-12-05.
+    ' There too, under "refused": for each step that asked a model, why each answer '
+    "it refused was refused, as a fixed code and a count, with nothing of the answer."
 )
 
 
@@ -465,6 +477,11 @@ class DiagnosticEvidence(BaseModel):
     # One entry for each of `document.parts`, in the same order: how each of the part's
     # pages came to be in it.
     parts: list[list[PageSplitEvidence] | None]
+    # One entry for each step of each attempt that asked a model and recorded what it
+    # refused (owner, 2026-12-05), in the events' order: a fixed code and a count for
+    # each reason, an empty list where it refused nothing. A step that ran before
+    # this was recorded has no entry: that is not "none refused".
+    refused: list[StepRefusals] = []
 
 
 class DiagnosticFile(BaseModel):
@@ -1072,6 +1089,17 @@ def _detail_and_evidence(
     # marked the document as reviewed (owner, 2026-12-01): the same key of the event.
     show_viewer = caller.account.role == TENANT_ADMIN
     evidence = DiagnosticEvidence(
+        refused=[
+            StepRefusals.model_validate(
+                {"attempt": e.attempt, "step": e.step, "refused": found_refused}
+            )
+            for e in events
+            if e.step in REFUSING_STEPS
+            and e.status == CONTINUE
+            # Only as the fixed list of codes accepts it: a stored count with anything
+            # else in it is withheld whole.
+            and (found_refused := refused_answers(e.answers_refused)) is not None
+        ],
         fields=why,
         parts=[
             None

@@ -1577,6 +1577,105 @@ def history_trail_files(run: str | None = None) -> dict[str, bytes]:
     }
 
 
+# --- An audit trail that runs onto a second page, and a page that only looks like one -------------
+#
+# Owner, 2026-12-05. On a real document signed through an e-signature service the audit
+# trail's last rows are on a page of their own, with no title: the page went to the model,
+# which gave it a low confidence. Its text, as a table drawn cell by cell reads, is a date on
+# a line, its time on the next line, then the row's other cells, between the service's notice
+# and its footer. File 46 is made up in that form, and the split's rule places its second
+# trail page with no model call (`split.trail_goes_on`). File 47 is the counter-example: a
+# page straight after a trail that is mostly dates and times and belongs to another form.
+
+TRAIL_PAGES_NAME = "46-trail-two-pages.pdf"
+TRAIL_COUNTER_NAME = "47-dates-after-trail.pdf"
+TRAIL_NAMES = (TRAIL_PAGES_NAME, TRAIL_COUNTER_NAME)
+# How many of the history's ten rows the trail's first page holds in file 46.
+TRAIL_FIRST_PAGE_ROWS = 5
+# The rows of file 47's trail: one signer, sent to, agreed, viewed, signed, completed.
+TRAIL_COUNTER_ROWS = (0, 2, 3, 4, 8)
+SITE_VISIT_TITLE = "SITE VISIT LOG"
+SITE_VISITS: tuple[tuple[str, str, str], ...] = (
+    ("11/23/2026", "10:00:00 AM EST", "Walk-through with the appraiser"),
+    ("11/24/2026", "02:30:00 PM EST", "Photographs of the exterior"),
+    ("11/27/2026", "09:15:00 AM EST", "Final inspection before closing"),
+)
+
+
+def cell_rows(rows: tuple[tuple[str, str, str, str, str, str], ...]) -> list[str]:
+    """Rows of a history table as a table drawn cell by cell reads: the date on a line, its
+    time on the next, then each other cell the row has on a line of its own."""
+    lines: list[str] = []
+    for status, time, address, location, action, more in rows:
+        lines += [HISTORY_DAY, time, status]
+        lines += [cell for cell in (address, location) if cell]
+        lines.append(f"{action} {more}".strip())
+    return lines
+
+
+def trail_footer(loan: str) -> str:
+    return f"Example Sign - Document ID: {uuid.uuid5(uuid.NAMESPACE_URL, loan)}"
+
+
+def cell_trail_head(number: str, loan: str) -> list[str]:
+    return [
+        NOTE,
+        HISTORY_NOTICE,
+        "",
+        "AUDIT TRAIL",
+        f"Campaign: Example Loan Package {number}",
+        f"Document ID: {uuid.uuid5(uuid.NAMESPACE_URL, loan)}",
+        "Status: Completed",
+        "",
+        "History",
+    ]
+
+
+def trail_two_pages() -> list[list[str]]:
+    """File 46: a loan application, a paystub, and an audit trail of ten rows whose last five
+    are on a page of their own, under the service's notice and over its footer."""
+    loan = "TEST-046"
+    application, paystub, _certificate = _package(NOTE, "Package 046", "Kai Testperson", loan)
+    first, last = HISTORY_ROWS[:TRAIL_FIRST_PAGE_ROWS], HISTORY_ROWS[TRAIL_FIRST_PAGE_ROWS:]
+    return [
+        [application[0], HISTORY_NOTICE, *application[1:]],
+        [paystub[0], HISTORY_NOTICE, *paystub[1:]],
+        [*cell_trail_head("046", loan), *cell_rows(first), trail_footer(loan)],
+        [NOTE, HISTORY_NOTICE, "", *cell_rows(last), trail_footer(loan)],
+    ]
+
+
+def site_visit_page(loan: str) -> list[str]:
+    """A page of another form that is mostly dates and times: a log of visits, each a date,
+    its time under it and one line of what was done, on other days than the trail's."""
+    lines = [NOTE, HISTORY_NOTICE, "", SITE_VISIT_TITLE, "Property: 100 Example Street", ""]
+    for day, time, what in SITE_VISITS:
+        lines += [day, time, what]
+    return [*lines, trail_footer(loan)]
+
+
+def dates_after_trail_pages() -> list[list[str]]:
+    """File 47: a loan application, a whole audit trail of five rows, and the visit log."""
+    loan = "TEST-047"
+    application, _paystub, _certificate = _package(NOTE, "Package 047", "Kai Testperson", loan)
+    rows = tuple(HISTORY_ROWS[index] for index in TRAIL_COUNTER_ROWS)
+    return [
+        [application[0], HISTORY_NOTICE, *application[1:]],
+        [*cell_trail_head("047", loan), *cell_rows(rows), trail_footer(loan)],
+        site_visit_page(loan),
+    ]
+
+
+def trail_pages_files(run: str | None = None) -> dict[str, bytes]:
+    """Files 46 and 47. The same bytes on every call without `run`."""
+    return {
+        TRAIL_PAGES_NAME: pdf(_with_run(trail_two_pages(), run), seed=f"trail-two-pages:{run}"),
+        TRAIL_COUNTER_NAME: pdf(
+            _with_run(dates_after_trail_pages(), run), seed=f"dates-after-trail:{run}"
+        ),
+    }
+
+
 # --- A long list: an itemized statement of 41 values ---------------------------------------------
 #
 # Owner, 2026-12-04: on a made-up statement with thirty fee lines the model in use returned
@@ -1887,6 +1986,125 @@ def filled_apart_files(run: str | None = None) -> dict[str, bytes]:
         )
         builder.kids.append(number)
     return {FILLED_APART_NAME: builder.build()}
+
+
+# --- A filled form whose labels are printed under its blanks (owner, 2026-12-05) -----------------
+#
+# On a real form filled through an e-signature service, one model stored a filled value under
+# a neighbouring label. On that page the labels are printed *under* the blanks: each value
+# stands just above its label's row and shares a row with no word of the form, so the page's
+# text has the values as lines of their own, apart from their labels, and a model must pair
+# them. File 38's values share their labels' rows, and did not reproduce it. This page is
+# made up in the real page's form: a ruled blank, its label under the rule, and the value
+# drawn late, just above the rule.
+
+LABELS_UNDER_NAME = "48-labels-under-blanks.pdf"
+LABELS_UNDER_TITLE = "AUTOMATIC PAYMENT AUTHORIZATION"
+# Points from a label's baseline up to the rule over it, and up to its value's baseline.
+LABELS_UNDER_RULE, LABELS_UNDER_RISE = 10, 13
+LABELS_UNDER_SIZE = 10
+# One band of blanks: its labels' baseline, and each blank across the page as (where it
+# begins, how wide its rule is, its label, the value filled in).
+UnderBand = tuple[int, tuple[tuple[float, float, str, str], ...]]
+LABELS_UNDER_BANDS: tuple[UnderBand, ...] = (
+    (
+        640,
+        (
+            (60, 150, "Borrower name", "Uma Testperson"),
+            (240, 150, "Co-borrower name", "Vic Testperson"),
+            (420, 140, "Loan number", "TEST-F48-0093"),
+        ),
+    ),
+    (
+        596,
+        (
+            (60, 150, "Loan date", "10/09/2026"),
+            (240, 150, "Payment amount", "$287.15"),
+            (420, 140, "First payment date", "11/12/2026"),
+        ),
+    ),
+    (
+        552,
+        (
+            (60, 150, "Routing number", "000000622"),
+            (240, 150, "Account number", "0000558841"),
+            (420, 140, "Payment day of month", "12"),
+        ),
+    ),
+    (
+        508,
+        (
+            (60, 150, "Late fee", "$18.00"),
+            (240, 150, "Returned payment fee", "$29.00"),
+        ),
+    ),
+    (
+        420,
+        (
+            (60, 150, "Date signed by borrower", "10/11/2026"),
+            (240, 150, "Date signed by co-borrower", "10/13/2026"),
+        ),
+    ),
+)
+# The form's own lines, each with its baseline: above the bands, between them and below.
+LABELS_UNDER_LINES: tuple[tuple[int, str], ...] = (
+    (708, LABELS_UNDER_TITLE),
+    (692, "Example Lending Company - Form TEST-F48"),
+    (476, "I authorize Example Lending Company to debit the account above on each"),
+    (462, "payment date until the loan is paid in full or I revoke this authorization."),
+    (380, "Questions: Example Lending Company, 77 Sample Plaza, Sampletown, EX 00048"),
+)
+
+
+def labels_under_values() -> list[tuple[str, str]]:
+    """Every blank of the form: its label and the value filled in, in the form's order."""
+    return [(label, value) for _y, blanks in LABELS_UNDER_BANDS for _x, _w, label, value in blanks]
+
+
+def labels_under_content(run: str | None = None) -> str:
+    """The page's content. First the form's own text, top down: its note, its lines, and each
+    band's labels. Then each blank's rule, as a line. Last the filled values, each a piece
+    of text of its own just above its rule, in another order than the form's."""
+    size = LABELS_UNDER_SIZE
+
+    def text(x: float, y: float, words: str) -> list[str]:
+        return ["BT", f"/F1 {size} Tf", f"1 0 0 1 {x} {y} Tm", f"({_text(words)}) Tj", "ET"]
+
+    own: list[tuple[int, float, str]] = [(740, FILLED_LEFT, NOTE)]
+    if run is not None:
+        own.append((726, FILLED_LEFT, f"Test run: {run}"))
+    own += [(y, FILLED_LEFT, line) for y, line in LABELS_UNDER_LINES]
+    own += [(y, x, label) for y, blanks in LABELS_UNDER_BANDS for x, _w, label, _v in blanks]
+    ops: list[str] = []
+    for y, x, words in sorted(own, key=lambda item: (-item[0], item[1])):
+        ops += text(x, y, words)
+    for y, blanks in LABELS_UNDER_BANDS:
+        for x, width, _label, _value in blanks:
+            ops.append(
+                f"q 0.6 w {x} {y + LABELS_UNDER_RULE} m {x + width} {y + LABELS_UNDER_RULE} l S Q"
+            )
+    filled = [
+        (x + 4, y + LABELS_UNDER_RISE, value)
+        for y, blanks in LABELS_UNDER_BANDS
+        for x, _w, _label, value in blanks
+    ]
+    for index in filled_draw_order(len(filled)):
+        ops += text(*filled[index])
+    return "\n".join(ops)
+
+
+def labels_under_files(run: str | None = None) -> dict[str, bytes]:
+    """File 48. The same bytes on every call without `run`."""
+    builder = Pages(f"labels-under-blanks:{run}")
+    contents = builder.add(_stream("", labels_under_content(run).encode("latin-1")))
+    number = builder.add(
+        (
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {contents} 0 R >>"
+        ).encode()
+    )
+    builder.kids.append(number)
+    return {LABELS_UNDER_NAME: builder.build()}
 
 
 # --- One-page forms under a notice line that is drawn last (owner, 2026-12-04) --------------------
@@ -2331,6 +2549,94 @@ def receipt_title_files(run: str | None = None) -> dict[str, bytes]:
     return {RECEIPT_TITLE_NAME: builder.build()}
 
 
+# --- A header table: a row of labels over a row of values (owner, 2026-12-05) ---------------------
+
+HEADER_TABLE_NAME = "45-header-table.pdf"
+HEADER_TABLE_TITLE = "COMMERCIAL LOAN SUMMARY"
+# Where each column of the header table begins across the page, its label, and the value
+# printed under the label on the next row. The last column's box is left blank.
+HEADER_TABLE_X = (60.0, 150.0, 240.0, 330.0, 440.0, 510.0)
+HEADER_TABLE_LABELS = ("Principal", "Loan Date", "Maturity", "Loan No", "Branch", "Initials")
+HEADER_TABLE_VALUES = ("$48,500.00", "03-14-2026", "03-14-2027", "TEST-F45-0101", "0417", "")
+# The row of labels and the row of values, counted from the page's first line.
+HEADER_TABLE_ROWS = (3, 4)
+
+
+def header_table_note(run: str | None = None) -> str:
+    """The first line of each page of file 45: the made-up mark, and the run."""
+    line = "SYNTHETIC TEST DOCUMENT - not a real record - reference TEST-F45-0001"
+    return line if run is None else f"{line}, run {run}"
+
+
+def header_table_pages(run: str | None = None) -> list[list[PrintedLine]]:
+    """File 45's two pages. The first has a header table as a lender's forms have one: **a
+    row of labels and, on the next row, each label's value under it**, so that a label and
+    its value are a line apart in the page's text and other columns' text lies between
+    them. The second prints the same values once more, each after its own label on a line."""
+    note = header_table_note(run)
+    principal, loan_date, maturity, loan_no = HEADER_TABLE_VALUES[:4]
+    return [
+        [
+            _printed(note),
+            _printed(HEADER_TABLE_TITLE),
+            _printed(),
+            _printed(*zip(HEADER_TABLE_X, HEADER_TABLE_LABELS, strict=True)),
+            _printed(
+                *(
+                    (x, value)
+                    for x, value in zip(HEADER_TABLE_X, HEADER_TABLE_VALUES, strict=True)
+                    if value
+                )
+            ),
+            _printed(),
+            _printed("References in the boxes above are for the use of the lender only and"),
+            _printed("do not limit how this summary applies to any particular loan or item."),
+            _printed(),
+            _printed("Borrower: Ivo Testperson"),
+            _printed("Lender: Example Lending Company"),
+            _printed(),
+            _printed("The borrower promises to pay the lender the principal shown above, with"),
+            _printed("interest, in the installments set out in the schedule that follows."),
+        ],
+        [
+            _printed(note),
+            _printed("TERMS OF THE LOAN"),
+            _printed(),
+            _printed(f"Principal amount: {principal}"),
+            _printed(f"Date of the loan: {loan_date}"),
+            _printed(f"Maturity date: {maturity}"),
+            _printed(f"Loan number: {loan_no}"),
+            _printed(),
+            _printed("Borrower signature: ____________________", (340, "Date: 03-14-2026")),
+        ],
+    ]
+
+
+def header_table_content(lines: list[PrintedLine]) -> str:
+    """One page's content: its lines from the top down, each piece a piece of text of its
+    own at its place across the page. Nothing is drawn out of place."""
+    ops: list[str] = []
+    for index, pieces in enumerate(lines):
+        for x, piece in pieces:
+            ops += _placed(x, filled_row_y(index), piece)
+    return "\n".join(ops)
+
+
+def header_table_files(run: str | None = None) -> dict[str, bytes]:
+    """File 45. The same bytes on every call without `run`."""
+    builder = Pages(f"header-table:{run}")
+    for lines in header_table_pages(run):
+        contents = builder.add(_stream("", header_table_content(lines).encode("latin-1")))
+        number = builder.add(
+            (
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                f"/Resources << /Font << /F1 3 0 R >> >> /Contents {contents} 0 R >>"
+            ).encode()
+        )
+        builder.kids.append(number)
+    return {HEADER_TABLE_NAME: builder.build()}
+
+
 # --- A PDF with a digital signature ---------------------------------------------------------------
 
 SIGNED_NAME = "12-signed.pdf"
@@ -2771,6 +3077,9 @@ def main() -> int:
         | long_statement_files(run)
         | stamp_pieces_files(run)
         | receipt_title_files(run)
+        | header_table_files(run)
+        | trail_pages_files(run)
+        | labels_under_files(run)
     )
     if args.pages_1000:
         written |= large(run)

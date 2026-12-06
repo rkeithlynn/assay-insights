@@ -127,7 +127,9 @@ def test_no_field_can_hold_a_text_only_a_number_a_true_or_false_or_a_fixed_code(
 def test_a_text_in_any_fields_place_is_refused(
     model: type[BaseModel], good: dict[str, Any]
 ) -> None:
-    assert model.model_validate(good).model_dump() == good
+    # Q3 (owner, 2026-12-06): a page's record also has `kept_why`, empty here.
+    extra = {"kept_why": None} if model is PageSplitEvidence else {}
+    assert model.model_validate(good).model_dump() == good | extra
     for name in model.model_fields:
         for text in (PLANTED, "", "Payment receipt", "1"):
             with pytest.raises(ValidationError):
@@ -200,6 +202,8 @@ def test_the_lists_of_codes_are_exactly_these() -> None:
         "numbered_page",
         "running_title",
         "no_text",
+        # Q1 (owner, 2026-12-06): an audit trail's last rows on a page of their own.
+        "trail_continuation",
     }
     assert set(get_args(evidence.TitleCode)) == {
         "counted",
@@ -222,7 +226,16 @@ def test_the_lists_of_codes_are_exactly_these() -> None:
         "same_title",
         "same_type",
         "no_title_same_type",
+        # Q1 (owner, 2026-12-06): the kept type joins.
+        "no_title_same_kept_type",
         "attached_heading",
+    }
+    # Q1 (owner, 2026-12-06): why the title-word gate did not keep a type.
+    assert set(get_args(evidence.KeptWhy)) == {
+        "no_evidence_given",
+        "no_line_names_the_type",
+        "evidence_not_that_line",
+        "part_of_a_line_not_a_title",
     }
     # The form types are the split's own five.
     assert set(FORM_TYPES) == {
@@ -235,7 +248,7 @@ def test_the_lists_of_codes_are_exactly_these() -> None:
     assert evidence.EVIDENCE_VERSION == 1
 
 
-def test_the_codes_that_begin_a_part_are_six_of_the_eleven() -> None:
+def test_the_codes_that_begin_a_part_are_six_of_the_twelve() -> None:
     joined = set(get_args(evidence.JoinedCode))
     assert joined >= evidence.STARTS_A_PART
     assert joined - evidence.STARTS_A_PART == {
@@ -243,6 +256,7 @@ def test_the_codes_that_begin_a_part_are_six_of_the_eleven() -> None:
         "same_title",
         "same_type",
         "no_title_same_type",
+        "no_title_same_kept_type",  # Q2 (owner, 2026-12-06)
         "attached_heading",
     }
 
@@ -274,7 +288,9 @@ def test_a_field_whose_quote_is_on_its_page_has_only_the_first_four_facts() -> N
 
 def test_a_stored_record_is_sent_only_as_the_class_accepts_it() -> None:
     assert evidence.field_evidence(FIELD) == FIELD
-    assert evidence.split_evidence([PAGE, BY_RULE]) == [PAGE, BY_RULE]
+    # Q3 (owner, 2026-12-06): with `kept_why`, empty.
+    empty = {"kept_why": None}
+    assert evidence.split_evidence([PAGE, BY_RULE]) == [PAGE | empty, BY_RULE | empty]
     assert evidence.split_evidence([]) == []
 
 

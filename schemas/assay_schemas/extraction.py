@@ -34,7 +34,10 @@ from typing import Annotated, Any, Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 # The version of these schemas, kept with every extracted field (`schema_version`).
-SCHEMA_VERSION = "1"
+# 2 (owner, 2026-12-05): a sixth kind, `percent`; a general form has the name `rate`;
+# a loan application's `interest_rate` is of that kind and no longer an amount. **A
+# row written under 1 is left as it is**: nothing rewrites a stored value.
+SCHEMA_VERSION = "2"
 
 # The five kinds of part a document is split into (step 6). Fixed: a page is always one of
 # these, whatever a model says.
@@ -48,7 +51,10 @@ FORM_TYPES: tuple[str, ...] = get_args(FormType)
 
 # What kind of value a field holds: how the grounding check confirms it against its quote.
 TEXT, DATE, AMOUNT, INTEGER, CODE = "text", "date", "amount", "integer", "code"
-Kind = Literal["text", "date", "amount", "integer", "code"]
+# A rate or percentage (owner, 2026-12-05): its number as the page writes it, never
+# divided by a hundred. Its quote must show the number as a percentage.
+PERCENT = "percent"
+Kind = Literal["text", "date", "amount", "integer", "code", "percent"]
 
 # The form a value of each kind is stored in (owner, 2026-11-30). Values stay text: this is
 # what later reporting converts, so **a kind's stored form does not change without a
@@ -61,6 +67,9 @@ STORED_FORM: Mapping[str, re.Pattern[str]] = {
     AMOUNT: re.compile(r"-?\d+(?:\.\d+)?"),
     # 360
     INTEGER: re.compile(r"-?\d+"),
+    # 7.25 for "7.25%", 6.000 for "6.000 percent": the page's number, with the decimals
+    # the page shows, and no percent sign. Never 0.0725.
+    PERCENT: re.compile(r"-?\d+(?:\.\d+)?"),
 }
 
 
@@ -228,7 +237,7 @@ IdDocumentField = Literal[
     "issuing_authority",
     "address",
 ]
-GeneralFormField = Literal["title", "party", "date", "amount", "reference_number"]
+GeneralFormField = Literal["title", "party", "date", "amount", "rate", "reference_number"]
 
 
 class LoanApplicationValue(FieldValue):
@@ -302,7 +311,7 @@ FORMS: Mapping[str, FormSpec] = {
             "loan_number": CODE,
             "loan_amount": AMOUNT,
             "loan_term_months": INTEGER,
-            "interest_rate": AMOUNT,
+            "interest_rate": PERCENT,
             "loan_purpose": TEXT,
             "property_address": TEXT,
             "application_date": DATE,
@@ -359,10 +368,11 @@ FORMS: Mapping[str, FormSpec] = {
             "party": TEXT,
             "date": DATE,
             "amount": AMOUNT,
+            "rate": PERCENT,
             "reference_number": CODE,
         },
         sensitive=frozenset({"reference_number"}),
-        repeatable=frozenset({"party", "date", "amount", "reference_number"}),
+        repeatable=frozenset({"party", "date", "amount", "rate", "reference_number"}),
     ),
 }
 

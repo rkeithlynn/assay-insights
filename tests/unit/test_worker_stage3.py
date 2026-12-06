@@ -217,6 +217,7 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "pages_titled": 0,
         "model_calls": 0,
         "model_retries": 0,
+        "answers_refused": {},  # Q7 to Q10 (owner, 2026-12-06)
         "review": [],
     }
     assert models.of("assign_pages_with_evidence") == []
@@ -270,6 +271,7 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "signature_check": "not_available",
         "model_calls": 1,
         "model_retries": 0,
+        "answers_refused": {},  # Q7 to Q10 (owner, 2026-12-06)
         "review": [],
     }
 
@@ -315,6 +317,7 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "fields_page_corrected": 0,  # N4: owner, 2026-12-04
         "model_calls": 2,
         "model_retries": 0,
+        "answers_refused": {},  # Q7 to Q10 (owner, 2026-12-06)
         "review": [],
         "notes": [],  # D: approved by the owner on 2026-11-30
         "field_threshold": 0.7,
@@ -733,6 +736,7 @@ def test_the_model_assigns_the_pages_no_rule_places(
         "pages_titled": 0,
         "model_calls": 1,
         "model_retries": 0,
+        "answers_refused": {},  # Q7 to Q10 (owner, 2026-12-06)
         "review": ["low_split_confidence"],  # 0.55 is below the threshold of 0.7
     }
     assert [r[:2] for r in model_rows(w, doc_id) if r[0] == "split"] == [("split", 1)]
@@ -1217,6 +1221,7 @@ def test_a_document_with_no_audit_trail_asks_nothing_about_signers(
         "signature_check": "not_available",
         "model_calls": 0,
         "model_retries": 0,
+        "answers_refused": {},  # Q7 to Q10 (owner, 2026-12-06)
         "review": [],
     }
 

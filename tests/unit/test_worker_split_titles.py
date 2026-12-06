@@ -222,8 +222,9 @@ def test_a_page_with_no_title_goes_on_when_the_model_gave_it_the_type_of_the_pag
         (1, 2, GENERAL, MODEL),
         (3, 3, GENERAL, MODEL),
     ]
-    # A page of another type, with no title, starts a part.
-    assert joined(note, by_model(GENERAL)) == [(1, 1, GENERAL, MODEL), (2, 2, GENERAL, MODEL)]
+    # Q6 (J1; owner, 2026-12-06): a page with no title kept as the same type goes on,
+    # whatever the model called it.
+    assert joined(note, by_model(GENERAL)) == [(1, 2, GENERAL, MODEL)]
 
 
 def test_a_form_a_model_placed_by_its_title_keeps_its_later_pages() -> None:
@@ -340,6 +341,7 @@ def test_the_step_finds_three_forms_where_it_found_one_and_counts_the_titles(
         "pages_titled": 3,
         "model_calls": 1,
         "model_retries": 0,
+        "answers_refused": {},  # Q7 to Q10 (owner, 2026-12-06)
         "review": [],
     }
     # Each form is read by its own call, with its own pages.

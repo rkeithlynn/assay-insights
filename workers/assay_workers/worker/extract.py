@@ -16,8 +16,9 @@ For each part the split step found, except the audit trail (step 7 reads that):
    the pages the call was shown. Anything else is asked once more; then the part has no
    fields and the document goes on, flagged.
 3. **The stored form** (`normal`; owner, 2026-11-30): a date is stored as `YYYY-MM-DD`, an
-   amount as digits with a point and a leading minus, a whole number as digits; text and
-   codes as the page writes them. A date written in numbers alone is read in the stack's
+   amount as digits with a point and a leading minus, a whole number as digits, a rate
+   or percentage as its number, never divided by a hundred; text and codes as the page
+   writes them. A date written in numbers alone is read in the stack's
    default order (`defaultDateOrder`); with no default set, and for a value that cannot be
    read as its kind, the value is stored as written and flagged. Values stay text.
    **Grounding** (`grounding`) still compares with the page's own wording: each value's
@@ -205,7 +206,10 @@ FIELD_NOTES: Mapping[str, Mapping[str, str]] = {
             "page states a term, leave it out. A loan date and a maturity date are not a "
             "stated term"
         ),
-        "interest_rate": "the annual interest rate in percent, a number",
+        "interest_rate": (
+            "the annual interest rate in percent: the number alone (7.25 for 7.25%), "
+            "with a quote that shows its percent sign or the word percent"
+        ),
         "bank_account_number": "a bank account number",
         "bank_routing_number": "a bank routing number",
     },
@@ -230,6 +234,13 @@ FIELD_NOTES: Mapping[str, Mapping[str, str]] = {
         ),
         "date": "each date the form gives",
         "amount": "each amount of money the form gives",
+        # Owner, 2026-12-05: a general form had no name for a rate, so one model left
+        # every rate out and another recorded it as an amount of money.
+        "rate": (
+            "each rate or percentage the form gives (an interest rate, a fee in "
+            "percent): the number alone (7.25 for 7.25%), with a quote that shows its "
+            "percent sign or the word percent. Never an amount of money"
+        ),
         "reference_number": "each account, policy, case, invoice or other reference number",
     },
 }
@@ -801,6 +812,9 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         "fields_restated": sum(1 for f in every if f.restated),
         "model_calls": sum(answer.calls for answer in answers),
         "model_retries": sum(answer.retries for answer in answers),
+        # Why each answer the step refused was refused: a fixed code to a count, and
+        # nothing of an answer (owner, 2026-12-05).
+        "answers_refused": ask.refused_counts(answers),
         # Two lists (owner, 2026-11-30): reasons for review, and notes, which never are one.
         "review": sorted(review - NOTE_CODES),
         "notes": sorted(review & NOTE_CODES),

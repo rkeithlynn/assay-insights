@@ -192,6 +192,7 @@ def test_a_type_with_no_title_on_the_page_becomes_a_general_form_and_is_counted(
         "pages_titled": 3,
         "model_calls": 1,
         "model_retries": 0,
+        "answers_refused": {},  # Q7 to Q10 (owner, 2026-12-06)
         "review": [],
     }
     # The authorization is read with the general form's tool, not the loan application's.

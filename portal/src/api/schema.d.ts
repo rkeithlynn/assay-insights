@@ -955,6 +955,11 @@ export interface components {
             fields: (components["schemas"]["FieldEvidence"] | null)[];
             /** Parts */
             parts: (components["schemas"]["PageSplitEvidence"][] | null)[];
+            /**
+             * Refused
+             * @default []
+             */
+            refused: components["schemas"]["StepRefusals"][];
         };
         /** DiagnosticFile */
         DiagnosticFile: {
@@ -1471,12 +1476,14 @@ export interface components {
              * Joined
              * @enum {string}
              */
-            joined: "first_page" | "rule_title" | "rule_other_type" | "own_title" | "other_type" | "attached_after_rule_page" | "rule_continues" | "same_title" | "same_type" | "no_title_same_type" | "attached_heading";
+            joined: "first_page" | "rule_title" | "rule_other_type" | "own_title" | "other_type" | "attached_after_rule_page" | "rule_continues" | "same_title" | "same_type" | "no_title_same_type" | "no_title_same_kept_type" | "attached_heading";
             /**
              * Kept
              * @enum {string}
              */
             kept: "loan_application" | "paystub" | "id_document" | "audit_trail" | "general_form";
+            /** Kept Why */
+            kept_why?: ("no_evidence_given" | "no_line_names_the_type" | "evidence_not_that_line" | "part_of_a_line_not_a_title") | null;
             /** Page */
             page: number;
             /**
@@ -1485,7 +1492,7 @@ export interface components {
              */
             placed_by: "rule" | "model" | "no_answer";
             /** Rule */
-            rule?: ("title" | "numbered_page" | "running_title" | "no_text") | null;
+            rule?: ("title" | "numbered_page" | "running_title" | "no_text" | "trail_continuation") | null;
             /** Said */
             said?: ("loan_application" | "paystub" | "id_document" | "audit_trail" | "general_form") | null;
             /** Starts Part */
@@ -1510,6 +1517,19 @@ export interface components {
             expires_at: string;
             /** Url */
             url: string;
+        };
+        /**
+         * RefusedAnswer
+         * @description How many answers a step refused for one reason. A code and a number.
+         */
+        RefusedAnswer: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "no_tool_call" | "several_tool_calls" | "another_tool" | "cut_at_output_cap" | "not_stopped_for_the_call" | "unknown_key" | "missing_key" | "wrong_type" | "name_not_in_list" | "text_too_long" | "text_empty" | "list_too_long" | "number_out_of_range" | "refused_by_schema" | "pages_not_those_shown" | "refused_by_step";
+            /** Count */
+            count: number;
         };
         /** RegisteredFile */
         RegisteredFile: {
@@ -1758,6 +1778,22 @@ export interface components {
             signing_events?: number | null;
             /** Stamps */
             stamps?: number | null;
+        };
+        /**
+         * StepRefusals
+         * @description The answers one step of one attempt refused, by reason. An empty list: it asked
+         *     and refused none, or had nothing to ask.
+         */
+        StepRefusals: {
+            /** Attempt */
+            attempt: number;
+            /** Refused */
+            refused: components["schemas"]["RefusedAnswer"][];
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "split" | "signers" | "extract";
         };
         /**
          * StepSummary
