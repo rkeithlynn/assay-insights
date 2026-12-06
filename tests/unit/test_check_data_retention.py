@@ -557,7 +557,9 @@ def test_nothing_else_in_the_project_calls_the_models_endpoint() -> None:
                 continue
             if "bedrock-mantle" in path.read_text(encoding="utf-8", errors="replace"):
                 found.append(path.relative_to(REPO_ROOT).as_posix())
-    assert found == ["scripts/check_deployment.py"]
+    # P3 (shown 2026-12-06): and the owner's own script that reads that endpoint's account
+    # setting and, on request, sets it to none. It sends no model request either.
+    assert found == ["scripts/check_deployment.py", "scripts/data_retention.py"]
 
 
 # --- The verdict says only what was tested (owner, 2026-12-02) ---------------------------------
