@@ -559,7 +559,9 @@ def test_nothing_else_in_the_project_calls_the_models_endpoint() -> None:
                 found.append(path.relative_to(REPO_ROOT).as_posix())
     # P3 (shown 2026-12-06): and the owner's own script that reads that endpoint's account
     # setting and, on request, sets it to none. It sends no model request either.
-    assert found == ["scripts/check_deployment.py", "scripts/data_retention.py"]
+    # Sorted: a folder's files come in the file system's own order, which differs between
+    # machines (CI found it, 2026-12-06).
+    assert sorted(found) == ["scripts/check_deployment.py", "scripts/data_retention.py"]
 
 
 # --- The verdict says only what was tested (owner, 2026-12-02) ---------------------------------
