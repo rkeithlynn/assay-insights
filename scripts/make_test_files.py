@@ -1841,6 +1841,75 @@ def long_statement_files(run: str | None = None) -> dict[str, bytes]:
     }
 
 
+# --- A payment schedule of many rows: a table that is more values than one form keeps -----------
+#
+# Owner, 2026-12-06: on the real sample with a receipt the payment table's page was a form of its
+# own, and the model sent more values than one form keeps (60) twice, so the form kept nothing
+# and the document took `validation_failed`. No made-up file had a table that long. This one is
+# made up in that shape: a schedule's head, then twenty rows of a due date, the principal, the
+# interest and the balance after it, then the totals. Every amount differs.
+
+PAYMENT_SCHEDULE_NAME = "50-payment-schedule.pdf"
+SCHEDULE_TITLE = "PAYMENT SCHEDULE"
+SCHEDULE_LOAN = "TEST-F50-0001"
+SCHEDULE_BORROWER, SCHEDULE_LENDER = "Ada Testperson", "Example Lending Company"
+SCHEDULE_ROWS = 20
+
+
+def schedule_rows() -> list[tuple[str, int, int, int]]:
+    """Each row: its due date, then the principal, the interest and the balance after it, in
+    whole cents. The principal grows and the interest falls by a few cents a row."""
+    rows = []
+    balance = 1_200_000
+    for n in range(SCHEDULE_ROWS):
+        month = 1 + n % 12
+        year = 2027 + n // 12
+        interest = 6_000 - 37 * n
+        principal = 55_000 + 41 * n
+        balance -= principal
+        rows.append((f"{year}-{month:02d}-15", principal, interest, balance))
+    return rows
+
+
+def _money(cents: int) -> str:
+    return f"${cents // 100:,}.{cents % 100:02d}"
+
+
+def schedule_totals() -> tuple[int, int]:
+    rows = schedule_rows()
+    return sum(r[1] for r in rows), sum(r[2] for r in rows)
+
+
+def payment_schedule_page() -> list[str]:
+    principal, interest = schedule_totals()
+    return [
+        NOTE,
+        "",
+        SCHEDULE_TITLE,
+        f"Loan number: {SCHEDULE_LOAN}",
+        f"Borrower: {SCHEDULE_BORROWER}",
+        f"Lender: {SCHEDULE_LENDER}",
+        "",
+        "No.   Due date     Principal     Interest     Balance",
+        *(
+            f"{n + 1:>2}    {date}   {_money(p)}   {_money(i)}   {_money(b)}"
+            for n, (date, p, i, b) in enumerate(schedule_rows())
+        ),
+        "",
+        f"Total principal: {_money(principal)}",
+        f"Total interest: {_money(interest)}",
+    ]
+
+
+def payment_schedule_files(run: str | None = None) -> dict[str, bytes]:
+    """File 50. The same bytes on every call without `run`."""
+    return {
+        PAYMENT_SCHEDULE_NAME: pdf(
+            _with_run([payment_schedule_page()], run), seed=f"payment-schedule:{run}"
+        )
+    }
+
+
 # --- A form filled through an e-signature service: its values apart from their labels ------------
 #
 # Owner, 2026-12-03: on a real form filled through an e-signature service the labels are the
@@ -3138,6 +3207,7 @@ def main() -> int:
         | filled_apart_files(run)
         | notice_last_files(run)
         | long_statement_files(run)
+        | payment_schedule_files(run)
         | stamp_pieces_files(run)
         | receipt_title_files(run)
         | header_table_files(run)
