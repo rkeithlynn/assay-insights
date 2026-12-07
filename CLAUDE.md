@@ -284,6 +284,52 @@ section is the record: read the part a task touches.
 - **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
   cap can be lifted on 2026-12-14.
 
+### 2026-12-06, night, last: a section heading is context; items 2 and 4 built in a worktree
+
+**Nothing of this section is applied.** All of it is in the worktree `wt-h` on 89cf1ef.
+
+**The owner's message with items 2 to 4 did not reach this session.** What was built for them
+is the owner's earlier preference (the minimal change for tables) and item 4 as approved.
+
+**A section heading is context, not a label** (owner, 2026-12-06; from the six-page document's
+attempt 12: a false flag on page 2, a missed mislabel on page 1):
+- **A section heading** is a line of one cell, of 1 to 8 words and at most 60 characters, with
+  no word ending in a colon, no digit, and every letter a capital. A line in title case with
+  no colon is often a caption over its value, so it is not one.
+- **The heading of the section a value sits under** is the nearest heading line above the
+  value's row that begins at or before where the value ends.
+- The stored label's words it shares with that heading are left out of every comparison (the
+  beside match, the swap evidence, the kind-only test), **when what is left still has a word
+  that is not a kind word**. A label that is a section's word and a kind word ("Loan Date"
+  under "TERMS OF THE LOAN") keeps them: file 45's page 2 and the six-page document's page-2
+  reference number need that.
+- A section heading never counts as a printed label (the own-label test, the swap evidence,
+  a place above or below).
+- Confirmed offline: the page-1 account number reads `another_label`; the page-2 date is not
+  flagged; attempt 10's name and date-of-loan flag and attempt 9's flag stand. The other three
+  documents' latest attempts, files 45, 48 and 49 and their saved answers are unchanged; on the
+  table measurement's answers no flag either way, four fields move from `label_matches` to
+  `own_label_not_printed` (their labels are printed only as headings).
+
+**Item 2, built:** a list too long (`list_too_long`) is asked again with one sentence after
+the framed block (`extract.TOO_MANY_RETRY`, through `ask.Question.again_notes`); too long
+twice, the form keeps no fields under the note `too_many_values` (count
+`forms_too_many_values`), never `validation_failed`. Test file 50 joins the command.
+
+**Item 4, built:** a run of three underscores or more is taken out of a returned value; nothing
+left is a blank (left out, `fields_blank`); a word left is stored and flagged
+`value_beside_a_blank` (`fields_beside_a_blank`). On the owner's latest attempts it reaches
+one field: sample A's page-1 party, so sample A would then need review for it (waivable).
+
+**Two existing assertions it touches** (applied in the worktree only): P1, the package test's
+extract event gains `fields_blank`, `fields_beside_a_blank`, `forms_too_many_values` (each 0);
+P2, the note codes' list gains `too_many_values`.
+
+**Recorded, no work** (owner, 2026-12-06): the five-page document's header-row value is stored
+under a label that runs three column headings together and reads `label_matches` (a type will
+name that field); sample A's table page went too long once and today's plain retry cleared it;
+sample A's page-1 borrower is the item-4 case.
+
 ### 2026-12-06, night, later: the wake of 2c15197
 
 Where the section below says its head is not deployed, this is the present state.
