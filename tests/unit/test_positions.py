@@ -669,6 +669,140 @@ def test_a_label_of_kind_words_only_is_never_evidence_of_a_swap() -> None:
     )
 
 
+def put_line(
+    words: list[str],
+    boxes: list[positions.Box],
+    line: list[str],
+    x: float,
+    top: float,
+    wide_after: tuple[int, ...] = (),
+) -> None:
+    for k, w in enumerate(line):
+        width = 90.0 * len(w)
+        words.append(w)
+        boxes.append((x, top, width, 80.0))
+        x += width + (900.0 if k in wide_after else 60.0)
+
+
+def charged_account_page() -> tuple[list[str], list[positions.Box]]:
+    """A made-up form: "Loan Number:" with its own value near the top; further down the
+    section heading "ACCOUNT TO BE CHARGED" and under it "Account Number:" with the account's
+    number beside it (the kind of layout of the owner's six-page document, page 1)."""
+    words: list[str] = []
+    boxes: list[positions.Box] = []
+    put_line(words, boxes, ["Loan", "Number:", "LN-55501"], 600.0, 1000.0, (1,))
+    put_line(words, boxes, ["ACCOUNT", "TO", "BE", "CHARGED"], 600.0, 3000.0)
+    put_line(words, boxes, ["Account", "Number:", "000044441111"], 600.0, 3200.0, (1,))
+    return words, boxes
+
+
+def charged_code(own: str) -> str:
+    words, boxes = charged_account_page()
+    labels = [
+        "Loan Number",
+        "Account Number (Account to be Charged)",
+        "Loan Number (Account to be Charged)",
+    ]
+    return positions.label_check(
+        words,
+        boxes,
+        quote="000044441111",
+        value="000044441111",
+        kind="code",
+        own=own,
+        others=[label for label in labels if label != own],
+    )
+
+
+def test_the_sections_words_in_a_label_are_context_and_the_swap_is_caught() -> None:
+    """Owner, 2026-12-06 (a): the account's number stored under the loan number's label
+    followed by the section's words is flagged; the deployed guard read it as its own label
+    because "account" is in both. Under its own label with the section's words it matches."""
+    assert charged_code("Loan Number (Account to be Charged)") == positions.ANOTHER_LABEL
+    assert charged_code("Account Number (Account to be Charged)") == positions.LABEL_MATCHES
+
+
+def signatures_page(stored_top: float = 7383.0) -> tuple[list[str], list[positions.Box]]:
+    """A made-up signature block under the section heading "SIGNATURES" at the margin:
+    "Date of loan:" with an empty blank above it, then "Borrower Signature: ____ Date:" with
+    a date written on the second blank (the six-page document's page 2)."""
+    words: list[str] = []
+    boxes: list[positions.Box] = []
+    put_line(words, boxes, ["Date", "of", "loan:"], 600.0, 6585.0)
+    put_line(words, boxes, ["SIGNATURES"], 579.0, 7036.0)
+    put_line(words, boxes, ["Borrower", "Signature:"], 600.0, 7383.0)
+    words.append("Date:")
+    boxes.append((6483.0, 7383.0, 362.0, 85.0))
+    words.append("03/14/2026")
+    boxes.append((6978.0, stored_top, 640.0, 86.0))
+    return words, boxes
+
+
+def signatures_code(own: str) -> str:
+    words, boxes = signatures_page()
+    labels = ["Date of loan", "Date (Signatures)", "Borrower signature date"]
+    return positions.label_check(
+        words,
+        boxes,
+        quote="03/14/2026",
+        value="2026-03-14",
+        kind="date",
+        own=own,
+        others=[label for label in labels if label != own],
+    )
+
+
+def test_a_date_labelled_with_its_sections_heading_is_not_flagged() -> None:
+    """Owner, 2026-12-06 (b): the date stored under "Date (Signatures)" in the section headed
+    "SIGNATURES" is not flagged: a section heading never counts as another printed label.
+    Under the date of loan's label it still is (c)."""
+    assert signatures_code("Date (Signatures)") != positions.ANOTHER_LABEL
+    assert signatures_code("Date of loan") == positions.ANOTHER_LABEL
+    assert signatures_code("Borrower signature date") == positions.LABEL_MATCHES
+
+
+def test_a_label_that_is_a_sections_word_and_a_kind_word_keeps_its_name() -> None:
+    """ "Loan Date" under "TERMS OF THE LOAN" keeps "loan": without it the label would be a
+    kind word only, so a value swapped under it is still caught (file 45's page 2 holds the
+    same)."""
+    words: list[str] = []
+    boxes: list[positions.Box] = []
+    put_line(words, boxes, ["TERMS", "OF", "THE", "LOAN"], 600.0, 1000.0)
+    put_line(words, boxes, ["Principal", "amount:", "$48,500.00"], 600.0, 1200.0)
+    put_line(words, boxes, ["Date", "of", "the", "loan:", "03-14-2026"], 600.0, 1400.0)
+    labels = ["Principal", "Loan Date"]
+    code = positions.label_check(
+        words,
+        boxes,
+        quote="$48,500.00",
+        value="48500.00",
+        kind="amount",
+        own="Loan Date",
+        others=["Principal"],
+    )
+    assert code == positions.ANOTHER_LABEL
+    assert labels
+
+
+def test_a_heading_line_is_all_capitals_one_cell_and_short() -> None:
+    words: list[str] = []
+    boxes: list[positions.Box] = []
+    put_line(words, boxes, ["SIGNATURES"], 600.0, 1000.0)
+    put_line(words, boxes, ["Loan", "Information"], 600.0, 1200.0)
+    put_line(words, boxes, ["ACCOUNT:"], 600.0, 1400.0)
+    put_line(words, boxes, ["SECTION", "4"], 600.0, 1600.0)
+    put_line(words, boxes, ["A", "B", "C", "D", "E", "F", "G", "H", "I"], 600.0, 1800.0)
+    page = positions.layout(words, boxes)
+    assert page is not None
+    assert [positions._heading_line(page, r) for r in range(5)] == [
+        True,
+        False,
+        False,
+        False,
+        False,
+    ]
+
+
 def test_nothing_near_or_no_boxes_is_not_judged(script: ModuleType) -> None:  # noqa: F811
     page = page_of(script, "party_roles_files", "PARTY_ROLES_NAME", 2)
     words, boxes = words_and_boxes(page)

@@ -81,6 +81,9 @@ RUNNING_TEXT_WORDS = 8
 # A line of running text: more than `RUNNING_TEXT_WORDS` words in its row, and a cell of
 # more than this many (a header table's row is short cells).
 RUNNING_CELL_WORDS = 4
+# A section heading: a line of one cell, of at most this many words (owner, 2026-12-06).
+HEADING_WORDS = 8
+_HEADING_CHARS = 60
 # What ends a sentence, or a label, at a line's end.
 _LINE_ENDS = (".", "!", "?", ":", ";")
 # A label beside a value is at most this far to its left, in ten-thousandths of the page.
@@ -407,7 +410,10 @@ def label_check(
     if code != ANOTHER_LABEL:
         return code
     page = layout(words, boxes)
-    if page is None or not _printed_whole(page, significant(own) - _KIND_WORDS):
+    chosen = None if page is None else _value_words(page, quote, value, kind)
+    if page is None or chosen is None:
+        return OWN_LABEL_NOT_PRINTED
+    if not _printed_whole(page, _name_words(page, chosen, own) - _KIND_WORDS):
         return OWN_LABEL_NOT_PRINTED
     return code
 
@@ -417,7 +423,10 @@ def _printed_whole(page: Layout, words: frozenset[str]) -> bool:
     one that ends in a colon. Never for no words (a label of kind words only)."""
     if not words:
         return False
-    for row in page.rows:
+    for r, row in enumerate(page.rows):
+        # A section heading never counts as another printed label (owner, 2026-12-06).
+        if _heading_line(page, r):
+            continue
         for cell in row:
             parts = [cell] + [
                 cell[: i + 1] for i, n in enumerate(cell) if page.words[n].endswith(":")
@@ -457,7 +466,9 @@ def _label_code(
     # the five-page document's page 2) are running text too.
     if _continues_a_sentence(page, at, chosen):
         return IN_RUNNING_TEXT
-    mine = significant(own)
+    # Words the stored label shares with the heading of the section the value sits under
+    # are context, not the label's name (`_name_words`; owner, 2026-12-06).
+    mine = _name_words(page, chosen, own)
     # Only a label that the page prints can be found in the wrong place: a value stored
     # under words the page never prints is not judged (owner, 2026-12-06).
     if not _printed(page, mine):
@@ -470,6 +481,8 @@ def _label_code(
     # A place above or below that is a label with its own value beside it ("Statement
     # number: SN-1" under a title) is that value's label, not this one's.
     vertical = [cell for cell in vertical if not _labels_its_own_value(page, cell)]
+    # A section heading above or below is no label (owner, 2026-12-06).
+    vertical = [cell for cell in vertical if not _heading_line(page, page.where[cell[0]][0])]
     # A line of running text above or below is no label: a paragraph's line, or a heading
     # that runs on into sentence text on its own line (owner, 2026-12-06). One that ends
     # in a colon still is (a long caption over its blank).
@@ -538,6 +551,53 @@ def _qualified(page: Layout, cell: Sequence[int], words: frozenset[str]) -> froz
     return words
 
 
+def _heading_line(page: Layout, r: int) -> bool:
+    """Whether row `r` is a section heading: one cell of 1 to `HEADING_WORDS` words and at
+    most 60 characters, no word that ends in a colon and no digit, and every letter a capital
+    ("SIGNATURES"). A line in title case with no colon is often a caption over its value, so
+    it is not taken for a heading."""
+    row = page.rows[r]
+    if len(row) != 1 or not 1 <= len(row[0]) <= HEADING_WORDS:
+        return False
+    words = [page.words[n] for n in row[0]]
+    if len(" ".join(words)) > _HEADING_CHARS or any(w.endswith(":") for w in words):
+        return False
+    if any(ch.isdigit() for w in words for ch in w):
+        return False
+    lettered = [w for w in words if w[:1].isalpha()]
+    if not lettered:
+        return False
+    return all(not ch.isalpha() or ch.isupper() for w in words for ch in w)
+
+
+def _name_words(page: Layout, chosen: Sequence[int], own: str) -> frozenset[str]:
+    """The stored label's words that name it, for every comparison: its words less those it
+    shares with the heading of the section the value sits under ("Loan number (Account to
+    be charged)" under "ACCOUNT TO BE CHARGED" is a loan number; owner, 2026-12-06). Only
+    when what is left still has a word that is not a kind word: a label that is a section's
+    word and a kind word ("Loan date" under "TERMS OF THE LOAN") keeps them, for they are its
+    name."""
+    words = significant(own)
+    rest = words - _section_heading(page, chosen)
+    return rest if rest - _KIND_WORDS else words
+
+
+def _section_heading(page: Layout, chosen: Sequence[int]) -> frozenset[str]:
+    """The words of the heading of the section the value sits under: the nearest heading
+    line above the value's row that begins at or before where the value ends (a heading at
+    the margin heads its section's whole width; one that begins right of the value heads
+    another column). No words if there is none."""
+    val = _span(page, chosen)
+    r = page.where[chosen[0]][0]
+    for row in range(r - 1, -1, -1):
+        if not _heading_line(page, row):
+            continue
+        span = _span(page, page.rows[row][0])
+        if span[0] <= val[1]:
+            return significant(" ".join(page.words[n] for n in page.rows[row][0]))
+    return frozenset()
+
+
 def _running_line(page: Layout, r: int) -> bool:
     """Whether row `r` is a line of running text: more than `RUNNING_TEXT_WORDS` words,
     and a cell of more than `RUNNING_CELL_WORDS`."""
@@ -569,7 +629,9 @@ def _printed(page: Layout, label: frozenset[str]) -> bool:
     the label's), or is wholly of the label's words."""
     if not label:
         return False
-    for row in page.rows:
+    for r, row in enumerate(page.rows):
+        if _heading_line(page, r):
+            continue
         for cell in row:
             # The whole cell, and each label part of it: its words up to one that ends in
             # a colon ("Prepared by:" before its value in the same cell).
