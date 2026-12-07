@@ -212,6 +212,13 @@ ISOLATION_FIXTURE_KEYS = (
 )
 
 
+def isolation_fixture_chat_key() -> str:
+    """`chat/{reserved}/{reserved}.json`: the one object the isolation tests' `chat` session
+    writes (owner, 2026-12-07), overwritten on every run. `chat_key` refuses the reserved ID,
+    so no conversation of a user can ever have this key."""
+    return f"{CHAT_PREFIX}{RESERVED_DOCUMENT_ID}/{RESERVED_DOCUMENT_ID}.json"
+
+
 def isolation_fixture_vector_key() -> str:
     """`{reserved}/1/000000`: the one vector the isolation tests keep in a test tenant's index
     (stage 4a), written with the tenant's pipeline credentials and read back with its read

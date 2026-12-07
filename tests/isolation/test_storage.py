@@ -630,7 +630,7 @@ def test_chat_access_writes_under_chat_only(
     existing = object_key(context_a)
     chat = resolve(env.tenant_a, StorageAccess.CHAT)
     api = s3(chat.session(), chat.region)
-    fixture = keys.chat_key(keys.RESERVED_DOCUMENT_ID, keys.RESERVED_DOCUMENT_ID)
+    fixture = keys.isolation_fixture_chat_key()
     api.put_object(Bucket=chat.bucket, Key=fixture, Body=b'{"isolation": "probe"}')
     assert_denied(lambda: api.get_object(Bucket=chat.bucket, Key=fixture))
     assert_denied(lambda: api.get_object(Bucket=chat.bucket, Key=existing))
