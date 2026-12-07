@@ -500,6 +500,8 @@ def bedrock_endpoint_policy(
     worker_role: str,
     profiles: Sequence[BedrockProfile],
     embedding_model: str | None = None,
+    api_role: str | None = None,
+    query_profiles: Sequence[BedrockProfile] = (),
 ) -> str:
     """Through the VPC's `bedrock-runtime` endpoint: one role, one action, the catalog's
     ingest profiles and their models (owner, 2026-11-28, P5). The endpoint had the default
@@ -536,6 +538,38 @@ def bedrock_endpoint_policy(
                 "Action": BEDROCK_ACTION,
                 "Resource": embedding_model,
                 "Condition": by_the_worker,
+            }
+        )
+    # Since 2026-12-07 (owner): the API task role, the same one action, its query profiles
+    # and their models, and the embedding model; in statements of its own. The endpoint then
+    # admits exactly two roles.
+    if api_role is not None:
+        if not query_profiles or embedding_model is None:
+            raise BedrockProfileError(
+                "the API's statements need its query profiles and the embedding model"
+            )
+        by_the_api = {"ArnEquals": {"aws:PrincipalArn": api_role}}
+        statements.append(
+            {
+                "Sid": "ApiTaskCallsQueryModels",
+                "Effect": "Allow",
+                "Principal": "*",
+                "Action": BEDROCK_ACTION,
+                "Resource": sorted(
+                    {profile.arn for profile in query_profiles}
+                    | {model for profile in query_profiles for model in profile.model_arns}
+                ),
+                "Condition": by_the_api,
+            }
+        )
+        statements.append(
+            {
+                "Sid": "ApiTaskCallsEmbeddingModel",
+                "Effect": "Allow",
+                "Principal": "*",
+                "Action": BEDROCK_ACTION,
+                "Resource": embedding_model,
+                "Condition": by_the_api,
             }
         )
     return _json({"Version": "2012-10-17", "Statement": statements})

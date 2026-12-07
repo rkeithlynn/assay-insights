@@ -82,6 +82,11 @@ class Settings:
     # `reviewManyMax`; owner, 2026-12-03). A number from the task's environment, never
     # from code.
     review_many_max: int
+    # The query (owner, 2026-12-07): the inference profiles the API may call to answer
+    # questions (stack config `apiQueryModels`), and the size of a tenant's vector index.
+    # Both from the task's environment; without them no question can be asked.
+    query_profiles: tuple[str, ...] = ()
+    vector_dimensions: int | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -113,4 +118,8 @@ class Settings:
             ingest_queue_url=_required(env, "INGEST_QUEUE_URL"),
             text_max_pages=_whole_number(env, "TEXT_MAX_PAGES"),
             review_many_max=_whole_number(env, "REVIEW_MANY_MAX"),
+            query_profiles=tuple(p for p in env.get("QUERY_PROFILES", "").split(",") if p),
+            vector_dimensions=(
+                _whole_number(env, "VECTOR_DIMENSIONS") if env.get("VECTOR_DIMENSIONS") else None
+            ),
         )

@@ -8,12 +8,15 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from assay_api.auth import TokenVerifier
+from assay_api.bedrock import BotoBedrock
 from assay_api.database import Databases
+from assay_api.query import S3VectorIndex
 from assay_api.routes import (
     admin,
     audit,
     auth_events,
     batches,
+    chat,
     document_actions,
     documents,
     health,
@@ -23,6 +26,7 @@ from assay_api.routes import (
     models,
     users,
 )
+from assay_api.routes.chat import Answering
 from assay_api.services import (
     CognitoAdmin,
     LambdaCognitoAdmin,
@@ -51,6 +55,9 @@ def create_app(
     # `reviewManyMax`). Left out only by tests that never reach that route, which
     # refuses to answer without it.
     review_many_max: int | None = None,
+    # The query (owner, 2026-12-07). Left out by tests that never ask a question, and when
+    # the stack gives the API no query profile: asking then answers 503.
+    answering: Answering | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -74,6 +81,7 @@ def create_app(
     app.state.ingest = ingest
     app.state.text_max_pages = text_max_pages
     app.state.review_many_max = review_many_max
+    app.state.answering = answering
     for router in (
         health.router,
         me.router,
@@ -87,6 +95,7 @@ def create_app(
         documents.router,
         document_actions.router,
         ingestion.router,
+        chat.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
     return app
@@ -104,4 +113,14 @@ def app_from_env() -> FastAPI:
         ingest=SqsIngestQueue(settings.ingest_queue_url, region=region),
         text_max_pages=settings.text_max_pages,
         review_many_max=settings.review_many_max,
+        answering=(
+            Answering(
+                bedrock=BotoBedrock(region=region),
+                index=S3VectorIndex(),
+                profiles=frozenset(settings.query_profiles),
+                dimensions=settings.vector_dimensions,
+            )
+            if settings.query_profiles and settings.vector_dimensions
+            else None
+        ),
     )

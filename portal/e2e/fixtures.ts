@@ -413,10 +413,32 @@ const MASTER_ROWS = DOCUMENTS.map((d, i) => ({
   duration_seconds: d.duration_seconds,
 }));
 
+const CONVERSATION_ID = "5a1c9e2b-7d3f-4b6a-8c9d-0e1f2a3b4c5d";
+
 function apiResponse(persona: Persona, mfaRequired: boolean, method: string, path: string): unknown {
   if (path === "/api/me") return me(persona, mfaRequired);
   if (method !== "GET") return null;
   if (path === "/api/users") return { users: USERS };
+  // AI questions (the demo slice of 2026-12-07): one conversation with one cited answer.
+  if (path === "/api/chat/conversations") {
+    return [{ id: CONVERSATION_ID, created_at: "2026-12-07T14:05:00Z", last_asked_at: "2026-12-07T14:06:00Z", questions: 1 }];
+  }
+  if (path === `/api/chat/conversations/${CONVERSATION_ID}/messages`) {
+    return [
+      {
+        id: "0b7e3f1a-5c2d-4e8f-9a1b-2c3d4e5f6a7b",
+        asked_at: "2026-12-07T14:06:00Z",
+        question: "Which loans have an annual percentage rate above 30 percent?",
+        answered: true,
+        answer:
+          "Two loans have an annual percentage rate above 30 percent: the loan of Maya Example at 31.90% and the loan of Priya Example at 34.50%. A third loan, at 29.99%, is just under the threshold.",
+        citations: [
+          { document_id: "7c1f0a52-3b9d-4e6a-8f21-5d4c3b2a1e01", file_name: "01-loan-packet-with-a-long-file-name-for-the-layout-check.pdf", page: 1 },
+          { document_id: "7c1f0a52-3b9d-4e6a-8f21-5d4c3b2a1e03", file_name: "03-loan-packet.pdf", page: 2 },
+        ],
+      },
+    ];
+  }
   if (path === "/api/settings/models") {
     return {
       available: { ingest: CATALOG.slice(0, 2), query: CATALOG },

@@ -598,7 +598,7 @@ STAGE_3_TABLES = (
     "signature_check",
 )
 # How many checks a run of the probe makes: what `scripts/run_isolation.py` reports.
-CHECKS = 199
+CHECKS = 200  # and 1: /resolve refuses the worker (chat), 2026-12-07
 
 
 def failed(checks: list[worker_probe.Check]) -> list[str]:

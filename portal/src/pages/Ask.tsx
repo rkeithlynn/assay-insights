@@ -1,0 +1,215 @@
+/**
+ * Ask (BUILD_SPEC.md sections 9 and 11; the demo slice of 2026-12-07): the user's own
+ * conversations on the left, the conversation in the middle. An answer arrives whole and
+ * cites document and page; a citation opens the PDF at that page in a new tab. The PDF.js
+ * viewer with the passage highlighted comes after the demo.
+ */
+
+import Alert from "@cloudscape-design/components/alert";
+import Box from "@cloudscape-design/components/box";
+import Button from "@cloudscape-design/components/button";
+import Container from "@cloudscape-design/components/container";
+import ContentLayout from "@cloudscape-design/components/content-layout";
+import Grid from "@cloudscape-design/components/grid";
+import Header from "@cloudscape-design/components/header";
+import SpaceBetween from "@cloudscape-design/components/space-between";
+import Spinner from "@cloudscape-design/components/spinner";
+import Textarea from "@cloudscape-design/components/textarea";
+import { useCallback, useEffect, useState } from "react";
+
+import { type Answer, call, type Conversation } from "../api/client";
+import { messageFor } from "../errors";
+import { useSession } from "../session";
+import { useLoad } from "../useLoad";
+
+export const MAX_QUESTION_CHARS = 2000;
+
+/** "Conversation of 7 Dec, 14:05 · 3 questions", in the browser's own time zone. */
+export function conversationLabel(c: Conversation): string {
+  const when = new Date(c.last_asked_at ?? c.created_at).toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const count = c.questions === 1 ? "1 question" : `${c.questions} questions`;
+  return `${when} · ${count}`;
+}
+
+export function citationLabel(c: Answer["citations"][number]): string {
+  return `${c.file_name}, page ${c.page}`;
+}
+
+export function Ask() {
+  const { api } = useSession();
+  const fetchConversations = useCallback(
+    async (): Promise<Conversation[]> => call(api.GET("/api/chat/conversations")),
+    [api],
+  );
+  const { data: conversations, error, reload } = useLoad(fetchConversations);
+  const [current, setCurrent] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Answer[]>([]);
+  const [question, setQuestion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (current === null) return;
+    let open = true;
+    call(api.GET("/api/chat/conversations/{conversation_id}/messages", { params: { path: { conversation_id: current } } })).then(
+      (found) => {
+        if (open) setMessages(found);
+      },
+      (caught: unknown) => {
+        if (open) setProblem(messageFor(caught));
+      },
+    );
+    return () => {
+      open = false;
+    };
+  }, [api, current]);
+
+  // A conversation's messages are loaded when it is opened; until they arrive it shows none.
+  const openConversation = (id: string) => {
+    if (id === current) return;
+    setMessages([]);
+    setProblem(null);
+    setCurrent(id);
+  };
+
+  const start = async () => {
+    setProblem(null);
+    try {
+      const created = await call(api.POST("/api/chat/conversations"));
+      await reload();
+      openConversation(created.id);
+    } catch (caught) {
+      setProblem(messageFor(caught));
+    }
+  };
+
+  const ask = async () => {
+    const text = question.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      let id = current;
+      if (id === null) {
+        const created = await call(api.POST("/api/chat/conversations"));
+        id = created.id;
+        setMessages([]);
+        setCurrent(id);
+      }
+      const answer = await call(
+        api.POST("/api/chat/conversations/{conversation_id}/messages", {
+          params: { path: { conversation_id: id } },
+          body: { question: text },
+        }),
+      );
+      setMessages((before) => [...before, answer]);
+      setQuestion("");
+      await reload();
+    } catch (caught) {
+      setProblem(messageFor(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openCitation = async (c: Answer["citations"][number]) => {
+    setProblem(null);
+    try {
+      const link = await call(api.GET("/api/documents/{document_id}/pdf-url", { params: { path: { document_id: c.document_id } } }));
+      window.open(`${link.url}#page=${c.page}`, "_blank", "noopener,noreferrer");
+    } catch (caught) {
+      setProblem(messageFor(caught));
+    }
+  };
+
+  return (
+    <ContentLayout header={<Header variant="h1" description="Ask a question about your processed documents.">Ask</Header>}>
+      <Grid gridDefinition={[{ colspan: { default: 12, s: 4 } }, { colspan: { default: 12, s: 8 } }]}>
+        <Container
+          header={
+            <Header variant="h2" actions={<Button onClick={() => void start()}>New conversation</Button>}>
+              Conversations
+            </Header>
+          }
+        >
+          {error && <Alert type="error">{error}</Alert>}
+          {conversations === null && !error && <Spinner />}
+          {conversations !== null && conversations.length === 0 && <Box color="text-body-secondary">No conversations yet.</Box>}
+          <SpaceBetween size="xs">
+            {(conversations ?? []).map((c) => (
+              <Button
+                key={c.id}
+                variant={c.id === current ? "primary" : "normal"}
+                onClick={() => openConversation(c.id)}
+                ariaLabel={`Open the conversation of ${conversationLabel(c)}`}
+              >
+                {conversationLabel(c)}
+              </Button>
+            ))}
+          </SpaceBetween>
+        </Container>
+        <Container header={<Header variant="h2">{current ? "Conversation" : "New conversation"}</Header>}>
+          <SpaceBetween size="l">
+            {problem && (
+              <Alert type="error" dismissible onDismiss={() => setProblem(null)}>
+                {problem}
+              </Alert>
+            )}
+            {messages.length === 0 && !busy && (
+              <Box color="text-body-secondary">
+                Ask about the documents your organization has processed, for example who signed an agreement or which loans
+                have a rate above a level. Each answer cites the document and page it comes from.
+              </Box>
+            )}
+            {messages.map((m) => (
+              <SpaceBetween size="xs" key={m.id}>
+                <Box variant="strong">{m.question}</Box>
+                <Box>
+                  {m.answer}
+                  {!m.answered && " (The documents do not answer this question.)"}
+                </Box>
+                {m.citations.length > 0 && (
+                  <SpaceBetween size="xs" direction="horizontal">
+                    {m.citations.map((c) => (
+                      <Button
+                        key={`${c.document_id}-${c.page}`}
+                        variant="inline-link"
+                        iconName="file"
+                        onClick={() => void openCitation(c)}
+                      >
+                        {citationLabel(c)}
+                      </Button>
+                    ))}
+                  </SpaceBetween>
+                )}
+              </SpaceBetween>
+            ))}
+            {busy && (
+              <Box>
+                <Spinner /> Finding the answer in your documents...
+              </Box>
+            )}
+            <SpaceBetween size="xs">
+              <Textarea
+                value={question}
+                onChange={({ detail }) => setQuestion(detail.value.slice(0, MAX_QUESTION_CHARS))}
+                placeholder="Ask a question"
+                ariaLabel="Your question"
+                rows={3}
+                disabled={busy}
+              />
+              <Button variant="primary" onClick={() => void ask()} disabled={busy || !question.trim()} loading={busy}>
+                Ask
+              </Button>
+            </SpaceBetween>
+          </SpaceBetween>
+        </Container>
+      </Grid>
+    </ContentLayout>
+  );
+}

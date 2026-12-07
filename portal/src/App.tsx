@@ -5,6 +5,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { Backdrop } from "./components/Backdrop";
 import { canSee, landingFor } from "./navigation";
 import { AdminIngestion } from "./pages/AdminIngestion";
+import { Ask } from "./pages/Ask";
 import { Audit } from "./pages/Audit";
 import { Home } from "./pages/Home";
 import { Ingestion } from "./pages/Ingestion";
@@ -39,6 +40,7 @@ export function App() {
               }
             />
           )}
+          {canSee(role, "/ask") && <Route path="/ask" element={<Ask />} />}
           {canSee(role, "/upload") && <Route path="/upload" element={<Upload />} />}
           {canSee(role, "/ingestion") && (
             <Route path="/ingestion" element={pool.kind === "platform" ? <AdminIngestion /> : <Ingestion />} />

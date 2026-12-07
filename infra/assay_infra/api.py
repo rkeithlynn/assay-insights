@@ -293,9 +293,17 @@ class ApiService(pulumi.ComponentResource):
         # Sleep (stack config `sleep`, dev only; owner, 2026-11-28): no task runs, and the
         # 5xx alarm's actions are off, because a load balancer with no target answers 503.
         sleeping: bool = False,
+        # The query (owner, 2026-12-07): the profile IDs the API may call (`apiQueryModels`),
+        # and the role's Bedrock policy for them and the embedding model, built by the
+        # program. Both or neither.
+        query_profile_ids: tuple[str, ...] = (),
+        query_policy: pulumi.Input[str] | None = None,
+        vector_dimensions: int | None = None,
         opts: pulumi.ResourceOptions | None = None,
     ) -> None:
         super().__init__(COMPONENT_TYPE, name, None, opts)
+        if bool(query_profile_ids) != (query_policy is not None):
+            raise ValueError("the API's query profiles and its query policy go together")
         child = pulumi.ResourceOptions(parent=self)
         account = pulumi.Output.from_input(account_id)
 
@@ -357,6 +365,18 @@ class ApiService(pulumi.ComponentResource):
                 )
             ),
             opts=child,
+        )
+
+        # The query's Bedrock permission, in a policy of its own (owner, 2026-12-07).
+        self.query_policy = (
+            aws.iam.RolePolicy(
+                f"{name}-query-policy",
+                role=self.task_role.id,
+                policy=query_policy,
+                opts=child,
+            )
+            if query_policy is not None
+            else None
         )
 
         # --- Security groups --------------------------------------------------------------
@@ -479,6 +499,14 @@ class ApiService(pulumi.ComponentResource):
                 "DB_NAME": database_name,
                 "TEXT_MAX_PAGES": str(text_max_pages),
                 "REVIEW_MANY_MAX": str(review_many_max),
+                **(
+                    {
+                        "QUERY_PROFILES": ",".join(query_profile_ids),
+                        "VECTOR_DIMENSIONS": str(vector_dimensions),
+                    }
+                    if query_profile_ids
+                    else {}
+                ),
             }
         )
         self.task_definition = aws.ecs.TaskDefinition(

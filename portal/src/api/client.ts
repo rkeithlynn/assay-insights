@@ -36,6 +36,9 @@ export type DocumentStatus = DocumentRow["status"];
 export type IngestionRow = Schemas["IngestionRow"];
 export type IngestionPage = Schemas["IngestionPage"];
 export type IngestionDetail = Schemas["IngestionDetail"];
+// AI questions (the demo slice of 2026-12-07).
+export type Conversation = Schemas["ConversationOut"];
+export type Answer = Schemas["AnswerOut"];
 
 export type Api = ReturnType<typeof createClient<paths>>;
 

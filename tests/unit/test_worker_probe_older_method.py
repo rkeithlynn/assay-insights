@@ -123,7 +123,9 @@ def test_the_two_checks_pass_on_a_correct_system_and_each_result_is_named(world:
     for expected in OLDER_CHECKS:
         assert names.count(expected) == 1, expected
     # 197 with the signature check's five, and these two: the count the isolation run reports.
-    assert len(names) == len(set(names)) == CHECKS_WITH_SIGNATURES + len(OLDER_CHECKS) == 199
+    assert (
+        len(names) == len(set(names)) == CHECKS_WITH_SIGNATURES + len(OLDER_CHECKS) + 1 == 200
+    )  # and 1: /resolve refuses the worker (chat), 2026-12-07
     by_name = {c.name: (c.expected, c.outcome) for c in checks}
     for name, expected in zip(OLDER_CHECKS, EXPECTED, strict=True):
         assert by_name[name] == (expected, expected), name
