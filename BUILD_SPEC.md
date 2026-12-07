@@ -637,7 +637,7 @@ Stages of steps 5 to 10 (each a deploy and the owner's checks):
 | 1 | The worker task, the attempt grant, the sandbox, `app_worker`; attempts and "Process again"; step 9; companion attach and replace; the quarantine notice; "Mark as reviewed" (migrations `0010`, `0011`) | None | Complete, verified 2026-11-27 |
 | 2 | Step 5: text layer, Textract for pages that fail the quality score (migration `0012`) | Textract | Complete, verified in dev 2026-11-27 |
 | 3 | Steps 6, 7, 8: split, signer details, `pyHanko`, field extraction (migrations `0014`, `0015`) | Bedrock (Claude) | 3a (the Bedrock plumbing) and 3b (the three steps, the panel, the cost cap, text reuse), with the change after 3b's first run, deployed and **verified in dev on Isolation Test A** (2026-11-29 and 2026-11-30). Still open: a short repeat on Infinity Loans, and the signature check's sandbox job, on or after 2026-12-03. **The envelope-stamp capture and the signature stamps on the pages are deployed and verified in dev (2026-12-02, migration `0019`)** |
-| 4 | Step 10: chunk, embed, index; final statuses; the Titan catalog row (migration `0016`) | Bedrock (Titan) | The plan is approved (2026-11-30; section 14). Two deploys. **4a, the plumbing, is deployed and verified in dev (2026-12-01)**: no tenant content goes to the embedding model in it. **4b, the step itself, is built (2026-12-01) and not deployed** |
+| 4 | Step 10: chunk, embed, index; final statuses; the Titan catalog row (migration `0016`) | Bedrock (Titan) | The plan is approved (2026-11-30; section 14). Two deploys. **4a, the plumbing, is deployed and verified in dev (2026-12-01)**: no tenant content goes to the embedding model in it. **4b, the step itself, is deployed and verified in dev (2026-12-01)** |
 
 Until stage 4b is deployed, a document that passes its steps stays `processing`. From 4b the
 final status is set inside the worker task, at its last write, and the companion step runs
@@ -1002,8 +1002,8 @@ and `GET /me` decides the navigation.
 5. Portal shell, sign-in, Tenants and Users screens, `scripts/seed.py`.
 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history
    for tenants and for the master tenant. Built in two halves: the first (batches, uploads,
-   scan routing, fingerprint, both histories) is complete; the second (steps 5 to 10) is in
-   the four stages of section 8, of which stage 1 is complete (2026-11-27).
+   scan routing, fingerprint, both histories) and the second (steps 5 to 10, in the four
+   stages of section 8) are complete, deployed and verified in dev (closed 2026-12-07).
 7. Envelope types: tenant-defined types, recognition, extraction by definition, the review
    policy (section 14, "Envelope types").
 8. AI questions with citations and the PDF viewer.
