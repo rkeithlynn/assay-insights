@@ -803,6 +803,147 @@ def test_a_heading_line_is_all_capitals_one_cell_and_short() -> None:
     ]
 
 
+BULLET = "\u2022"
+
+
+def routing_page() -> tuple[list[str], list[positions.Box]]:
+    """A made-up direct-debit form (the kind of the owner's six-page document, page 1): a
+    caption "Bank Routing Number", a list of definitions ("- Routing: what it means"), then
+    "Routing Number (ABA, nine digits):" with its number beside it, then "Account Number
+    (checking or savings):" with the account's."""
+    words: list[str] = []
+    boxes: list[positions.Box] = []
+    put_line(words, boxes, ["Bank", "Routing", "Number"], 600.0, 600.0)
+    put_line(
+        words, boxes, [BULLET, "Routing:", "the", "number", "of", "your", "bank"], 600.0, 1000.0
+    )
+    put_line(
+        words, boxes, [BULLET, "Account:", "where", "the", "payment", "is", "drawn"], 600.0, 1200.0
+    )
+    put_line(
+        words,
+        boxes,
+        ["Routing", "Number", "(ABA,", "nine", "digits):", "011000015"],
+        600.0,
+        2000.0,
+        (4,),
+    )
+    put_line(
+        words,
+        boxes,
+        ["Account", "Number", "(checking", "or", "savings):", "000123456789"],
+        600.0,
+        2200.0,
+        (4,),
+    )
+    return words, boxes
+
+
+def routing_code(
+    quote: str, own: str, page: tuple[list[str], list[positions.Box]] | None = None
+) -> str:
+    words, boxes = page or routing_page()
+    labels = ["Routing number", "Account number", "Escrow number"]
+    return positions.label_check(
+        words,
+        boxes,
+        quote=quote,
+        value=quote,
+        kind="code",
+        own=own,
+        others=[label for label in labels if label != own],
+    )
+
+
+def test_a_stored_label_whose_words_are_all_in_the_label_beside_matches() -> None:
+    """Owner, 2026-12-07 (the six-page document's attempt 13): a value stored under its
+    printed label with the label's bracketed qualifier left off reads `label_matches`. The
+    guard before it read the colon label as another label (the stored label holds too few of
+    its words), and took the stored label's word printed elsewhere as the swap's evidence."""
+    assert routing_code("011000015", "Routing number") == positions.LABEL_MATCHES
+    assert routing_code("000123456789", "Account number") == positions.LABEL_MATCHES
+
+
+def test_a_swap_beside_a_qualified_label_is_still_caught() -> None:
+    """The routing number stored under the account's label, and the other way round, are
+    flagged: the label beside each holds a word the stored label lacks, and the stored label
+    one it lacks, and the stored label's own word is printed elsewhere as a label."""
+    assert routing_code("011000015", "Account number") == positions.ANOTHER_LABEL
+    assert routing_code("000123456789", "Routing number") == positions.ANOTHER_LABEL
+
+
+def test_the_rule_only_turns_a_flag_into_a_match() -> None:
+    """A value the guard would not flag is left as it is: with the stored label's words
+    printed nowhere but in the label beside it with a qualifier, the stored label is not
+    counted as printed (`own_label_not_printed`), as before the rule."""
+    words, boxes = routing_page()
+    words, boxes = words[3:], boxes[3:]
+    assert routing_code("011000015", "Routing number", (words, boxes)) == (
+        positions.OWN_LABEL_NOT_PRINTED
+    )
+
+
+def test_a_stored_label_of_kind_words_only_is_not_matched_by_a_longer_label() -> None:
+    """ "Number" is in every label beside a number: the rule needs a word that is not a kind
+    word among the stored label's own."""
+    assert routing_code("011000015", "Number") != positions.LABEL_MATCHES
+
+
+def test_a_label_printed_only_in_a_list_of_definitions_is_no_evidence_of_a_swap() -> None:
+    """A value stored under a label whose own word the page prints only as a defined term
+    ("- Escrow: ...") is the model's own wording, not a swap: a line of a list of
+    definitions is never a printed label (owner, 2026-12-07)."""
+    words, boxes = routing_page()
+    put_line(words, boxes, [BULLET, "Escrow:", "money", "held", "for", "you"], 600.0, 1400.0)
+    assert (
+        routing_code("000123456789", "Escrow number", (words, boxes))
+        == positions.OWN_LABEL_NOT_PRINTED
+    )
+
+
+def definition(*lines: list[str]) -> list[bool]:
+    words: list[str] = []
+    boxes: list[positions.Box] = []
+    for k, line in enumerate(lines):
+        put_line(words, boxes, line, 600.0, 1000.0 + 200.0 * k)
+    page = positions.layout(words, boxes)
+    assert page is not None
+    return [positions._definition_line(page, r) for r in range(len(lines))]
+
+
+def test_a_definition_line_is_a_list_mark_a_short_term_and_its_meaning() -> None:
+    # A definition: a list mark, a term ending in a colon, and a meaning in prose.
+    assert definition([BULLET, "Routing:", "the", "number", "of", "your", "bank"]) == [True]
+    # The mark may stand before the term's first letter; a dash; a term of three words.
+    assert definition([BULLET + "Payee:", "the", "company", "you", "pay"]) == [True]
+    assert definition(["-", "Annual", "Percentage", "Rate:", "the", "cost", "of", "credit"]) == [
+        True
+    ]
+    # A filled value or a name, not a meaning; no list mark; a term of five words; no colon.
+    assert definition([BULLET, "Loan", "Number:", "TEST-0101"]) == [False]
+    assert definition([BULLET, "Borrower:", "Ann", "Example"]) == [False]
+    assert definition(["Routing:", "the", "number", "of", "your", "bank"]) == [False]
+    assert definition([BULLET, "the", "term", "of", "this", "loan:", "a", "year"]) == [False]
+    assert definition([BULLET, "Fees", "are", "set", "out", "below"]) == [False]
+
+
+def test_a_term_row_whose_meaning_is_capitalised_counts_in_a_list_of_definitions() -> None:
+    """Owner, 2026-12-07 (the six-page document's page 1): a row of a list of definitions
+    whose meaning is a few capitalised words counts when the row above or below it is a
+    definition in prose. A list of bulleted filled fields with no prose on any row is none:
+    its labels still count as printed (a known limit the other way: such a list next to a
+    prose definition would count)."""
+    assert definition(
+        [BULLET, "Routing:", "the", "number", "of", "your", "bank"],
+        [BULLET, "Payee:", "Example", "Lending", "Company"],
+        [BULLET, "Account:", "where", "the", "payment", "is", "drawn"],
+    ) == [True, True, True]
+    assert definition(
+        [BULLET, "Borrower:", "Ann", "Example"],
+        [BULLET, "Lender:", "Example", "Lending", "Company"],
+    ) == [False, False]
+
+
 def test_nothing_near_or_no_boxes_is_not_judged(script: ModuleType) -> None:  # noqa: F811
     page = page_of(script, "party_roles_files", "PARTY_ROLES_NAME", 2)
     words, boxes = words_and_boxes(page)

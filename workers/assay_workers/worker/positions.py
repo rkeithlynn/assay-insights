@@ -93,6 +93,10 @@ _PLAIN = frozenset({"the", "and", "for", "with", "from"})
 # Words that name a kind of value and not whose it is: "Account number" and "Loan number"
 # differ in "account" and "loan", not in "number".
 _KIND_WORDS = frozenset({"number", "name", "date", "amount", "address", "code"})
+# A list mark that begins a line of a list (owner, 2026-12-07): a bullet, a dash or an asterisk.
+_LIST_MARKS = frozenset("\u2022\u25e6\u25aa\u25a0\u25cf\u2023\u2043*-\u2013\u2014")
+# A term in a list of definitions is at most this many words, the last ending in a colon.
+DEFINITION_TERM_WORDS = 4
 _LETTERS = re.compile(r"[a-z]+")
 # A hyphen inside a word: "co-borrower" is one word, and not "borrower".
 _HYPHEN = re.compile(r"(?<=[a-z])-(?=[a-z])")
@@ -413,9 +417,24 @@ def label_check(
     chosen = None if page is None else _value_words(page, quote, value, kind)
     if page is None or chosen is None:
         return OWN_LABEL_NOT_PRINTED
+    if _beside_holds_it(page, chosen, _name_words(page, chosen, own)):
+        return LABEL_MATCHES
     if not _printed_whole(page, _name_words(page, chosen, own) - _KIND_WORDS):
         return OWN_LABEL_NOT_PRINTED
     return code
+
+
+def _beside_holds_it(page: Layout, chosen: Sequence[int], mine: frozenset[str]) -> bool:
+    """Whether a label beside the value holds all of the stored label's words, one of them
+    not a kind word: its own label printed with more words ("Routing number (...):" by a
+    value stored as a routing number). The stored label then matches it, for its words are
+    in that label as well as the other way round (owner, 2026-12-07). It turns only a flag
+    into a match: a value the guard would not flag is left as it is."""
+    if not mine - _KIND_WORDS:
+        return False
+    at = page.where[chosen[0]]
+    beside, _ = _near_cells(page, at, chosen)
+    return any(mine <= significant(" ".join(page.words[n] for n in cell)) for cell in beside)
 
 
 def _printed_whole(page: Layout, words: frozenset[str]) -> bool:
@@ -424,8 +443,9 @@ def _printed_whole(page: Layout, words: frozenset[str]) -> bool:
     if not words:
         return False
     for r, row in enumerate(page.rows):
-        # A section heading never counts as another printed label (owner, 2026-12-06).
-        if _heading_line(page, r):
+        # A section heading never counts as another printed label (owner, 2026-12-06), nor a
+        # line of a list of definitions (owner, 2026-12-07).
+        if _heading_line(page, r) or _definition_line(page, r):
             continue
         for cell in row:
             parts = [cell] + [
@@ -469,20 +489,26 @@ def _label_code(
     # Words the stored label shares with the heading of the section the value sits under
     # are context, not the label's name (`_name_words`; owner, 2026-12-06).
     mine = _name_words(page, chosen, own)
+    beside, vertical = _near_cells(page, at, chosen)
     # Only a label that the page prints can be found in the wrong place: a value stored
     # under words the page never prints is not judged (owner, 2026-12-06).
     if not _printed(page, mine):
         return OWN_LABEL_NOT_PRINTED
     rivals = [words_of for words_of in map(significant, others) if words_of and words_of != mine]
-    beside, vertical = _near_cells(page, at, chosen)
     # The nearest place decides: a label beside the value, when one is there, and only
     # otherwise the labels directly above and below it. Of the labels that hold a place
     # there, the one that matches it most closely is the value's.
     # A place above or below that is a label with its own value beside it ("Statement
     # number: SN-1" under a title) is that value's label, not this one's.
     vertical = [cell for cell in vertical if not _labels_its_own_value(page, cell)]
-    # A section heading above or below is no label (owner, 2026-12-06).
-    vertical = [cell for cell in vertical if not _heading_line(page, page.where[cell[0]][0])]
+    # A section heading above or below is no label (owner, 2026-12-06), nor a line of a list
+    # of definitions (owner, 2026-12-07).
+    vertical = [
+        cell
+        for cell in vertical
+        if not _heading_line(page, page.where[cell[0]][0])
+        and not _definition_line(page, page.where[cell[0]][0])
+    ]
     # A line of running text above or below is no label: a paragraph's line, or a heading
     # that runs on into sentence text on its own line (owner, 2026-12-06). One that ends
     # in a colon still is (a long caption over its blank).
@@ -570,6 +596,47 @@ def _heading_line(page: Layout, r: int) -> bool:
     return all(not ch.isalpha() or ch.isupper() for w in words for ch in w)
 
 
+def _term_row(page: Layout, r: int) -> list[str] | None:
+    """The words after the term of a row that begins with a list mark (a bullet, a dash or an
+    asterisk, as a word of its own or before the term's first letter) and then a term of 1 to
+    `DEFINITION_TERM_WORDS` words whose last ends in a colon, when at least one word follows
+    it on the row. None for any other row."""
+    words = [page.words[n] for cell in page.rows[r] for n in cell]
+    if not words or not words[0] or words[0][0] not in _LIST_MARKS:
+        return None
+    term_from = 0 if words[0].lstrip("".join(_LIST_MARKS)) else 1
+    term = words[term_from : term_from + DEFINITION_TERM_WORDS]
+    ends = next((i for i, w in enumerate(term) if w.endswith(":")), None)
+    if ends is None:
+        return None
+    after = words[term_from + ends + 1 :]
+    return after or None
+
+
+def _definition_line(page: Layout, r: int) -> bool:
+    """Whether row `r` is a line of a list of definitions ("- Term: what it means"), which is
+    never a printed label (owner, 2026-12-07): a row that begins with a list mark and a term
+    of 1 to `DEFINITION_TERM_WORDS` words ending in a colon (`_term_row`), followed on the row
+    by its meaning, where either
+    - the meaning is at least two words, one of them beginning with a small letter (prose,
+      not a filled value), or
+    - the row directly above or below is such a row too, with a prose meaning: a row of a
+      list of definitions whose own meaning is a few capitalised words.
+    A list of bulleted filled fields with no prose meaning on any of its rows is none."""
+
+    def prose(row: int) -> bool:
+        after = _term_row(page, row) if 0 <= row < len(page.rows) else None
+        return (
+            after is not None
+            and len(after) >= 2
+            and any(w[:1].isalpha() and w[:1].islower() for w in after)
+        )
+
+    if _term_row(page, r) is None:
+        return False
+    return prose(r) or prose(r - 1) or prose(r + 1)
+
+
 def _name_words(page: Layout, chosen: Sequence[int], own: str) -> frozenset[str]:
     """The stored label's words that name it, for every comparison: its words less those it
     shares with the heading of the section the value sits under ("Loan number (Account to
@@ -626,11 +693,12 @@ def _continues_a_sentence(page: Layout, at: tuple[int, int], words: Sequence[int
 
 def _printed(page: Layout, label: frozenset[str]) -> bool:
     """Whether some cell of the page holds the label (most of the cell's telling words are
-    the label's), or is wholly of the label's words."""
+    the label's), or is wholly of the label's words. Never a section heading or a line of a list
+    of definitions."""
     if not label:
         return False
     for r, row in enumerate(page.rows):
-        if _heading_line(page, r):
+        if _heading_line(page, r) or _definition_line(page, r):
             continue
         for cell in row:
             # The whole cell, and each label part of it: its words up to one that ends in
