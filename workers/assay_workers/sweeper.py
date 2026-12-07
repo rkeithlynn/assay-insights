@@ -26,7 +26,7 @@ from typing import Any
 
 from sqlalchemy import Engine
 
-from assay_db import batches
+from assay_db import audit, batch_audit, batches
 from assay_workers import companion_data
 from assay_workers.runtime import (
     IngestQueue,
@@ -99,7 +99,30 @@ def sweep_tenant(tenant_id: uuid.UUID, deps: Deps, now: dt.datetime) -> TenantRe
 
     with tenant_tx(deps.engine, tenant_id) as conn:
         for batch_id in batches.stale_open_batches(conn, now):
-            eligible += batches.auto_close(conn, batch_id)
+            removed: list[batches.Removed] = []
+            queued = batches.auto_close(conn, batch_id, removed)
+            eligible += queued
+            # One audit row a file the system took out, and one for the close (owner,
+            # 2026-12-06). The actor is the system: no user, no session.
+            system = audit.AuditActor(role="system")
+            batch_audit.files_removed(
+                conn,
+                tenant_id=tenant_id,
+                actor=system,
+                batch_id=batch_id,
+                removed=removed,
+                via="system",
+            )
+            batch_audit.batch_ended(
+                conn,
+                tenant_id=tenant_id,
+                actor=system,
+                batch_id=batch_id,
+                action=batch_audit.BATCH_CLOSED,
+                via="system",
+                reason="open_24_hours",
+                counts={"files_removed": len(removed), "queued": len(queued)},
+            )
             result.closed += 1
             log.info("batch open 24 hours; closed", extra=fields | {"batch_id": str(batch_id)})
         if batches.tenant_is_active(conn, tenant_id):

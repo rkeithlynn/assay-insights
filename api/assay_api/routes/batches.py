@@ -33,9 +33,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
+from assay_api.requestinfo import request_info
+from assay_api.routes.auth_events import session_start_id
 from assay_api.security import Caller, TenantAdmin, TenantMember
 from assay_api.storage import IngestQueue, Storage, upload_link
-from assay_db import batches
+from assay_db import audit, batch_audit, batches
 from assay_schemas.pipeline import IngestJob
 from assay_tss import keys
 from assay_tss.client import TssRequestError
@@ -390,19 +392,57 @@ def register_files(
     return RegisteredFiles(files=out)
 
 
+# How the caller says it removed, closed or discarded (owner, 2026-12-06): recorded in the
+# audit row as its claim. Nothing else depends on it.
+RemovedVia = Literal["close_dialog", "row_menu", "upload_script"]
+EndedVia = Literal["portal", "upload_script"]
+
+
+def _actor(caller: Any) -> audit.AuditActor:
+    a = caller.account
+    return audit.AuditActor(role=a.role, user_id=a.user_id, email=a.email)
+
+
+def _session(caller: Any) -> uuid.UUID:
+    """The caller's sign-in: the ID of its `session_started` audit row."""
+    return session_start_id(caller.account.user_id, caller.principal.auth_time)
+
+
 @router.delete("/batches/{batch_id}/files/{file_id}", status_code=http.HTTP_204_NO_CONTENT)
-def remove_file(batch_id: uuid.UUID, file_id: uuid.UUID, caller: TenantAdmin) -> Response:
+def remove_file(
+    batch_id: uuid.UUID,
+    file_id: uuid.UUID,
+    caller: TenantAdmin,
+    request: Request,
+    via: Annotated[RemovedVia | None, Query()] = None,
+) -> Response:
     _owned_open_batch(caller, batch_id)
     try:
-        batches.remove_file(caller.conn, batch_id, file_id)
+        removed = batches.remove_file(caller.conn, batch_id, file_id)
     except batches.BatchError as exc:
         raise _batch_error(exc) from None
+    # One audit row a removal, in the same transaction (owner, 2026-12-06).
+    batch_audit.files_removed(
+        caller.conn,
+        tenant_id=caller.account.tenant_id,
+        actor=_actor(caller),
+        batch_id=batch_id,
+        removed=[removed],
+        via=via or "not_stated",
+        session=_session(caller),
+        request=request_info(request),
+    )
     return Response(status_code=http.HTTP_204_NO_CONTENT)
 
 
 @router.post("/batches/{batch_id}/close", response_model=BatchOut)
 def close_batch(
-    batch_id: uuid.UUID, caller: TenantAdmin, queue: QueueDep, background: BackgroundTasks
+    batch_id: uuid.UUID,
+    caller: TenantAdmin,
+    queue: QueueDep,
+    background: BackgroundTasks,
+    request: Request,
+    via: Annotated[EndedVia | None, Query()] = None,
 ) -> BatchOut:
     """Refused with 409 `batch_not_ready` while anything blocks it; GET the batch to see what."""
     _owned_open_batch(caller, batch_id)
@@ -410,16 +450,65 @@ def close_batch(
         eligible = batches.close(caller.conn, batch_id)
     except batches.BatchError as exc:
         raise _batch_error(exc) from None
+    files = caller.conn.execute(
+        text(
+            "SELECT count(*) FROM assay.batch_files WHERE batch_id = :id "
+            "AND status <> 'removed' AND purpose = 'upload'"
+        ),
+        {"id": batch_id},
+    ).scalar_one()
+    batch_audit.batch_ended(
+        caller.conn,
+        tenant_id=caller.account.tenant_id,
+        actor=_actor(caller),
+        batch_id=batch_id,
+        action=batch_audit.BATCH_CLOSED,
+        via=via or "not_stated",
+        reason="closed_by_script" if via == "upload_script" else "closed_by_user",
+        counts={"files": files, "queued": len(eligible)},
+        session=_session(caller),
+        request=request_info(request),
+    )
     # Background tasks run after the response, which is sent after this transaction commits.
     background.add_task(enqueue, queue, caller.account.tenant_id, eligible)
     return _batch_out(caller.conn, batch_id, caller.account.user_id)
 
 
 @router.delete("/batches/{batch_id}", status_code=http.HTTP_204_NO_CONTENT)
-def discard_batch(batch_id: uuid.UUID, caller: TenantAdmin) -> Response:
+def discard_batch(
+    batch_id: uuid.UUID,
+    caller: TenantAdmin,
+    request: Request,
+    via: Annotated[EndedVia | None, Query()] = None,
+) -> Response:
     _owned_open_batch(caller, batch_id)
+    removed: list[batches.Removed] = []
     try:
-        batches.discard(caller.conn, batch_id)
+        discarded = batches.discard(caller.conn, batch_id, removed)
     except batches.BatchError as exc:
         raise _batch_error(exc) from None
+    said = via or "not_stated"
+    info = request_info(request)
+    batch_audit.files_removed(
+        caller.conn,
+        tenant_id=caller.account.tenant_id,
+        actor=_actor(caller),
+        batch_id=batch_id,
+        removed=removed,
+        via=said,
+        session=_session(caller),
+        request=info,
+    )
+    batch_audit.batch_ended(
+        caller.conn,
+        tenant_id=caller.account.tenant_id,
+        actor=_actor(caller),
+        batch_id=batch_id,
+        action=batch_audit.BATCH_DISCARDED,
+        via=said,
+        reason="discarded_by_script" if via == "upload_script" else "discarded_by_user",
+        counts={"files_removed": len(removed), "documents_discarded": discarded},
+        session=_session(caller),
+        request=info,
+    )
     return Response(status_code=http.HTTP_204_NO_CONTENT)

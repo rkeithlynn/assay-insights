@@ -5171,6 +5171,26 @@
               "title": "Batch Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "via",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "portal",
+                    "upload_script"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Via"
+            }
           }
         ],
         "responses": {
@@ -5252,6 +5272,26 @@
               "format": "uuid",
               "title": "Batch Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "via",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "portal",
+                    "upload_script"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Via"
             }
           }
         ],
@@ -5362,6 +5402,27 @@
               "format": "uuid",
               "title": "File Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "via",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "close_dialog",
+                    "row_menu",
+                    "upload_script"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Via"
             }
           }
         ],

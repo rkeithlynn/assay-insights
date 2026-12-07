@@ -2645,7 +2645,9 @@ export interface operations {
     };
     discard_batch_api_batches__batch_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                via?: ("portal" | "upload_script") | null;
+            };
             header?: never;
             path: {
                 batch_id: string;
@@ -2674,7 +2676,9 @@ export interface operations {
     };
     close_batch_api_batches__batch_id__close_post: {
         parameters: {
-            query?: never;
+            query?: {
+                via?: ("portal" | "upload_script") | null;
+            };
             header?: never;
             path: {
                 batch_id: string;
@@ -2740,7 +2744,9 @@ export interface operations {
     };
     remove_file_api_batches__batch_id__files__file_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                via?: ("close_dialog" | "row_menu" | "upload_script") | null;
+            };
             header?: never;
             path: {
                 batch_id: string;

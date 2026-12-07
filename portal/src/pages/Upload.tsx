@@ -319,7 +319,11 @@ export function Upload() {
     if (!batch) return;
     setBusy(true);
     try {
-      await call(api.POST("/api/batches/{batch_id}/close", { params: { path: { batch_id: batch.id } } }));
+      await call(
+        api.POST("/api/batches/{batch_id}/close", {
+          params: { path: { batch_id: batch.id }, query: { via: "portal" } },
+        }),
+      );
       void navigate(`/ingestion?batch=${batch.id}`);
     } catch (caught) {
       setError(messageFor(caught));
@@ -344,7 +348,9 @@ export function Upload() {
   const removeQuietly = async (file: FileOut) => {
     if (!batch) return;
     await call(
-      api.DELETE("/api/batches/{batch_id}/files/{file_id}", { params: { path: { batch_id: batch.id, file_id: file.id } } }),
+      api.DELETE("/api/batches/{batch_id}/files/{file_id}", {
+        params: { path: { batch_id: batch.id, file_id: file.id }, query: { via: "close_dialog" } },
+      }),
     );
   };
 
@@ -387,7 +393,7 @@ export function Upload() {
         if (!batch) return;
         await call(
           api.DELETE("/api/batches/{batch_id}/files/{file_id}", {
-            params: { path: { batch_id: batch.id, file_id: file.id } },
+            params: { path: { batch_id: batch.id, file_id: file.id }, query: { via: "row_menu" } },
           }),
         );
         await load(batch.id);
@@ -401,7 +407,11 @@ export function Upload() {
       action: "Discard batch",
       run: async () => {
         if (!batch) return;
-        await call(api.DELETE("/api/batches/{batch_id}", { params: { path: { batch_id: batch.id } } }));
+        await call(
+          api.DELETE("/api/batches/{batch_id}", {
+            params: { path: { batch_id: batch.id }, query: { via: "portal" } },
+          }),
+        );
         setBatch(null);
         setLocal({});
         setAddition(null);

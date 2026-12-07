@@ -169,7 +169,7 @@ class FakeApi:
                 for f in self.files
             ]
             return ok({"files": files, "problems": []})
-        if path == "/api/batches/b1/close":
+        if path == "/api/batches/b1/close?via=upload_script":
             return ok({"detail": "batch_not_ready"}, 409)
         if path.startswith("/api/documents/") and path.endswith("/pdf-url"):
             if self.pdf_url_served:
@@ -177,7 +177,7 @@ class FakeApi:
             return ok({"detail": "pdf_not_available"}, 409)
         if path.startswith("/api/documents/"):
             return ok({"status": "quarantined", "error_code": "threats_found"})
-        if path == "/api/batches/b1" and method == "DELETE":
+        if path == "/api/batches/b1?via=upload_script" and method == "DELETE":
             return 204, b""
         return 404, b""
 
@@ -226,8 +226,8 @@ def test_the_bad_companion_case_expects_close_to_be_refused(
     token = _token(30)
     fake = FakeApi()
     assert _run(script, fake, ["yes", "yes"], token, ARGS) == 0
-    assert ("POST", f"https://{HOST}/api/batches/b1/close") in fake.calls
-    assert ("DELETE", f"https://{HOST}/api/batches/b1") in fake.calls
+    assert ("POST", f"https://{HOST}/api/batches/b1/close?via=upload_script") in fake.calls
+    assert ("DELETE", f"https://{HOST}/api/batches/b1?via=upload_script") in fake.calls
     out = capsys.readouterr()
     assert token not in out.out + out.err
     assert token.split(".")[1] not in out.out + out.err

@@ -306,11 +306,11 @@ def run(
     show_files(current)
 
     if args.case == "bad-companion":
-        status, closed = api.call("POST", f"/api/batches/{batch_id}/close")
+        status, closed = api.call("POST", f"/api/batches/{batch_id}/close?via=upload_script")
         print(f"Close: {status} {detail(closed)} (expected: 409 batch_not_ready)")
         result = 0 if status == 409 and detail(closed) == "batch_not_ready" else 1
         if ask("Discard the test batch now? Type yes: ").strip().lower() == "yes":
-            status, _ = api.call("DELETE", f"/api/batches/{batch_id}")
+            status, _ = api.call("DELETE", f"/api/batches/{batch_id}?via=upload_script")
             print(f"Discard: {status}")
         return result
 
@@ -326,7 +326,7 @@ def run(
     expected = expected and status == 409 and detail(link) == "pdf_not_available"
     print("As expected: infected, quarantined." if expected else "NOT as expected: see above.")
     if ask("Close the batch now? Type yes: ").strip().lower() == "yes":
-        status, closed = api.call("POST", f"/api/batches/{batch_id}/close")
+        status, closed = api.call("POST", f"/api/batches/{batch_id}/close?via=upload_script")
         print(f"Close: {status} {detail(closed)}")
     return 0 if expected else 1
 

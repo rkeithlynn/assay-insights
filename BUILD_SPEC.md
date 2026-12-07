@@ -449,6 +449,7 @@ row commit in the same transaction.
 | `security` | `file_quarantined` (tenant, uploader, batch and document IDs, GuardDuty's threat name, the quarantine key and source version; never a file name or content) | The scan Lambda, which also publishes a security notice |
 | `document` | `reprocess_requested`, `marked_reviewed`, `companion_replace_requested` | The API (tenant admins) |
 | `document` | `companion_replaced`, `companion_attached`, `companion_replace_rejected` (checked and refused: invalid, infected, or not what was registered), `companion_replace_expired` (never arrived, or never scanned) | The scan Lambda and the sweeper; every request ends in exactly one of these |
+| `document` | `file_removed` (one a file: a companion or a PDF), `batch_closed`, `batch_discarded` (each with the batch and document IDs, the file's kind, how it was done: `close_dialog`, `row_menu`, `portal`, `upload_script`, `not_stated` or `system`, a fixed reason code, the counts for a batch, and the session: the sign-in's `session_started` row ID; never a file name or document text) | The API (tenant admins; `via` is the caller's claim) and the sweeper (a batch open 24 hours; the actor is the system) |
 
 - `detail` holds the values before and after. Never store passwords, tokens or codes.
 - Append-only: `app_tenant` and the trigger Lambdas' role (`audit_writer`) get `INSERT`

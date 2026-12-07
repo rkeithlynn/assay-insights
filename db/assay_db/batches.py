@@ -296,17 +296,42 @@ def insert_files(
         )
 
 
-def remove_file(conn: Connection, batch_id: uuid.UUID, file_id: uuid.UUID) -> None:
-    """Take a file out of an open batch. Its object, if any, is never read again."""
+@dataclass(frozen=True)
+class Removed:
+    """A file taken out of a batch, for its audit row: its ID, its kind, its document (a
+    PDF's own; a companion's PDF's, by base name, if it has one) and, where the system took
+    it out, why."""
+
+    file_id: uuid.UUID
+    kind: str
+    document_id: uuid.UUID | None
+    code: str | None = None
+
+
+def _document_of(conn: Connection, batch_id: uuid.UUID, row: Any) -> uuid.UUID | None:
+    if row.kind == PDF:
+        return uuid.UUID(str(row.id))
+    if row.document_id is not None:
+        return uuid.UUID(str(row.document_id))
+    for f in _live_files(conn, batch_id):
+        if f.kind == PDF and f.base_name == row.base_name:
+            return uuid.UUID(str(f.id))
+    return None
+
+
+def remove_file(conn: Connection, batch_id: uuid.UUID, file_id: uuid.UUID) -> Removed:
+    """Take a file out of an open batch. Its object, if any, is never read again. Returns
+    what was removed, for its audit row."""
     row = conn.execute(
         text(
-            "SELECT id, kind FROM assay.batch_files "
+            "SELECT id, kind, base_name, document_id FROM assay.batch_files "
             "WHERE id = :id AND batch_id = :batch AND status <> 'removed' FOR UPDATE"
         ),
         {"id": file_id, "batch": batch_id},
     ).one_or_none()
     if row is None:
         raise BatchError("file_not_found")
+    removed = Removed(uuid.UUID(str(row.id)), row.kind, _document_of(conn, batch_id, row))
     conn.execute(
         text("UPDATE assay.batch_files SET status = 'removed' WHERE id = :id"), {"id": file_id}
     )
@@ -318,6 +343,7 @@ def remove_file(conn: Connection, batch_id: uuid.UUID, file_id: uuid.UUID) -> No
             ),
             {"id": file_id},
         )
+    return removed
 
 
 def close_problems(conn: Connection, batch_id: uuid.UUID) -> list[Problem]:
@@ -385,7 +411,9 @@ def close(conn: Connection, batch_id: uuid.UUID) -> list[uuid.UUID]:
     return evaluate(conn, batch_id)
 
 
-def auto_close(conn: Connection, batch_id: uuid.UUID) -> list[uuid.UUID]:
+def auto_close(
+    conn: Connection, batch_id: uuid.UUID, removed: list[Removed] | None = None
+) -> list[uuid.UUID]:
     """Close a batch left open for 24 hours, whatever it holds (owner decision 5).
 
     Files never uploaded and companions with no PDF are dropped; a PDF whose companion is
@@ -404,6 +432,10 @@ def auto_close(conn: Connection, batch_id: uuid.UUID) -> list[uuid.UUID]:
             code = "companion_unmatched"
         if code is None:
             continue
+        if removed is not None:
+            removed.append(
+                Removed(uuid.UUID(str(f.id)), f.kind, _document_of(conn, batch_id, f), code)
+            )
         conn.execute(
             text(
                 "UPDATE assay.batch_files SET status = 'removed', error_code = :code WHERE id = :id"
@@ -423,7 +455,7 @@ def auto_close(conn: Connection, batch_id: uuid.UUID) -> list[uuid.UUID]:
     return evaluate(conn, batch_id)
 
 
-def discard(conn: Connection, batch_id: uuid.UUID) -> None:
+def discard(conn: Connection, batch_id: uuid.UUID, removed: list[Removed] | None = None) -> int:
     """Discard an open batch. Its documents are kept as `discarded` (owner decision 15);
     a quarantined one keeps its status, so the record of an infected upload stays."""
     batch = lock_batch(conn, batch_id)
@@ -431,6 +463,13 @@ def discard(conn: Connection, batch_id: uuid.UUID) -> None:
         raise BatchError("batch_not_found")
     if batch.status != "open":
         raise BatchError("batch_not_open")
+    if removed is not None:
+        for f in _live_files(conn, batch_id):
+            removed.append(
+                Removed(
+                    uuid.UUID(str(f.id)), f.kind, _document_of(conn, batch_id, f), "batch_discarded"
+                )
+            )
     conn.execute(
         text("UPDATE assay.batches SET status = 'discarded', closed_at = now() WHERE id = :id"),
         {"id": batch_id},
@@ -442,13 +481,14 @@ def discard(conn: Connection, batch_id: uuid.UUID) -> None:
         ),
         {"batch": batch_id},
     )
-    conn.execute(
+    discarded = conn.execute(
         text(
             "UPDATE assay.documents SET status = 'discarded' "
             "WHERE batch_id = :batch AND status <> 'quarantined'"
         ),
         {"batch": batch_id},
-    )
+    ).rowcount
+    return int(discarded or 0)
 
 
 # --- When a document may start ---------------------------------------------------------
