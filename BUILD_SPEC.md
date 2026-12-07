@@ -2140,6 +2140,30 @@ step 6**
   garbled string (none of 176 before). The step's own check refuses such an answer and
   asks once more.
 
+**AI questions, the demo slice (owner, 2026-12-07; to review after the demo)**
+
+- Vector search only; lexical search waits for step 8's plan. The answer arrives whole, not
+  streamed. The citation chip opens the PDF at its page in a new tab; the PDF.js viewer with
+  the passage highlighted comes after the demo.
+- **Amendment to section 9, step 2:** the answer model gets the passages and, for the
+  documents in play, their grounded, unflagged, unwaived fields (masked values stay masked)
+  and their signers' names and signing times (no email). The documents in play are every
+  `ready` document of the tenant while it has at most 50; above that, only the documents of
+  the retrieved passages. A citation may name a passage's page or a field's page; any other
+  citation is dropped.
+- A search hit with no `chunks` row, or whose text or page differs from its row, is dropped
+  and raises a security notice: an ERROR line (the API's error alarm) and a `security`
+  audit row (`search_hit_mismatch`), IDs and codes only; no SNS publish from the API. A hit
+  of a document that is not `ready`, or of an earlier attempt, is dropped quietly.
+- The API task role may call `InvokeModel` only, on the profiles in stack config
+  `apiQueryModels` (Claude Haiku 5.5 in dev) and on the embedding model, only through the
+  Bedrock endpoint; the endpoint's policy admits exactly the worker and API roles. The
+  storage service's `chat` access writes under `chat/` in the caller's tenant only.
+- No question, passage, field or answer text is in any log or database row: they are under
+  `chat/` in the tenant's bucket. A conversation has no title.
+- One more route than section 10 lists: `GET /chat/conversations/{id}/messages` (the
+  conversation's own user only), which reads the questions and answers back from `chat/`.
+
 **Envelope types and supporting files (owner, 2026-12-06)**
 
 - Envelope types are build step 7, straight after step 6; section 1 brings tenant-defined

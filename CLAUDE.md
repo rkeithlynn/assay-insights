@@ -171,7 +171,7 @@ change. Where this file and the spec differ, the spec wins.
 | 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** **The next deploy and deploy 3 (migration `0021`) are deployed and verified in dev (owner, 2026-12-04), with two things to look at: two parts merged, and a stamp name cut short.** **Deployed by the owner's wake of 2026-12-04, late night (stack update 71; awake and verified at `0022`; the seed run done): the stamp fix (1d0030a; the rules' version 4) and the catalog deploy (37138a7; the two new models, migration `0022`).** **Deployed and verified in dev by the owner's second wake of that night (5 updated, 3 replaced, 367 unchanged; the revision stays `0022`; isolation 88, 28, 199 and 28): the title rule (fa035b3).** The merged parts were not a regression of `0021`: the split's title rule refused a title in sentence case. **Deployed (stack update 73 at d41a73d, 2026-12-05: 12 updated, 351 unchanged; the evidence is in the owner's diagnostic files): the title rule's condition (7b4f49f: a sentence-case title only among a page's first three lines shown) and the evidence build (09ec128; migration `0023`).** **No call has reached Claude Haiku 5.5 yet: it was never selected for the tenant.** **2026-12-06: the five builds and file 45 deployed and verified (owner's wake of aea5b69: 9 updated, 6 replaced; isolation 88, 28, 199 and 28). The header-table check, the label guard, the model's name (migration `0024`), Q13 and the pane on `build-step-6`, **deployed and verified in dev** (owner's wake of b774f3b, 2026-12-06, about 19:20 UTC: 12 replaced, 12 updated, 351 unchanged, as worked out; migration `0024`; isolation 88, 28, 199 and 28; the deployment check passed with the new retention lines).** See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: 0265e2b is deployed (`0025`); step 6 closing; a demo slice of document types and query proposed (state on 2026-12-07)
+## Start here: step 6 closed (a144acc, PR #5); head 1 of the demo (the query, the Ask page) built in `wt-q`; demo on Tuesday evening (state on 2026-12-07)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
@@ -283,6 +283,83 @@ section is the record: read the part a task touches.
   (deploy 2).
 - **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
   cap can be lifted on 2026-12-14.
+
+### 2026-12-07, later: the demo decisions; step 6 closed; head 1 built (not on a branch)
+
+**The demo is on Tuesday evening, 2026-12-08, for investors** (owner). It must show the core
+business features end to end on the deployed stack. Head 1 (the query and the Ask page) by
+about 6 pm on 2026-12-07; head 2 (document types, stubbed) by 11 am on 2026-12-08; **freeze at
+3 pm Eastern on 2026-12-08**: after it nothing goes on a branch unless the demo is broken. No
+dependency change before the freeze (the ESLint bump after the demo; semver stays on
+2026-12-10); the AWS question list waits until after the demo. Billed testing approved up to
+**$2.00** through the freeze, on Claude Haiku 5.5.
+
+**1. Step 6 is closed.** On `build-step-6`: 069e071 (the routing-number fix, approved as built
+with the definition of a definitions line) and a144acc (the two stale lines of BUILD_SPEC.md
+corrected). The whole suite in the main folder, nothing skipped: **5,216 passed, 0 failed**.
+**CI passed on a144acc.** The owner merges PR #5. Nothing of the demo is on that branch.
+
+**2. The owner's answers** (2026-12-07): vector search only; extracted fields and signers in
+answers as data (a spec amendment to review after the demo, written in section 14); Claude
+Haiku 5.5 as the query model (the owner's accepted dev risk, own and made-up documents only);
+the security notice as an ERROR line and a security audit row, no SNS from the API; the answer
+whole, not streamed; the admin assigns a document's type (a suggestion by title in code only if
+it fits head 2); type definitions in the database for the demo.
+
+**3. Head 1, as built in `wt-q`** (on a144acc; not on a branch; for the owner's approval):
+- **API:** `assay_api.query` (the chunk-row check, the documents in play, the request, the
+  reply, the citations), `assay_api.bedrock` (embedding and Converse through the endpoint,
+  three tries on throttling), `routes/chat.py`: `GET` and `POST /chat/conversations`,
+  `GET /chat/conversations/{id}/messages`, `POST /chat/conversations/{id}/messages`. Tenant
+  admins and users; a conversation only for its own user (404 otherwise); no title. The answer
+  model gets the passages (at most 12 of 24 hits that count), and for the documents in play
+  (every ready document while at most 50, else those of the passages) their grounded fields
+  not flagged `another_label` or `role_term_differs` (masked stay masked) and their signers'
+  names and signing times. Documents are named D1, D2, ...: no file name or ID reaches the
+  model. The data is between markers made for the call. One tool, `auto`; asked once more if
+  the reply is not one valid call. Citations kept only for a passage's or a field's page.
+- **Hits:** no `chunks` row, a text or page that differs, or a hit that cannot be read: dropped,
+  an ERROR line and a `security` audit row `search_hit_mismatch` (IDs and codes). A document
+  not ready, or an earlier attempt's vector: dropped quietly.
+- **Storage:** a new access `chat` (write under `chat/` only, the caller's tenant); the API
+  writes each question, its passages and its answer there (`chat_audit.log_s3_key`), reads them
+  back with READ. Database rows hold IDs, the model and token counts; `ai_usage` gets an
+  `embed` row and a `query` row with the `chat_audit_id`.
+- **Infra:** stack config `apiQueryModels` (Claude Haiku 5.5's profile, a catalog query model,
+  checked); `assay-dev-api-query-policy` (`InvokeModel` on that profile, its models only
+  through it, and the embedding model, only through the Bedrock endpoint); the endpoint's policy
+  gains two statements for the API role (exactly two roles); the API task gets `QUERY_PROFILES`
+  and `VECTOR_DIMENSIONS`; the TSS callers: the API and the isolation runner may ask for `chat`.
+  Five new stack outputs for the isolation run.
+- **Portal:** the Ask page (conversations left, the conversation middle; a citation opens the
+  PDF at its page in a new tab), in the navigation for tenant admins and users after Home.
+- **Isolation:** the Lambda gains 2 tests (the chat session writes under chat/ only and reads
+  nothing; refused in the other tenant's bucket); the worker probe gains 1 on its own
+  (`/resolve refuses the worker (chat)`); the runner judges the API role with IAM's policy
+  simulator (8 checks: its query model through the endpoint allowed, the streaming call and a
+  call from elsewhere refused, the embedding model allowed, each other catalog model refused).
+  **Expected after the wake: 90, 28, 200 and 28, and 8 for the API role.**
+- **Spec:** section 14, "AI questions, the demo slice".
+- **The demo set:** `scripts/make_demo_files.py` writes 14 PDFs and 2 companion files to
+  `.test-files/demo/`: made-up lender, borrowers and e-signing service, a notice on every page,
+  no real company's forms or names (a test holds it); 10 demo questions with their answers.
+- **Billed for head 1:** 3 calls to Claude Haiku 5.5 on the made-up demo text, **$0.0026**.
+- **Tested:** the whole Python suite in `wt-q`, the test PostgreSQL and the image tests required, nothing skipped: **5,237 passed, 10 failed**, exactly A1 and A2 below (A2 fails nine tests, each on the probe's count alone: every one of its checks passes). Ruff, the format check, mypy and line endings pass. Portal: type check and lint pass; unit tests all pass but A3; the rendered check **119 passed, 3 skipped** (the Ask screen at both widths among them).
+- **Three existing assertions wait for the owner** (not changed; each fails until decided):
+  A1 `test_infra_pipeline.py::test_the_program_reads_the_profiles_from_bedrock_and_gives_the_endpoint_that_policy`
+  (`get_inference_profile_output(` counted once; would be twice, with the query profiles' own
+  line asserted); A2 `test_worker_probe.py`'s `CHECKS = 199` (would be 200; nine tests read
+  it); A3 `portal/src/navigation.test.ts`, "shows each role only its screens" (would gain `ask`
+  after `home` for both tenant roles).
+- **Expected preview, worked out from the triggers** (`api`, `tss`, `workers`, the isolation
+  tests and the portal change; `db` does not): replace the six images that carry them (`api`,
+  `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`) and the portal build, and
+  the API, worker and provisioning task definitions: **10**; update the TSS, the pipeline's four
+  functions, the isolation function, the two state machines, the API service and the Bedrock
+  endpoint's policy: **10** from awake (13 from asleep, with the two schedules and the alarm);
+  create the API's query policy: **1**; **355 unchanged** from awake (352 from asleep). No
+  migration (stays `0025`). The read-only preview from the worktree, asleep: 1 to create, 27 to
+  update, 10 to replace, 338 unchanged; 14 of its updates come only from the other folder.
 
 ### 2026-12-07: 0265e2b deployed; the routing-number fix in a worktree; closing step 6; the demo proposal
 

@@ -156,6 +156,10 @@ class ApiConfig:
     # The most documents one request may mark as reviewed (`reviewManyMax`; owner,
     # 2026-12-03). A stack setting: no such number is in the API's code.
     review_many_max: int
+    # The inference profiles the API may call to answer questions (`apiQueryModels`; owner,
+    # 2026-12-07: one profile in dev). Each is a catalog model with the `query` job.
+    # Empty: the API calls no model, and asking a question is refused.
+    query_profiles: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -497,6 +501,29 @@ def validate_api(cfg: ApiConfig) -> ApiConfig:
     return cfg
 
 
+QUERY_JOB = "query"
+
+
+def validate_api_query(cfg: ApiConfig, models: ModelsConfig) -> ApiConfig:
+    """Each profile the API may call is a catalog model with the `query` job, named once."""
+    if len(set(cfg.query_profiles)) != len(cfg.query_profiles):
+        raise ValueError("apiQueryModels names a profile twice")
+    query = {m.profile_id for m in models.catalog if QUERY_JOB in m.jobs}
+    for profile_id in cfg.query_profiles:
+        if profile_id not in query:
+            raise ValueError(f"apiQueryModels: {profile_id!r} is not a catalog query model")
+    return cfg
+
+
+def query_profiles_setting(raw: object) -> tuple[str, ...]:
+    """`apiQueryModels`: a list of profile IDs, or nothing."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not all(isinstance(p, str) and p for p in raw):
+        raise ValueError("apiQueryModels must be a list of inference profile IDs")
+    return tuple(raw)
+
+
 PORTAL_IDLE_MINUTES_RANGE = (5, 480)
 _PROFILE_ID = re.compile(r"^us\.[a-z0-9][a-z0-9.:-]{2,200}$")
 
@@ -707,7 +734,7 @@ def validate_tenancy(cfg: TenancyConfig) -> TenancyConfig:
 def load_config() -> PlatformConfig:
     conf = pulumi.Config()
     default_tags = (pulumi.Config("aws").get_object("defaultTags") or {}).get("tags") or {}
-    return PlatformConfig(
+    cfg = PlatformConfig(
         region=pulumi.Config("aws").require("region"),
         name_prefix=f"assay-{pulumi.get_stack()}",
         dns=build_dns(
@@ -787,7 +814,12 @@ def load_config() -> PlatformConfig:
                 version=conf.require_int("chunkingVersion"),
             )
         ),
-        api=validate_api(ApiConfig(review_many_max=conf.require_int("reviewManyMax"))),
+        api=validate_api(
+            ApiConfig(
+                review_many_max=conf.require_int("reviewManyMax"),
+                query_profiles=query_profiles_setting(conf.get_object("apiQueryModels")),
+            )
+        ),
         edge=validate_edge(
             EdgeConfig(
                 waf_rate_limit=conf.require_int("wafRateLimit"),
@@ -807,3 +839,5 @@ def load_config() -> PlatformConfig:
             stack=pulumi.get_stack(),
         ),
     )
+    validate_api_query(cfg.api, cfg.models)
+    return cfg

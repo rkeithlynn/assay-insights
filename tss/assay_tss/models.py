@@ -55,10 +55,19 @@ class StorageAccess(StrEnum):
     # that document's own keys and nothing else. Never asked for by name: issued only by
     # `/resolve-worker`, against a live attempt grant, for the tenant the grant's row names.
     WORKER = "worker"
+    # Write new objects under chat/ only (owner, 2026-12-07): the API stores each question,
+    # its passages and its answer there (BUILD_SPEC.md section 9). It reads them back with
+    # READ.
+    CHAT = "chat"
 
 
 # What a caller may ask `resolve` for by name. WORKER is not among them.
-REQUESTABLE_ACCESS = (StorageAccess.READ, StorageAccess.UPLOAD, StorageAccess.PIPELINE)
+REQUESTABLE_ACCESS = (
+    StorageAccess.READ,
+    StorageAccess.UPLOAD,
+    StorageAccess.PIPELINE,
+    StorageAccess.CHAT,
+)
 
 
 def source_identity(service: str, job: str) -> str:

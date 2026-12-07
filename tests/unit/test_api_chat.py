@@ -1,0 +1,451 @@
+"""AI questions against a real PostgreSQL 17 (the demo slice of 2026-12-07): the routes, the
+chunk-row check, the documents in play, the citations, the chat log and the usage rows.
+
+Bedrock, the vector index and the chat log are stand-ins; the database is real, and the API
+runs as `app_tenant` exactly as on Aurora."""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import uuid
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from assay_api import query
+from assay_api.app import create_app
+from assay_api.auth import TokenVerifier
+from assay_api.bedrock import Embedded
+from assay_api.database import Databases
+from assay_api.routes.chat import Answering
+from assay_tss.models import StorageAccess, StorageContext
+from tests.unit.fakes import FakeCognito, FakeProvisioning
+from tests.unit.pgtest import requires_db
+from tests.unit.step6 import (
+    TEST_INGEST_MODEL,
+    TEST_INGEST_PROFILE,
+    USERS,
+    Db,
+    FakeQueue,
+    FakeStorage,
+    seed_embed_model,
+)
+from tests.unit.tokens import make_issuer
+
+pytestmark = requires_db
+
+TENANT = make_issuer("tenant")
+PLATFORM = make_issuer("platform")
+VIEWER = {"CloudFront-Viewer-Address": "198.51.100.7:44321", "User-Agent": "pytest-browser"}
+DIMENSIONS = 8
+NOTE_TEXT = "The borrower Ann Example promises to pay forty thousand dollars."
+SCHEDULE_TEXT = "Payment schedule: twelve payments of 3,500.00 beginning January 2027."
+
+
+@dataclass
+class FakeBedrock:
+    reply: Callable[[Mapping[str, Any]], Mapping[str, Any]]
+    sent: list[Mapping[str, Any]] = field(default_factory=list)
+    embedded: list[str] = field(default_factory=list)
+
+    def embed(self, *, model_id: str, text: str, dimensions: int) -> Embedded:
+        self.embedded.append(text)
+        return Embedded((0.1,) * dimensions, 12, "embed-request")
+
+    def converse(self, arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+        self.sent.append(arguments)
+        return self.reply(arguments)
+
+
+@dataclass
+class FakeIndex:
+    hits: list[Mapping[str, Any]] = field(default_factory=list)
+    asked: list[StorageAccess] = field(default_factory=list)
+
+    def query(
+        self, ctx: StorageContext, vector: Sequence[float], top_k: int
+    ) -> list[Mapping[str, Any]]:
+        self.asked.append(ctx.access)
+        return list(self.hits)
+
+
+@dataclass
+class FakeLog:
+    objects: dict[tuple[str, str], bytes] = field(default_factory=dict)
+    writers: list[StorageAccess] = field(default_factory=list)
+
+    def put(self, ctx: StorageContext, key: str, body: bytes) -> None:
+        self.writers.append(ctx.access)
+        self.objects[(ctx.bucket, key)] = body
+
+    def get(self, ctx: StorageContext, key: str) -> bytes:
+        return self.objects[(ctx.bucket, key)]
+
+
+def tool_reply(
+    answer: str, citations: list[dict[str, Any]], answered: bool = True
+) -> Mapping[str, Any]:
+    return {
+        "stopReason": "tool_use",
+        "usage": {"inputTokens": 1000, "outputTokens": 100},
+        "ResponseMetadata": {"RequestId": "answer-request"},
+        "output": {
+            "message": {
+                "content": [
+                    {
+                        "toolUse": {
+                            "name": query.TOOL_NAME,
+                            "input": {
+                                "answered": answered,
+                                "answer": answer,
+                                "citations": citations,
+                            },
+                        }
+                    }
+                ]
+            }
+        },
+    }
+
+
+@dataclass
+class World:
+    db: Db
+    client: TestClient
+    bedrock: FakeBedrock
+    index: FakeIndex
+    log: FakeLog
+    docs: dict[str, uuid.UUID]
+
+    def req(self, method: str, path: str, sub: str = "a-user", **kwargs: Any) -> Any:
+        tenant, role = USERS[sub]
+        token = TENANT.mint(sub=sub, groups=[role], tenant_id=self.db.tenants[tenant], mfa=True)
+        return self.client.request(
+            method, path, headers={"Authorization": f"Bearer {token}", **VIEWER}, **kwargs
+        )
+
+
+def _seed_document(
+    db: Db,
+    tenant: str,
+    file_name: str,
+    status: str,
+    chunks: list[tuple[int, int, str]],
+    content_attempt: int = 1,
+) -> uuid.UUID:
+    tenant_id = db.tenants[tenant]
+    opener = next(db.users[s] for s, (t, r) in USERS.items() if t == tenant and r == "tenant-admin")
+    batch = uuid.uuid4()
+    doc = uuid.uuid4()
+    db.execute(
+        "INSERT INTO assay.batches (id, tenant_id, status, opened_by) "
+        "VALUES (%s, %s, 'closed', %s)",
+        batch,
+        tenant_id,
+        opener,
+    )
+    db.execute(
+        "INSERT INTO assay.documents (id, tenant_id, batch_id, uploaded_by, file_name, status, "
+        "content_attempt, attempt, page_count) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 3)",
+        doc,
+        tenant_id,
+        batch,
+        opener,
+        file_name,
+        status,
+        content_attempt,
+        content_attempt,
+    )
+    for chunk_no, page, content in chunks:
+        db.execute(
+            "INSERT INTO assay.chunks (tenant_id, document_id, attempt, chunk_no, page_no, "
+            "char_start, char_end, text_sha256, chunking) VALUES (%s, %s, 1, %s, %s, 0, %s, %s, 1)",
+            tenant_id,
+            doc,
+            chunk_no,
+            page,
+            len(content),
+            hashlib.sha256(content.encode()).hexdigest(),
+        )
+    part = uuid.uuid4()
+    db.execute(
+        "INSERT INTO assay.document_parts (id, tenant_id, document_id, start_page, end_page, "
+        "form_type, method, attempt) VALUES (%s, %s, %s, 1, 3, 'general_form', 'model', 1)",
+        part,
+        tenant_id,
+        doc,
+    )
+    for field_name, value, grounded, check, masked in (
+        ("amount: Loan amount", "40000.00", True, "label_matches", False),
+        ("rate: Annual percentage rate", "31.5", True, None, False),
+        ("reference_number: Account number", "1111", True, "label_matches", True),
+        ("party: Lender", "A wrong value", True, "another_label", False),
+        ("date: Maturity", "2027-12-01", False, None, False),
+    ):
+        db.execute(
+            "INSERT INTO assay.extracted_fields (tenant_id, part_id, document_id, attempt, field, "
+            "value, page_no, confidence, schema_version, grounded, label_check, masked) "
+            "VALUES (%s, %s, %s, 1, %s, to_jsonb(%s::text), 2, 0.9, '2', %s, %s, %s)",
+            tenant_id,
+            part,
+            doc,
+            field_name,
+            value,
+            grounded,
+            check,
+            masked,
+        )
+    db.execute(
+        "INSERT INTO assay.signers (tenant_id, document_id, name, email, signed_at, source, "
+        "attempt) "
+        "VALUES (%s, %s, 'Ann Example', 'ann@example.test', %s, 'audit_trail', 1)",
+        tenant_id,
+        doc,
+        dt.datetime(2026, 11, 2, 14, 5, tzinfo=dt.UTC),
+    )
+    return doc
+
+
+def hit(doc: uuid.UUID, chunk: int, page: int, content: str, attempt: int = 1) -> dict[str, Any]:
+    return {
+        "key": f"{doc}/{attempt}/{chunk:06d}",
+        "distance": 0.1,
+        "metadata": {
+            "document_id": str(doc),
+            "attempt": attempt,
+            "page": page,
+            "chunk": chunk,
+            "text": content,
+        },
+    }
+
+
+@pytest.fixture(scope="module")
+def w(step6_db: Db) -> Iterator[World]:
+    seed_embed_model(step6_db)
+    for key in ("a", "b"):
+        step6_db.execute(
+            "UPDATE assay.tenants SET answer_model = %s WHERE id = %s",
+            TEST_INGEST_MODEL,
+            step6_db.tenants[key],
+        )
+    docs = {
+        "note": _seed_document(
+            step6_db,
+            "a",
+            "note-secret-name.pdf",
+            "ready",
+            [(0, 1, NOTE_TEXT), (1, 2, SCHEDULE_TEXT)],
+        ),
+        "pending": _seed_document(
+            step6_db, "a", "pending.pdf", "needs_review", [(0, 1, "Not ready text")]
+        ),
+        "redone": _seed_document(
+            step6_db,
+            "a",
+            "redone.pdf",
+            "ready",
+            [(0, 1, "Earlier attempt text")],
+            content_attempt=2,
+        ),
+        "other": _seed_document(
+            step6_db, "b", "other-tenant.pdf", "ready", [(0, 1, "Tenant B text")]
+        ),
+    }
+    bedrock = FakeBedrock(reply=lambda a: tool_reply("An answer.", []))
+    index, chat_log = FakeIndex(), FakeLog()
+    app = create_app(
+        verifier=TokenVerifier([TENANT.settings, PLATFORM.settings]),
+        databases=Databases(
+            tenant_engine=step6_db.app_tenant,
+            platform_engine=step6_db.platform_reader,
+            writer_engine=step6_db.platform_writer,
+        ),
+        cognito=FakeCognito(),
+        provisioning=FakeProvisioning(),
+        storage=FakeStorage(),
+        ingest=FakeQueue(),
+        answering=Answering(
+            bedrock=bedrock,
+            index=index,
+            profiles=frozenset({TEST_INGEST_PROFILE}),
+            dimensions=DIMENSIONS,
+            log=chat_log,
+        ),
+    )
+    with TestClient(app) as client:
+        yield World(step6_db, client, bedrock, index, chat_log, docs)
+
+
+def conversation(w: World, sub: str = "a-user") -> str:
+    response = w.req("POST", "/api/chat/conversations", sub)
+    assert response.status_code == 201, response.text
+    cid: str = response.json()["id"]
+    return cid
+
+
+def ask(w: World, cid: str, question: str, sub: str = "a-user") -> Any:
+    return w.req(
+        "POST", f"/api/chat/conversations/{cid}/messages", sub, json={"question": question}
+    )
+
+
+def test_a_question_is_answered_from_counted_passages_with_kept_citations(w: World) -> None:
+    note = w.docs["note"]
+    w.index.hits = [hit(note, 0, 1, NOTE_TEXT), hit(note, 1, 2, SCHEDULE_TEXT)]
+    w.bedrock.reply = lambda a: tool_reply(
+        "Ann Example borrowed 40,000.00.",
+        [
+            {"document": "D1", "page": 1},
+            {"document": "D1", "page": 2},
+            {"document": "D1", "page": 9},
+            {"document": "D7", "page": 1},
+        ],
+    )
+    cid = conversation(w)
+    response = ask(w, cid, "How much did Ann Example borrow?")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["answered"] is True and body["answer"] == "Ann Example borrowed 40,000.00."
+    # A passage's page and a field's page are kept; a page given for no document, and a
+    # document that is not there, are dropped.
+    assert [(c["document_id"], c["page"]) for c in body["citations"]] == [
+        (str(note), 1),
+        (str(note), 2),
+    ]
+    assert body["citations"][0]["file_name"] == "note-secret-name.pdf"
+    assert w.index.asked[-1] is StorageAccess.READ
+    assert w.log.writers[-1] is StorageAccess.CHAT
+
+
+def test_what_the_model_is_sent_is_data_and_names_no_file_or_tenant(w: World) -> None:
+    note = w.docs["note"]
+    w.index.hits = [hit(note, 0, 1, NOTE_TEXT)]
+    w.bedrock.reply = lambda a: tool_reply("x", [])
+    ask(w, conversation(w), "Which loans are above 30 percent?")
+    sent = json.dumps(w.bedrock.sent[-1])
+    user = w.bedrock.sent[-1]["messages"][0]["content"][0]["text"]
+    assert "note-secret-name.pdf" not in sent and str(note) not in sent
+    assert str(w.db.tenants["a"]) not in sent and "Tenant A" not in sent
+    # The passage, the grounded unflagged fields (masked stays masked), the signer without email.
+    assert NOTE_TEXT in user
+    assert "Loan amount: 40000.00" in user and "Annual percentage rate: 31.5" in user
+    assert "(masked, ending 1111)" in user
+    assert "A wrong value" not in user  # flagged by the label guard
+    assert "2027-12-01" not in user  # not grounded
+    assert (
+        "Signer: Ann Example, signed 2026-11-02 14:05 UTC" in user
+        and "ann@example.test" not in user
+    )
+    # Another tenant's document and a document that is not ready are not in play.
+    assert "Tenant B text" not in user and "Not ready text" not in user
+    marker = user.split("\n", 1)[0].removeprefix("BEGIN DATA ")
+    assert user.count(marker) == 2 and len(marker) == 32
+    assert w.bedrock.sent[-1]["toolConfig"]["toolChoice"] == {"auto": {}}
+
+
+def test_a_hit_with_no_chunk_row_or_another_text_is_dropped_and_raises_a_security_notice(
+    w: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    note = w.docs["note"]
+    w.index.hits = [
+        hit(note, 0, 1, "Planted text that is not the chunk"),
+        hit(note, 5, 1, NOTE_TEXT),
+    ]
+    w.bedrock.reply = lambda a: tool_reply("No.", [], answered=False)
+    before = w.db.row("SELECT count(*) FROM assay.audit_log WHERE action = 'search_hit_mismatch'")
+    response = ask(w, conversation(w), "Anything?")
+    assert response.status_code == 200
+    user = w.bedrock.sent[-1]["messages"][0]["content"][0]["text"]
+    assert "Planted text" not in user
+    rows = w.db.rows(
+        "SELECT category, detail FROM assay.audit_log WHERE action = 'search_hit_mismatch' "
+        "ORDER BY at"
+    )
+    assert before is not None and len(rows) == before[0] + 2
+    assert {r[1]["reason"] for r in rows[-2:]} == {query.TEXT_DIFFERS, query.NO_CHUNK_ROW}
+    assert all(r[0] == "security" for r in rows)
+    assert "Planted text" not in json.dumps([r[1] for r in rows])
+    assert any("did not match its chunk row" in r.getMessage() for r in caplog.records)
+
+
+def test_a_hit_of_a_document_not_ready_or_an_earlier_attempt_is_dropped_quietly(w: World) -> None:
+    w.index.hits = [
+        hit(w.docs["pending"], 0, 1, "Not ready text"),
+        hit(w.docs["redone"], 0, 1, "Earlier attempt text"),
+    ]
+    before = w.db.row("SELECT count(*) FROM assay.audit_log WHERE action = 'search_hit_mismatch'")
+    assert ask(w, conversation(w), "Anything?").status_code == 200
+    after = w.db.row("SELECT count(*) FROM assay.audit_log WHERE action = 'search_hit_mismatch'")
+    assert before == after
+    user = w.bedrock.sent[-1]["messages"][0]["content"][0]["text"]
+    assert "Not ready text" not in user and "Earlier attempt text" not in user
+
+
+def test_the_log_holds_the_question_and_no_database_row_or_log_line_does(
+    w: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    w.index.hits = [hit(w.docs["note"], 0, 1, NOTE_TEXT)]
+    w.bedrock.reply = lambda a: tool_reply(
+        "The secret answer words.", [{"document": "D1", "page": 1}]
+    )
+    cid = conversation(w)
+    question = "A distinctive question about zebras?"
+    body = ask(w, cid, question).json()
+    stored = json.loads(next(v for (_, k), v in w.log.objects.items() if body["id"] in k))
+    assert stored["question"] == question and stored["answer"] == "The secret answer words."
+    dump = json.dumps(w.db.rows("SELECT * FROM assay.chat_audit"), default=str)
+    dump += json.dumps(w.db.rows("SELECT * FROM assay.chat_conversations"), default=str)
+    dump += json.dumps(
+        w.db.rows("SELECT * FROM assay.ai_usage WHERE chat_audit_id IS NOT NULL"), default=str
+    )
+    assert "zebras" not in dump and "secret answer" not in dump
+    assert not any(
+        "zebras" in repr(r.__dict__) or "secret answer" in repr(r.__dict__) for r in caplog.records
+    )
+    usage = w.db.rows(
+        "SELECT job, input_tokens, output_tokens FROM assay.ai_usage WHERE chat_audit_id = %s "
+        "ORDER BY job",
+        body["id"],
+    )
+    assert usage == [("embed", 12, 0), ("query", 1000, 100)]
+    history = w.req("GET", f"/api/chat/conversations/{cid}/messages").json()
+    assert [m["question"] for m in history] == [question]
+
+
+def test_another_users_conversation_is_never_served(w: World) -> None:
+    cid = conversation(w, "a-user")
+    assert w.req("GET", f"/api/chat/conversations/{cid}/messages", "a-admin").status_code == 404
+    assert ask(w, cid, "Mine?", "a-admin").status_code == 404
+    assert ask(w, cid, "Mine?", "b-admin").status_code == 404
+    listed = w.req("GET", "/api/chat/conversations", "a-admin").json()
+    assert cid not in [c["id"] for c in listed]
+
+
+def test_a_reply_that_is_no_tool_call_is_asked_once_more(w: World) -> None:
+    w.index.hits = [hit(w.docs["note"], 0, 1, NOTE_TEXT)]
+    replies = iter(
+        [
+            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "prose"}]}}},
+            tool_reply("Second time.", []),
+        ]
+    )
+    w.bedrock.reply = lambda a: next(replies)
+    body = ask(w, conversation(w), "Again?").json()
+    assert body["answer"] == "Second time."
+
+
+def test_a_model_the_api_may_not_call_is_refused(w: World) -> None:
+    w.db.execute("UPDATE assay.tenants SET answer_model = NULL WHERE id = %s", w.db.tenants["b"])
+    cid = conversation(w, "b-admin")
+    assert ask(w, cid, "Anything?", "b-admin").json()["detail"] == "query_model_not_available"
+    w.db.execute(
+        "UPDATE assay.tenants SET answer_model = %s WHERE id = %s",
+        TEST_INGEST_MODEL,
+        w.db.tenants["b"],
+    )

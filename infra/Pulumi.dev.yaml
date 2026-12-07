@@ -76,6 +76,12 @@ config:
   # The most documents one request may mark as reviewed (owner, 2026-12-03). The list
   # shows at most 50 rows a page, and the portal selects from one page.
   assay-platform:reviewManyMax: "50"
+  # The inference profiles the API may call to answer questions (owner, 2026-12-07): Claude
+  # Haiku 5.5's only, the owner's accepted dev risk, for the owner's own and made-up
+  # documents. Each must be a catalog model with the query job. Empty or unset: no question
+  # can be asked.
+  assay-platform:apiQueryModels:
+    - us.anthropic.claude-haiku-5-5
   # The model catalog (ai_models), loaded by scripts/seed.py as migrator through the migration
   # Lambda. Bedrock `us.` inference profiles only. Prices are US dollars per million tokens;
   # seed.py refuses to load the catalog while any price is blank.

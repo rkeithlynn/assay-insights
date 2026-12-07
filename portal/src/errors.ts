@@ -30,6 +30,12 @@ const MESSAGES: Record<string, string> = {
   page_limit_over_ceiling: "That is more pages than your organization may allow. Choose a number up to the ceiling shown.",
   page_ceiling_over_platform: "That is more pages than the platform allows. Choose a number up to the one shown.",
   invalid_range: "Choose a date range of up to 13 months, with the start before the end.",
+  // AI questions (owner, 2026-12-07).
+  query_not_available: "Asking questions is not switched on for this environment.",
+  query_model_not_available: "Your organization's AI query model cannot answer questions yet. A tenant admin can choose another in Settings.",
+  answer_failed: "The answer could not be produced. Try asking again.",
+  conversation_not_found: "That conversation is not available. Start a new one.",
+  question_empty: "Type a question first.",
   // Build step 6: batches and uploads.
   batch_already_open: "You already have an open batch. Close or discard it first.",
   batch_not_open: "That batch is no longer open. Refresh the page.",

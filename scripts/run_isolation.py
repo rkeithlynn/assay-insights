@@ -78,7 +78,7 @@ import boto3
 from botocore.config import Config
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from tests.isolation import cognito_clients
+from tests.isolation import api_bedrock, cognito_clients
 
 INFRA_DIR = Path(__file__).resolve().parent.parent / "infra"
 DEFAULT_STACK = "pilartech/assay-platform/dev"
@@ -620,6 +620,33 @@ def run_cognito_clients(session: boto3.Session, stack: str) -> bool:
     return bool(checks) and not failed
 
 
+def run_api_bedrock(session: boto3.Session, stack: str) -> bool:
+    """The API role's Bedrock permission, by IAM's policy simulator (owner, 2026-12-07)."""
+    print("\nJudging the API role's Bedrock permission with IAM's policy simulator ...", flush=True)
+    query_profiles = json.loads(
+        pulumi("stack", "output", "api_query_profile_arns", "--json", stack=stack)
+    )
+    if not query_profiles:
+        print("SKIP  the stack gives the API no query model")
+        return True
+    checks = api_bedrock.run(
+        session.client("iam"),
+        role_arn=pulumi("stack", "output", "api_task_role_arn", stack=stack),
+        endpoint=pulumi("stack", "output", "bedrock_endpoint_id", stack=stack),
+        query_profiles=query_profiles,
+        other_profiles=json.loads(
+            pulumi("stack", "output", "ingest_profile_arns", "--json", stack=stack)
+        ),
+        embedding_model=pulumi("stack", "output", "embedding_model_arn", stack=stack),
+    )
+    for check in checks:
+        mark = "PASS" if check.ok else "FAIL"
+        print(f"{mark}  {check.check} (expected {check.expected}, was {check.outcome})")
+    failed = [c for c in checks if not c.ok]
+    print(f"\n{len(checks) - len(failed)} passed, {len(failed)} failed")
+    return bool(checks) and not failed
+
+
 def run_tests(session: boto3.Session, stack: str, tenants: tuple[uuid.UUID, uuid.UUID]) -> bool:
     function = pulumi("stack", "output", "isolation_function_name", stack=stack)
     # A paused database takes a while to resume; the function's own timeout is 300 seconds.
@@ -683,8 +710,9 @@ def main() -> int:
     probe_ok = run_probe(session, args.stack, tenants)
     worker_ok = run_worker_probe(session, args.stack, tenants, marker)
     clients_ok = run_cognito_clients(session, args.stack)
+    api_ok = run_api_bedrock(session, args.stack)
     marker_ok = run_marker_search(session, args.stack, marker, since_ms)
-    if not (tests_ok and probe_ok and worker_ok and clients_ok and marker_ok):
+    if not (tests_ok and probe_ok and worker_ok and clients_ok and api_ok and marker_ok):
         print("Isolation tests did not all pass.", file=sys.stderr)
         return 1
     print("Every isolation test passed.")

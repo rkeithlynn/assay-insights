@@ -360,6 +360,13 @@ def session_policy(
                 allow(("s3:PutObject",), f"{bucket}/{keys.INBOX_PREFIX}*"),
                 allow(("kms:GenerateDataKey",), key),
             ]
+        case StorageAccess.CHAT:
+            # A question, its passages and its answer, under chat/ in this tenant's bucket and
+            # nowhere else (owner, 2026-12-07). No read, no listing, no other prefix.
+            statements = [
+                allow(("s3:PutObject",), f"{bucket}/{keys.CHAT_PREFIX}*"),
+                allow(("kms:GenerateDataKey",), key),
+            ]
         case StorageAccess.READ:
             # Never inbox/ or quarantine/: unscanned and infected files are the pipeline's
             # alone. No listing either.

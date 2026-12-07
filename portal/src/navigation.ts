@@ -8,13 +8,15 @@
 export type Role = "tenant-admin" | "tenant-user" | "master-admin" | "master-user";
 
 export interface Screen {
-  id: "home" | "upload" | "ingestion" | "tenants" | "users" | "settings" | "audit";
+  id: "home" | "ask" | "upload" | "ingestion" | "tenants" | "users" | "settings" | "audit";
   title: string;
   path: string;
 }
 
 export const SCREENS: Record<Screen["id"], Screen> = {
   home: { id: "home", title: "Home", path: "/" },
+  // AI questions (the demo slice of 2026-12-07).
+  ask: { id: "ask", title: "Ask", path: "/ask" },
   upload: { id: "upload", title: "Upload", path: "/upload" },
   // The tenant view and the master view (all tenants) share the path; the pool decides.
   ingestion: { id: "ingestion", title: "Ingestion history", path: "/ingestion" },
@@ -25,9 +27,9 @@ export const SCREENS: Record<Screen["id"], Screen> = {
 };
 
 const BY_ROLE: Record<Role, Screen["id"][]> = {
-  // Ask and Fraud review arrive in steps 7 and 8.
-  "tenant-admin": ["home", "upload", "ingestion", "users", "settings"],
-  "tenant-user": ["home", "ingestion"],
+  // Ask since 2026-12-07 (the demo slice); Fraud review arrives in step 10.
+  "tenant-admin": ["home", "ask", "upload", "ingestion", "users", "settings"],
+  "tenant-user": ["home", "ask", "ingestion"],
   "master-admin": ["tenants", "ingestion", "audit"],
   "master-user": ["tenants", "ingestion", "audit"],
 };

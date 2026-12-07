@@ -47,6 +47,17 @@ const SCREENS: Screen[] = [
   },
   { id: "tenant-admin-settings", persona: "tenant-admin", path: "/settings", ready: "Claude Sonnet" },
   {
+    // Ask (the demo slice of 2026-12-07): a conversation opened, its cited answer shown.
+    id: "tenant-user-ask",
+    persona: "tenant-user",
+    path: "/ask",
+    ready: "Conversations",
+    setup: async (page) => {
+      await page.getByRole("button", { name: /Open the conversation of/ }).click();
+      await page.getByText("just under the threshold", { exact: false }).waitFor();
+    },
+  },
+  {
     // A model's prices in the Ingest model list (owner, 2026-11-29): two decimal places, or as
     // many as the price needs; never "$1.000000".
     id: "tenant-admin-settings-prices",
