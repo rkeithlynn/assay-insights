@@ -171,7 +171,7 @@ change. Where this file and the spec differ, the spec wins.
 | 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** **The next deploy and deploy 3 (migration `0021`) are deployed and verified in dev (owner, 2026-12-04), with two things to look at: two parts merged, and a stamp name cut short.** **Deployed by the owner's wake of 2026-12-04, late night (stack update 71; awake and verified at `0022`; the seed run done): the stamp fix (1d0030a; the rules' version 4) and the catalog deploy (37138a7; the two new models, migration `0022`).** **Deployed and verified in dev by the owner's second wake of that night (5 updated, 3 replaced, 367 unchanged; the revision stays `0022`; isolation 88, 28, 199 and 28): the title rule (fa035b3).** The merged parts were not a regression of `0021`: the split's title rule refused a title in sentence case. **Deployed (stack update 73 at d41a73d, 2026-12-05: 12 updated, 351 unchanged; the evidence is in the owner's diagnostic files): the title rule's condition (7b4f49f: a sentence-case title only among a page's first three lines shown) and the evidence build (09ec128; migration `0023`).** **No call has reached Claude Haiku 5.5 yet: it was never selected for the tenant.** **2026-12-06: the five builds and file 45 deployed and verified (owner's wake of aea5b69: 9 updated, 6 replaced; isolation 88, 28, 199 and 28). The header-table check, the label guard, the model's name (migration `0024`), Q13 and the pane on `build-step-6`, **deployed and verified in dev** (owner's wake of b774f3b, 2026-12-06, about 19:20 UTC: 12 replaced, 12 updated, 351 unchanged, as worked out; migration `0024`; isolation 88, 28, 199 and 28; the deployment check passed with the new retention lines).** See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: 2c15197 is deployed (`0025`): the label guard's fixes, the defined-term check, the newer base images, cross-spawn 7.1.1 (state on 2026-12-06, night)
+## Start here: 548e8e1 on `build-step-6` waits for a wake (the heading rule, the table retry, the blank marks, file 50); 2c15197 is deployed (`0025`) (state on 2026-12-06, night)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
@@ -283,6 +283,101 @@ section is the record: read the part a task touches.
   (deploy 2).
 - **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
   cap can be lifted on 2026-12-14.
+
+### 2026-12-06, night, final: the wt-h head applied; the removal audit in a worktree; the plugin finding
+
+Where the section below says nothing of it is applied, this is the present state.
+
+**1. The heading rule's refinement is approved** (owner, 2026-12-06): a section heading's words
+are left out of the stored label only when what is left still holds a word that is not a kind
+word. The definitions (a heading line, the heading a value sits under) are approved as written
+below.
+
+**2. Applied on `build-step-6` in one head and pushed** (owner's approval): ac94395 (the heading
+rule), 38aacae (the table retry with `too_many_values`, the blank marks with
+`value_beside_a_blank`), cc2d70f (file 50 in the test-file command), 548e8e1 (P1 and P2).
+- Tested: the whole Python suite in the main folder, nothing skipped: **5,197 passed, none
+  failed**; ruff, the format check, mypy and line endings pass; portal type check, lint and
+  unit tests pass. **CI passed on 548e8e1.**
+- **Head to wake on: 548e8e1.** No migration (stays `0025`). **Expected preview from awake,
+  worked out from the triggers:** `schemas` and `workers` change, `db/assay_db` does not: the
+  API image and the two pipeline images rebuild, with the API and worker task definitions and
+  the portal build: **6 to replace**; the pipeline's four functions, its state machine and the
+  API service: **6 to update**; **363 unchanged**. **Isolation: 88, 28, 199 and 28** (no check
+  added).
+
+**3. Recorded** (owner, 2026-12-06).
+- **The wake of 2c15197** (stack update 77): awake and verified; 15 replaced, 16 updated, 344
+  unchanged; migration `0024` to `0025`; isolation 88, 28, 199 and 28. **The owner checked the
+  PDF:** the two values that moved to `label_matches` are each printed just above their own
+  label's line; the attempt-10 page-2 date flag was true.
+- **The table measurement:** 130 calls, $0.1464 of $0.35 (recorded below).
+- **File 05 of the made-up batch was removed by the owner in the close dialog. Not a bug.**
+- **The next run on the owner's documents:** two documents need review for true reasons: the
+  six-page document (its page-1 mislabel) and sample A (its borrower beside a blank).
+
+**4. Audit rows for taking files out of a batch: built in the worktree `wt-a`, not applied**
+(owner, 2026-12-06: a SOC 2 gap).
+- **A gap in the spec, not in the code.** BUILD_SPEC.md section 7a lists every audited action;
+  it has no row for removing a file, closing a batch or discarding one, and the code writes
+  what the spec lists. The worktree adds the row to section 7a.
+- **The rows** (category `document`; one transaction with the change itself):
+
+  | Action | Target | Written by | When |
+  | --- | --- | --- | --- |
+  | `file_removed` | the file's ID | the API; the sweeper | each file taken out: a companion or a PDF, by the row menu, the close dialog, the upload script, a discard, or the sweeper's 24-hour close |
+  | `batch_closed` | the batch's ID | the API; the sweeper | a close that succeeded (a refused close writes nothing) |
+  | `batch_discarded` | the batch's ID | the API | a discard, after one `file_removed` a live file |
+
+- **Each row holds** the actor (user ID, email, role; the system for the sweeper), the tenant,
+  `batch_id`, for a file `document_id` (a PDF's own; a companion's PDF's, found by its base
+  name, or none) and `kind` (`pdf`, `companion`), `via` (`close_dialog`, `row_menu`, `portal`,
+  `upload_script`, `not_stated`, `system`), a fixed `reason` (`removed_by_user`,
+  `companion_rejected`, `pdf_of_rejected_companion`, `removed_by_script`, `not_uploaded`,
+  `companion_unmatched`, `batch_discarded`, `closed_by_user`, `closed_by_script`,
+  `open_24_hours`, `discarded_by_user`, `discarded_by_script`), for a batch its counts
+  (`files` and `queued`; `files_removed` and `documents_discarded`), and `session`: the ID of
+  the sign-in's `session_started` row (none for the system). The IP address and browser as on
+  every API row. **No file name** (`target_label` is empty) **and no document text.**
+- **`via` is the caller's claim**, like the browser string: the routes take an optional `via`
+  query parameter from a fixed list (anything else: 422, nothing written; none:
+  `not_stated`). The portal sends `close_dialog`, `row_menu` and `portal`;
+  `scripts/ingest_check.py` sends `upload_script`.
+- **No migration** (category `document` exists since `0011`; actions are free text). **No new
+  grant**: `app_tenant` and the sweeper's session already insert into `audit_log`. No new read
+  path: Audit history (both master roles) already shows every row. **No new isolation check
+  proposed**: the rows are written in the tenant's own session under the existing policy, and
+  hold codes and IDs only.
+- **Audit history shows** Actor (the admin's email, or "System"), Role, Action
+  "document / file_removed" (or `batch_closed`, `batch_discarded`), Target the file's or
+  batch's ID, IP address and browser, and under "Other details" the keys above.
+- **Tested in `wt-a`**: 12 new tests (`test_api_batch_audit.py`, 11;
+  `test_pipeline_batch_audit.py`, 1). The whole Python suite there, nothing skipped: **5,208 passed and 1 failed** (the sweeper's test, added during the run, passed apart). **The one failure is an existing assertion, left as it is for the owner:** `test_ingest_check.py::test_the_bad_companion_case_expects_close_to_be_refused` requires the upload script's calls `POST .../batches/b1/close` and `DELETE .../batches/b1`; would be the same with `?via=upload_script` (its stand-in API's two routes change with it, test setup). With that applied in a scratch run, the file passes 12 of 12; it was then put back. Ruff, mypy (399 files) and line endings pass there. Commit bd1fb4e in `wt-a`, on no branch of the repository. Portal there: type check, lint, 348 of 348; the
+  rendered check 117 passed, 3 skipped.
+- **Expected preview if it goes in the next head:** `db/assay_db` changes, so all eight images
+  that hash it rebuild, with the three task definitions and the portal build: **12 to
+  replace**; nine functions, two state machines, the API service: **12 to update**; **351
+  unchanged**. No migration.
+
+**5. The Pulumi AWS plugin's compress finding: accepted, review on 2026-12-10** (owner,
+2026-12-06; read-only research).
+- **Accepted:** `github.com/klauspost/compress` v1.18.7 in the provisioning image's pinned
+  plugin (`resource-aws-v7.55.0`), GO-2026-6865, fixed in 1.20.2. Its input there is AWS's own
+  responses to the provisioning task.
+- **No release carries the fix yet.** v7.55.0 (2026-11-13) is the newest release, and its
+  `provider/go.mod` has compress v1.18.7 (indirect). The provider's main branch has v1.20.2
+  since 2026-12-02 (the bridge upgrade to v3.144.0), unreleased. **The oldest release that
+  will qualify is the first after 7.55.0, two weeks after it is published.**
+- **One lock pins both:** `uv.lock` pins `pulumi-aws` 7.55.0 for `infra/` (the platform
+  program, `pulumi-aws>=7,<8`) and for the provisioning task (`tss`'s extra), and the
+  provisioning image downloads plugin v7.55.0 by checksum. The owner's `pulumi up` runs the
+  same plugin version on the owner's machine.
+- **Changes on the main branch since 7.55.0 that touch what this stack uses:** the bridge
+  upgrade (every resource's engine: a preview would show any difference); the ECR lifecycle
+  policy's typed tag-pattern list restored (a Node.js overlay; this stack writes the policy as
+  JSON from Python); five Auto Scaling metric names and a `nodejs26.x` runtime name (not used
+  here); a CLI sign-in hint and an ESC hint; documentation and CI. To read again when the
+  release is out.
 
 ### 2026-12-06, night, last: a section heading is context; items 2 and 4 built in a worktree
 
@@ -420,6 +515,8 @@ provider plugin (`resource-aws-v7.55.0`) holds `github.com/klauspost/compress` v
 GO-2026-6865 ("panic on two-block frames"), fixed in 1.20.2. Its input there is AWS's own
 responses to the provisioning task. A fix is a newer `pulumi-aws` in `uv.lock` with the
 plugin and its checksum together. And semver 3.1.2 (fixed on 2026-12-10, below).
+**Accepted by the owner on 2026-12-06, review on 2026-12-10** ("the wt-h head applied",
+above): no `pulumi-aws` release carries the fix yet.
 
 **cross-spawn 7.1.1, as applied**, pinned with its integrity hash; `eslint` 10.14.0 is its only
 dependent (development only). The audit then lists only the 9 moderate minimatch findings.
