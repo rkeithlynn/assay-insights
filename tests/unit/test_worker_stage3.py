@@ -311,6 +311,9 @@ def test_the_package_is_split_by_rules_read_and_extracted(
         "fields_low_confidence": 0,
         "fields_disagreed": 0,
         "fields_empty": 0,  # approved by the owner on 2026-11-30 (decision 4)
+        "fields_blank": 0,  # P1 (owner, 2026-12-06)
+        "fields_beside_a_blank": 0,  # P1
+        "forms_too_many_values": 0,  # P1
         "fields_page_not_shown": 0,  # P3: approved by the owner on 2026-12-01
         "fields_restated": 0,  # approved by the owner on 2026-12-01
         "fields_quote_by_words": 0,  # W2: approved by the owner on 2026-12-03
@@ -2446,6 +2449,8 @@ def test_the_note_codes_are_these_seven_and_only_extract_records_notes(
         # Owner, 2026-12-04: a value cited to a page of its form that does not print it.
         "page_corrected",
         "grounded_by_position",
+        # P2 (owner, 2026-12-06): a form too long twice.
+        "too_many_values",
     }
     doc_id, b, job = start(w, pdf(package()))
     deps = deps_for(w, job, b.tenant_id, tmp_path, engines, models=reads_the_package())
