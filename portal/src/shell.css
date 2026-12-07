@@ -1,0 +1,24 @@
+/*
+ * The side navigation (owner, 2026-11-28): every link is bold, in both portals.
+ *
+ * Weight no longer tells the current page's link from the others, so that link keeps its
+ * accent colour and gets a marker: an underline in the gold that is used on white
+ * (theme.ts, GOLD_ON_WHITE). Cloudscape marks the current link `aria-current="page"`.
+ *
+ * The marker is drawn in the link's own line on purpose. A bar placed beside the link, outside
+ * its box, was clipped by the navigation and never showed.
+ *
+ * `:not(#\9)` twice: Cloudscape raises the specificity of its own rules that way, once, so a
+ * plain selector here would lose to them.
+ */
+
+.portal-navigation a[href]:not(#\9):not(#\9) {
+  font-weight: 700;
+}
+
+.portal-navigation a[aria-current="page"]:not(#\9):not(#\9) {
+  text-decoration-line: underline;
+  text-decoration-color: #b07d12;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}

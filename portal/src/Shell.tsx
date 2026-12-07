@@ -13,6 +13,13 @@
  *
  * The navigation is as wide as the role's own items need (`navigationWidth`), not
  * Cloudscape's 280 px: room for the longest title and the collapse button, no more.
+ * Its links are all bold; the current page's link keeps its colour and is underlined
+ * (`shell.css`).
+ *
+ * The app layout also hosts a page's side pane (`components/SidePane.tsx`): the split panel
+ * that slides out from the right, as the tenant's ingestion history opens a document. On a
+ * window too narrow for the pane beside the navigation, the navigation closes while the pane is
+ * open and comes back when it closes, so the hook also holds the navigation's state.
  */
 
 import AppLayout from "@cloudscape-design/components/app-layout";
@@ -23,9 +30,12 @@ import { useLocation, useNavigate } from "react-router";
 
 import markUrl from "@assets/assay-insights-mark-banner.svg";
 
+import { useSidePaneHost } from "./components/SidePane";
 import { navigationWidth, screensFor } from "./navigation";
 import { ChangePassword } from "./pages/ChangePassword";
 import { useSession } from "./session";
+
+import "./shell.css";
 
 export const PRODUCT_NAME = "Assay Insights";
 export const LOGO_ALT = "Assay Insights logo";
@@ -37,6 +47,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [changingPassword, setChangingPassword] = useState(false);
   const screens = screensFor(me.role);
   const home = screens[0]?.path ?? "/";
+  const pane = useSidePaneHost(navigationWidth(screens));
 
   return (
     <>
@@ -81,17 +92,20 @@ export function Shell({ children }: { children: ReactNode }) {
         headerSelector="#top-nav"
         navigationWidth={navigationWidth(screens)}
         toolsHide
+        {...pane.layout}
         navigation={
-          <SideNavigation
-            activeHref={location.pathname}
-            items={screens.map((screen) => ({ type: "link", text: screen.title, href: screen.path }))}
-            onFollow={(event) => {
-              event.preventDefault();
-              void navigate(event.detail.href);
-            }}
-          />
+          <div className="portal-navigation">
+            <SideNavigation
+              activeHref={location.pathname}
+              items={screens.map((screen) => ({ type: "link", text: screen.title, href: screen.path }))}
+              onFollow={(event) => {
+                event.preventDefault();
+                void navigate(event.detail.href);
+              }}
+            />
+          </div>
         }
-        content={children}
+        content={pane.provide(children)}
       />
       <ChangePassword visible={changingPassword} onDismiss={() => setChangingPassword(false)} />
     </>

@@ -9,21 +9,23 @@
 FROM ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
 
 # 3.14.10-slim-trixie
-FROM public.ecr.aws/docker/library/python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS build
+FROM public.ecr.aws/docker/library/python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS build
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /src
 COPY pyproject.toml uv.lock ./
 COPY infra/pyproject.toml infra/pyproject.toml
 COPY db/pyproject.toml db/pyproject.toml
 COPY api/pyproject.toml api/pyproject.toml
+COPY schemas/pyproject.toml schemas/pyproject.toml
 COPY tss/pyproject.toml tss/pyproject.toml
+COPY workers/pyproject.toml workers/pyproject.toml
 # Locked, hash-checked, wheels only: nothing is compiled and nothing comes from the host.
 RUN uv export --locked --package assay-tss --extra provision --no-dev --no-emit-workspace \
         --no-header --format requirements-txt -o /tmp/requirements.txt \
-    && uv pip install --python /usr/local/bin/python3 --target /out \
+    && uv pip install --python /usr/local/bin/python3 --target /deps \
         --require-hashes --only-binary :all: -r /tmp/requirements.txt
-COPY db/assay_db /out/assay_db
-COPY tss/assay_tss /out/assay_tss
+COPY db/assay_db /code/assay_db
+COPY tss/assay_tss /code/assay_tss
 
 # Pulumi CLI. Checksum from the release's pulumi-<version>-checksums.txt.
 FROM scratch AS pulumi-cli-archive
@@ -36,7 +38,7 @@ FROM scratch AS pulumi-aws-archive
 ADD --checksum=sha256:0ceb32ca5914b4ba5fa980b3ec398d240c8720d9cb63de9639b7d9bd91c84523 \
     https://github.com/pulumi/pulumi-aws/releases/download/v7.55.0/pulumi-resource-aws-v7.55.0-linux-amd64.tar.gz /aws.tar.gz
 
-FROM public.ecr.aws/docker/library/python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS pulumi
+FROM public.ecr.aws/docker/library/python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS pulumi
 COPY --from=pulumi-cli-archive /pulumi.tar.gz /tmp/pulumi.tar.gz
 COPY --from=pulumi-aws-archive /aws.tar.gz /tmp/aws.tar.gz
 # Only the engine: an inline Automation API program is its own language host.
@@ -51,7 +53,7 @@ FROM scratch AS rds-ca
 ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b \
     https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /global-bundle.pem
 
-FROM public.ecr.aws/docker/library/python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
+FROM public.ecr.aws/docker/library/python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 # The task runs as this unprivileged user with a read-only root filesystem. /work is its
 # only writable directory: a task volume is mounted there, and keeps this ownership.
 RUN groupadd --system --gid 10001 assay \
@@ -60,7 +62,12 @@ RUN groupadd --system --gid 10001 assay \
     && install -d -m 0700 -o 10001 -g 10001 /work
 COPY --from=rds-ca --chmod=0444 /global-bundle.pem /opt/rds-ca/global-bundle.pem
 COPY --from=pulumi /opt/pulumi /opt/pulumi
-COPY --from=build --chmod=a+rX,go-w /out /app
+# Two layers, in this order (owner, 2026-11-25). The dependencies change only with uv.lock;
+# the code changes with every edit. Copied as one layer, any edit pushed every dependency to
+# ECR again (26 to 53 MB an image). The files and their modes are the same as before:
+# tests/unit/test_image_layers.py holds the installed packages to what they were.
+COPY --from=build --chmod=a+rX,go-w /deps /app
+COPY --from=build --chmod=a+rX,go-w /code /app
 ENV PYTHONPATH=/app \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

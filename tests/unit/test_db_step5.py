@@ -404,6 +404,7 @@ MODELS = [
         "jobs": ["ingest", "query"],
         "price_in": "1",
         "price_out": "5",
+        "strict_tools": True,
     },
     {
         "name": "Model Two",
@@ -411,6 +412,7 @@ MODELS = [
         "jobs": ["query"],
         "price_in": "3",
         "price_out": "15",
+        "strict_tools": True,
     },
 ]
 
@@ -549,6 +551,9 @@ def test_platform_reader_reads_models_only_through_the_views(db: TestDb) -> None
         "price_in",
         "price_out",
         "status",
+        # Migration 0022: a model's two request settings, for both master roles.
+        "strict_tools",
+        "long_prompt_tokens",
     ]
     with as_role(db, PLATFORM_READER) as conn:
         conn.execute("SELECT * FROM platform.ai_models_v").fetchall()

@@ -84,6 +84,109 @@ def test_a_tenant_cannot_write_the_other_tenants_audit_rows(env: Env, as_tenant:
         assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
 
 
+def test_a_tenant_cannot_read_or_change_another_tenants_page_limit(
+    env: Env, as_tenant: AsTenant
+) -> None:
+    """The tenant page limit (migration 0013): a tenant admin's role sees and changes its own
+    tenant's `max_pages`, and the other tenant's row is not there to read or to change."""
+    for own, other in _pairs(env):
+        conn = as_tenant(own)
+        rows = conn.execute(
+            text("SELECT id, max_pages, max_pages_ceiling FROM assay.tenants")
+        ).all()
+        assert [row.id for row in rows] == [own]
+        assert 1 <= rows[0].max_pages <= rows[0].max_pages_ceiling
+        changed = conn.execute(
+            text("UPDATE assay.tenants SET max_pages = 1 WHERE id = :id"), {"id": other}
+        )
+        assert changed.rowcount == 0
+        # The positive control, so that a refusal of everything cannot pass: its own row
+        # takes the update (to the value it already has; and nothing here is committed).
+        kept = conn.execute(
+            text("UPDATE assay.tenants SET max_pages = :pages WHERE id = :id"),
+            {"pages": rows[0].max_pages, "id": own},
+        )
+        assert kept.rowcount == 1
+
+
+def test_a_tenant_cannot_change_its_own_ceiling(env: Env, as_tenant: AsTenant) -> None:
+    """Only the master admin's role sets a tenant's ceiling."""
+    for own, _other in _pairs(env):
+        conn = as_tenant(own)
+        with pytest.raises(ProgrammingError) as raised:
+            conn.execute(
+                text("UPDATE assay.tenants SET max_pages_ceiling = 1000 WHERE id = :id"),
+                {"id": own},
+            )
+        assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
+
+
+def test_chunks_show_no_other_tenants_rows_and_are_not_written_as_a_tenant(
+    env: Env, as_tenant: AsTenant
+) -> None:
+    """`chunks` (migration 0016): a tenant's role reads its own tenant's rows and none of the
+    other's, and writes none at all. Only the worker task writes a chunk row, bound to one
+    document and one attempt: the row is what a search hit is checked against. (The worker's
+    side, and its own row as the positive control, are its probe's.)"""
+    for own, other in _pairs(env):
+        conn = as_tenant(own)
+        # The read itself is allowed, so a refusal of everything cannot pass for isolation.
+        own_rows = conn.execute(
+            text("SELECT count(*) FROM assay.chunks WHERE tenant_id = :id"), {"id": own}
+        ).scalar_one()
+        assert own_rows >= 0
+        count = conn.execute(
+            text("SELECT count(*) FROM assay.chunks WHERE tenant_id = :id"), {"id": other}
+        ).scalar_one()
+        assert count == 0
+        for tenant in (own, other):
+            with pytest.raises(ProgrammingError) as raised, conn.begin_nested():
+                conn.execute(
+                    text(
+                        "INSERT INTO assay.chunks (tenant_id, document_id, attempt, chunk_no, "
+                        "page_no, char_start, char_end, text_sha256, chunking) "
+                        "VALUES (:tid, :doc, 1, 0, 1, 0, 1, :sha, 1)"
+                    ),
+                    {"tid": tenant, "doc": uuid.uuid4(), "sha": "0" * 64},
+                )
+            assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
+            assert "permission denied" in str(raised.value.orig)
+
+
+def test_signature_stamps_show_no_other_tenants_rows_and_are_not_written_as_a_tenant(
+    env: Env, as_tenant: AsTenant
+) -> None:
+    """`signature_stamps` (migration 0019): a tenant's role reads its own tenant's rows and
+    none of the other's, and writes none at all. Only the worker task writes a stamp row,
+    bound to one document and one attempt. (The worker's side, and its own row as the
+    positive control, are its probe's.)"""
+    for own, other in _pairs(env):
+        conn = as_tenant(own)
+        # The read itself is allowed, so a refusal of everything cannot pass for isolation.
+        own_rows = conn.execute(
+            text("SELECT count(*) FROM assay.signature_stamps WHERE tenant_id = :id"),
+            {"id": own},
+        ).scalar_one()
+        assert own_rows >= 0
+        count = conn.execute(
+            text("SELECT count(*) FROM assay.signature_stamps WHERE tenant_id = :id"),
+            {"id": other},
+        ).scalar_one()
+        assert count == 0
+        for tenant in (own, other):
+            with pytest.raises(ProgrammingError) as raised, conn.begin_nested():
+                conn.execute(
+                    text(
+                        "INSERT INTO assay.signature_stamps (tenant_id, document_id, attempt, "
+                        "page_no, kind, envelope_id, char_start, char_end) "
+                        "VALUES (:tid, :doc, 1, 1, 'envelope_id', 'ISOLATION-TEST', 0, 1)"
+                    ),
+                    {"tid": tenant, "doc": uuid.uuid4()},
+                )
+            assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
+            assert "permission denied" in str(raised.value.orig)
+
+
 def test_no_tenant_set_shows_nothing(as_tenant: AsTenant) -> None:
     conn = as_tenant(None)
     assert conn.execute(text("SELECT count(*) FROM assay.tenants")).scalar_one() == 0

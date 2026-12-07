@@ -1,0 +1,46 @@
+/*
+ * The home page's backdrop (Backdrop.tsx).
+ *
+ * The page is a column at least as tall as the window's free height: the content first, then
+ * the room that is left, where the drawing sits at the bottom right. The content is never
+ * over the drawing, whatever its length.
+ *
+ * 150px: the top bar, and the layout's own padding above and below the content. A little
+ * less than the window, so the page never scrolls for the backdrop's sake.
+ */
+
+.home-backdrop {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 150px);
+}
+
+/* The room left under the content. It may shrink to nothing: a long table leaves none. */
+.home-backdrop__room {
+  flex: 1 1 0;
+  min-height: 0;
+  container-type: size;
+}
+
+/* The drawing: as tall as the room, and no taller than it was drawn. */
+.home-backdrop__art {
+  height: 100%;
+  background-repeat: no-repeat;
+  background-position: right bottom;
+  background-size: auto min(100%, 460px);
+}
+
+.home-backdrop__art--tenant {
+  background-image: url("../../../assets/home-backdrop-tenant.svg");
+}
+
+.home-backdrop__art--admin {
+  background-image: url("../../../assets/home-backdrop-admin.svg");
+}
+
+/* Too little room for the drawing to read as one: it is not drawn. */
+@container (max-height: 159px) {
+  .home-backdrop__art {
+    display: none;
+  }
+}

@@ -1,0 +1,78 @@
+name: Advisories
+
+# Once a day, and by hand: the dependency audits, every dependency of the portal, and the
+# images. It never deploys and it blocks nothing (owner, 2026-12-06): a run that fails is the
+# report, which GitHub sends to whoever is watching the repository's Actions. No credentials
+# and no registry sign-in; the one token is this job's own, read-only (`permissions`).
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advisories
+  cancel-in-progress: false
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      - name: Install Python (version from .python-version)
+        run: uv python install
+
+      # The same audit as CI's: the locked Python dependencies, the dated exceptions and the
+      # advisory lists of audit-sources.toml.
+      - name: Dependency audit (Python, locked)
+        run: uv run scripts/audit_dependencies.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      # The same Node release as portal/Dockerfile's pinned image.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.1"
+
+      - name: Install the portal (locked, no install scripts)
+        working-directory: portal
+        run: npm ci --ignore-scripts
+
+      - name: Dependency audit (what ships in the portal)
+        working-directory: portal
+        run: npm audit --omit=dev --audit-level=low
+
+      # Development dependencies too, as a report: it does not fail the run.
+      - name: Dependency audit (every portal dependency, report only)
+        if: ${{ !cancelled() }}
+        working-directory: portal
+        run: npm audit --audit-level=low || true
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      - name: Install Python (version from .python-version)
+        run: uv python install
+
+      # The pinned base images, pulled with retries (scripts/ci_base_images.py), then the
+      # base images and each image the project builds, scanned by the pinned scanner.
+      - name: Pinned base images (pull what is missing, with retries)
+        run: uv run scripts/ci_base_images.py ensure --cache "$RUNNER_TEMP/base-images"
+
+      - name: Scan the images
+        run: uv run scripts/scan_images.py

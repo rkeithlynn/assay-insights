@@ -18,7 +18,24 @@ export type AuditEvent = Schemas["AuditEvent"];
 export type AuditPage = Schemas["AuditPage"];
 export type TenantModels = Schemas["TenantModels"];
 export type SettingsModels = Schemas["SettingsModels"];
-export type CatalogModel = Schemas["CatalogModel"];
+// A catalog model as a tenant's Settings is answered with it: its name, jobs and prices.
+export type CatalogModel = Schemas["AvailableModel"];
+// As a master role is answered with it: also its two request settings.
+export type AdminCatalogModel = Schemas["AdminCatalogModel"];
+export type TenantLimits = Schemas["TenantLimits"];
+export type TenantLimitsForAdmins = Schemas["TenantLimitsForAdmins"];
+// Build step 6: batches, uploads and ingestion history.
+export type BatchOut = Schemas["BatchOut"];
+export type BatchSummary = Schemas["BatchSummary"];
+export type FileOut = Schemas["FileOut"];
+export type RegisteredFile = Schemas["RegisteredFile"];
+export type DocumentRow = Schemas["DocumentRow"];
+export type DocumentPage = Schemas["DocumentPage"];
+export type DocumentDetail = Schemas["DocumentDetail"];
+export type DocumentStatus = DocumentRow["status"];
+export type IngestionRow = Schemas["IngestionRow"];
+export type IngestionPage = Schemas["IngestionPage"];
+export type IngestionDetail = Schemas["IngestionDetail"];
 
 export type Api = ReturnType<typeof createClient<paths>>;
 

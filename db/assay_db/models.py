@@ -54,7 +54,16 @@ TENANT_STATUSES = ("provisioning", "active", "suspended", "failed")
 # assay_tss.models.IsolationMode and StorageStatus.
 STORAGE_MODES = ("dedicated",)
 STORAGE_STATUSES = ("active", "offboarded")
+# The jobs a tenant has a model for: its admin selects one of each (tenant_models).
 JOBS = ("ingest", "query")
+# The embedding model's job (stage 4; migration 0016). The platform's, never a tenant's: one
+# model embeds for every tenant, because a tenant's vector index has that model's dimensions
+# for good. It is in no tenant's list and no tenant selects it.
+EMBED_JOB = "embed"
+# Every job a catalog model may have, and every job an AI call may be recorded under.
+CATALOG_JOBS = (*JOBS, EMBED_JOB)
+# Who made an AI call (ai_usage.service). Textract is billed by the page and has no tokens.
+AI_SERVICES = ("bedrock", "textract")
 USER_ROLES = ("master-admin", "master-user", "tenant-admin", "tenant-user")
 USER_STATUSES = ("invited", "active", "disabled")
 BATCH_STATUSES = ("open", "closed", "discarded")
@@ -68,12 +77,53 @@ DOCUMENT_STATUSES = (
     "on_hold",
     "failed",
     "duplicate",
+    # The document's batch was discarded, or its file removed, before it was processed
+    # (owner decision, build step 6). Left out of the ingestion history unless asked for.
+    "discarded",
+)
+# An upload in a batch (build step 6): one PDF or one companion file.
+BATCH_FILE_KINDS = ("pdf", "companion")
+# `companion_replacement`: a companion file attached or replaced after ingestion (build
+# step 6, second half). It is registered against its document, not paired by name.
+BATCH_FILE_PURPOSES = ("upload", "companion_replacement")
+BATCH_FILE_STATUSES = (
+    "registered",  # waiting for the upload and its scan result
+    "clean",  # scanned clean; size and checksum match the registration; companion valid
+    "invalid",  # a companion file that scanned clean but fails validation
+    "mismatch",  # stored size or checksum differs from the registration
+    "infected",  # THREATS_FOUND: moved to quarantine/
+    "unsupported",  # UNSUPPORTED, ACCESS_DENIED or FAILED scan: held
+    "scan_timeout",  # uploaded, but no scan result arrived in time: held
+    "not_uploaded",  # registered, but nothing arrived before the link expired
+    "removed",  # taken out of the batch by the admin, or dropped when it closed
 )
 PART_METHODS = ("rule", "model")
 LABEL_SOURCES = ("companion",)
 TEXT_SOURCES = ("native", "ocr")
 SIGNER_SOURCES = ("audit_trail", "companion")
-AUDIT_CATEGORIES = ("auth", "user", "tenant", "audit")
+# Whether a PDF changed after it was signed (signature_check.result). Never "valid" or
+# "trusted": the check says nothing about who signed.
+# `older_method` and `unchanged_sha1` (migration 0020; owner, 2026-12-03): a signature made
+# by an older method, not checked, or checked by its SHA-1 digest alone.
+SIGNATURE_RESULTS = (
+    "none",
+    "not_modified",
+    "modified",
+    "unchecked",
+    "older_method",
+    "unchanged_sha1",
+)
+# A stamp on a page (migration 0019): a signature stamp (a name and a time, as an e-signing
+# service prints them), or the envelope ID stamped in a page's heading. What the page shows:
+# never a signer, and never among SIGNER_SOURCES.
+STAMP_KINDS = ("signature", "envelope_id")
+# The platforms whose signature stamp is read. One: Adobe Acrobat Sign.
+STAMP_PLATFORMS = ("acrobat_sign",)
+# What the `signers` step found when it held a stamp to the document's audit trail.
+STAMP_COMPARISONS = ("agrees", "who", "when", "not_comparable", "envelope")
+# `security`: a file quarantined. `document`: "Process again", a companion file replaced,
+# "Mark as reviewed" (build step 6, second half).
+AUDIT_CATEGORIES = ("auth", "user", "tenant", "audit", "security", "document")
 ATTACHMENT_KINDS = (
     "paystub",
     "bank_statement",
@@ -130,6 +180,21 @@ def child_of(parent: str, column: str) -> ForeignKeyConstraint:
     )
 
 
+def same_attempt(parent: str, column: str, name: str) -> ForeignKeyConstraint:
+    """`column` references a `parent` row of the same tenant, document and attempt. Named:
+    the convention's name would be longer than PostgreSQL keeps."""
+    return ForeignKeyConstraint(
+        ["tenant_id", "document_id", "attempt", column],
+        [
+            f"{SCHEMA}.{parent}.tenant_id",
+            f"{SCHEMA}.{parent}.document_id",
+            f"{SCHEMA}.{parent}.attempt",
+            f"{SCHEMA}.{parent}.id",
+        ],
+        name=name,
+    )
+
+
 # --- Platform-wide catalog -------------------------------------------------------------
 
 
@@ -139,20 +204,41 @@ class AiModel(Base):
     __tablename__ = "ai_models"
     __table_args__ = (
         CheckConstraint(
-            "cardinality(jobs) > 0 AND jobs <@ ARRAY['ingest', 'query']::text[]", name="jobs"
+            "cardinality(jobs) > 0 AND jobs <@ ARRAY['ingest', 'query', 'embed']::text[]",
+            name="jobs",
         ),
+        # An embedding model is that and nothing else: it answers no question and reads no form.
+        CheckConstraint("NOT ('embed' = ANY (jobs)) OR cardinality(jobs) = 1", name="embed_alone"),
         CheckConstraint("price_in >= 0 AND price_out >= 0", name="prices"),
+        # Migration 0022. Empty (one price), or a threshold no smaller than any real one.
+        CheckConstraint(
+            "long_prompt_tokens IS NULL OR long_prompt_tokens >= 10000",
+            name="long_prompt_tokens",
+        ),
+        # The embedding model is sent no tool, and has one price.
+        CheckConstraint(
+            "NOT ('embed' = ANY (jobs)) OR (strict_tools IS FALSE AND long_prompt_tokens IS NULL)",
+            name="embed_no_tool_settings",
+        ),
     )
 
     id: Mapped[uuid_pk]
     name: Mapped[str]
-    # Bedrock inference profile ID. Comes from stack config through scripts/seed.py.
+    # Bedrock inference profile ID. Comes from stack config through scripts/seed.py. For the
+    # embedding model, which has no inference profile, its model ID (BUILD_SPEC.md section 2).
     profile_id: Mapped[str] = mapped_column(unique=True)
     jobs: Mapped[list[str]] = mapped_column(ARRAY(Text))
     # Price per million tokens, in US dollars.
     price_in: Mapped[Decimal] = mapped_column(Numeric(12, 6))
     price_out: Mapped[Decimal] = mapped_column(Numeric(12, 6))
     status: Mapped[str]
+    # Whether a request to the model marks its one tool `strict` (migration 0022; stack
+    # config `strictTools`). No default: a model is loaded with the value its config gives.
+    strict_tools: Mapped[bool]
+    # The number of prompt tokens above which AWS charges the model's higher price, for a
+    # model that has one (stack config `longPromptTokens`). The worker holds a request to
+    # such a model under it. Empty: one price.
+    long_prompt_tokens: Mapped[int | None]
 
 
 # --- Tenants and users -----------------------------------------------------------------
@@ -160,7 +246,12 @@ class AiModel(Base):
 
 class Tenant(Base):
     __tablename__ = "tenants"
-    __table_args__ = (one_of("kind", TENANT_KINDS), one_of("status", TENANT_STATUSES))
+    __table_args__ = (
+        one_of("kind", TENANT_KINDS),
+        one_of("status", TENANT_STATUSES),
+        CheckConstraint("max_pages >= 1 AND max_pages <= max_pages_ceiling", name="max_pages"),
+        CheckConstraint("max_pages_ceiling >= 1", name="max_pages_ceiling"),
+    )
 
     # Here `id` is the tenant ID.
     id: Mapped[uuid_pk]
@@ -171,6 +262,10 @@ class Tenant(Base):
     answer_model: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.ai_models.id"))
     identity_scoring_enabled: Mapped[bool] = mapped_column(server_default=text("false"))
     created_at: Mapped[tstz_now]
+    # The largest number of pages a document may have (a tenant admin's choice), and the
+    # most the tenant may choose (the master admin's, per tenant). Migration 0013.
+    max_pages: Mapped[int] = mapped_column(server_default=text("100"))
+    max_pages_ceiling: Mapped[int] = mapped_column(server_default=text("250"))
 
 
 class TenantModel(Base):
@@ -270,6 +365,9 @@ class Document(Base):
     __table_args__ = (
         one_of("status", DOCUMENT_STATUSES),
         CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256"),
+        CheckConstraint("attempt >= 1", name="attempt"),
+        CheckConstraint("companion_attempt >= 1", name="companion_attempt"),
+        CheckConstraint("content_attempt >= 1", name="content_attempt"),
         UniqueConstraint("tenant_id", "id"),
         child_of("batches", "batch_id"),
         child_of("users", "uploaded_by"),
@@ -277,6 +375,19 @@ class Document(Base):
         Index("ix_documents_tenant_id_received_at", "tenant_id", text("received_at DESC")),
         Index("ix_documents_tenant_id_batch_id", "tenant_id", "batch_id"),
         Index("ix_documents_tenant_id_sha256", "tenant_id", "sha256"),
+        # The master view's history across tenants, newest first.
+        Index("ix_documents_received_at", text("received_at DESC")),
+        # One original per hash within a tenant. Duplicates point at it (duplicate_of), and a
+        # failed original no longer counts. Backs up the fingerprint step's advisory lock.
+        Index(
+            "uq_documents_tenant_id_sha256_original",
+            "tenant_id",
+            "sha256",
+            unique=True,
+            postgresql_where=text(
+                "sha256 IS NOT NULL AND duplicate_of IS NULL AND status <> 'failed'"
+            ),
+        ),
     )
 
     id: Mapped[uuid_pk]
@@ -300,11 +411,135 @@ class Document(Base):
     received_at: Mapped[tstz_now]
     completed_at: Mapped[tstz | None]
     pipeline_version: Mapped[str | None]
+    # When the document became eligible and was sent to the ingest queue (build step 6). The
+    # sweeper queues it again if no execution started within a while.
+    queued_at: Mapped[tstz | None]
+    # Which run of the pipeline is current (build step 6, second half). A worker's grant
+    # names an attempt, and is good only while that attempt is the document's current one.
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
+    # Old results are kept, not deleted (owner decision 2, second half): derived rows carry
+    # an attempt, and these point at the current one. Each moves in the transaction that
+    # writes the new rows, so a reader sees the previous results until then.
+    # Companion data: `signers` (source companion), `companion_loan_terms`, `document_labels`.
+    companion_attempt: Mapped[int | None]
+    # Text and extraction results. NULL until the stages that write them.
+    content_attempt: Mapped[int | None]
+    # The S3 version of `derived/text/{doc}.json` that `content_attempt` stands for. Readers
+    # use this version, never the latest: every version is kept (migration 0012).
+    text_version_id: Mapped[str | None]
+    # The same for `derived/fields/{doc}.json` (migration 0014).
+    fields_version_id: Mapped[str | None]
+    # The upload (`batch_files.id`) the current companion data came from.
+    companion_file_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+
+
+class WorkerGrant(Base):
+    """One run of the worker task for one document's attempt (build step 6, second half).
+
+    The pipeline's `claim` step creates the row just before it starts the task, with a random
+    token of which only the SHA-256 is kept here. The task gets the token from Step Functions
+    and presents it, with the document ID and attempt, to the Tenant Storage Service
+    (`/resolve-worker`) and to the database (`pipeline.bind_worker`). Both take the tenant
+    from this row, never from the worker, and only while the grant is live: not ended, not
+    expired, and for the document's current attempt. A live grant is also the tenant's slot
+    in the cap on concurrent workers.
+    """
+
+    __tablename__ = "worker_grants"
+    __table_args__ = (
+        CheckConstraint("token_hash ~ '^[0-9a-f]{64}$'", name="token_hash"),
+        CheckConstraint("attempt >= 1", name="attempt"),
+        UniqueConstraint("token_hash"),
+        child_of("documents", "document_id"),
+        Index("ix_worker_grants_tenant_id_document_id", "tenant_id", "document_id"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    document_id: Mapped[uuid_col]
+    attempt: Mapped[int]
+    token_hash: Mapped[str]
+    created_at: Mapped[tstz_now]
+    expires_at: Mapped[tstz]
+    ended_at: Mapped[tstz | None]
+
+
+class BatchFile(Base):
+    """One upload in a batch (build step 6): a PDF or a companion file.
+
+    `id` is the upload's opaque file ID, the last part of its inbox key; a PDF's document has
+    the same ID. `file_name` is kept here only, never in an S3 key. `size_bytes` and `sha256`
+    are what the browser registered; the presigned link signs both, and the scan step checks
+    the stored object against them. `version_id` is the object version that scanned clean:
+    every later read, hash and copy uses it.
+    """
+
+    __tablename__ = "batch_files"
+    __table_args__ = (
+        one_of("kind", BATCH_FILE_KINDS),
+        one_of("status", BATCH_FILE_STATUSES),
+        one_of("purpose", BATCH_FILE_PURPOSES),
+        CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256"),
+        CheckConstraint("size_bytes > 0", name="size_bytes"),
+        UniqueConstraint("tenant_id", "id"),
+        UniqueConstraint("s3_key"),
+        child_of("batches", "batch_id"),
+        child_of("documents", "document_id"),
+        child_of("users", "registered_by"),
+        Index("ix_batch_files_tenant_id_batch_id", "tenant_id", "batch_id"),
+        # Pairing is by base name, so a batch holds one live upload per kind and base name.
+        # A replacement companion is registered against its document and may share a name.
+        Index(
+            "uq_batch_files_live_name",
+            "tenant_id",
+            "batch_id",
+            "kind",
+            "base_name",
+            unique=True,
+            postgresql_where=text("status <> 'removed' AND purpose = 'upload'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    batch_id: Mapped[uuid_col]
+    kind: Mapped[str]
+    file_name: Mapped[str]
+    # The name without its extension, lower-cased: how a companion finds its PDF.
+    base_name: Mapped[str]
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str]
+    s3_key: Mapped[str]
+    content_type: Mapped[str]
+    status: Mapped[str] = mapped_column(server_default="registered")
+    error_code: Mapped[str | None]
+    # For an invalid companion: [{code, key}], naming keys only, never values.
+    error_detail: Mapped[json_doc | None]
+    # GuardDuty's scanResultStatus, as received.
+    scan_result: Mapped[str | None]
+    version_id: Mapped[str | None]
+    scanned_at: Mapped[tstz | None]
+    # The PDF's document. For a companion file, set when the batch closes and pairs it.
+    document_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    registered_by: Mapped[uuid_col]
+    registered_at: Mapped[tstz_now]
+    purpose: Mapped[str] = mapped_column(server_default="upload")
+    # For a replacement companion: when its values became the document's current ones.
+    applied_at: Mapped[tstz | None]
+    # For an infected file: when its security notice was published.
+    notice_sent_at: Mapped[tstz | None]
 
 
 class DocumentEvent(Base):
     __tablename__ = "document_events"
     __table_args__ = (
+        CheckConstraint("attempt >= 1", name="attempt"),
+        # Only a text step's result has a text version (migration 0015).
+        CheckConstraint(
+            "text_version_id IS NULL OR "
+            "(step = 'text' AND status = 'continue' AND text_version_id <> '')",
+            name="text_version_id",
+        ),
         child_of("documents", "document_id"),
         Index("ix_document_events_tenant_id_document_id", "tenant_id", "document_id"),
     )
@@ -316,6 +551,12 @@ class DocumentEvent(Base):
     status: Mapped[str]
     at: Mapped[tstz_now]
     detail: Mapped[json_doc | None]
+    # The document's attempt when the event was written (build step 6, second half).
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
+    # For a text step's result: the S3 version of the text object the attempt wrote or
+    # reused (migration 0015). `pipeline.worker_text_version()` reads it, so that the lookup
+    # role never reads `detail`.
+    text_version_id: Mapped[str | None]
 
 
 class DocumentPart(Base):
@@ -324,7 +565,14 @@ class DocumentPart(Base):
         one_of("method", PART_METHODS),
         CheckConstraint("start_page >= 1 AND end_page >= start_page", name="pages"),
         CheckConstraint("confidence BETWEEN 0 AND 1", name="confidence"),
+        CheckConstraint("attempt >= 1", name="attempt"),
+        CheckConstraint(
+            "split_evidence IS NULL OR jsonb_typeof(split_evidence) = 'array'",
+            name="split_evidence",
+        ),
         UniqueConstraint("tenant_id", "id"),
+        # What a field's foreign key points at: a part of its own document and attempt.
+        UniqueConstraint("tenant_id", "document_id", "attempt", "id"),
         child_of("documents", "document_id"),
         Index("ix_document_parts_tenant_id_document_id", "tenant_id", "document_id"),
     )
@@ -337,6 +585,12 @@ class DocumentPart(Base):
     form_type: Mapped[str]
     method: Mapped[str]
     confidence: Mapped[float | None]
+    # Which attempt found the part (documents.content_attempt points at the current one).
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
+    # How each page of the part came to be in it (migration 0023): a list with an entry a
+    # page, of numbers and fixed codes (`assay_schemas.evidence.PageSplitEvidence`). No text
+    # of a page. NULL: written before the column.
+    split_evidence: Mapped[json_doc | None]
 
 
 class DocumentLabel(Base):
@@ -345,8 +599,9 @@ class DocumentLabel(Base):
     __tablename__ = "document_labels"
     __table_args__ = (
         one_of("source", LABEL_SOURCES),
+        CheckConstraint("attempt >= 1", name="attempt"),
         child_of("documents", "document_id"),
-        UniqueConstraint("tenant_id", "document_id", "key"),
+        UniqueConstraint("tenant_id", "document_id", "attempt", "key"),
     )
 
     id: Mapped[uuid_pk]
@@ -355,6 +610,8 @@ class DocumentLabel(Base):
     key: Mapped[str]
     value: Mapped[json_doc]
     source: Mapped[str] = mapped_column(server_default="companion")
+    # Which version of the document's companion data (documents.companion_attempt).
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
 
 
 class Page(Base):
@@ -362,14 +619,17 @@ class Page(Base):
     __table_args__ = (
         one_of("text_source", TEXT_SOURCES),
         CheckConstraint("page_no >= 1", name="page_no"),
+        CheckConstraint("attempt >= 1", name="attempt"),
         child_of("documents", "document_id"),
-        UniqueConstraint("tenant_id", "document_id", "page_no"),
+        UniqueConstraint("tenant_id", "document_id", "attempt", "page_no"),
         Index("ix_pages_search_tsv", "search_tsv", postgresql_using="gin"),
     )
 
     id: Mapped[uuid_pk]
     tenant_id: Mapped[uuid.UUID] = tenant_fk()
     document_id: Mapped[uuid_col]
+    # Which attempt read the page (documents.content_attempt points at the current one).
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
     page_no: Mapped[int]
     text_source: Mapped[str]
     quality_score: Mapped[float | None]
@@ -378,10 +638,166 @@ class Page(Base):
     search_tsv: Mapped[Any | None] = mapped_column(TSVECTOR)
 
 
+class Chunk(Base):
+    """One chunk of a page's text, as one attempt embedded it (stage 4; migration 0016).
+
+    **Numbers and a digest: no text.** A chunk's text is in the tenant's vector index, beside
+    its vector, under the tenant's key, and nowhere in the database. This row says which
+    chunk it is, where on its page it lies, and the SHA-256 of its text.
+
+    It is written by the worker task, whose session is bound to one document and one attempt,
+    and by nothing else. The vector index cannot say who wrote a vector (a worker's vector
+    access is tenant-wide: S3 Vectors has no narrower permission), so this row is what can: a
+    search hit counts only if a row exists for its key, its document is `ready`, its attempt
+    is the document's content attempt, and its text hashes to `text_sha256` (owner,
+    2026-11-30; BUILD_SPEC.md section 14).
+    """
+
+    __tablename__ = "chunks"
+    __table_args__ = (
+        CheckConstraint("attempt >= 1", name="attempt"),
+        CheckConstraint("chunk_no >= 0", name="chunk_no"),
+        CheckConstraint("page_no >= 1", name="page_no"),
+        CheckConstraint("char_start >= 0 AND char_end > char_start", name="chars"),
+        CheckConstraint(
+            "(word_start IS NULL AND word_end IS NULL) OR "
+            "(word_start IS NOT NULL AND word_end IS NOT NULL "
+            "AND word_start >= 0 AND word_end >= word_start)",
+            name="words",
+        ),
+        CheckConstraint("text_sha256 ~ '^[0-9a-f]{64}$'", name="text_sha256"),
+        CheckConstraint("chunking >= 1", name="chunking"),
+        child_of("documents", "document_id"),
+        UniqueConstraint("tenant_id", "document_id", "attempt", "chunk_no"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    document_id: Mapped[uuid_col]
+    # Which attempt embedded it (documents.content_attempt points at the current one).
+    attempt: Mapped[int]
+    # Its number within the attempt, from 0: the last part of its vector's key.
+    chunk_no: Mapped[int]
+    page_no: Mapped[int]
+    # Where it lies in its page's source text: characters, and the page's words by position.
+    char_start: Mapped[int]
+    char_end: Mapped[int]
+    word_start: Mapped[int | None]
+    word_end: Mapped[int | None]
+    # SHA-256 of the chunk's text, as stored beside its vector.
+    text_sha256: Mapped[str]
+    # Which chunking made it (stack config `chunkingVersion`), so a later change of the sizes
+    # can be told from an earlier one.
+    chunking: Mapped[int]
+
+
+class SignatureStamp(Base):
+    """One stamp found on one page, for one attempt (migration 0019; owner, 2026-12-01).
+
+    A signature stamp is a name and a time in the page's text, as an e-signing service prints
+    them; an envelope stamp is the envelope ID in a page's heading. Both are read by rule, in
+    code, and each is a slice of its page's source text.
+
+    **What the page shows, never a signer.** A stamp's time is the page's own wording, and an
+    instant only when its zone is known; it is never copied into `signers` or
+    `signing_events`. `comparison` is what the step found when it held the stamp to the
+    document's audit trail, and `signer_id` the trail's signer it was matched to.
+
+    Written by the worker task, bound to one document and one attempt, and by nothing else.
+    """
+
+    __tablename__ = "signature_stamps"
+    __table_args__ = (
+        CheckConstraint("attempt >= 1", name="attempt"),
+        CheckConstraint("page_no >= 1", name="page_no"),
+        one_of("kind", STAMP_KINDS),
+        CheckConstraint("platform IS NULL OR platform IN ('acrobat_sign')", name="platform"),
+        CheckConstraint(
+            "comparison IS NULL OR comparison IN "
+            "('agrees', 'who', 'when', 'not_comparable', 'envelope')",
+            name="comparison",
+        ),
+        CheckConstraint(
+            "text_layer_match IS NULL OR text_layer_match IN ('same', 'absent')",
+            name="text_layer_match",
+        ),
+        CheckConstraint("char_start >= 0 AND char_end > char_start", name="chars"),
+        CheckConstraint(
+            "(word_start IS NULL AND word_end IS NULL) OR "
+            "(word_start IS NOT NULL AND word_end IS NOT NULL "
+            "AND word_start >= 0 AND word_end >= word_start)",
+            name="words",
+        ),
+        # What each kind holds, and what it may not.
+        CheckConstraint(
+            "(kind = 'signature' AND platform IS NOT NULL "
+            "AND name IS NOT NULL AND char_length(name) BETWEEN 1 AND 80 "
+            "AND time_written IS NOT NULL AND char_length(time_written) BETWEEN 1 AND 64 "
+            "AND envelope_id IS NULL "
+            "AND (comparison IS NULL OR comparison IN "
+            "('agrees', 'who', 'when', 'not_comparable'))) "
+            "OR (kind = 'envelope_id' AND platform IS NULL AND name IS NULL "
+            "AND time_written IS NULL AND stamp_time IS NULL AND signer_id IS NULL "
+            "AND envelope_id IS NOT NULL AND envelope_id ~ '^[0-9A-Za-z][0-9A-Za-z-]{7,99}$' "
+            "AND (comparison IS NULL OR comparison IN ('agrees', 'envelope')))",
+            name="shape",
+        ),
+        CheckConstraint(
+            "signer_id IS NULL OR (comparison IS NOT NULL "
+            "AND comparison IN ('agrees', 'when', 'not_comparable'))",
+            name="matched",
+        ),
+        child_of("documents", "document_id"),
+        same_attempt("signers", "signer_id", "fk_signature_stamps_signer_of_same_attempt"),
+        Index("ix_signature_stamps_tenant_id_document_id", "tenant_id", "document_id"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    document_id: Mapped[uuid_col]
+    # Which attempt read it (documents.content_attempt points at the current one).
+    attempt: Mapped[int]
+    page_no: Mapped[int]
+    kind: Mapped[str]
+    platform: Mapped[str | None]
+    # A signature stamp: the name and the time as the page writes them.
+    name: Mapped[str | None]
+    time_written: Mapped[str | None]
+    # The stamp's time as an instant, only when its zone is one the owner's table names. The
+    # page's own claim: never when a person is known to have signed.
+    stamp_time: Mapped[tstz | None]
+    # An envelope stamp: the identifier as the page writes it.
+    envelope_id: Mapped[str | None]
+    # Where it lies in its page's source text: characters, and the page's words by position.
+    char_start: Mapped[int]
+    char_end: Mapped[int]
+    word_start: Mapped[int | None]
+    word_end: Mapped[int | None]
+    # For a page read by OCR that kept its text layer: whether the stamp is in that too.
+    text_layer_match: Mapped[str | None]
+    # The audit trail's signer it was matched to, and what the comparison found.
+    signer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    comparison: Mapped[str | None]
+
+
 class SignatureCheck(Base):
     __tablename__ = "signature_check"
     __table_args__ = (
+        CheckConstraint("attempt >= 1", name="attempt"),
+        one_of("result", SIGNATURE_RESULTS),
+        # `intact` says the same thing as `result` for the two results of the stronger
+        # check, and is empty for every other (migration 0020: the two older-method
+        # results among them).
+        CheckConstraint(
+            "(result = 'not_modified' AND intact IS TRUE) OR "
+            "(result = 'modified' AND intact IS FALSE) OR "
+            "(result IN ('none', 'unchecked', 'older_method', 'unchanged_sha1') "
+            "AND intact IS NULL)",
+            name="result_shape",
+        ),
+        CheckConstraint("signatures >= 0", name="signatures"),
         child_of("documents", "document_id"),
+        UniqueConstraint("tenant_id", "document_id", "attempt"),
         Index("ix_signature_check_tenant_id_document_id", "tenant_id", "document_id"),
     )
 
@@ -391,13 +807,22 @@ class SignatureCheck(Base):
     intact: Mapped[bool | None]
     envelope_id: Mapped[str | None]
     checked_at: Mapped[tstz_now]
+    # One row per attempt (migration 0014). `result` is whether the PDF changed after it was
+    # signed, never who signed it: no signature, not modified, modified, or not checkable.
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
+    result: Mapped[str]
+    signatures: Mapped[int] = mapped_column(server_default=text("0"))
 
 
 class Signer(Base):
     __tablename__ = "signers"
     __table_args__ = (
         one_of("source", SIGNER_SOURCES),
+        CheckConstraint("attempt >= 1", name="attempt"),
         UniqueConstraint("tenant_id", "id"),
+        # What a signing event's foreign key points at: a signer of its own document and
+        # attempt.
+        UniqueConstraint("tenant_id", "document_id", "attempt", "id"),
         child_of("documents", "document_id"),
         Index("ix_signers_tenant_id_document_id", "tenant_id", "document_id"),
     )
@@ -411,18 +836,23 @@ class Signer(Base):
     location: Mapped[str | None]
     signed_at: Mapped[tstz | None]
     source: Mapped[str]
+    # For source `companion`: the version of the companion data (documents.companion_attempt).
+    # For source `audit_trail`: the attempt that read it (documents.content_attempt).
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
 
 
 class CompanionLoanTerms(Base):
     __tablename__ = "companion_loan_terms"
     __table_args__ = (
+        CheckConstraint("attempt >= 1", name="attempt"),
         child_of("documents", "document_id"),
-        UniqueConstraint("tenant_id", "document_id"),
+        UniqueConstraint("tenant_id", "document_id", "attempt"),
     )
 
     id: Mapped[uuid_pk]
     tenant_id: Mapped[uuid.UUID] = tenant_fk()
     document_id: Mapped[uuid_col]
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
     term_months: Mapped[int | None]
     maturity_date: Mapped[dt.date | None]
     # Annual percent, for example 6.125.
@@ -432,8 +862,10 @@ class CompanionLoanTerms(Base):
 class SigningEvent(Base):
     __tablename__ = "signing_events"
     __table_args__ = (
+        CheckConstraint("attempt >= 1", name="attempt"),
         child_of("documents", "document_id"),
         child_of("signers", "signer_id"),
+        same_attempt("signers", "signer_id", "fk_signing_events_signer_of_same_attempt"),
         Index("ix_signing_events_tenant_id_document_id", "tenant_id", "document_id"),
     )
 
@@ -445,14 +877,54 @@ class SigningEvent(Base):
     occurred_at: Mapped[tstz | None]
     ip_address: Mapped[str | None] = mapped_column(INET)
     auth_method: Mapped[str | None]
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
 
 
 class ExtractedField(Base):
     __tablename__ = "extracted_fields"
     __table_args__ = (
         CheckConstraint("confidence BETWEEN 0 AND 1", name="confidence"),
+        CheckConstraint("attempt >= 1", name="attempt"),
+        CheckConstraint(
+            "text_layer_match IS NULL OR text_layer_match IN ('same', 'absent')",
+            name="text_layer_match",
+        ),
+        CheckConstraint(
+            "grounded_by IS NULL OR "
+            "(grounded IS TRUE AND grounded_by IN ('quote', 'page', 'position'))",
+            name="grounded_by",
+        ),
+        CheckConstraint(
+            "label_check IS NULL OR (grounded IS TRUE AND label_check IN ("
+            "'label_matches', 'another_label', 'no_label_near', 'in_running_text', "
+            "'positions_not_known', 'own_label_not_printed', 'role_term_differs'))",
+            name="label_check",
+        ),
+        CheckConstraint(
+            "not_grounded_why IS NULL OR (grounded IS FALSE AND not_grounded_why IN "
+            "('quote_not_on_page', 'value_not_in_quote', 'quote_and_value'))",
+            name="not_grounded_why",
+        ),
+        CheckConstraint(
+            "page_cited IS NULL OR (page_cited >= 1 AND page_no IS NOT NULL "
+            "AND page_cited <> page_no)",
+            name="page_cited",
+        ),
+        CheckConstraint(
+            "quote_by_words IS FALSE OR not_grounded_why IS NULL "
+            "OR not_grounded_why = 'value_not_in_quote'",
+            name="quote_by_words",
+        ),
+        CheckConstraint(
+            "not_grounded_evidence IS NULL OR "
+            "(grounded IS FALSE AND jsonb_typeof(not_grounded_evidence) = 'object')",
+            name="not_grounded_evidence",
+        ),
         child_of("document_parts", "part_id"),
+        child_of("documents", "document_id"),
+        same_attempt("document_parts", "part_id", "fk_extracted_fields_part_of_same_attempt"),
         Index("ix_extracted_fields_tenant_id_part_id", "tenant_id", "part_id"),
+        Index("ix_extracted_fields_tenant_id_document_id", "tenant_id", "document_id"),
     )
 
     id: Mapped[uuid_pk]
@@ -464,6 +936,45 @@ class ExtractedField(Base):
     confidence: Mapped[float | None]
     schema_version: Mapped[str]
     model_version: Mapped[str | None]
+    # The field's document and the attempt that extracted it (migration 0014): its part is a
+    # part of the same document and attempt.
+    document_id: Mapped[uuid_col]
+    attempt: Mapped[int] = mapped_column(server_default=text("1"))
+    # Whether the value's quote was found on its page and confirms it. NULL: not checked.
+    grounded: Mapped[bool | None]
+    # For a value on a page read by OCR that kept its text layer: whether the quote is in
+    # that text layer too. Shown, and never a reason for review.
+    text_layer_match: Mapped[str | None]
+    # The row holds the value's last four characters only; the whole value is in the tenant's
+    # fields object.
+    masked: Mapped[bool] = mapped_column(server_default=text("false"))
+    # How a grounded value was found (migration 0017): `quote` when the two grounding rules
+    # held, `page` when the looser check found the value on the page itself. NULL: not
+    # grounded, or written before the column existed.
+    grounded_by: Mapped[str | None]
+    # `position` too (migration 0024): found under its label in a header table, by the
+    # words' boxes.
+    # Whether the label a grounded value is stored under is beside, directly above or
+    # directly below it (migration 0024), as a fixed code. NULL: not judged, or written
+    # before the column.
+    label_check: Mapped[str | None]
+    # A long form was read in several windows and they gave different values for this field;
+    # the row holds the winning window's (migration 0018).
+    parts_disagreed: Mapped[bool] = mapped_column(server_default=text("false"))
+    # Why a value is not grounded (migration 0020): which of the two grounding rules
+    # refused it, as a code. NULL: grounded, no rule applied, or written before the column.
+    not_grounded_why: Mapped[str | None]
+    # The value's quote is on its page by its words and not character for character
+    # (migration 0021). False for every row written before the column.
+    quote_by_words: Mapped[bool] = mapped_column(server_default=text("false"))
+    # The page the model cited, where code set another: the quote was not on the cited
+    # page and is on `page_no`, a page of the same form (migration 0021). NULL: the
+    # row's page is the one cited, or written before the column.
+    page_cited: Mapped[int | None]
+    # For a value that is not grounded: how its quote and its page differ (migration 0023),
+    # in numbers and fixed codes (`assay_schemas.evidence.FieldEvidence`). No quote and no
+    # value. NULL: grounded, or written before the column.
+    not_grounded_evidence: Mapped[json_doc | None]
 
 
 # --- AI questions ----------------------------------------------------------------------
@@ -506,27 +1017,61 @@ class ChatAudit(Base):
 
 
 class AiUsage(Base):
-    """One row per model call. Cost is frozen at call time."""
+    """One row per call to an AI service. Cost is frozen at call time.
+
+    A Bedrock call names its catalog model and counts tokens. A Textract call (migration
+    0012) has neither: it says which operation it was, the service's own model version, and
+    what it was billed by (`units` of `unit` at `unit_price`).
+    """
 
     __tablename__ = "ai_usage"
     __table_args__ = (
-        one_of("job", JOBS),
+        one_of("job", CATALOG_JOBS),
+        one_of("service", AI_SERVICES),
         CheckConstraint("input_tokens >= 0 AND output_tokens >= 0", name="tokens"),
+        CheckConstraint(
+            "(service = 'bedrock' AND model_id IS NOT NULL) OR "
+            "(service = 'textract' AND model_id IS NULL AND operation IS NOT NULL "
+            "AND units IS NOT NULL AND units >= 1 AND unit IS NOT NULL AND unit = 'page' "
+            "AND unit_price IS NOT NULL AND unit_price >= 0)",
+            name="service_shape",
+        ),
+        CheckConstraint(
+            "(attempt IS NULL OR attempt >= 1) AND (page_no IS NULL OR page_no >= 1)",
+            name="usage_for",
+        ),
+        CheckConstraint("step IS NULL OR step ~ '^[a-z_]{1,32}$'", name="step"),
         child_of("documents", "document_id"),
         child_of("chat_audit", "chat_audit_id"),
         Index("ix_ai_usage_tenant_id_document_id", "tenant_id", "document_id"),
+        Index("ix_ai_usage_tenant_id_at", "tenant_id", "at"),
     )
 
     id: Mapped[uuid_pk]
     tenant_id: Mapped[uuid.UUID] = tenant_fk()
     job: Mapped[str]
-    model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{SCHEMA}.ai_models.id"))
+    model_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.ai_models.id"))
     document_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     chat_audit_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     input_tokens: Mapped[int]
     output_tokens: Mapped[int]
     cost: Mapped[Decimal] = mapped_column(Numeric(12, 6))
     request_id: Mapped[str | None]
+    service: Mapped[str] = mapped_column(server_default="bedrock")
+    operation: Mapped[str | None]
+    model_version: Mapped[str | None]
+    # The document's attempt and page the call was for, when it was for one.
+    attempt: Mapped[int | None]
+    page_no: Mapped[int | None]
+    units: Mapped[int | None]
+    unit: Mapped[str | None]
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    # When the call was made (migration 0013). A row written before that migration has the
+    # best time its document's events give, and says so.
+    at: Mapped[tstz_now]
+    at_estimated: Mapped[bool] = mapped_column(server_default=text("false"))
+    # Which pipeline step made the call (migration 0014).
+    step: Mapped[str | None]
 
 
 # --- Audit trail (section 7a) ----------------------------------------------------------

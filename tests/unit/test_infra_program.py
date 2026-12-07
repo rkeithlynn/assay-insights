@@ -22,7 +22,7 @@ import pulumi
 import pytest
 import yaml  # type: ignore[import-untyped]
 
-from tests.unit.conftest import REGISTERED
+from tests.unit.conftest import REGISTERED, after_settled, require_settled
 from tests.unit.test_infra_auth_api import FAKE_JWKS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -111,13 +111,27 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     yield
 
 
+@pytest.fixture
+def as_the_configs_stack(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The program runs as the stack whose config it is given (`dev` of Pulumi.dev.yaml), not
+    as the mocks' own stack name: some settings are allowed on one stack only (`allowSleep`),
+    and the program checks which stack it is."""
+    name = STACK_CONFIG.name.removeprefix("Pulumi.").removesuffix(".yaml")
+    monkeypatch.setattr(pulumi, "get_stack", lambda: name)
+    yield
+
+
 @pulumi.runtime.test
-def test_every_description_in_the_program_is_valid_for_its_service(no_network: None) -> Any:
+def test_every_description_in_the_program_is_valid_for_its_service(
+    no_network: None, as_the_configs_stack: None
+) -> Any:
     _set_stack_config()
     start = len(REGISTERED)
     program = runpy.run_path(str(PROGRAM), run_name="__main__")
 
     def check(_: list[Any]) -> None:
+        # The whole program is registered: nothing is still on its way.
+        require_settled()
         entries = REGISTERED[start:]
         # The run built the whole program, edge included: the check is not vacuous.
         types = {t for t, _, _ in entries}
@@ -131,7 +145,7 @@ def test_every_description_in_the_program_is_valid_for_its_service(no_network: N
         assert any(n.endswith("-edge-alb-in-cloudfront") for n in rules)
         assert problems(entries) == []
 
-    return pulumi.Output.all(
+    return after_settled(
         program["edge"].distribution.id,
         program["edge"].load_balancer_ingress.id,
         program["seed"].function.id,
