@@ -5,11 +5,9 @@
  * screen's name and one line under it. Nothing here reads tenant content.
  */
 
-import Box from "@cloudscape-design/components/box";
 import Container from "@cloudscape-design/components/container";
 import ContentLayout from "@cloudscape-design/components/content-layout";
 import Header from "@cloudscape-design/components/header";
-import Link from "@cloudscape-design/components/link";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import { useNavigate } from "react-router";
 
@@ -65,21 +63,6 @@ export function Home() {
               </button>
             ))}
           </div>
-          {me.role === "tenant-admin" && (
-            <Box>
-              You can already{" "}
-              <Link
-                href="/users"
-                onFollow={(event) => {
-                  event.preventDefault();
-                  void navigate("/users");
-                }}
-              >
-                invite and manage your organization&apos;s users
-              </Link>
-              .
-            </Box>
-          )}
         </SpaceBetween>
       </Container>
     </ContentLayout>

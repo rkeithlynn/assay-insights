@@ -64,12 +64,14 @@ TABLES = (
 OWN = "tenant_id = assay.current_tenant_id()"
 TENANT_POLICY = "app_tenant_own_tenant"
 LOOKUP_POLICY = "pipeline_lookup_read"
-# app_tenant's grants. `document_types`: never `code` or `tenant_id` in UPDATE.
+# app_tenant's grants: SELECT, INSERT and UPDATE by column only, and no DELETE (owner,
+# 2026-12-07). No code, name, kind, reason, document or tenant is ever changed in place:
+# a type's code never; a field or an ignored reason is retired and a new row inserted.
 TENANT_GRANTS = {
     "document_types": "SELECT, INSERT, UPDATE (title, title_hints, status, updated_at)",
-    "document_type_fields": "SELECT, INSERT, UPDATE",
-    "document_type_reasons": "SELECT, INSERT, UPDATE",
-    "document_type_assignments": "SELECT, INSERT, UPDATE",
+    "document_type_fields": "SELECT, INSERT, UPDATE (retired_at)",
+    "document_type_reasons": "SELECT, INSERT, UPDATE (retired_at)",
+    "document_type_assignments": "SELECT, INSERT, UPDATE (type_id, assigned_by, assigned_at)",
 }
 # What worker_document_type() reads.
 LOOKUP_COLUMNS = {

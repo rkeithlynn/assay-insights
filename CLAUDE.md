@@ -284,6 +284,30 @@ section is the record: read the part a task touches.
 - **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
   cap can be lifted on 2026-12-14.
 
+### 2026-12-07, late night: the fix on `build-step-8`; head 2 approved, with two changes
+
+- **Approved** (owner): the isolation fix d25495a; head 2 with M1, M2, M4, M5 and H as
+  listed; the loaded demo set stays as it is.
+- **M3, checked before the push, and narrowed.** As built, the tenant role had table-level
+  UPDATE on `document_type_fields`, `document_type_reasons` and
+  `document_type_assignments`, so a field's name or kind, an ignored reason's code, or an
+  assignment's document could be changed in place. **Now UPDATE is by column on all four
+  tables** (migration `0026`): `document_types` (title, title_hints, status, updated_at),
+  `document_type_fields` (retired_at), `document_type_reasons` (retired_at),
+  `document_type_assignments` (type_id, assigned_by, assigned_at); SELECT and INSERT on each;
+  no DELETE. The routes use no other column. The matrix holds `{SEL, INS}` for each
+  (`test_db_security.py`), and `test_the_tenant_role_updates_only_these_columns_and_never_a_code`
+  holds the columns.
+- **Home**: "You can already invite and manage your organization's users." is gone (owner);
+  no test held it, and the Home e2e test now requires it absent.
+- **The demo type** (offline: the generator's printed labels for all 14 documents, and
+  Lindqvist's stored fields from the owner's diagnostic file of attempt 1): code `LOANPKT`,
+  title "Loan packet", hints "Promissory note" and "Loan disclosure statement"; required
+  Borrower, Lender, Loan number; optional Principal amount, Annual percentage rate, Date of
+  note, Maturity date, Monthly payment; ignores `low_split_confidence`. Suggested for files
+  01 to 08 only. Assigning a type never changes a status; applying works only on a document
+  that needs review.
+
 ### 2026-12-07, night: the isolation fix; the demo set loaded; head 2's items 2 and 3
 
 Where the section below says head 2 is document types alone, this is the present state.

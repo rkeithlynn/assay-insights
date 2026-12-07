@@ -171,6 +171,8 @@ for (const home of [HOMES[0], HOMES[1]] as HomePage[]) {
     await show(page, context, home);
     await expect(page.getByText(/arrives in a later release/)).toHaveCount(0);
     await expect(page.getByText(/uploads and ingestion history arrive/)).toHaveCount(0);
+    // Owner, 2026-12-07: the sentence beside the Users button is gone too.
+    await expect(page.getByText(/invite and manage your organization/)).toHaveCount(0);
     const row = page.getByTestId("home-buttons");
     const names = await row.getByRole("button").evaluateAll((buttons) =>
       buttons.map((b) => b.querySelector(".home-button-title")?.textContent ?? ""),

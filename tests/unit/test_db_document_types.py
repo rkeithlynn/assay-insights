@@ -98,6 +98,44 @@ def test_a_tenant_makes_and_changes_its_types_and_deletes_nothing(db: TestDb) ->
         )
 
 
+EXPECTED_UPDATE_COLUMNS = {
+    "document_types": {"title", "title_hints", "status", "updated_at"},
+    "document_type_fields": {"retired_at"},
+    "document_type_reasons": {"retired_at"},
+    "document_type_assignments": {"type_id", "assigned_by", "assigned_at"},
+}
+
+
+def test_the_tenant_role_updates_only_these_columns_and_never_a_code(db: TestDb) -> None:
+    with psycopg.connect(db.url) as conn:
+        rows = conn.execute(
+            "SELECT table_name, privilege_type, column_name "
+            "FROM information_schema.column_privileges "
+            "WHERE grantee = %s AND table_schema = 'assay' AND table_name = ANY(%s)",
+            (APP_TENANT, list(MIGRATION.TABLES)),
+        ).fetchall()
+        table_level = conn.execute(
+            "SELECT table_name, privilege_type FROM information_schema.table_privileges "
+            "WHERE grantee = %s AND table_schema = 'assay' AND table_name = ANY(%s)",
+            (APP_TENANT, list(MIGRATION.TABLES)),
+        ).fetchall()
+    for table in MIGRATION.TABLES:
+        updatable = {c for t, p, c in rows if t == table and p == "UPDATE"}
+        assert updatable == EXPECTED_UPDATE_COLUMNS[table], table
+        assert {p for t, p in table_level if t == table} == {"SELECT", "INSERT"}, table
+    for table, never in (
+        ("document_types", "code"),
+        ("document_type_fields", "name"),
+        ("document_type_fields", "kind"),
+        ("document_type_fields", "required"),
+        ("document_type_reasons", "reason"),
+        ("document_type_assignments", "document_id"),
+    ):
+        assert never not in EXPECTED_UPDATE_COLUMNS[table]
+        assert (table, "UPDATE", never) not in set(rows)
+        assert (table, "UPDATE", "tenant_id") not in set(rows)
+
+
 @pytest.mark.parametrize("reason", doctypes.NEVER_IGNORED)
 def test_a_reason_that_is_never_ignored_cannot_be_stored(db: TestDb, reason: str) -> None:
     _clear(db)
