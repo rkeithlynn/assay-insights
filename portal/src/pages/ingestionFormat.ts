@@ -535,6 +535,11 @@ const REVIEW_TEXT: Record<string, string> = {
   value_under_another_label:
     "A value is printed beside or under another label of its form than the one it is stored under",
   // A reason for review (owner, 2026-12-06): a party bound to another role by a defined term.
+  // A note (owner, 2026-12-06): a form that listed more values than one form keeps.
+  too_many_values: "A form listed more values than can be kept, so none were kept from it",
+  // A reason for review (owner, 2026-12-06): a value read beside an empty blank.
+  value_beside_a_blank:
+    "A value was read beside an empty blank; it may be the blank's printed words, not a filled value",
   role_term_differs:
     "A party is named in the document as another role than the label it is stored under",
 };

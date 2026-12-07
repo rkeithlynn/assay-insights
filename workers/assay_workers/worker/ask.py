@@ -64,7 +64,7 @@ import secrets
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
 
@@ -433,6 +433,10 @@ class Question[T]:
     # Whether an answer the check accepted still lacks something the instructions ask for.
     # Such an answer is kept, and the question is asked once more. None: never.
     incomplete: Callable[[T], bool] | None = None
+    # A sentence added to the user's message, after the framed block, when the question
+    # is asked once more because its answer was refused for this code (owner,
+    # 2026-12-06: `list_too_long`). Fixed text of ours, never a document's.
+    again_notes: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def system(self) -> str:
@@ -560,13 +564,15 @@ def ask[T](
     budget = source.budget
     answers: list[Answer[T]] = [Answer() for _ in questions]
     pending = list(range(len(questions)))
+    # What each question is sent as: itself, or itself with a sentence for its retry.
+    sent_as: list[Question[T]] = list(questions)
     failure: BaseException | None = None
     with ThreadPoolExecutor(max_workers=MODEL_CONCURRENCY) as pool:
         for attempt_number in range(1, MAX_TRIES + 1):
             if not pending or failure is not None:
                 break
             calls: list[tuple[int, Future[_Sent | None]]] = [
-                (index, pool.submit(_send, deps, budget, wm, questions[index])) for index in pending
+                (index, pool.submit(_send, deps, budget, wm, sent_as[index])) for index in pending
             ]
             again: list[int] = []
             for index, call in calls:
@@ -625,6 +631,9 @@ def ask[T](
                             answer.value = value
                         if not lacking:
                             continue
+                note = question.again_notes.get(answer.refused[-1]) if answer.refused else None
+                if note is not None:
+                    sent_as[index] = replace(question, block=f"{question.block}\n\n{note}")
                 again.append(index)
             pending = again
     if failure is not None:

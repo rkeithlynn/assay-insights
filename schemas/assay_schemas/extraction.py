@@ -134,6 +134,9 @@ NOTE_CODES = frozenset(
         # A value was cited to a page of its form that does not print its quote, and is
         # shown on the first page of the form that does (owner, 2026-12-04).
         "page_corrected",
+        # A form that listed more values than one form keeps, twice: none were kept from
+        # it (owner, 2026-12-06).
+        "too_many_values",
         # A value found under its label in a header table, by the words' boxes (owner,
         # 2026-12-06).
         "grounded_by_position",

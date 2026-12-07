@@ -100,6 +100,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -163,6 +164,21 @@ PARTS_DISAGREED = "parts_disagreed"
 # cited to and is on another page of the same form its call showed. Code sets the page
 # to the first such page (`_found`), and the value is then checked there as any other.
 PAGE_CORRECTED = "page_corrected"
+# A note (owner, 2026-12-06): a form listed more values than one form keeps, twice (the
+# second time after `TOO_MANY_RETRY`), so none were kept from it. Never
+# `validation_failed`, never a reason for review.
+TOO_MANY_VALUES = "too_many_values"
+LIST_TOO_LONG = "list_too_long"
+# Added to the second ask after a list that was too long (measured 2026-12-06: it cleared
+# 10 of 10 on made-up file 50).
+TOO_MANY_RETRY = (
+    "Your previous answer listed more values than can be kept. Answer again with at most"
+    " 60: leave out every row of a table or schedule, and keep its title and any totals."
+)
+# A reason for review a type's policy may waive (owner, 2026-12-06): a value read beside
+# an empty blank (a run of underscores), stored without the blank's marks.
+VALUE_BESIDE_A_BLANK = "value_beside_a_blank"
+_BLANK_MARKS = re.compile(r"_{3,}")
 # A note (`NOTE_CODES`; owner, 2026-12-06): a value found under its label in a header
 # table, by the words' boxes.
 GROUNDED_BY_POSITION = "grounded_by_position"
@@ -556,6 +572,26 @@ def label_checked(spec: FormSpec, texts: PageTexts, fields: Sequence[Found]) -> 
     return checked
 
 
+def without_blank_marks(raws: Sequence[Any]) -> tuple[list[Any], int, int]:
+    """A blank's marks taken out of each returned value (owner, 2026-12-06): a run of three
+    underscores or more. A value of nothing but marks is a blank: left out and counted, never
+    flagged. A value with words left is kept without the marks, and counted as read beside a
+    blank (`VALUE_BESIDE_A_BLANK`). Also: how many blanks, how many beside one."""
+    kept: list[Any] = []
+    blanks = beside = 0
+    for raw in raws:
+        if not _BLANK_MARKS.search(raw.value):
+            kept.append(raw)
+            continue
+        rest = clean(_BLANK_MARKS.sub(" ", raw.value), MAX_VALUE_CHARS)
+        if rest is None or not any(ch.isalnum() for ch in rest):
+            blanks += 1
+            continue
+        beside += 1
+        kept.append(raw.model_copy(update={"value": rest}))
+    return kept, blanks, beside
+
+
 def role_checked(
     texts: PageTexts, results: Sequence[tuple[Part, list[Found]]]
 ) -> tuple[list[tuple[Part, list[Found]]], int, int]:
@@ -794,6 +830,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
                     max_tokens=MAX_OUTPUT_TOKENS,
                     page=window.first,
                     check=check,
+                    again_notes={LIST_TOO_LONG: TOO_MANY_RETRY},
                 )
             )
             asked.append((index, spec, tuple(window.pages)))
@@ -805,21 +842,35 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
     # Entries returned with no value at all: a field that is not there, said the long way.
     # Left out, counted, never flagged (every field is optional).
     empty = 0
+    blank = 0
+    beside_blank = 0
+    too_many = 0
     # Fields left out because they named a page their call was not shown.
     outside = 0
     for (index, spec, shown), answer in zip(asked, answers, strict=True):
         if answer.value is None:
             answered[index] = False
+            if not answer.skipped and answer.refused and answer.refused[-1] == LIST_TOO_LONG:
+                # Too long twice: the form keeps no fields, with a note of its own.
+                too_many += 1
+                review.add(TOO_MANY_VALUES)
+                continue
             review.add(EXTRACTION_INCOMPLETE if answer.skipped else VALIDATION_FAILED)
             continue
         outside += answer.value.page_not_shown
-        given = [raw for raw in answer.value.fields if raw.value.strip()]
-        empty += len(answer.value.fields) - len(given)
+        given, blanks, beside = without_blank_marks(
+            [raw for raw in answer.value.fields if raw.value.strip()]
+        )
+        empty += len(answer.value.fields) - len(given) - blanks
+        blank += blanks
+        beside_blank += beside
         found = [_found(spec, texts, raw, deps.extract.date_order, shown) for raw in given]
         per_part[index].append(label_checked(spec, texts, [f for f in found if f is not None]))
         dropped += sum(1 for f in found if f is None)
     if dropped:
         review.add(VALUE_DROPPED)
+    if beside_blank:
+        review.add(VALUE_BESIDE_A_BLANK)
     if outside:
         review.add(PAGE_NOT_SHOWN)
 
@@ -953,6 +1004,9 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         "fields_low_confidence": low,
         "fields_disagreed": disagreed,
         "fields_empty": empty,
+        "fields_blank": blank,
+        "fields_beside_a_blank": beside_blank,
+        "forms_too_many_values": too_many,
         # Fields left out because they named a page their call was not shown.
         "fields_page_not_shown": outside,
         # Fields cited to a page that does not print their quote, and put on the first
