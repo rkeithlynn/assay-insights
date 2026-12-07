@@ -1114,8 +1114,11 @@ def test_the_program_reads_the_profiles_from_bedrock_and_gives_the_endpoint_that
     assert 'bedrock_endpoint_id = network.interface_endpoints["bedrock-runtime"].id' in program
     # The worker's permission, the isolation probe's and the endpoint's policy are built from
     # one listing, of the profile IDs in stack config.
-    assert program.count("aws.bedrock.get_inference_profile_output(") == 1
+    # Two listings since 2026-12-07 (owner): the ingest profiles, and the API's query
+    # profiles (`apiQueryModels`), each of the profile IDs in stack config.
+    assert program.count("aws.bedrock.get_inference_profile_output(") == 2
     assert "for profile_id in config.models.ingest_profiles" in program
+    assert "for profile_id in config.api.query_profiles" in program
     assert program.count("bedrock_profiles=ingest_profiles") == 2
     assert program.count("bedrock_endpoint_id=bedrock_endpoint_id") == 2
     # The profile the isolation test tries is the stack's, too.

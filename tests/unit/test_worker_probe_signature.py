@@ -145,7 +145,9 @@ def test_the_signature_checks_pass_on_a_correct_system_and_each_result_is_named(
         assert names.count(expected) == 1, expected
     # And two since a signature made by an older method (owner, 2026-12-03;
     # test_worker_probe_older_method.py).
-    assert len(names) == len(set(names)) == CHECKS_WITH_SIGNATURES + 2 == 199
+    assert (
+        len(names) == len(set(names)) == CHECKS_WITH_SIGNATURES + 2 + 1 == 200
+    )  # and 1: /resolve refuses the worker (chat), 2026-12-07
     by_name = {c.name: (c.expected, c.outcome) for c in checks}
     for name, expected in zip(SIGNATURE_CHECKS, EXPECTED, strict=True):
         assert by_name[name] == (expected, expected), name

@@ -433,8 +433,8 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
         answer:
           "Two loans have an annual percentage rate above 30 percent: the loan of Maya Example at 31.90% and the loan of Priya Example at 34.50%. A third loan, at 29.99%, is just under the threshold.",
         citations: [
-          { document_id: DOCUMENTS[0].id, file_name: "01-loan-packet-with-a-long-file-name-for-the-layout-check.pdf", page: 1 },
-          { document_id: DOCUMENTS[1].id, file_name: "03-loan-packet.pdf", page: 2 },
+          { document_id: "7c1f0a52-3b9d-4e6a-8f21-5d4c3b2a1e01", file_name: "01-loan-packet-with-a-long-file-name-for-the-layout-check.pdf", page: 1 },
+          { document_id: "7c1f0a52-3b9d-4e6a-8f21-5d4c3b2a1e03", file_name: "03-loan-packet.pdf", page: 2 },
         ],
       },
     ];

@@ -32,7 +32,9 @@ def test_a_worker_session_is_refused_when_it_lists_its_tenants_vectors(world: Wo
     # One check more than stage 4a's, and the five of migration 0019: 192, the count the
     # isolation run reports.
     # And five of the signature check, and two of the older method's: 199.
-    assert len(checks) == CHECKS == CHECKS_SINCE_STAGE_4A + 1 + 5 + 5 + 2 == 199
+    assert (
+        len(checks) == CHECKS == CHECKS_SINCE_STAGE_4A + 1 + 5 + 5 + 2 + 1 == 200
+    )  # and 1: /resolve refuses the worker (chat), 2026-12-07
 
 
 def test_a_worker_session_that_may_list_vectors_fails_the_check(world: World) -> None:
