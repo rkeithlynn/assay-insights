@@ -171,7 +171,7 @@ change. Where this file and the spec differ, the spec wins.
 | 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** **The next deploy and deploy 3 (migration `0021`) are deployed and verified in dev (owner, 2026-12-04), with two things to look at: two parts merged, and a stamp name cut short.** **Deployed by the owner's wake of 2026-12-04, late night (stack update 71; awake and verified at `0022`; the seed run done): the stamp fix (1d0030a; the rules' version 4) and the catalog deploy (37138a7; the two new models, migration `0022`).** **Deployed and verified in dev by the owner's second wake of that night (5 updated, 3 replaced, 367 unchanged; the revision stays `0022`; isolation 88, 28, 199 and 28): the title rule (fa035b3).** The merged parts were not a regression of `0021`: the split's title rule refused a title in sentence case. **Deployed (stack update 73 at d41a73d, 2026-12-05: 12 updated, 351 unchanged; the evidence is in the owner's diagnostic files): the title rule's condition (7b4f49f: a sentence-case title only among a page's first three lines shown) and the evidence build (09ec128; migration `0023`).** **No call has reached Claude Haiku 5.5 yet: it was never selected for the tenant.** **2026-12-06: the five builds and file 45 deployed and verified (owner's wake of aea5b69: 9 updated, 6 replaced; isolation 88, 28, 199 and 28). The header-table check, the label guard, the model's name (migration `0024`), Q13 and the pane on `build-step-6`, **deployed and verified in dev** (owner's wake of b774f3b, 2026-12-06, about 19:20 UTC: 12 replaced, 12 updated, 351 unchanged, as worked out; migration `0024`; isolation 88, 28, 199 and 28; the deployment check passed with the new retention lines).** See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: 0265e2b on `build-step-6` waits for one wake (the heading rule, the table retry, the blank marks, file 50, the removal audit); 2c15197 is deployed (`0025`) (state on 2026-12-06, night)
+## Start here: 0265e2b is deployed (`0025`); step 6 closing; a demo slice of document types and query proposed (state on 2026-12-07)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
@@ -283,6 +283,108 @@ section is the record: read the part a task touches.
   (deploy 2).
 - **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
   cap can be lifted on 2026-12-14.
+
+### 2026-12-07: 0265e2b deployed; the routing-number fix in a worktree; closing step 6; the demo proposal
+
+Where the sections below say 0265e2b waits for a wake, this is the present state.
+
+**The owner's new priority (2026-12-07): a demo on Tuesday, 2026-12-08.** Step 6 is wrapped up
+now, and a first, stubbed iteration of document types, extraction by type and some of the AI
+query is built for the demo. Optimizing document processing continues after it.
+
+**1. Recorded** (owner, 2026-12-07).
+- **The wake of 0265e2b** (this morning): awake and verified; 12 replaced, 15 updated, 348
+  unchanged; no migration (`0025`); isolation 88, 28, 199 and 28. The stack is asleep again.
+- **"Process again" on 0265e2b** (diagnostic files: six-page attempt 13, five-page 16, sample B
+  12, sample A 13): the five-page document and sample B are ready with nothing flagged; sample
+  A needs review for its borrower read beside a blank, as designed. The owner checked every
+  value against the PDFs.
+- **The removal audit works:** two `file_removed` rows and one `batch_discarded`, the owner's
+  user, no file names.
+
+**2. The six-page document's false flag: fixed in the worktree `wt-l`, not applied** (commit
+26522c0 on 14e8fd4).
+- **What it was** (offline, structure only): attempt 13's page-1 routing number is stored under
+  its printed label with the label's bracketed qualifier left off. The label beside it (six
+  words, five telling, ending in a colon) holds both of the stored label's words, but the
+  guard's `holds` wants most of the label's telling words, so it saw no match and read the
+  colon label as another label. The swap evidence then found the stored label's own word
+  printed elsewhere: in that label itself, and in a bulleted definition line eight rows above.
+- **The rule, as built** (`positions._beside_holds_it`): a stored label matches the label beside
+  its value when all of the stored label's words, one of them not a kind word, are in that
+  label, as well as the other way round. **It turns only a would-be flag into a match**:
+  a value the guard would not flag is left as it is. (Applied before the printed-label test it
+  also moved 18 fields of a saved-answer page from `own_label_not_printed` to
+  `label_matches`; widening the printed-label test the same way flagged the five-page
+  document's title. Both were taken back.)
+- **A line of a list of definitions** (`positions._definition_line`) is never a printed label:
+  not for the swap evidence, not as proof that a label is printed, not as a place above or
+  below a value. **The definition:** a row that begins with a list mark (a bullet, a dash or an
+  asterisk, as a word of its own or before the term's first letter), then a term of 1 to 4
+  words whose last ends in a colon, then its meaning on the same row; and either the meaning is
+  at least two words with one beginning with a small letter (prose, not a filled value), or the
+  row directly above or below is such a row with a prose meaning (a row of the list whose own
+  meaning is a few capitalised words, as row 23 of the six-page page 1 is). A list of bulleted
+  filled fields with no prose on any row is none.
+- **Confirmed offline** (codes only; the old guard at 14e8fd4 against the fix): attempt 13's
+  routing number reads `label_matches`; attempt 9's account number, attempt 10's date of loan
+  and attempt 12's page-1 account number are still `another_label`; **nothing else changes**
+  on the four documents' latest attempts, files 45 and 48 to 50, or any saved answer (files
+  38, 48, 49 and the table measurement's pages). The six-page page 1 has six definition lines
+  (rows 20 to 25); the other three documents none.
+- **A limit of the offline method, not of the fix:** the five-page document's page-1 date reads
+  `another_label` offline under both guards, and `label_matches` as stored: the diagnostic file
+  holds no quote, and the script finds that date at another place it is printed.
+- **New tests** (`test_positions.py`, 7, on made-up layouts): the qualified label matches; a swap
+  beside a qualified label is still caught both ways; the rule only turns a flag into a match;
+  a stored label of kind words only is not matched; a label printed only as a defined term is
+  no evidence of a swap; the definition line, case by case; a capitalised row in a list of
+  definitions. Five of them fail on the old guard. **No existing assertion changed.**
+- Tested in `wt-l`: the whole Python suite, the test PostgreSQL and the image tests required: **5,216 passed, 0 failed, nothing skipped** (5,209 before; 7 new tests). Ruff, the format check, mypy (399 files) and line endings pass. No portal change.
+- **Expected preview if it goes in a head, worked out from the triggers:** only `workers`
+  changes: the two pipeline images rebuild, with the worker's task definition: **3 to
+  replace**; the pipeline's four functions and its state machine: **5 to update**; **367
+  unchanged** from awake (from asleep: 8 to update, 364 unchanged). No migration. Isolation 88,
+  28, 199 and 28.
+
+**3. Closing step 6** (section 12, step 6: batches and upload, malware scan routing, pipeline
+steps 4 to 10, ingestion history for tenants and the master tenant). **The owner decides on
+merging pull request #5; nothing is merged by Claude.**
+- **Done, deployed and verified in dev:** batches and upload (section 8 step 1; the Upload
+  screen's rules of 2026-11-27); the malware scan and its routing, quarantine and notice (step
+  2); start by queue (step 3); fingerprint and inspect (step 4, the page limit with it); text
+  and Textract (step 5); split (step 6); signer details, the signature check, the stamps and
+  the envelope stamp (step 7); field extraction with grounding, the label guard, the
+  defined-term check, the header-table check, the table retry and the blank marks (step 8);
+  the companion file, version 1 (step 9); chunk, embed, index and the final statuses (step
+  10); both ingestion histories with their filters, sorts, exports (audited) and the 10-second
+  refresh; the document panel as a slide-out pane, its actions ("Process again", "Mark as
+  reviewed" for one or many, companion attach and replace, the diagnostic file); attempts;
+  the removal audit; the cost cap per attempt and the page limit; light sleep. The section 13
+  checks that are step 6's (a batch to `ready`, an invalid companion blocks the close, EICAR,
+  a password-protected PDF and a duplicate, history sorts and filters, `tests/isolation`) pass.
+- **Not done in step 6, and where each goes:** lexical search (`pages.search_tsv` stays empty;
+  step 8's plan, AI questions); face images, paystub arithmetic and supporting files (step 10,
+  section 8a); the companion file version 2 (with supporting files); the PDF.js viewer (step
+  8); OCR word confidence (designed; only if a real scan misreads); the throughput changes
+  (recorded, for sizing a partner's volumes).
+- **Carried forward:** the dated items (the `semver` bump on or after 2026-12-10, with the base
+  images' and the `pulumi-aws` reviews the same day; the ESLint and `typescript-eslint` bump
+  after 2026-12-07; the `lxml` cap on 2026-12-14); the companion-signer question (whether the
+  spec's rule that companion values are never compared is amended); the supporting-files design
+  (section 8a, built in step 10); the loan-number design (option 2, a keyed hash under the
+  tenant's key, built with the supporting files' keyed hash); the questions for AWS (raised
+  only when step 6 is complete); the pilot list.
+- **BUILD_SPEC.md is stale in two places**, to correct when step 6 is closed: section 12's step
+  6 line and section 8's stages table still say stage 4b is not deployed.
+
+**4. The demo: proposed, nothing built** ("The demo proposal" in the report of 2026-12-07).
+The owner's answers decide what is built. Open questions: lexical search for the demo; whether
+extracted fields join the passages (the spec gives the answer model only passages); the query
+model (the default, Claude Sonnet 4.6, is not covered by the retention decisions); the security
+notice for a mismatched search hit from the API; streaming through CloudFront; recognition by
+code against a type assigned by the admin; the definitions' home (the database) against the
+spec's signals in the bucket.
 
 ### 2026-12-06, night, closing: the removal audit applied; one wake for both
 
