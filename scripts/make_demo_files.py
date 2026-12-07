@@ -430,8 +430,15 @@ def demo_files(tenant_id: uuid.UUID | None, run: str | None = None) -> dict[str,
 
     out: dict[str, bytes] = {}
     for n, loan in enumerate(DEMO_LOANS, start=1):
-        pages = [note_page(loan), disclosure_page(loan), authorization_page(loan)]
-        pages.append(audit_trail_page(loan) if loan.signed_at else signed_in_person_page(loan))
+        if loan.signed_at:
+            pages = [note_page(loan), disclosure_page(loan), authorization_page(loan)]
+            pages.append(audit_trail_page(loan))
+        else:
+            # Signed in person: the note says its borrowers "sign this note below", so its
+            # signature page follows the note (owner, 2026-12-07). After the payment
+            # authorization it read as that form's signatures.
+            pages = [note_page(loan), signed_in_person_page(loan), disclosure_page(loan)]
+            pages.append(authorization_page(loan))
         name, body = document(f"{n:02d}-loan-packet-{loan.key}.pdf", pages)
         out[name] = body
     for n, loan in ((9, DEMO_LOANS[0]), (10, DEMO_LOANS[4])):

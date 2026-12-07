@@ -461,6 +461,27 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
   if (/^\/api\/admin\/tenants\/[^/]+\/models$/.test(path)) {
     return { catalog: ADMIN_CATALOG, available: { ingest: [HAIKU, SONNET], query: [HAIKU, SONNET, OPUS] }, selected: { ingest: HAIKU, query: SONNET } };
   }
+  // Document types (the demo slice of 2026-12-07): one type, and a document's view of it.
+  if (path === "/api/document-types") {
+    return { types: [DOCUMENT_TYPE], ignorable: IGNORABLE, never_ignored: NEVER_IGNORED };
+  }
+  if (/^\/api\/documents\/[^/]+\/type$/.test(path)) {
+    return {
+      document_id: path.split("/")[3],
+      type: DOCUMENT_TYPE,
+      suggestions: [],
+      expected: [
+        { name: "Loan amount", kind: "amount", required: true, present: true },
+        { name: "Borrower with a long name for the layout check", kind: "text", required: true, present: false },
+        { name: "Maturity date", kind: "date", required: false, present: false },
+      ],
+      review: ["low_split_confidence", "ungrounded_value", "validation_failed"],
+      ignored: [],
+      applied: false,
+      ignorable: IGNORABLE,
+      never_ignored: NEVER_IGNORED,
+    };
+  }
   if (path === "/api/batches") {
     const summary = { id: BATCH.id, name: BATCH.name, status: BATCH.status, opened_by: BATCH.opened_by, mine: true };
     return { batches: [{ ...summary, opened_at: BATCH.opened_at, closed_at: null, pdf_count: BATCH.pdf_count }] };
@@ -686,6 +707,30 @@ function storedUser(persona: Persona): { key: string; value: string } {
   };
   return { key: `oidc.user:${authority}:${pool.clientId}`, value: JSON.stringify(user) };
 }
+
+const IGNORABLE = [
+  "signature_unchecked",
+  "signing_times_disagree",
+  "low_split_confidence",
+  "ungrounded_value",
+  "value_under_another_label",
+  "role_term_differs",
+  "value_beside_a_blank",
+];
+const NEVER_IGNORED = ["signature_modified", "no_text", "validation_failed", "required_field_missing"];
+const DOCUMENT_TYPE = {
+  id: "5e0d9a7b-1c2e-4f3a-8b4c-6d7e8f9a0b1c",
+  code: "LOAN",
+  title: "Loan packet",
+  title_hints: ["loan packet", "promissory note"],
+  status: "active",
+  fields: [
+    { id: "6f1e0b8c-2d3f-4a4b-9c5d-7e8f9a0b1c2d", name: "Loan amount", kind: "amount", required: true, hint: null },
+    { id: "6f1e0b8c-2d3f-4a4b-9c5d-7e8f9a0b1c2e", name: "Borrower with a long name for the layout check", kind: "text", required: true, hint: null },
+    { id: "6f1e0b8c-2d3f-4a4b-9c5d-7e8f9a0b1c2f", name: "Maturity date", kind: "date", required: false, hint: null },
+  ],
+  ignored_reasons: ["low_split_confidence"],
+};
 
 /** Serve config.json and the API for this persona, refuse everything off the portal's server. */
 export async function signIn(

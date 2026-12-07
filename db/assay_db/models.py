@@ -1209,6 +1209,115 @@ class FraudScore(Base):
     review_note: Mapped[str | None]
 
 
+# --- Document types (owner, 2026-12-07; the demo slice; migration 0026) --------------------
+#
+# A tenant's own definitions and their assignments. The tenant role reads, adds and changes
+# them and deletes nothing: a field or an ignored reason is retired, never removed. A type's
+# code never changes once made (its column is not in the tenant role's UPDATE). The worker
+# reads its bound document's type through `pipeline.worker_document_type()` alone.
+
+# Which reasons a type may ignore: assay_schemas.doctypes.IGNORABLE, frozen in migration 0026.
+DOCUMENT_TYPE_IGNORABLE = (
+    "signature_unchecked",
+    "signing_times_disagree",
+    "low_split_confidence",
+    "ungrounded_value",
+    "value_under_another_label",
+    "role_term_differs",
+    "value_beside_a_blank",
+)
+DOCUMENT_TYPE_STATUSES = ("active", "retired")
+DOCUMENT_FIELD_KINDS = ("text", "date", "amount", "number", "code", "percent")
+
+
+class DocumentType(Base):
+    __tablename__ = "document_types"
+    __table_args__ = (
+        CheckConstraint("code ~ '^[A-Z0-9]{1,10}$'", name="code"),
+        CheckConstraint("char_length(title) BETWEEN 1 AND 80", name="title"),
+        CheckConstraint("cardinality(title_hints) <= 5", name="title_hints"),
+        one_of("status", DOCUMENT_TYPE_STATUSES),
+        child_of("users", "created_by"),
+        UniqueConstraint("tenant_id", "id"),
+        UniqueConstraint("tenant_id", "code"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    code: Mapped[str]
+    title: Mapped[str]
+    title_hints: Mapped[list[str]] = mapped_column(
+        ARRAY(Text()), server_default=text("'{}'::text[]")
+    )
+    status: Mapped[str] = mapped_column(server_default="active")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[tstz_now]
+    updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DocumentTypeField(Base):
+    __tablename__ = "document_type_fields"
+    __table_args__ = (
+        CheckConstraint("char_length(name) BETWEEN 1 AND 60", name="name"),
+        one_of("kind", DOCUMENT_FIELD_KINDS),
+        CheckConstraint("hint IS NULL OR char_length(hint) <= 120", name="hint"),
+        CheckConstraint("position >= 0", name="position"),
+        child_of("document_types", "type_id"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    type_id: Mapped[uuid_col]
+    name: Mapped[str]
+    kind: Mapped[str]
+    required: Mapped[bool] = mapped_column(server_default=text("false"))
+    hint: Mapped[str | None]
+    position: Mapped[int]
+    created_at: Mapped[tstz_now]
+    # Retired, never removed: the tenant role deletes nothing.
+    retired_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DocumentTypeReason(Base):
+    """A reason for review a type ignores. Only the platform's ignorable reasons may be
+    stored: the check is the database's half of the ceiling, the code's is
+    assay_schemas.doctypes."""
+
+    __tablename__ = "document_type_reasons"
+    __table_args__ = (
+        one_of("reason", DOCUMENT_TYPE_IGNORABLE),
+        child_of("document_types", "type_id"),
+        child_of("users", "created_by"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    type_id: Mapped[uuid_col]
+    reason: Mapped[str]
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[tstz_now]
+    retired_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DocumentTypeAssignment(Base):
+    """A document's type, as its tenant's admin assigned it (or none)."""
+
+    __tablename__ = "document_type_assignments"
+    __table_args__ = (
+        child_of("documents", "document_id"),
+        child_of("document_types", "type_id"),
+        child_of("users", "assigned_by"),
+        UniqueConstraint("tenant_id", "document_id"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    document_id: Mapped[uuid_col]
+    type_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    assigned_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    assigned_at: Mapped[tstz_now]
+
+
 # Every table except `ai_models` carries the tenant and has forced RLS.
 TENANT_TABLES: tuple[str, ...] = tuple(
     t.name for t in Base.metadata.sorted_tables if t.name != AiModel.__tablename__

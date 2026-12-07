@@ -12,7 +12,7 @@ from collections.abc import Callable
 import pytest
 from psycopg import errors
 from sqlalchemy import Connection, text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from tests.isolation.conftest import Env
 
@@ -199,3 +199,77 @@ def test_app_tenant_cannot_read_tenant_storage(env: Env, as_tenant: AsTenant) ->
     with pytest.raises(ProgrammingError) as raised:
         conn.execute(text("SELECT bucket FROM assay.tenant_storage"))
     assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
+
+
+# --- Document types (owner, 2026-12-07; migration 0026) ----------------------------------
+
+DOCUMENT_TYPE_TABLES = (
+    "document_types",
+    "document_type_fields",
+    "document_type_reasons",
+    "document_type_assignments",
+)
+
+
+@pytest.mark.parametrize("table", DOCUMENT_TYPE_TABLES)
+def test_document_types_show_no_other_tenants_rows(
+    env: Env, as_tenant: AsTenant, table: str
+) -> None:
+    assert table in DOCUMENT_TYPE_TABLES  # the name goes into SQL; it is one of ours
+    for own, other in _pairs(env):
+        count = (
+            as_tenant(own)
+            .execute(
+                text(f"SELECT count(*) FROM assay.{table} WHERE tenant_id = :id"), {"id": other}
+            )
+            .scalar_one()
+        )
+        assert count == 0
+
+
+def test_a_tenant_cannot_make_a_document_type_for_another(env: Env, as_tenant: AsTenant) -> None:
+    for own, other in _pairs(env):
+        with pytest.raises(ProgrammingError) as raised:
+            as_tenant(own).execute(
+                text(
+                    "INSERT INTO assay.document_types (tenant_id, code, title) "
+                    "VALUES (:tid, 'ISOTEST', 'Isolation test')"
+                ),
+                {"tid": other},
+            )
+        assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
+        assert "row-level security" in str(raised.value.orig)
+
+
+def test_a_document_types_code_never_changes_and_nothing_is_deleted(
+    env: Env, as_tenant: AsTenant
+) -> None:
+    for statement in (
+        "UPDATE assay.document_types SET code = 'OTHER'",
+        "DELETE FROM assay.document_types",
+        "DELETE FROM assay.document_type_reasons",
+    ):
+        with pytest.raises(ProgrammingError) as raised:
+            as_tenant(env.tenant_a).execute(text(statement))
+        assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
+
+
+def test_a_reason_that_is_never_ignored_cannot_be_stored(env: Env, as_tenant: AsTenant) -> None:
+    """The platform's ceiling in the database: nothing is committed."""
+    conn = as_tenant(env.tenant_a)
+    type_id = conn.execute(
+        text(
+            "INSERT INTO assay.document_types (tenant_id, code, title) "
+            "VALUES (:tid, 'ISOTEST', 'Isolation test') RETURNING id"
+        ),
+        {"tid": env.tenant_a},
+    ).scalar_one()
+    with pytest.raises(IntegrityError) as raised:
+        conn.execute(
+            text(
+                "INSERT INTO assay.document_type_reasons (tenant_id, type_id, reason) "
+                "VALUES (:tid, :type, 'signature_modified')"
+            ),
+            {"tid": env.tenant_a, "type": type_id},
+        )
+    assert isinstance(raised.value.orig, errors.CheckViolation)

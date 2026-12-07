@@ -21,6 +21,7 @@ import { type Answer, call, type Conversation } from "../api/client";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
+import { answerBlocks, answerWords } from "./answerText";
 
 export const MAX_QUESTION_CHARS = 2000;
 
@@ -39,6 +40,36 @@ export function conversationLabel(c: Conversation): string {
 export function citationLabel(c: Answer["citations"][number]): string {
   return `${c.file_name}, page ${c.page}`;
 }
+
+/** An answer as paragraphs and lists, all of it text (never HTML, a link or an image). */
+function AnswerText({ answered, answer }: { answered: boolean; answer: string }) {
+  return (
+    <div data-testid="answer">
+      {answerBlocks(answerWords(answered, answer)).map((block, i) =>
+        block.kind === "p" ? (
+          <p key={i} style={ANSWER_PARAGRAPH}>
+            {block.text}
+          </p>
+        ) : block.kind === "ul" ? (
+          <ul key={i} style={ANSWER_LIST}>
+            {block.items.map((item, j) => (
+              <li key={j}>{item}</li>
+            ))}
+          </ul>
+        ) : (
+          <ol key={i} style={ANSWER_LIST}>
+            {block.items.map((item, j) => (
+              <li key={j}>{item}</li>
+            ))}
+          </ol>
+        ),
+      )}
+    </div>
+  );
+}
+
+const ANSWER_PARAGRAPH = { margin: "0 0 8px 0" } as const;
+const ANSWER_LIST = { margin: "0 0 8px 0", paddingInlineStart: "24px" } as const;
 
 export function Ask() {
   const { api } = useSession();
@@ -169,10 +200,7 @@ export function Ask() {
             {messages.map((m) => (
               <SpaceBetween size="xs" key={m.id}>
                 <Box variant="strong">{m.question}</Box>
-                <Box>
-                  {m.answer}
-                  {!m.answered && " (The documents do not answer this question.)"}
-                </Box>
+                <AnswerText answered={m.answered} answer={m.answer} />
                 {m.citations.length > 0 && (
                   <SpaceBetween size="xs" direction="horizontal">
                     {m.citations.map((c) => (

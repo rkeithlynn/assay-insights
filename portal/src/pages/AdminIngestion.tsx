@@ -29,10 +29,10 @@ import type { paths } from "../api/schema";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
-import { rangeOf } from "./Audit";
 import { type ColumnChoice, useColumnDisplay } from "./columns";
 import {
   DEFAULT_RANGE,
+  receivedRangeOf,
   downloadCsv,
   FilterBar,
   PAGE_SIZE,
@@ -71,7 +71,7 @@ export const MASTER_COLUMNS: ColumnChoice[] = [
 ];
 
 function query(filters: Filters, sort: Sort, page: number) {
-  const { from, to } = rangeOf(filters.range);
+  const { from, to } = receivedRangeOf(filters.range);
   return {
     from,
     to,

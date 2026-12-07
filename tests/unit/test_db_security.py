@@ -77,6 +77,9 @@ EXPECTED_PRIVILEGES: dict[str, dict[str, set[str]]] = {
         "audit_log": {INS},
         "chunks": {SEL},
         "signature_stamps": {SEL},
+        # Migration 0026: UPDATE on `document_types` is by column (never `code`), so it
+        # is no table-level privilege.
+        "document_types": {SEL, INS},
     },
     # The pipeline's worker task (migration 0010): otherwise column-level only, and bound to
     # one document by its policies (tests/unit/test_db_worker.py).
@@ -143,7 +146,8 @@ def test_every_table_except_ai_models_has_tenant_id_and_forced_rls(db: TestDb) -
         ).fetchall()
     tables = {r[0]: r[1:] for r in rows}
     assert set(tables) == {*TENANT_TABLES, "ai_models"}
-    assert len(TENANT_TABLES) == 27
+    # 31 since migration 0026 (the four document-type tables; owner, 2026-12-07).
+    assert len(TENANT_TABLES) == 31
     for name, (rls, forced, has_tenant_id, policies) in tables.items():
         if name == "ai_models":
             assert not has_tenant_id

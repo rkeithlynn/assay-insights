@@ -1053,6 +1053,9 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
     # (never the notes) the final status is made from.
     source.fields_version = version
     source.review.update(review - NOTE_CODES)
+    # For a document type's required fields (owner, 2026-12-07): every stored field's
+    # name and, for a general form, its label. In memory only.
+    source.field_names = frozenset({f.name for f in every} | {f.label for f in every if f.label})
     numbers = {k: v for k, v in detail.items() if isinstance(v, int) and not isinstance(v, bool)}
     log.info("fields extracted", extra={**doc.fields, **numbers})
     return CONTINUE

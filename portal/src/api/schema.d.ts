@@ -377,6 +377,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/document-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Types */
+        get: operations["list_types_api_document_types_get"];
+        put?: never;
+        /** Create Type */
+        post: operations["create_type_api_document_types_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/document-types/{type_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change Type */
+        put: operations["change_type_api_document_types__type_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/document-types/{type_id}/ignored-reasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Ignored Reasons */
+        put: operations["set_ignored_reasons_api_document_types__type_id__ignored_reasons_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents": {
         parameters: {
             query?: never;
@@ -527,6 +579,41 @@ export interface paths {
         put?: never;
         /** Mark Reviewed */
         post: operations["mark_reviewed_api_documents__document_id__reviewed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Document Type */
+        get: operations["document_type_api_documents__document_id__type_get"];
+        /** Assign Type */
+        put: operations["assign_type_api_documents__document_id__type_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/type/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Type */
+        post: operations["apply_type_api_documents__document_id__type_apply_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -750,6 +837,15 @@ export interface components {
             id: string;
             /** Question */
             question: string;
+        };
+        /** AppliedOut */
+        AppliedOut: {
+            /** Ignored */
+            ignored: string[];
+            /** Remaining */
+            remaining: string[];
+            /** Status */
+            status: string;
         };
         /** AuditEvent */
         AuditEvent: {
@@ -1066,6 +1162,133 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** DocTypeAssignIn */
+        DocTypeAssignIn: {
+            /** Type Id */
+            type_id: string | null;
+        };
+        /** DocTypeChange */
+        DocTypeChange: {
+            /** Fields */
+            fields?: components["schemas"]["DocTypeFieldIn"][];
+            /**
+             * Status
+             * @default active
+             */
+            status: string;
+            /** Title */
+            title: string;
+            /** Title Hints */
+            title_hints?: string[];
+        };
+        /** DocTypeExpectedField */
+        DocTypeExpectedField: {
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Present */
+            present: boolean;
+            /** Required */
+            required: boolean;
+        };
+        /** DocTypeFieldIn */
+        DocTypeFieldIn: {
+            /** Hint */
+            hint?: string | null;
+            /**
+             * Kind
+             * @default text
+             */
+            kind: string;
+            /** Name */
+            name: string;
+            /**
+             * Required
+             * @default false
+             */
+            required: boolean;
+        };
+        /** DocTypeFieldOut */
+        DocTypeFieldOut: {
+            /** Hint */
+            hint: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Required */
+            required: boolean;
+        };
+        /** DocTypeIn */
+        DocTypeIn: {
+            /** Code */
+            code: string;
+            /** Fields */
+            fields?: components["schemas"]["DocTypeFieldIn"][];
+            /**
+             * Status
+             * @default active
+             */
+            status: string;
+            /** Title */
+            title: string;
+            /** Title Hints */
+            title_hints?: string[];
+        };
+        /** DocTypeList */
+        DocTypeList: {
+            /** Ignorable */
+            ignorable: string[];
+            /** Never Ignored */
+            never_ignored: string[];
+            /** Types */
+            types: components["schemas"]["DocTypeOut"][];
+        };
+        /** DocTypeOut */
+        DocTypeOut: {
+            /** Code */
+            code: string;
+            /** Fields */
+            fields: components["schemas"]["DocTypeFieldOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Ignored Reasons */
+            ignored_reasons: string[];
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Title Hints */
+            title_hints: string[];
+        };
+        /** DocTypeReasonsIn */
+        DocTypeReasonsIn: {
+            /** Reasons */
+            reasons: string[];
+        };
+        /** DocTypeSuggestion */
+        DocTypeSuggestion: {
+            /** Code */
+            code: string;
+            /** Score */
+            score: number;
+            /** Title */
+            title: string;
+            /**
+             * Type Id
+             * Format: uuid
+             */
+            type_id: string;
+        };
         /** DocumentDetail */
         DocumentDetail: {
             /** Attempt */
@@ -1253,6 +1476,29 @@ export interface components {
             status: "uploaded" | "scanning" | "processing" | "ready" | "needs_review" | "quarantined" | "on_hold" | "failed" | "duplicate" | "discarded";
             /** Uploaded By */
             uploaded_by: string;
+        };
+        /** DocumentTypeView */
+        DocumentTypeView: {
+            /** Applied */
+            applied: boolean;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Expected */
+            expected: components["schemas"]["DocTypeExpectedField"][];
+            /** Ignorable */
+            ignorable: string[];
+            /** Ignored */
+            ignored: string[];
+            /** Never Ignored */
+            never_ignored: string[];
+            /** Review */
+            review: string[];
+            /** Suggestions */
+            suggestions: components["schemas"]["DocTypeSuggestion"][];
+            type: components["schemas"]["DocTypeOut"] | null;
         };
         /**
          * FieldEvidence
@@ -2971,6 +3217,129 @@ export interface operations {
             };
         };
     };
+    list_types_api_document_types_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocTypeList"];
+                };
+            };
+        };
+    };
+    create_type_api_document_types_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocTypeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_type_api_document_types__type_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocTypeChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_ignored_reasons_api_document_types__type_id__ignored_reasons_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocTypeReasonsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_documents_api_documents_get: {
         parameters: {
             query?: {
@@ -3220,6 +3589,103 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    document_type_api_documents__document_id__type_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentTypeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_type_api_documents__document_id__type_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocTypeAssignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentTypeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_type_api_documents__document_id__type_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppliedOut"];
+                };
             };
             /** @description Validation Error */
             422: {

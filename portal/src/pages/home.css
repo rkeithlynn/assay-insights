@@ -1,0 +1,49 @@
+/* The Home page's row of large buttons (owner, 2026-12-07). Four across where there is room,
+   fewer on a narrow window: never wider than the page. */
+.home-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 16px;
+}
+
+.home-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 12px;
+  border: 2px solid #c6cbd6;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #14213d;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  min-height: 190px;
+}
+
+.home-button:hover {
+  border-color: #b07d12;
+  background: #fdf8ec;
+}
+
+.home-button:focus-visible {
+  outline: 3px solid #b07d12;
+  outline-offset: 2px;
+}
+
+.home-button-art {
+  width: 120px;
+  height: 80px;
+}
+
+.home-button-title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.home-button-line {
+  font-size: 14px;
+  line-height: 20px;
+  color: #414d5c;
+}

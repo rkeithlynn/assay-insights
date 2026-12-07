@@ -129,6 +129,7 @@ import {
   textPagesText,
   type TextPages,
 } from "./ingestionFormat";
+import { DocumentTypeSection } from "./DocumentTypeSection";
 
 export const PAGE_SIZE = 50;
 export const REFRESH_MS = 10_000;
@@ -169,15 +170,43 @@ export const DEFAULT_RANGE: DateRangePickerProps.RelativeOption = {
   unit: "day",
   key: "previous-7-days",
 };
+// The Received filter (owner, 2026-12-07). "This month" and "Year to date" start at the
+// first of the month and the first of January in the viewer's own time zone
+// (`receivedRangeOf`); the others count back from now.
+export const THIS_MONTH = "this-month";
+export const YEAR_TO_DATE = "year-to-date";
 export const RELATIVE_OPTIONS: DateRangePickerProps.RelativeOption[] = [
-  { key: "today", amount: 1, unit: "day", type: "relative" },
+  { key: "last-30-minutes", amount: 30, unit: "minute", type: "relative" },
+  { key: "last-hour", amount: 1, unit: "hour", type: "relative" },
+  { key: "last-24-hours", amount: 24, unit: "hour", type: "relative" },
   DEFAULT_RANGE,
-  { key: "previous-30-days", amount: 30, unit: "day", type: "relative" },
+  { key: THIS_MONTH, amount: 1, unit: "month", type: "relative" },
+  { key: YEAR_TO_DATE, amount: 1, unit: "year", type: "relative" },
 ];
 
-export const i18n: DateRangePickerProps.I18nStrings = {
-  formatRelativeRange: (range) => (range.key === "today" ? "Today" : `Last ${range.amount} days`),
+const RANGE_LABELS: Record<string, string> = {
+  "last-30-minutes": "Last 30 minutes",
+  "last-hour": "Last hour",
+  "last-24-hours": "Last 24 hours",
+  "previous-7-days": "Last 7 days",
+  [THIS_MONTH]: "This month",
+  [YEAR_TO_DATE]: "Year to date",
 };
+
+export const i18n: DateRangePickerProps.I18nStrings = {
+  formatRelativeRange: (range) => RANGE_LABELS[range.key ?? ""] ?? `Last ${range.amount} ${range.unit}s`,
+};
+
+/** The API's `from` and `to` for the Received filter. "This month" and "Year to date" begin
+ * at local midnight on the first of the month and of January; everything else as Audit
+ * history reads a range. */
+export function receivedRangeOf(value: DateRangePickerProps.Value | null, now = new Date()): { from?: string; to?: string } {
+  if (value?.type === "relative" && (value.key === THIS_MONTH || value.key === YEAR_TO_DATE)) {
+    const start = value.key === THIS_MONTH ? new Date(now.getFullYear(), now.getMonth(), 1) : new Date(now.getFullYear(), 0, 1);
+    return { from: start.toISOString(), to: now.toISOString() };
+  }
+  return rangeOf(value, now);
+}
 
 /** A companion upload's problems, one line each, in the words the Upload screen uses. */
 export function CompanionProblems({ errors }: { errors: CompanionProblem[] }) {
@@ -577,7 +606,7 @@ export const PANE_CLOSE_LABEL = "Close document";
 type Sort = NonNullable<NonNullable<paths["/api/documents"]["get"]["parameters"]["query"]>["sort"]>;
 
 function query(filters: Filters, sort: Sort, page: number) {
-  const { from, to } = rangeOf(filters.range);
+  const { from, to } = receivedRangeOf(filters.range);
   return {
     from,
     to,
@@ -1185,6 +1214,16 @@ function DocumentPanel({
                     </>
                   )}
                 </SpaceBetween>
+                <DocumentTypeSection
+                  documentId={detail.id}
+                  status={detail.status}
+                  canAct={canAct}
+                  onProcessAgain={processAgain}
+                  onDocumentChanged={() => {
+                    void load();
+                    onChanged();
+                  }}
+                />
                 <Steps events={detail.events} documentStatus={detail.status} pageCount={detail.page_count} />
                 {detail.companion && <CompanionValues companion={detail.companion} />}
                 {detail.companion_files.length > 0 && (
