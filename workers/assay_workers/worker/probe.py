@@ -1202,6 +1202,12 @@ class Probe:
             PERMISSION_DENIED,
             sql_attempt(bound, "SELECT count(*) FROM assay.signature_stamps", ()),
         )
+        # Billing (owner, 2026-12-07; migration 0027): the usage totals are the master roles'.
+        self.check(
+            "database: a bound session cannot read the usage totals view",
+            PERMISSION_DENIED,
+            sql_attempt(bound, "SELECT count(*) FROM platform.ai_usage_totals_v", ()),
+        )
 
     def stage_4_row_checks(self, bound: psycopg.Connection) -> None:
         """What step 10 will write (migration 0016), as the bound session: a `chunks` row for

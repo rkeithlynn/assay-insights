@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DocumentDetail, DocumentRow } from "../api/client";
 import { type Session, SessionContext } from "../session";
 import { Ingestion } from "./Ingestion";
+import { applyRange } from "./testRange";
 
 const FIRST = "3f2d2180-2e99-4991-8cee-0000000000a1";
 const SECOND = "3f2d2180-2e99-4991-8cee-0000000000b2";
@@ -92,6 +93,7 @@ function renderPage(reprocess: (id: string) => Promise<unknown>) {
       </MemoryRouter>
     </SessionContext.Provider>,
   );
+  applyRange();
 }
 
 /** The panel of the document with this file name, once its own detail has arrived. */

@@ -193,6 +193,11 @@ const RANGE_LABELS: Record<string, string> = {
   [YEAR_TO_DATE]: "Year to date",
 };
 
+// The Received filter starts blank and nothing is asked for until Apply (owner,
+// 2026-12-07): a history can be long, and the viewer chooses how far back to look.
+export const CHOOSE_RANGE = "Choose a time range for Received, then select Apply.";
+export const RANGE_NEEDED = "Choose a time range.";
+
 export const i18n: DateRangePickerProps.I18nStrings = {
   formatRelativeRange: (range) => RANGE_LABELS[range.key ?? ""] ?? `Last ${range.amount} ${range.unit}s`,
 };
@@ -1280,15 +1285,27 @@ export function FilterBar({ children, onApply }: { children: ReactNode; onApply:
     >
       <SpaceBetween direction="horizontal" size="s" alignItems="end">
         {children}
-        <Button formAction="submit">Apply</Button>
+        <span data-testid="filter-apply">
+          <Button formAction="submit">Apply</Button>
+        </span>
       </SpaceBetween>
     </form>
   );
 }
 
-export function RangeField({ value, onChange }: { value: DateRangePickerProps.Value | null; onChange: (v: DateRangePickerProps.Value | null) => void }) {
+export function RangeField({
+  value,
+  onChange,
+  errorText,
+  label = "Received",
+}: {
+  value: DateRangePickerProps.Value | null;
+  onChange: (v: DateRangePickerProps.Value | null) => void;
+  errorText?: string;
+  label?: string;
+}) {
   return (
-    <FormField label="Received">
+    <FormField label={label} errorText={errorText}>
       <DateRangePicker
         value={value}
         relativeOptions={RELATIVE_OPTIONS}
@@ -1300,7 +1317,7 @@ export function RangeField({ value, onChange }: { value: DateRangePickerProps.Va
         }
         rangeSelectorMode="default"
         onChange={({ detail }) => onChange(detail.value)}
-        placeholder="Last 7 days"
+        placeholder="Choose a time range"
       />
     </FormField>
   );
@@ -1332,9 +1349,11 @@ export function Ingestion() {
   const [reviewed, setReviewed] = useState<ReviewCounts | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [params] = useSearchParams();
-  const initial: Filters = { range: DEFAULT_RANGE, statuses: [], batchId: params.get("batch") ?? "", reason: "" };
+  const initial: Filters = { range: null, statuses: [], batchId: params.get("batch") ?? "", reason: "" };
   const [draft, setDraft] = useState<Filters>(initial);
-  const [filters, setFilters] = useState<Filters>(initial);
+  // Nothing applied yet: nothing is asked for (owner, 2026-12-07).
+  const [filters, setFilters] = useState<Filters | null>(null);
+  const [rangeError, setRangeError] = useState(false);
   const [sort, setSort] = useState<Sort>("-received");
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<string | null>(null);
@@ -1345,6 +1364,7 @@ export function Ingestion() {
   const fetchBatches = useCallback(async () => (await call(api.GET("/api/batches", { params: { query: { limit: 200 } } }))).batches, [api]);
   const { data: batches } = useLoad(fetchBatches);
   const fetchPage = useCallback(async () => {
+    if (!filters) return null;
     const result = await call(api.GET("/api/documents", { params: { query: query(filters, sort, page) } }));
     if (typeof result === "string") throw new Error("expected JSON");
     return result;
@@ -1411,6 +1431,7 @@ export function Ingestion() {
   };
 
   const exportCsv = async () => {
+    if (!filters) return;
     setExporting(true);
     setExportError(null);
     try {
@@ -1485,7 +1506,7 @@ export function Ingestion() {
                   Mark reviewed
                 </Button>
               )}
-              <Button iconName="download" loading={exporting} onClick={() => void exportCsv()}>
+              <Button iconName="download" loading={exporting} disabled={!filters || !data} onClick={() => void exportCsv()}>
                 Export CSV
               </Button>
             </SpaceBetween>
@@ -1528,9 +1549,9 @@ export function Ingestion() {
           // A page that is one table: Cloudscape's full-page variant, which also leaves the
           // ten columns the width they need at 1280 px.
           variant="full-page"
-          loading={data === null && !error}
+          loading={filters !== null && data === null && !error}
           loadingText="Loading ingestion history"
-          items={data?.documents ?? []}
+          items={filters ? (data?.documents ?? []) : []}
           trackBy="id"
           wrapLines
           columnDefinitions={columns}
@@ -1545,16 +1566,25 @@ export function Ingestion() {
             setPage(1);
           }}
           onRowClick={({ detail }) => setOpen(detail.item.id)}
-          empty={<Box textAlign="center">No documents match these filters.</Box>}
-          header={<Header counter={data ? `(${data.total})` : undefined}>Documents</Header>}
+          empty={<Box textAlign="center">{filters ? "No documents match these filters." : CHOOSE_RANGE}</Box>}
+          header={<Header counter={filters && data ? `(${data.total})` : undefined}>Documents</Header>}
           filter={
             <FilterBar
               onApply={() => {
+                setRangeError(draft.range === null);
+                if (draft.range === null) return;
                 setFilters(draft);
                 setPage(1);
               }}
             >
-              <RangeField value={draft.range} onChange={(range) => setDraft({ ...draft, range })} />
+              <RangeField
+                value={draft.range}
+                errorText={rangeError ? RANGE_NEEDED : undefined}
+                onChange={(range) => {
+                  setDraft({ ...draft, range });
+                  if (range) setRangeError(false);
+                }}
+              />
               <StatusField value={draft.statuses} onChange={(statuses) => setDraft({ ...draft, statuses })} />
               <FormField label="Batch">
                 <Select

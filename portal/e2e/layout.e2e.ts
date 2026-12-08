@@ -418,6 +418,8 @@ const SCREENS: Screen[] = [
     },
   },
   { id: "master-admin-audit", persona: "master-admin", path: "/audit", ready: "session_started", audit: true },
+  // Billing (owner, 2026-12-07), with a range applied by `open`.
+  { id: "master-admin-billing", persona: "master-admin", path: "/billing", ready: "Amazon Textract (pages)" },
   { id: "master-admin-ingestion", persona: "master-admin", path: "/ingestion", ready: "Northwind Credit" },
   {
     id: "master-admin-ingestion-detail",
@@ -445,6 +447,18 @@ const SCREENS: Screen[] = [
   { id: "master-user-tenants", persona: "master-user", path: "/tenants", ready: "Northwind Credit" },
   { id: "master-user-audit", persona: "master-user", path: "/audit", ready: "session_started", audit: true },
   { id: "master-user-ingestion", persona: "master-user", path: "/ingestion", ready: "Northwind Credit" },
+  { id: "master-user-billing", persona: "master-user", path: "/billing", ready: "Amazon Textract (pages)" },
+  {
+    // Ask as a tenant admin: each answer says what it cost (owner, 2026-12-07).
+    id: "tenant-admin-ask",
+    persona: "tenant-admin",
+    path: "/ask",
+    ready: "Conversations",
+    setup: async (page) => {
+      await page.getByRole("button", { name: /Open the conversation of/ }).click();
+      await page.getByTestId("answer-usage").waitFor();
+    },
+  },
 ];
 
 /** The history's columns beside an open document (`BESIDE_THE_PANE`). */

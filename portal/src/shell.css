@@ -2,8 +2,8 @@
  * The side navigation (owner, 2026-11-28): every link is bold, in both portals.
  *
  * Weight no longer tells the current page's link from the others, so that link keeps its
- * accent colour and gets a marker: an underline in the gold that is used on white
- * (theme.ts, GOLD_ON_WHITE). Cloudscape marks the current link `aria-current="page"`.
+ * own colour and gets a marker: a gold underline (theme.ts, GOLD; the panel is navy since
+ * 2026-12-07). Cloudscape marks the current link `aria-current="page"`.
  *
  * The marker is drawn in the link's own line on purpose. A bar placed beside the link, outside
  * its box, was clipped by the navigation and never showed.
@@ -18,7 +18,45 @@
 
 .portal-navigation a[aria-current="page"]:not(#\9):not(#\9) {
   text-decoration-line: underline;
-  text-decoration-color: #b07d12;
+  text-decoration-color: #f2b632;
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
+}
+
+/*
+ * The bolder look, first step (owner, 2026-12-07; theme.ts has the colours and their contrast).
+ *
+ * The banner: a deeper navy with a subtle gradient, and a gold line under it. Its colour
+ * stays the token's, so what reads the banner's colour reads navy.
+ */
+#top-nav header:not(#\9):not(#\9) {
+  background-image: linear-gradient(90deg, #0b1630 0%, #14213d 60%, #1e3260 100%);
+  border-block-end: 2px solid #f2b632;
+}
+
+/*
+ * The navigation panel: the same navy, as a gradient from top to bottom, fixed to the window
+ * so that every layer of the panel draws the very same gradient. Its links are light, the
+ * current page's white with its gold marker, and the collapse button light too.
+ */
+[class*="awsui_navigation"]:has(.portal-navigation):not(#\9):not(#\9) {
+  background-color: #0e1a33;
+  background-image: linear-gradient(180deg, #0e1a33 0%, #1a2b50 100%);
+  background-attachment: fixed;
+}
+
+.portal-navigation a[href]:not(#\9):not(#\9) {
+  color: #d5dcea;
+}
+
+.portal-navigation a[href]:hover:not(#\9):not(#\9) {
+  color: #ffffff;
+}
+
+.portal-navigation a[aria-current="page"]:not(#\9):not(#\9) {
+  color: #ffffff;
+}
+
+[class*="awsui_navigation"]:has(.portal-navigation) button:not(#\9):not(#\9) {
+  color: #d5dcea;
 }

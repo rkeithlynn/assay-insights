@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Billing */
+        get: operations["billing_api_admin_billing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/ingestion": {
         parameters: {
             query?: never;
@@ -837,6 +854,26 @@ export interface components {
             id: string;
             /** Question */
             question: string;
+            usage?: components["schemas"]["AnswerUsage"] | null;
+        };
+        /**
+         * AnswerUsage
+         * @description What one question cost, from its `ai_usage` rows (each priced at the catalog's prices
+         *     when it was asked). Tenant admins only (owner, 2026-12-07).
+         */
+        AnswerUsage: {
+            /** Answer Tokens In */
+            answer_tokens_in: number;
+            /** Answer Tokens Out */
+            answer_tokens_out: number;
+            /** Cost */
+            cost: string;
+            /** Embedding Tokens In */
+            embedding_tokens_in: number;
+            /** Embedding Tokens Out */
+            embedding_tokens_out: number;
+            /** Model */
+            model: string | null;
         };
         /** AppliedOut */
         AppliedOut: {
@@ -1015,6 +1052,55 @@ export interface components {
              * @enum {string}
              */
             status: "open" | "closed" | "discarded";
+        };
+        /** BillingOut */
+        BillingOut: {
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Rows */
+            rows: components["schemas"]["BillingRow"][];
+            totals: components["schemas"]["BillingTotals"];
+        };
+        /** BillingRow */
+        BillingRow: {
+            /** Calls */
+            calls: number;
+            /** Cost */
+            cost: string;
+            /** Job */
+            job: string;
+            /** Model */
+            model: string;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Tenant Name */
+            tenant_name: string;
+            /** Tokens In */
+            tokens_in: number;
+            /** Tokens Out */
+            tokens_out: number;
+        };
+        /** BillingTotals */
+        BillingTotals: {
+            /** Calls */
+            calls: number;
+            /** Cost */
+            cost: string;
+            /** Tokens In */
+            tokens_in: number;
+            /** Tokens Out */
+            tokens_out: number;
         };
         /** CeilingIn */
         CeilingIn: {
@@ -2402,6 +2488,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditPage"];
+                    "text/csv": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    billing_api_admin_billing_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                tenant_id?: string | null;
+                format?: "json" | "csv";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingOut"];
                     "text/csv": string;
                 };
             };

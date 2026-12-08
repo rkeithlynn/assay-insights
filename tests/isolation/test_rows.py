@@ -201,6 +201,14 @@ def test_app_tenant_cannot_read_tenant_storage(env: Env, as_tenant: AsTenant) ->
     assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
 
 
+def test_a_tenant_cannot_read_the_usage_totals(env: Env, as_tenant: AsTenant) -> None:
+    """Billing's view (owner, 2026-12-07; migration 0027) is the master roles' alone."""
+    conn = as_tenant(env.tenant_a)
+    with pytest.raises(ProgrammingError) as raised:
+        conn.execute(text("SELECT count(*) FROM platform.ai_usage_totals_v"))
+    assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
+
+
 # --- Document types (owner, 2026-12-07; migration 0026) ----------------------------------
 
 DOCUMENT_TYPE_TABLES = (

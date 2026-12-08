@@ -111,3 +111,23 @@ def test_a_fresh_set_is_new_documents(demo: ModuleType) -> None:
 def test_every_demo_question_has_an_answer_and_a_kind(demo: ModuleType) -> None:
     kinds = {kind for kind, _, _ in demo.QUESTIONS}
     assert kinds == {"text", "across", "negative"} and 8 <= len(demo.QUESTIONS) <= 10
+
+
+def test_only_the_uncertain_packet_has_its_signature_page_after_the_authorization(
+    files: dict[str, bytes], demo: ModuleType
+) -> None:
+    """The one packet meant to need review (owner, 2026-12-07): Lindqvist's signature page
+    follows the payment authorization, with no title or loan number; Carter's, also signed
+    in person, follows the note."""
+    assert demo.UNCERTAIN_PACKET == "lindqvist"
+    lindqvist = texts(files["07-loan-packet-lindqvist.pdf"])
+    carter = texts(files["08-loan-packet-carter.pdf"])
+    assert (
+        "PAYMENT AUTHORIZATION" in lindqvist[2]
+        and "Signed in person by Sofia Lindqvist" in lindqvist[3]
+    )
+    # Nothing ties the last page to one form: no title, no loan number.
+    assert "SIGNATURE PAGE" not in lindqvist[3] and "CHL-24007" not in lindqvist[3]
+    assert split.title_of(split.heading_of(lindqvist[3])) is None
+    assert "PROMISSORY NOTE" in carter[0] and "SIGNATURE PAGE" in carter[1]
+    assert "PAYMENT AUTHORIZATION" in carter[3]

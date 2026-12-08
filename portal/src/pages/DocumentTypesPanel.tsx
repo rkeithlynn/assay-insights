@@ -24,15 +24,19 @@ import Table from "@cloudscape-design/components/table";
 import Textarea from "@cloudscape-design/components/textarea";
 import { useCallback, useState } from "react";
 
-import { call, type DocType, type DocTypeList } from "../api/client";
+import { ApiError, call, type DocType, type DocTypeList } from "../api/client";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
 import {
-  CODE_PATTERN,
+  checkDraft,
   CODE_RULE,
+  CODE_TAKEN,
+  dismissDecision,
+  type DraftProblems,
   FIELD_KINDS,
   fieldsSummary,
+  hasProblems,
   parseHints,
 } from "./doctypes";
 import { reviewText } from "./ingestionFormat";
@@ -63,6 +67,8 @@ const EMPTY: Draft = {
   status: "active",
 };
 
+const FIX_FIELDS = "Correct the fields marked below.";
+
 function draftOf(type: DocType): Draft {
   return {
     id: type.id,
@@ -87,12 +93,47 @@ export function DocumentTypesPanel() {
   );
   const { data, error, reload } = useLoad(fetchTypes);
   const [draft, setDraft] = useState<Draft | null>(null);
+  // The draft as opened, to tell unsaved work; and whether Save has been tried, after which
+  // each field shows what is wrong with it as it is typed.
+  const [opened, setOpened] = useState<Draft | null>(null);
+  const [tried, setTried] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [codeTaken, setCodeTaken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const openDraft = (d: Draft) => {
+    setDraft(d);
+    setOpened(d);
+    setTried(false);
+    setAsking(false);
+    setCodeTaken(null);
+    setProblem(null);
+  };
+  const close = () => {
+    setDraft(null);
+    setOpened(null);
+    setAsking(false);
+  };
+  const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(opened);
+  const requestClose = (reason?: string) => {
+    const decision = dismissDecision(reason, dirty);
+    if (decision === "close") close();
+    else if (decision === "ask") setAsking(true);
+  };
+  const takenCodes = (data?.types ?? []).filter((t) => t.id !== draft?.id).map((t) => t.code);
+  const found: DraftProblems = draft ? checkDraft(draft, takenCodes) : { fields: {} };
+  if (draft && codeTaken !== null && codeTaken === draft.code.trim() && !found.code) found.code = CODE_TAKEN;
+  const shown: DraftProblems = tried ? found : { fields: {} };
+
   const save = async () => {
     if (!draft) return;
+    setTried(true);
+    if (hasProblems(found)) {
+      setProblem(FIX_FIELDS);
+      return;
+    }
     setBusy(true);
     setProblem(null);
     try {
@@ -122,11 +163,16 @@ export function DocumentTypesPanel() {
           body: { reasons: draft.ignored },
         }),
       );
-      setDraft(null);
+      close();
       setNotice(`Document type ${saved.code} saved.`);
       await reload();
     } catch (caught) {
-      setProblem(messageFor(caught));
+      if (caught instanceof ApiError && caught.code === "document_type_code_taken") {
+        setCodeTaken(draft.code.trim());
+        setProblem(FIX_FIELDS);
+      } else {
+        setProblem(messageFor(caught));
+      }
     } finally {
       setBusy(false);
     }
@@ -143,15 +189,6 @@ export function DocumentTypesPanel() {
           }
         : d,
     );
-  const codeProblem =
-    draft && !draft.id && draft.code && !CODE_PATTERN.test(draft.code)
-      ? CODE_RULE
-      : undefined;
-  const canSave =
-    draft !== null &&
-    draft.title.trim() !== "" &&
-    (draft.id !== null || draft.code !== "") &&
-    !codeProblem;
 
   return (
     <SpaceBetween size="m">
@@ -180,7 +217,7 @@ export function DocumentTypesPanel() {
               variant="h2"
               description="The kinds of document your organization processes, the fields each is expected to have, and the reasons for review each ignores. Assign a type in a document's pane."
               actions={
-                <Button onClick={() => setDraft({ ...EMPTY })}>
+                <Button onClick={() => openDraft({ ...EMPTY })}>
                   New document type
                 </Button>
               }
@@ -217,7 +254,7 @@ export function DocumentTypesPanel() {
                 <Button
                   variant="inline-link"
                   ariaLabel={`Edit ${t.code}`}
-                  onClick={() => setDraft(draftOf(t))}
+                  onClick={() => openDraft(draftOf(t))}
                 >
                   Edit
                 </Button>
@@ -232,32 +269,40 @@ export function DocumentTypesPanel() {
         header={
           draft?.id ? `Edit document type ${draft.code}` : "New document type"
         }
-        onDismiss={() => setDraft(null)}
+        // A click outside never loses typed work; the close button and Escape ask first.
+        onDismiss={({ detail }) => requestClose(detail.reason)}
         footer={
-          <Box float="right">
-            <SpaceBetween direction="horizontal" size="xs">
-              <Button variant="link" onClick={() => setDraft(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                loading={busy}
-                disabled={!canSave}
-                onClick={() => void save()}
-              >
-                Save
+          asking ? (
+            <SpaceBetween direction="horizontal" size="xs" alignItems="center">
+              <Box variant="span" data-testid="discard-question">
+                Discard your changes to this document type?
+              </Box>
+              <Button onClick={() => setAsking(false)}>Keep editing</Button>
+              <Button variant="primary" onClick={close}>
+                Discard
               </Button>
             </SpaceBetween>
-          </Box>
+          ) : (
+            <Box float="right">
+              <SpaceBetween direction="horizontal" size="xs">
+                <Button variant="link" onClick={() => requestClose("cancel")}>
+                  Cancel
+                </Button>
+                <Button variant="primary" loading={busy} onClick={() => void save()}>
+                  Save
+                </Button>
+              </SpaceBetween>
+            </Box>
+          )
         }
       >
         {draft && (
-          <Form errorText={problem ?? undefined}>
+          <Form errorText={problem && (problem !== FIX_FIELDS || hasProblems(shown)) ? problem : undefined}>
             <SpaceBetween size="m">
               <FormField
                 label="Code"
                 description={CODE_RULE}
-                errorText={codeProblem}
+                errorText={shown.code}
               >
                 <Input
                   value={draft.code}
@@ -268,7 +313,7 @@ export function DocumentTypesPanel() {
                   }
                 />
               </FormField>
-              <FormField label="Title">
+              <FormField label="Title" errorText={shown.title}>
                 <Input
                   value={draft.title}
                   ariaLabel="Title"
@@ -293,6 +338,7 @@ export function DocumentTypesPanel() {
               <FormField
                 label="Title hints"
                 description="Words a document of this type shows in its titles or file name, separated by commas. Used to suggest the type. At most 5."
+                errorText={shown.hints}
               >
                 <Textarea
                   value={draft.hints}
@@ -306,6 +352,7 @@ export function DocumentTypesPanel() {
               <FormField
                 label="Expected fields"
                 description="Each is optional unless marked required. A required field that is not found sends the document to review."
+                errorText={shown.fieldList}
               >
                 <SpaceBetween size="xs">
                   {draft.fields.map((f, i) => (
@@ -315,14 +362,17 @@ export function DocumentTypesPanel() {
                       size="xs"
                       alignItems="center"
                     >
-                      <Input
-                        value={f.name}
-                        placeholder="Field name"
-                        ariaLabel={`Field ${i + 1} name`}
-                        onChange={({ detail }) =>
-                          setField(i, { name: detail.value })
-                        }
-                      />
+                      <FormField errorText={shown.fields[i]}>
+                        <Input
+                          value={f.name}
+                          placeholder="Field name"
+                          ariaLabel={`Field ${i + 1} name`}
+                          invalid={shown.fields[i] !== undefined}
+                          onChange={({ detail }) =>
+                            setField(i, { name: detail.value })
+                          }
+                        />
+                      </FormField>
                       <Select
                         selectedOption={
                           FIELD_KINDS.find((k) => k.value === f.kind) ??

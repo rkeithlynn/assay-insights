@@ -67,6 +67,12 @@ const WRAP_ANYWHERE = { overflowWrap: "anywhere", wordBreak: "break-word" } as c
 const TARGET_MIN_WIDTH = 120;
 
 /** An action name that may break after each underscore; copying it still gives the name. */
+/** What a row is about: its label, or its ID where it has no label (an empty label too:
+ * rows written before 2026-12-07 by document types carry one). */
+function targetOf(e: { target_label?: string | null; target_id?: string | null }): string {
+  return e.target_label || e.target_id || "-";
+}
+
 export function breakableAction(action: string) {
   const parts = action.split("_");
   return parts.map((part, i) => (
@@ -166,7 +172,7 @@ function EventDetail({ event, onDismiss }: { event: AuditEvent | null; onDismiss
               { label: "Actor", value: event.actor_email ?? "System" },
               { label: "Role", value: event.actor_role ?? "-" },
               { label: "Action", value: `${event.category} / ${event.action}` },
-              { label: "Target", value: event.target_label ?? event.target_id ?? "-" },
+              { label: "Target", value: targetOf(event) },
               { label: "IP address", value: event.ip_address ?? "-" },
               { label: "Browser", value: event.user_agent ?? "-" },
             ]}
@@ -295,7 +301,7 @@ export function Audit() {
     {
       id: "target",
       header: "Target",
-      cell: (e) => <span style={WRAP_ANYWHERE}>{e.target_label ?? e.target_id ?? "-"}</span>,
+      cell: (e) => <span style={WRAP_ANYWHERE}>{targetOf(e)}</span>,
       minWidth: TARGET_MIN_WIDTH,
     },
     {

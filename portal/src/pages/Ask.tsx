@@ -41,6 +41,24 @@ export function citationLabel(c: Answer["citations"][number]): string {
   return `${c.file_name}, page ${c.page}`;
 }
 
+/** A cost in dollars: cents and as many places as a small amount needs, up to six. */
+export function costText(cost: string | number): string {
+  const value = Number(cost);
+  return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: value < 0.01 ? 6 : 4 })}`;
+}
+
+/** What a question cost (tenant admins only; owner, 2026-12-07): the answer model, the
+ * tokens of the answer and of the question's embedding, and the cost of both. */
+export function usageText(u: NonNullable<Answer["usage"]>): string {
+  const n = (v: number) => v.toLocaleString("en-US");
+  return [
+    u.model ?? "Answer model not recorded",
+    `answer ${n(u.answer_tokens_in)} tokens in, ${n(u.answer_tokens_out)} out`,
+    `question embedding ${n(u.embedding_tokens_in)} tokens in, ${n(u.embedding_tokens_out)} out`,
+    `cost ${costText(u.cost)}`,
+  ].join(" · ");
+}
+
 /** An answer as paragraphs and lists, all of it text (never HTML, a link or an image). */
 function AnswerText({ answered, answer }: { answered: boolean; answer: string }) {
   return (
@@ -201,6 +219,11 @@ export function Ask() {
               <SpaceBetween size="xs" key={m.id}>
                 <Box variant="strong">{m.question}</Box>
                 <AnswerText answered={m.answered} answer={m.answer} />
+                {m.usage && (
+                  <Box variant="small" color="text-body-secondary" data-testid="answer-usage">
+                    {usageText(m.usage)}
+                  </Box>
+                )}
                 {m.citations.length > 0 && (
                   <SpaceBetween size="xs" direction="horizontal">
                     {m.citations.map((c) => (

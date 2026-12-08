@@ -7,6 +7,7 @@ import { canSee, landingFor } from "./navigation";
 import { AdminIngestion } from "./pages/AdminIngestion";
 import { Ask } from "./pages/Ask";
 import { Audit } from "./pages/Audit";
+import { Billing } from "./pages/Billing";
 import { Home } from "./pages/Home";
 import { Ingestion } from "./pages/Ingestion";
 import { MfaSetup } from "./pages/MfaSetup";
@@ -58,6 +59,7 @@ export function App() {
           {canSee(role, "/users") && <Route path="/users" element={<Users />} />}
           {canSee(role, "/settings") && <Route path="/settings" element={<Settings />} />}
           {canSee(role, "/audit") && <Route path="/audit" element={<Audit />} />}
+          {canSee(role, "/billing") && <Route path="/billing" element={<Billing />} />}
           <Route path="*" element={<Navigate to={landing} replace />} />
         </Routes>
       </Shell>

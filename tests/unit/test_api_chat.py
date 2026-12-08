@@ -12,6 +12,7 @@ import json
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -449,3 +450,39 @@ def test_a_model_the_api_may_not_call_is_refused(w: World) -> None:
         TEST_INGEST_MODEL,
         w.db.tenants["b"],
     )
+
+
+def test_a_tenant_admin_sees_what_each_answer_cost_and_a_tenant_user_does_not(w: World) -> None:
+    """Under each answer, for tenant admins only (owner, 2026-12-07): the answer model, the
+    tokens of the answer and of the question's embedding, and the cost, from the question's
+    own usage rows."""
+    note = w.docs["note"]
+    w.index.hits = [hit(note, 0, 1, NOTE_TEXT)]
+    w.bedrock.reply = lambda a: tool_reply("An answer.", [{"document": "D1", "page": 1}])
+    cid = conversation(w, "a-admin")
+    body = ask(w, cid, "What did it cost?", "a-admin").json()
+    rows = w.db.rows(
+        "SELECT u.job, u.cost, m.name FROM assay.ai_usage u JOIN assay.ai_models m "
+        "ON m.id = u.model_id WHERE u.chat_audit_id = %s ORDER BY u.job",
+        body["id"],
+    )
+    assert [r[0] for r in rows] == ["embed", "query"]
+    expected = {
+        "model": rows[1][2],
+        "answer_tokens_in": 1000,
+        "answer_tokens_out": 100,
+        "embedding_tokens_in": 12,
+        "embedding_tokens_out": 0,
+    }
+    for answer in (
+        body,
+        w.req("GET", f"/api/chat/conversations/{cid}/messages", "a-admin").json()[0],
+    ):
+        usage = answer["usage"]
+        assert {k: usage[k] for k in expected} == expected
+        assert Decimal(usage["cost"]) == sum((Decimal(r[1]) for r in rows), Decimal(0)) > 0
+    user_cid = conversation(w, "a-user")
+    asked = ask(w, user_cid, "And for me?", "a-user").json()
+    assert asked["usage"] is None
+    listed = w.req("GET", f"/api/chat/conversations/{user_cid}/messages", "a-user").json()
+    assert [m["usage"] for m in listed] == [None]

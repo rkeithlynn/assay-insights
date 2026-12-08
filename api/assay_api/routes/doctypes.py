@@ -27,7 +27,7 @@ never a title, a hint or a field's name, which are the tenant's wording.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -206,7 +206,11 @@ def _audit(
     target_type: str,
     target: Any,
     detail: dict[str, Any],
+    label: str | None = None,
 ) -> None:
+    """An audit row. A type's rows name the type by its code (`label`); a document's rows
+    name the document by its ID, as every other document row does, and never its file name
+    (owner, 2026-12-07)."""
     audit.write(
         caller.conn,
         tenant_id=caller.account.tenant_id,
@@ -215,7 +219,7 @@ def _audit(
         action=action,
         target_type=target_type,
         target_id=str(target),
-        target_label="",
+        target_label=label,
         detail=detail,
         request=request_info(request),
     )
@@ -385,6 +389,7 @@ def create_type(body: DocTypeIn, caller: TenantAdmin, request: Request) -> DocTy
             "fields": len(body.fields),
             "required": sum(f.required for f in body.fields),
         },
+        label=body.code,
     )
     return _one(conn, type_id)
 
@@ -422,6 +427,7 @@ def change_type(
             "fields": len(body.fields),
             "required": sum(f.required for f in body.fields),
         },
+        label=row.code,
     )
     return _one(conn, type_id)
 
@@ -440,6 +446,7 @@ def set_ignored_reasons(
             "document_type",
             type_id,
             {"code": row.code, "added": added, "removed": removed},
+            label=row.code,
         )
     return _one(caller.conn, type_id)
 
@@ -595,9 +602,23 @@ def assign_type(
             "document_type_assigned",
             "document",
             document_id,
-            {"before": {"type_id": was}, "after": {"type_id": now}},
+            {
+                "before": {"type_id": was, "code": _code_of(conn, was)},
+                "after": {"type_id": now, "code": _code_of(conn, now)},
+            },
         )
     return document_type(document_id, caller)
+
+
+def _code_of(conn: Connection, type_id: str | None) -> str | None:
+    if type_id is None:
+        return None
+    return cast(
+        "str | None",
+        conn.execute(
+            text("SELECT code FROM assay.document_types WHERE id = :id"), {"id": type_id}
+        ).scalar_one_or_none(),
+    )
 
 
 class AppliedOut(BaseModel):

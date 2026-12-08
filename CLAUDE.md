@@ -284,6 +284,32 @@ section is the record: read the part a task touches.
 - **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
   cap can be lifted on 2026-12-14.
 
+### 2026-12-07, night: the wake of 97c41b9; head 3 built on `build-step-7`
+
+Where the sections below say head 2 waits for a wake, this is the present state.
+
+- **The wake of 97c41b9** (owner): awake and verified; 12 replaced, 12 updated, 352
+  unchanged; migration `0025` to `0026`, the four new tables under row-level security;
+  isolation 97, 28, 200 and 28, and 8 for the API role, all passed. The stack sleeps.
+- **Recorded** (owner): the narrowing to UPDATE by column is accepted because it only
+  narrows; **when the owner says stop, stop and ask**. **Diagnostic files are read only
+  from `.test-files\diagnostics`, never from the owner's Downloads folder.** The demo flow
+  works: LOANPKT made, Lindqvist Ready by "Ignore review reasons for this type" with no model
+  call, questions 3 and 9 right, bullets right, the five document_type_* audit rows.
+- **Head 3** (items 3a to 3f and 4): the form's checks and its close rule; audit targets;
+  the histories' blank range; what each answer cost (tenant admins); Billing (migration
+  `0027`); a bolder theme, first step. Rules, columns and assertions: BUILD_SPEC.md
+  section 14, "Demo head 3", and the report of 2026-12-07, night.
+- **The demo tenant's data** (item 4): the files name "Cobalt Harbor Lending, LLC
+  (fictional)" as the lender already. Lindqvist's packet (07) is the one meant to need
+  review: its signature page last, after the payment authorization, with no title or loan
+  number (`UNCERTAIN_PACKET`). Measured on Claude Haiku 5.5, the split step's own request:
+  below 0.7 in about half of the runs (6 of 10 in its final form); the other forms tried
+  were no better. The batch is to be named "November 2026 loan closings".
+- **Billed this round: about $0.0195** (36 split calls on the made-up Lindqvist packet). In
+  all since the morning: about $0.022 of the $2.00.
+- **Tested** (head 3 whole): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,324 passed, 0 failed**. Ruff, the format check, mypy (420 files), Bandit and line endings pass. Portal: type check, lint, **370 of 370** unit tests; the rendered check **139 passed, 3 skipped**.
+
 ### 2026-12-07, late night: the fix on `build-step-8`; head 2 approved, with two changes
 
 - **Approved** (owner): the isolation fix d25495a; head 2 with M1, M2, M4, M5 and H as

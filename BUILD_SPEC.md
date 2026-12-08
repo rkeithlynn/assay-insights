@@ -2188,6 +2188,25 @@ step 6**
   the type's fields are matched against what was stored. No master route; audit rows hold
   IDs, the type's code and reason codes only.
 
+**Demo head 3: Billing, what an answer cost, the histories' range (owner, 2026-12-07)**
+
+- **Billing**, a screen for both master roles: AI usage per tenant, model and job (ingest,
+  embed, AI query; Amazon Textract by page), with calls, tokens in, tokens out, cost and
+  totals; filters Tenant and a time range; an audited CSV export with spreadsheet formulas
+  neutralised. Read through one platform view (migration `0027`,
+  `platform.ai_usage_totals_v`: tenant, day in UTC, service, model, job, calls, tokens in,
+  tokens out, cost), owned by `platform_view_owner`, SELECT for `platform_reader` only; no
+  document, attempt, chat or text. A range covers every UTC day it touches. A cost is the
+  one recorded with each call, at the catalog's prices of that day.
+- **Ask**: under each answer, for tenant admins only, the answer model's name, the tokens of
+  the answer and of the question's embedding, and the question's cost, from its own usage
+  rows.
+- **The ingestion histories and Billing start with no time range and ask for nothing until
+  Apply**; the CSV export is available once results are shown.
+- **Document types**: the form checks each field before Save and keeps unsaved work (a
+  click outside never closes it; Cancel, the close button and Escape ask first). Audit
+  rows name their target: a type by its code, a document by its ID, never a file name.
+
 **Envelope types and supporting files (owner, 2026-12-06)**
 
 - Envelope types are build step 7, straight after step 6; section 1 brings tenant-defined

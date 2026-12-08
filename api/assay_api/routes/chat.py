@@ -64,6 +64,18 @@ class CitationOut(BaseModel):
     page: int
 
 
+class AnswerUsage(BaseModel):
+    """What one question cost, from its `ai_usage` rows (each priced at the catalog's prices
+    when it was asked). Tenant admins only (owner, 2026-12-07)."""
+
+    model: str | None
+    answer_tokens_in: int
+    answer_tokens_out: int
+    embedding_tokens_in: int
+    embedding_tokens_out: int
+    cost: Decimal
+
+
 class AnswerOut(BaseModel):
     id: uuid.UUID
     asked_at: dt.datetime
@@ -71,6 +83,8 @@ class AnswerOut(BaseModel):
     answered: bool
     answer: str
     citations: list[CitationOut]
+    # Tenant admins only; nothing for a tenant user.
+    usage: AnswerUsage | None = None
 
 
 # --- Dependencies and helpers -----------------------------------------------------------------
@@ -212,6 +226,43 @@ def _answer_out(message_id: uuid.UUID, asked_at: dt.datetime, stored: dict[str, 
     )
 
 
+USAGE = (
+    "SELECT u.chat_audit_id, u.job, u.input_tokens, u.output_tokens, u.cost, m.name "
+    "FROM assay.ai_usage u LEFT JOIN assay.ai_models m ON m.id = u.model_id "
+    "WHERE u.chat_audit_id = ANY(:ids)"
+)
+
+
+def _usages(caller: Caller, ids: list[uuid.UUID]) -> dict[uuid.UUID, AnswerUsage]:
+    """Each question's model, tokens and cost, read from its own usage rows (the caller's
+    tenant's, by row security). For tenant admins only: a tenant user gets nothing."""
+    if caller.account.role != "tenant-admin" or not ids:
+        return {}
+    rows = caller.conn.execute(text(USAGE), {"ids": ids}).all()
+    out: dict[uuid.UUID, AnswerUsage] = {}
+    for r in rows:
+        u = out.setdefault(
+            r.chat_audit_id,
+            AnswerUsage(
+                model=None,
+                answer_tokens_in=0,
+                answer_tokens_out=0,
+                embedding_tokens_in=0,
+                embedding_tokens_out=0,
+                cost=Decimal(0),
+            ),
+        )
+        if r.job == "query":
+            u.model = r.name
+            u.answer_tokens_in += int(r.input_tokens or 0)
+            u.answer_tokens_out += int(r.output_tokens or 0)
+        elif r.job == "embed":
+            u.embedding_tokens_in += int(r.input_tokens or 0)
+            u.embedding_tokens_out += int(r.output_tokens or 0)
+        u.cost += Decimal(r.cost or 0)
+    return out
+
+
 def _usage(
     conn: Any,
     caller: Caller,
@@ -328,12 +379,15 @@ def list_messages(
     if not rows:
         return []
     ctx = _context(store, caller, StorageAccess.READ, "chat_history")
+    usages = _usages(caller, [r.id for r in rows])
     out: list[AnswerOut] = []
     for r in rows:
         stored = _read(answering.log, ctx, r.log_s3_key)
         if stored is None:
             continue
-        out.append(_answer_out(r.id, r.asked_at, stored))
+        answer = _answer_out(r.id, r.asked_at, stored)
+        answer.usage = usages.get(r.id)
+        out.append(answer)
     return out
 
 
@@ -512,4 +566,6 @@ def ask(
             "output_tokens": tokens_out,
         },
     )
-    return _answer_out(message_id, asked_at, stored)
+    out = _answer_out(message_id, asked_at, stored)
+    out.usage = _usages(caller, [message_id]).get(message_id)
+    return out

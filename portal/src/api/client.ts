@@ -43,6 +43,8 @@ export type Answer = Schemas["AnswerOut"];
 export type DocType = Schemas["DocTypeOut"];
 export type DocTypeList = Schemas["DocTypeList"];
 export type DocumentTypeView = Schemas["DocumentTypeView"];
+export type BillingPage = Schemas["BillingOut"];
+export type BillingRow = Schemas["BillingRow"];
 
 export type Api = ReturnType<typeof createClient<paths>>;
 

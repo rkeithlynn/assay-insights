@@ -436,8 +436,34 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
           { document_id: "7c1f0a52-3b9d-4e6a-8f21-5d4c3b2a1e01", file_name: "01-loan-packet-with-a-long-file-name-for-the-layout-check.pdf", page: 1 },
           { document_id: "7c1f0a52-3b9d-4e6a-8f21-5d4c3b2a1e03", file_name: "03-loan-packet.pdf", page: 2 },
         ],
+        // What the question cost: tenant admins only, as the API answers (owner, 2026-12-07).
+        usage:
+          persona === "tenant-admin"
+            ? {
+                model: "Claude Haiku 5.5",
+                answer_tokens_in: 12480,
+                answer_tokens_out: 214,
+                embedding_tokens_in: 14,
+                embedding_tokens_out: 0,
+                cost: "0.001491",
+              }
+            : null,
       },
     ];
+  }
+  // Billing (owner, 2026-12-07): usage per tenant, model and job, with totals.
+  if (path === "/api/admin/billing") {
+    return {
+      rows: [
+        { tenant_id: TENANTS[0]?.id, tenant_name: "Northwind Credit", model: "Claude Haiku 5.5", job: "Ingest", calls: 1284, tokens_in: 3402118, tokens_out: 612904, cost: "0.711348" },
+        { tenant_id: TENANTS[0]?.id, tenant_name: "Northwind Credit", model: "Amazon Titan Text Embeddings V2", job: "Embed", calls: 9310, tokens_in: 2810455, tokens_out: 0, cost: "0.056209" },
+        { tenant_id: TENANTS[0]?.id, tenant_name: "Northwind Credit", model: "Claude Haiku 5.5", job: "AI query", calls: 42, tokens_in: 512300, tokens_out: 9120, cost: "0.061369" },
+        { tenant_id: TENANTS[0]?.id, tenant_name: "Northwind Credit", model: "Amazon Textract (pages)", job: "Ingest", calls: 318, tokens_in: 0, tokens_out: 0, cost: "0.477000" },
+      ],
+      totals: { calls: 10954, tokens_in: 6724873, tokens_out: 622024, cost: "1.305926" },
+      first_day: "2026-12-01",
+      last_day: "2026-12-07",
+    };
   }
   if (path === "/api/settings/models") {
     return {
@@ -768,4 +794,15 @@ export async function signIn(
 
 export async function open(page: Page, persona: Persona, path: string): Promise<void> {
   await page.goto(`http://${hostFor(persona)}${path}`);
+  // A history and Billing start with no time range and ask for nothing until Apply (owner,
+  // 2026-12-07): the screens are checked as a viewer sees them once one is applied.
+  if (path === "/ingestion" || path === "/billing") await applyRange(page);
+}
+
+/** Choose a Received (or Period) range and apply it, as a viewer does. */
+export async function applyRange(page: Page, label = "Last 7 days"): Promise<void> {
+  await page.getByText("Choose a time range", { exact: true }).click();
+  await page.getByText(label, { exact: true }).click();
+  await page.locator('button[class*="awsui_apply-button"]').click();
+  await page.locator("[data-testid=filter-apply] button").click();
 }

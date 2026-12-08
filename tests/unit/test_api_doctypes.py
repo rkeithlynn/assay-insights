@@ -122,7 +122,7 @@ def test_an_admin_makes_a_type_and_every_member_reads_it(world: World) -> None:
             (created["id"],),
         ).fetchall()
     assert rows == [
-        ("document", "document_type_created", {"code": "LOAN", "fields": 3, "required": 2}, "")
+        ("document", "document_type_created", {"code": "LOAN", "fields": 3, "required": 2}, "LOAN")
     ]
 
 
@@ -230,11 +230,20 @@ def test_a_documents_type_is_suggested_assigned_and_its_fields_checked(world: Wo
     assert response.status_code == 403
     with psycopg.connect(world.url) as conn:
         rows = conn.execute(
-            "SELECT detail FROM assay.audit_log WHERE target_id = %s "
+            "SELECT detail, target_type, target_label FROM assay.audit_log WHERE target_id = %s "
             "AND action = 'document_type_assigned'",
             (str(doc),),
         ).fetchall()
-    assert rows == [({"before": {"type_id": None}, "after": {"type_id": created["id"]}},)]
+    assert rows == [
+        (
+            {
+                "before": {"type_id": None, "code": None},
+                "after": {"type_id": created["id"], "code": "LOAN"},
+            },
+            "document",
+            None,
+        )
+    ]
 
 
 def test_a_type_of_another_tenant_cannot_be_assigned(world: World) -> None:
@@ -318,6 +327,14 @@ def test_ignoring_a_reason_applies_at_once_and_the_document_is_ready(world: Worl
         and event[3] == ["low_split_confidence"]
     )
     assert audit_row is not None and audit_row[0]["ignored"] == ["low_split_confidence"]
+    with psycopg.connect(world.url) as conn:
+        target = conn.execute(
+            "SELECT target_type, target_label FROM assay.audit_log WHERE target_id = %s "
+            "AND action = 'document_type_applied'",
+            (str(doc),),
+        ).fetchone()
+    # Named by the document's ID, as every other document row, and never its file name.
+    assert target == ("document", None)
     # Once ready, there is nothing to apply.
     response = req(world, "POST", path, "a-admin")
     assert (response.status_code, response.json()["detail"]) == (409, "not_needs_review")
