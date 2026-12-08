@@ -175,10 +175,17 @@ export const DEFAULT_RANGE: DateRangePickerProps.RelativeOption = {
 // (`receivedRangeOf`); the others count back from now.
 export const THIS_MONTH = "this-month";
 export const YEAR_TO_DATE = "year-to-date";
+// What the Received filter, and Billing's Time range, open with (owner, 2026-12-08).
+export const LAST_24_HOURS: DateRangePickerProps.RelativeOption = {
+  key: "last-24-hours",
+  amount: 24,
+  unit: "hour",
+  type: "relative",
+};
 export const RELATIVE_OPTIONS: DateRangePickerProps.RelativeOption[] = [
   { key: "last-30-minutes", amount: 30, unit: "minute", type: "relative" },
   { key: "last-hour", amount: 1, unit: "hour", type: "relative" },
-  { key: "last-24-hours", amount: 24, unit: "hour", type: "relative" },
+  LAST_24_HOURS,
   DEFAULT_RANGE,
   { key: THIS_MONTH, amount: 1, unit: "month", type: "relative" },
   { key: YEAR_TO_DATE, amount: 1, unit: "year", type: "relative" },
@@ -193,9 +200,9 @@ const RANGE_LABELS: Record<string, string> = {
   [YEAR_TO_DATE]: "Year to date",
 };
 
-// The Received filter starts blank and nothing is asked for until Apply (owner,
-// 2026-12-07): a history can be long, and the viewer chooses how far back to look.
-export const CHOOSE_RANGE = "Choose a time range for Received, then select Apply.";
+// The Received filter opens with "Last 24 hours" chosen, and nothing is asked for until
+// Apply (owner, 2026-12-07 and 2026-12-08): the viewer confirms or changes how far back to look.
+export const CHOOSE_RANGE = "Confirm or change the time range for Received, then select Apply.";
 export const RANGE_NEEDED = "Choose a time range.";
 
 export const i18n: DateRangePickerProps.I18nStrings = {
@@ -1349,7 +1356,7 @@ export function Ingestion() {
   const [reviewed, setReviewed] = useState<ReviewCounts | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [params] = useSearchParams();
-  const initial: Filters = { range: null, statuses: [], batchId: params.get("batch") ?? "", reason: "" };
+  const initial: Filters = { range: LAST_24_HOURS, statuses: [], batchId: params.get("batch") ?? "", reason: "" };
   const [draft, setDraft] = useState<Filters>(initial);
   // Nothing applied yet: nothing is asked for (owner, 2026-12-07).
   const [filters, setFilters] = useState<Filters | null>(null);

@@ -794,14 +794,15 @@ export async function signIn(
 
 export async function open(page: Page, persona: Persona, path: string): Promise<void> {
   await page.goto(`http://${hostFor(persona)}${path}`);
-  // A history and Billing start with no time range and ask for nothing until Apply (owner,
-  // 2026-12-07): the screens are checked as a viewer sees them once one is applied.
+  // A history and Billing open with "Last 24 hours" chosen and ask for nothing until Apply
+  // (owner, 2026-12-07 and 2026-12-08): the screens are checked as a viewer sees them once a
+  // range is applied.
   if (path === "/ingestion" || path === "/billing") await applyRange(page);
 }
 
 /** Choose a Received (or Period) range and apply it, as a viewer does. */
 export async function applyRange(page: Page, label = "Last 7 days"): Promise<void> {
-  await page.getByText("Choose a time range", { exact: true }).click();
+  await page.getByText("Last 24 hours", { exact: true }).click();
   await page.getByText(label, { exact: true }).click();
   await page.locator('button[class*="awsui_apply-button"]').click();
   await page.locator("[data-testid=filter-apply] button").click();

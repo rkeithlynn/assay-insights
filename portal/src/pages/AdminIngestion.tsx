@@ -32,6 +32,7 @@ import { useLoad } from "../useLoad";
 import { type ColumnChoice, useColumnDisplay } from "./columns";
 import {
   CHOOSE_RANGE,
+  LAST_24_HOURS,
   receivedRangeOf,
   downloadCsv,
   FilterBar,
@@ -141,7 +142,7 @@ function StepsPanel({ row, onDismiss }: { row: IngestionRow | null; onDismiss: (
 
 export function AdminIngestion() {
   const { api } = useSession();
-  const initial: Filters = { range: null, statuses: [], tenantId: "" };
+  const initial: Filters = { range: LAST_24_HOURS, statuses: [], tenantId: "" };
   const [draft, setDraft] = useState<Filters>(initial);
   // Nothing applied yet: nothing is asked for (owner, 2026-12-07).
   const [filters, setFilters] = useState<Filters | null>(null);

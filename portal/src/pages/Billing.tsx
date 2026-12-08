@@ -1,7 +1,7 @@
 /**
  * Billing (both master roles; owner, 2026-12-07): AI usage and its cost per tenant, model and
- * job, with totals. The filters work as the histories' do: the time range starts blank and
- * nothing is asked for until Apply. Totals are kept by day (UTC), so a range covers every
+ * job, with totals. The filters work as the histories' do: the time range opens with "Last 24
+ * hours" chosen, and nothing is asked for until Apply. Totals are kept by day (UTC), so a range covers every
  * day it touches. A row's cost is the cost recorded with each call, at the catalog's prices
  * of that day. The export is audited by the API.
  */
@@ -22,14 +22,14 @@ import { type BillingPage, type BillingRow, call } from "../api/client";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
-import { downloadCsv, FilterBar, RANGE_NEEDED, RangeField, receivedRangeOf } from "./Ingestion";
+import { downloadCsv, FilterBar, LAST_24_HOURS, RANGE_NEEDED, RangeField, receivedRangeOf } from "./Ingestion";
 
 interface Filters {
   range: DateRangePickerProps.Value | null;
   tenantId: string;
 }
 
-export const CHOOSE_PERIOD = "Choose a time range, then select Apply.";
+export const CHOOSE_PERIOD = "Confirm or change the time range, then select Apply.";
 export const BY_DAY_NOTE = "Totals are kept by day (UTC): a range covers every day it touches.";
 export const PRICES_NOTE =
   "Each cost is the one recorded with the call, at the catalog's prices that day: a model's prices per million tokens in and out, and Amazon Textract's price per page.";
@@ -54,7 +54,7 @@ function query(filters: Filters) {
 
 export function Billing() {
   const { api } = useSession();
-  const [draft, setDraft] = useState<Filters>({ range: null, tenantId: "" });
+  const [draft, setDraft] = useState<Filters>({ range: LAST_24_HOURS, tenantId: "" });
   // Nothing applied yet: nothing is asked for (owner, 2026-12-07).
   const [filters, setFilters] = useState<Filters | null>(null);
   const [rangeError, setRangeError] = useState(false);
