@@ -159,13 +159,52 @@ for (const home of HOMES) {
   });
 }
 
-test("the tenant home page says only that asking questions is still to come", async ({ page, context }) => {
+// Owner, 2026-12-07: the sentence about a later release is gone, and a row of large buttons
+// opens the main screens, each only for the roles that see it in the navigation.
+const BUTTONS: Record<string, string[]> = {
+  "tenant-admin": ["Ask", "Upload", "Ingestion history", "Users"],
+  "tenant-user": ["Ask", "Ingestion history"],
+};
+
+for (const home of [HOMES[0], HOMES[1]] as HomePage[]) {
+  test(`${home.id}: no word of a later release, and a button for each of the role's screens`, async ({ page, context }) => {
+    await show(page, context, home);
+    await expect(page.getByText(/arrives in a later release/)).toHaveCount(0);
+    await expect(page.getByText(/uploads and ingestion history arrive/)).toHaveCount(0);
+    // Owner, 2026-12-07: the sentence beside the Users button is gone too.
+    await expect(page.getByText(/invite and manage your organization/)).toHaveCount(0);
+    const row = page.getByTestId("home-buttons");
+    const names = await row.getByRole("button").evaluateAll((buttons) =>
+      buttons.map((b) => b.querySelector(".home-button-title")?.textContent ?? ""),
+    );
+    expect(names).toEqual(BUTTONS[home.persona]);
+    const width = page.viewportSize()?.width ?? 0;
+    for (const name of BUTTONS[home.persona] ?? []) {
+      // Its accessible name holds its screen's name; its picture is hidden from assistive
+      // technology and is the portal's own file.
+      const button = row.getByRole("button", { name: new RegExp(`^${name}`) });
+      await expect(button).toBeVisible();
+      const box = await button.boundingBox();
+      expect(box && box.x + box.width, `${name} fits the window`).toBeLessThanOrEqual(width);
+      const art = button.locator("img");
+      await expect(art).toHaveAttribute("aria-hidden", "true");
+      const src = (await art.getAttribute("src")) ?? "";
+      expect(src.startsWith("data:") || src.startsWith("/"), `${name}: ${src.slice(0, 30)}`).toBe(true);
+    }
+    // From the keyboard: Enter on the first button opens its screen.
+    await row.getByRole("button").first().focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/ask$/);
+  });
+}
+
+test("the home page's buttons fit a narrow window", async ({ page, context }) => {
+  await page.setViewportSize(NARROW);
   await show(page, context, HOMES[0] as HomePage);
-  await expect(page.getByText("Asking questions about your documents arrives in a later release.")).toBeVisible();
-  // Upload and Ingestion history exist: the page no longer says they are to come.
-  await expect(page.getByText(/uploads and ingestion history arrive/)).toHaveCount(0);
-  await expect(page.getByRole("navigation").getByRole("link", { name: "Upload" })).toBeVisible();
-  await expect(page.getByRole("navigation").getByRole("link", { name: "Ingestion history" })).toBeVisible();
+  for (const button of await page.getByTestId("home-buttons").getByRole("button").all()) {
+    const box = await button.boundingBox();
+    expect(box && box.x + box.width).toBeLessThanOrEqual(NARROW.width);
+  }
 });
 
 test("the two portals' drawings are different", async ({ browser }) => {

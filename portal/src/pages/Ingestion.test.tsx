@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DocumentDetail, DocumentRow } from "../api/client";
 import { type Session, SessionContext } from "../session";
 import { FormsFound, Ingestion, resultLine, Signing, Steps } from "./Ingestion";
+import { applyRange } from "./testRange";
 
 const ID = "3f2d2180-2e99-4991-8cee-000000000400";
 const BATCH = "cfd08356-aac4-4dfe-a3f5-0000000003b1";
@@ -81,6 +82,7 @@ function renderHistory(pages: DocumentRow[][], shown: DocumentDetail) {
       </MemoryRouter>
     </SessionContext.Provider>,
   );
+  applyRange();
   const historyCalls = () => get.mock.calls.filter(([path]) => path === "/api/documents").length;
   return { historyCalls };
 }

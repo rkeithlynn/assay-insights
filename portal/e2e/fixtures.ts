@@ -436,8 +436,34 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
           { document_id: "7c1f0a52-3b9d-4e6a-8f21-5d4c3b2a1e01", file_name: "01-loan-packet-with-a-long-file-name-for-the-layout-check.pdf", page: 1 },
           { document_id: "7c1f0a52-3b9d-4e6a-8f21-5d4c3b2a1e03", file_name: "03-loan-packet.pdf", page: 2 },
         ],
+        // What the question cost: tenant admins only, as the API answers (owner, 2026-12-07).
+        usage:
+          persona === "tenant-admin"
+            ? {
+                model: "Claude Haiku 5.5",
+                answer_tokens_in: 12480,
+                answer_tokens_out: 214,
+                embedding_tokens_in: 14,
+                embedding_tokens_out: 0,
+                cost: "0.001491",
+              }
+            : null,
       },
     ];
+  }
+  // Billing (owner, 2026-12-07): usage per tenant, model and job, with totals.
+  if (path === "/api/admin/billing") {
+    return {
+      rows: [
+        { tenant_id: TENANTS[0]?.id, tenant_name: "Northwind Credit", model: "Claude Haiku 5.5", job: "Ingest", calls: 1284, tokens_in: 3402118, tokens_out: 612904, cost: "0.711348" },
+        { tenant_id: TENANTS[0]?.id, tenant_name: "Northwind Credit", model: "Amazon Titan Text Embeddings V2", job: "Embed", calls: 9310, tokens_in: 2810455, tokens_out: 0, cost: "0.056209" },
+        { tenant_id: TENANTS[0]?.id, tenant_name: "Northwind Credit", model: "Claude Haiku 5.5", job: "AI query", calls: 42, tokens_in: 512300, tokens_out: 9120, cost: "0.061369" },
+        { tenant_id: TENANTS[0]?.id, tenant_name: "Northwind Credit", model: "Amazon Textract (pages)", job: "Ingest", calls: 318, tokens_in: 0, tokens_out: 0, cost: "0.477000" },
+      ],
+      totals: { calls: 10954, tokens_in: 6724873, tokens_out: 622024, cost: "1.305926" },
+      first_day: "2026-12-01",
+      last_day: "2026-12-07",
+    };
   }
   if (path === "/api/settings/models") {
     return {
@@ -460,6 +486,27 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
   }
   if (/^\/api\/admin\/tenants\/[^/]+\/models$/.test(path)) {
     return { catalog: ADMIN_CATALOG, available: { ingest: [HAIKU, SONNET], query: [HAIKU, SONNET, OPUS] }, selected: { ingest: HAIKU, query: SONNET } };
+  }
+  // Document types (the demo slice of 2026-12-07): one type, and a document's view of it.
+  if (path === "/api/document-types") {
+    return { types: [DOCUMENT_TYPE], ignorable: IGNORABLE, never_ignored: NEVER_IGNORED };
+  }
+  if (/^\/api\/documents\/[^/]+\/type$/.test(path)) {
+    return {
+      document_id: path.split("/")[3],
+      type: DOCUMENT_TYPE,
+      suggestions: [],
+      expected: [
+        { name: "Loan amount", kind: "amount", required: true, present: true },
+        { name: "Borrower with a long name for the layout check", kind: "text", required: true, present: false },
+        { name: "Maturity date", kind: "date", required: false, present: false },
+      ],
+      review: ["low_split_confidence", "ungrounded_value", "validation_failed"],
+      ignored: [],
+      applied: false,
+      ignorable: IGNORABLE,
+      never_ignored: NEVER_IGNORED,
+    };
   }
   if (path === "/api/batches") {
     const summary = { id: BATCH.id, name: BATCH.name, status: BATCH.status, opened_by: BATCH.opened_by, mine: true };
@@ -687,6 +734,30 @@ function storedUser(persona: Persona): { key: string; value: string } {
   return { key: `oidc.user:${authority}:${pool.clientId}`, value: JSON.stringify(user) };
 }
 
+const IGNORABLE = [
+  "signature_unchecked",
+  "signing_times_disagree",
+  "low_split_confidence",
+  "ungrounded_value",
+  "value_under_another_label",
+  "role_term_differs",
+  "value_beside_a_blank",
+];
+const NEVER_IGNORED = ["signature_modified", "no_text", "validation_failed", "required_field_missing"];
+const DOCUMENT_TYPE = {
+  id: "5e0d9a7b-1c2e-4f3a-8b4c-6d7e8f9a0b1c",
+  code: "LOAN",
+  title: "Loan packet",
+  title_hints: ["loan packet", "promissory note"],
+  status: "active",
+  fields: [
+    { id: "6f1e0b8c-2d3f-4a4b-9c5d-7e8f9a0b1c2d", name: "Loan amount", kind: "amount", required: true, hint: null },
+    { id: "6f1e0b8c-2d3f-4a4b-9c5d-7e8f9a0b1c2e", name: "Borrower with a long name for the layout check", kind: "text", required: true, hint: null },
+    { id: "6f1e0b8c-2d3f-4a4b-9c5d-7e8f9a0b1c2f", name: "Maturity date", kind: "date", required: false, hint: null },
+  ],
+  ignored_reasons: ["low_split_confidence"],
+};
+
 /** Serve config.json and the API for this persona, refuse everything off the portal's server. */
 export async function signIn(
   context: BrowserContext,
@@ -723,4 +794,16 @@ export async function signIn(
 
 export async function open(page: Page, persona: Persona, path: string): Promise<void> {
   await page.goto(`http://${hostFor(persona)}${path}`);
+  // A history and Billing open with "Last 24 hours" chosen and ask for nothing until Apply
+  // (owner, 2026-12-07 and 2026-12-08): the screens are checked as a viewer sees them once a
+  // range is applied.
+  if (path === "/ingestion" || path === "/billing") await applyRange(page);
+}
+
+/** Choose a Received (or Period) range and apply it, as a viewer does. */
+export async function applyRange(page: Page, label = "Last 7 days"): Promise<void> {
+  await page.getByText("Last 24 hours", { exact: true }).click();
+  await page.getByText(label, { exact: true }).click();
+  await page.locator('button[class*="awsui_apply-button"]').click();
+  await page.locator("[data-testid=filter-apply] button").click();
 }

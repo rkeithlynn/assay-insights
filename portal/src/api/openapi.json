@@ -156,6 +156,16 @@
           "question": {
             "title": "Question",
             "type": "string"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnswerUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -167,6 +177,81 @@
           "citations"
         ],
         "title": "AnswerOut",
+        "type": "object"
+      },
+      "AnswerUsage": {
+        "description": "What one question cost, from its `ai_usage` rows (each priced at the catalog's prices\nwhen it was asked). Tenant admins only (owner, 2026-12-07).",
+        "properties": {
+          "answer_tokens_in": {
+            "title": "Answer Tokens In",
+            "type": "integer"
+          },
+          "answer_tokens_out": {
+            "title": "Answer Tokens Out",
+            "type": "integer"
+          },
+          "cost": {
+            "title": "Cost",
+            "type": "string"
+          },
+          "embedding_tokens_in": {
+            "title": "Embedding Tokens In",
+            "type": "integer"
+          },
+          "embedding_tokens_out": {
+            "title": "Embedding Tokens Out",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "required": [
+          "model",
+          "answer_tokens_in",
+          "answer_tokens_out",
+          "embedding_tokens_in",
+          "embedding_tokens_out",
+          "cost"
+        ],
+        "title": "AnswerUsage",
+        "type": "object"
+      },
+      "AppliedOut": {
+        "properties": {
+          "ignored": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored",
+            "type": "array"
+          },
+          "remaining": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Remaining",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "remaining",
+          "ignored"
+        ],
+        "title": "AppliedOut",
         "type": "object"
       },
       "AuditEvent": {
@@ -658,6 +743,115 @@
         "title": "BatchSummary",
         "type": "object"
       },
+      "BillingOut": {
+        "properties": {
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/BillingRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/BillingTotals"
+          }
+        },
+        "required": [
+          "rows",
+          "totals",
+          "first_day",
+          "last_day"
+        ],
+        "title": "BillingOut",
+        "type": "object"
+      },
+      "BillingRow": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost": {
+            "title": "Cost",
+            "type": "string"
+          },
+          "job": {
+            "title": "Job",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "tenant_name": {
+            "title": "Tenant Name",
+            "type": "string"
+          },
+          "tokens_in": {
+            "title": "Tokens In",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "title": "Tokens Out",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "tenant_name",
+          "model",
+          "job",
+          "calls",
+          "tokens_in",
+          "tokens_out",
+          "cost"
+        ],
+        "title": "BillingRow",
+        "type": "object"
+      },
+      "BillingTotals": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost": {
+            "title": "Cost",
+            "type": "string"
+          },
+          "tokens_in": {
+            "title": "Tokens In",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "title": "Tokens Out",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "tokens_in",
+          "tokens_out",
+          "cost"
+        ],
+        "title": "BillingTotals",
+        "type": "object"
+      },
       "CeilingIn": {
         "additionalProperties": false,
         "properties": {
@@ -1109,6 +1303,339 @@
           "evidence"
         ],
         "title": "DiagnosticFile",
+        "type": "object"
+      },
+      "DocTypeAssignIn": {
+        "additionalProperties": false,
+        "properties": {
+          "type_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type Id"
+          }
+        },
+        "required": [
+          "type_id"
+        ],
+        "title": "DocTypeAssignIn",
+        "type": "object"
+      },
+      "DocTypeChange": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/DocTypeFieldIn"
+            },
+            "maxItems": 40,
+            "title": "Fields",
+            "type": "array"
+          },
+          "status": {
+            "default": "active",
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_hints": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Title Hints",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "DocTypeChange",
+        "type": "object"
+      },
+      "DocTypeExpectedField": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "present": {
+            "title": "Present",
+            "type": "boolean"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "required",
+          "present"
+        ],
+        "title": "DocTypeExpectedField",
+        "type": "object"
+      },
+      "DocTypeFieldIn": {
+        "additionalProperties": false,
+        "properties": {
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "kind": {
+            "default": "text",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "default": false,
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "DocTypeFieldIn",
+        "type": "object"
+      },
+      "DocTypeFieldOut": {
+        "properties": {
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "required",
+          "hint"
+        ],
+        "title": "DocTypeFieldOut",
+        "type": "object"
+      },
+      "DocTypeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/DocTypeFieldIn"
+            },
+            "maxItems": 40,
+            "title": "Fields",
+            "type": "array"
+          },
+          "status": {
+            "default": "active",
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_hints": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Title Hints",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title",
+          "code"
+        ],
+        "title": "DocTypeIn",
+        "type": "object"
+      },
+      "DocTypeList": {
+        "properties": {
+          "ignorable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignorable",
+            "type": "array"
+          },
+          "never_ignored": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Never Ignored",
+            "type": "array"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/DocTypeOut"
+            },
+            "title": "Types",
+            "type": "array"
+          }
+        },
+        "required": [
+          "types",
+          "ignorable",
+          "never_ignored"
+        ],
+        "title": "DocTypeList",
+        "type": "object"
+      },
+      "DocTypeOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/DocTypeFieldOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ignored_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored Reasons",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_hints": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Title Hints",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "title",
+          "title_hints",
+          "status",
+          "fields",
+          "ignored_reasons"
+        ],
+        "title": "DocTypeOut",
+        "type": "object"
+      },
+      "DocTypeReasonsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 17,
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reasons"
+        ],
+        "title": "DocTypeReasonsIn",
+        "type": "object"
+      },
+      "DocTypeSuggestion": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type_id": {
+            "format": "uuid",
+            "title": "Type Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type_id",
+          "code",
+          "title",
+          "score"
+        ],
+        "title": "DocTypeSuggestion",
         "type": "object"
       },
       "DocumentDetail": {
@@ -1689,6 +2216,84 @@
           "attempt"
         ],
         "title": "DocumentRow",
+        "type": "object"
+      },
+      "DocumentTypeView": {
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "expected": {
+            "items": {
+              "$ref": "#/components/schemas/DocTypeExpectedField"
+            },
+            "title": "Expected",
+            "type": "array"
+          },
+          "ignorable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignorable",
+            "type": "array"
+          },
+          "ignored": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored",
+            "type": "array"
+          },
+          "never_ignored": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Never Ignored",
+            "type": "array"
+          },
+          "review": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Review",
+            "type": "array"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/DocTypeSuggestion"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocTypeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "document_id",
+          "type",
+          "suggestions",
+          "expected",
+          "review",
+          "ignored",
+          "applied",
+          "ignorable",
+          "never_ignored"
+        ],
+        "title": "DocumentTypeView",
         "type": "object"
       },
       "FieldEvidence": {
@@ -4369,6 +4974,111 @@
         "summary": "Audit History"
       }
     },
+    "/api/admin/billing": {
+      "get": {
+        "operationId": "billing_api_admin_billing_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingOut"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Billing"
+      }
+    },
     "/api/admin/ingestion": {
       "get": {
         "operationId": "ingestion_history_api_admin_ingestion_get",
@@ -5719,6 +6429,180 @@
         "summary": "Ask"
       }
     },
+    "/api/document-types": {
+      "get": {
+        "operationId": "list_types_api_document_types_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocTypeList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Types"
+      },
+      "post": {
+        "operationId": "create_type_api_document_types_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocTypeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Type"
+      }
+    },
+    "/api/document-types/{type_id}": {
+      "put": {
+        "operationId": "change_type_api_document_types__type_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Type Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocTypeChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Type"
+      }
+    },
+    "/api/document-types/{type_id}/ignored-reasons": {
+      "put": {
+        "operationId": "set_ignored_reasons_api_document_types__type_id__ignored_reasons_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Type Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocTypeReasonsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Ignored Reasons"
+      }
+    },
     "/api/documents": {
       "get": {
         "operationId": "list_documents_api_documents_get",
@@ -6244,6 +7128,149 @@
           }
         ],
         "summary": "Mark Reviewed"
+      }
+    },
+    "/api/documents/{document_id}/type": {
+      "get": {
+        "operationId": "document_type_api_documents__document_id__type_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentTypeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Document Type"
+      },
+      "put": {
+        "operationId": "assign_type_api_documents__document_id__type_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocTypeAssignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentTypeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Assign Type"
+      }
+    },
+    "/api/documents/{document_id}/type/apply": {
+      "post": {
+        "operationId": "apply_type_api_documents__document_id__type_apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppliedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Apply Type"
       }
     },
     "/api/me": {

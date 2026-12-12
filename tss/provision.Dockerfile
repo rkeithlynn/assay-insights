@@ -8,8 +8,8 @@
 
 FROM ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
 
-# 3.14.10-slim-trixie
-FROM public.ecr.aws/docker/library/python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS build
+# 3.14.11-slim-trixie
+FROM public.ecr.aws/docker/library/python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS build
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /src
 COPY pyproject.toml uv.lock ./
@@ -38,7 +38,7 @@ FROM scratch AS pulumi-aws-archive
 ADD --checksum=sha256:0ceb32ca5914b4ba5fa980b3ec398d240c8720d9cb63de9639b7d9bd91c84523 \
     https://github.com/pulumi/pulumi-aws/releases/download/v7.55.0/pulumi-resource-aws-v7.55.0-linux-amd64.tar.gz /aws.tar.gz
 
-FROM public.ecr.aws/docker/library/python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS pulumi
+FROM public.ecr.aws/docker/library/python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS pulumi
 COPY --from=pulumi-cli-archive /pulumi.tar.gz /tmp/pulumi.tar.gz
 COPY --from=pulumi-aws-archive /aws.tar.gz /tmp/aws.tar.gz
 # Only the engine: an inline Automation API program is its own language host.
@@ -53,7 +53,7 @@ FROM scratch AS rds-ca
 ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b \
     https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /global-bundle.pem
 
-FROM public.ecr.aws/docker/library/python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+FROM public.ecr.aws/docker/library/python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
 # The task runs as this unprivileged user with a read-only root filesystem. /work is its
 # only writable directory: a task volume is mounted there, and keeps this ownership.
 RUN groupadd --system --gid 10001 assay \

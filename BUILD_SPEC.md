@@ -2164,6 +2164,49 @@ step 6**
 - One more route than section 10 lists: `GET /chat/conversations/{id}/messages` (the
   conversation's own user only), which reads the questions and answers back from `chat/`.
 
+**Document types, the demo slice (owner, 2026-12-07; head 2; to review after the demo)**
+
+- A tenant admin defines a document type (a code of up to 10 capital letters and digits,
+  fixed once made; a title; up to five title hints; up to 40 expected fields, each optional
+  unless required, of the kinds text, date, amount, number, code and percent) and the
+  reasons for review it ignores. Migration `0026`: four tables with forced row-level
+  security; the tenant role reads, adds and changes them and deletes nothing.
+- The admin assigns a type to a document in its pane. A suggestion is made in code by
+  matching the type's title and hints against the document's form titles and its file name;
+  no model is asked. Recognition by the type's fingerprint (the plan of 2026-12-05) is not
+  built.
+- At the worker's last step: a required field that no stored field's name or label matches
+  is a reason for review, `required_field_missing`; a reason the type ignores no longer
+  sends the document to review and is recorded as ignored in the step's event. A change
+  applies at the document's next attempt.
+- **The platform's ceiling is held in code and in the database**: only
+  `signature_unchecked`, `signing_times_disagree`, `low_split_confidence`,
+  `ungrounded_value`, `value_under_another_label`, `role_term_differs` and
+  `value_beside_a_blank` may be ignored; the never list above, and
+  `required_field_missing`, never are.
+- Expected fields do not yet change what the model is asked: extraction is as today, and
+  the type's fields are matched against what was stored. No master route; audit rows hold
+  IDs, the type's code and reason codes only.
+
+**Demo head 3: Billing, what an answer cost, the histories' range (owner, 2026-12-07)**
+
+- **Billing**, a screen for both master roles: AI usage per tenant, model and job (ingest,
+  embed, AI query; Amazon Textract by page), with calls, tokens in, tokens out, cost and
+  totals; filters Tenant and a time range; an audited CSV export with spreadsheet formulas
+  neutralised. Read through one platform view (migration `0027`,
+  `platform.ai_usage_totals_v`: tenant, day in UTC, service, model, job, calls, tokens in,
+  tokens out, cost), owned by `platform_view_owner`, SELECT for `platform_reader` only; no
+  document, attempt, chat or text. A range covers every UTC day it touches. A cost is the
+  one recorded with each call, at the catalog's prices of that day.
+- **Ask**: under each answer, for tenant admins only, the answer model's name, the tokens of
+  the answer and of the question's embedding, and the question's cost, from its own usage
+  rows.
+- **The ingestion histories and Billing start with no time range and ask for nothing until
+  Apply**; the CSV export is available once results are shown.
+- **Document types**: the form checks each field before Save and keeps unsaved work (a
+  click outside never closes it; Cancel, the close button and Escape ask first). Audit
+  rows name their target: a type by its code, a document by its ID, never a file name.
+
 **Envelope types and supporting files (owner, 2026-12-06)**
 
 - Envelope types are build step 7, straight after step 6; section 1 brings tenant-defined

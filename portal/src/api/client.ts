@@ -39,6 +39,12 @@ export type IngestionDetail = Schemas["IngestionDetail"];
 // AI questions (the demo slice of 2026-12-07).
 export type Conversation = Schemas["ConversationOut"];
 export type Answer = Schemas["AnswerOut"];
+// Document types (the demo slice of 2026-12-07).
+export type DocType = Schemas["DocTypeOut"];
+export type DocTypeList = Schemas["DocTypeList"];
+export type DocumentTypeView = Schemas["DocumentTypeView"];
+export type BillingPage = Schemas["BillingOut"];
+export type BillingRow = Schemas["BillingRow"];
 
 export type Api = ReturnType<typeof createClient<paths>>;
 

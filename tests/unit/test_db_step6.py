@@ -40,6 +40,9 @@ FUNCTIONS = {
     "worker_text_version": "app_worker",
     # Migration 0016: the platform's one embedding model.
     "worker_embed_model": "app_worker",
+    # Migration 0026: the grant's document's type, its required fields and the
+    # reasons it ignores (owner, 2026-12-07).
+    "worker_document_type": "app_worker",
     "bind_worker": "app_worker",
     "worker_grant": "tss",
 }
@@ -132,6 +135,19 @@ def test_the_lookup_owner_reads_only_the_columns_the_lookups_need(db: TestDb) ->
             "strict_tools",
             "long_prompt_tokens",
         },
+        # Migration 0026 (owner, 2026-12-07): what `worker_document_type()` reads. No
+        # code, title, hint or kind.
+        "document_types": {"tenant_id", "id", "status"},
+        "document_type_fields": {
+            "tenant_id",
+            "type_id",
+            "name",
+            "required",
+            "position",
+            "retired_at",
+        },
+        "document_type_reasons": {"tenant_id", "type_id", "reason", "retired_at"},
+        "document_type_assignments": {"tenant_id", "document_id", "type_id"},
     }
     with psycopg.connect(db.url) as conn:
         rows = conn.execute(

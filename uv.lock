@@ -1881,7 +1881,7 @@ wheels = [
 
 [[package]]
 name = "pyhanko-certvalidator"
-version = "0.33.0"
+version = "0.33.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -1891,9 +1891,9 @@ dependencies = [
     { name = "oscrypto" },
     { name = "uritools" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7f/49/f6ec683b23c1275940c2f68490b2bfbfe6ed246b50b7108561ef21678372/pyhanko_certvalidator-0.33.0.tar.gz", hash = "sha256:a4c3309f99c77cdcad24532f75340bd8cc8b108aa8992b8102d44f250ebd449c", size = 602367, upload-time = "2026-10-17T20:30:49.128Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cc/6a/60655ae82fefa671cd4ae9232b4c69cbffa9ddb06f70e94188d142b8abdd/pyhanko_certvalidator-0.33.1.tar.gz", hash = "sha256:b393848acd48e4727b4a8cd3fdc168afcea169b5d3b13781947034de0fac848e", size = 606807, upload-time = "2026-12-08T22:44:17.122Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e8/22/fc8a485269187b85eadd2cf536b92be403a238932e7d3943ba176fb31041/pyhanko_certvalidator-0.33.0-py3-none-any.whl", hash = "sha256:72d3b830c0427a7aae45873ba7b4e34cb86caed451eff9dfb4394a69e93bb169", size = 118831, upload-time = "2026-10-17T20:30:47.557Z" },
+    { url = "https://files.pythonhosted.org/packages/97/d5/30e4e6aba8f2a894e7d37aba8b0d883abb83260a2c2b29c29d792909af8e/pyhanko_certvalidator-0.33.1-py3-none-any.whl", hash = "sha256:25e40350a8a1d00ccc634038f243e894735009d9a8b0ad1d83e48db877799631", size = 119492, upload-time = "2026-12-08T22:44:15.719Z" },
 ]
 
 [[package]]
@@ -2070,11 +2070,11 @@ wheels = [
 
 [[package]]
 name = "semver"
-version = "3.1.2"
+version = "3.1.3"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ec/a0/3d3f51a1304c0e8c93e06a23308f566f2d52d62f92dac903b85ef79dea6f/semver-3.1.2.tar.gz", hash = "sha256:bea193552413194252d33ff26ce0962b76669bd1c6fb17e8e203ac37f072feaf", size = 293659, upload-time = "2026-11-15T17:01:42.931Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/15/53/9a5ad827127982b7d8e4a5b9d95fcc50c9eb5dec06a4990a9455c77236c8/semver-3.1.3.tar.gz", hash = "sha256:87c113ec65f76e40fa471cce41041382cecf8516240d97e0d8b29d866a0557d1", size = 294258, upload-time = "2026-11-26T09:59:26.013Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ab/60/27e29790ff15ea0a485b8dc200d514328294f956e4abc3d43d88c0b5338d/semver-3.1.2-py3-none-any.whl", hash = "sha256:45d107c3fa880910441dfab9d555046cba2829a25feeadfe4a1566439635c510", size = 19100, upload-time = "2026-11-15T17:01:41.321Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/9b/62a54478970a9a56b08cef0fb95d8fd1ae22f4859565bcb3fea0395ed92d/semver-3.1.3-py3-none-any.whl", hash = "sha256:3d0612c1d1e7fd52371329f466b0de4a84ffb57fc082b546b9d90657ce77b835", size = 19835, upload-time = "2026-11-26T09:59:24.707Z" },
 ]
 
 [[package]]

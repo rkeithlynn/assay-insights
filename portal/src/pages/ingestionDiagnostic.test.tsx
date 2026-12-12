@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DocumentDetail, DocumentRow } from "../api/client";
 import { type Session, SessionContext } from "../session";
 import { Ingestion } from "./Ingestion";
+import { applyRange } from "./testRange";
 
 const ID = "3f2d2180-2e99-4991-8cee-000000000d1a";
 const FILE = '{"kind":"assay-document-diagnostic","version":1}';
@@ -79,6 +80,7 @@ function renderPage(role: string, diagnostic: () => Promise<unknown>) {
       </MemoryRouter>
     </SessionContext.Provider>,
   );
+  applyRange();
   return asked;
 }
 

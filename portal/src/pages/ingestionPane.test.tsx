@@ -24,6 +24,7 @@ import {
 import { type Session, SessionContext } from "../session";
 import { Shell } from "../Shell";
 import { BESIDE_THE_PANE, Ingestion, PANE_CLOSE_LABEL, TENANT_COLUMNS } from "./Ingestion";
+import { applyRange } from "./testRange";
 
 const FIRST = "3f2d2180-2e99-4991-8cee-0000000000c1";
 const SECOND = "3f2d2180-2e99-4991-8cee-0000000000c2";
@@ -119,6 +120,7 @@ function renderPage({ role = "tenant-admin", inShell = true }: { role?: string; 
       <MemoryRouter initialEntries={["/ingestion"]}>{inShell ? <Shell><Ingestion /></Shell> : <Ingestion />}</MemoryRouter>
     </SessionContext.Provider>,
   );
+  applyRange();
   const historyCalls = () => get.mock.calls.filter(([path]) => path === "/api/documents").length;
   return { historyCalls };
 }

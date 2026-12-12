@@ -133,6 +133,32 @@ change. Where this file and the spec differ, the spec wins.
   since 2026-12-03), which no public database carries: an advisory there that covers the
   locked version fails the audit with no exception path, and so does a list that cannot be
   read.
+- **The two-week age rule is followed by hand; no tooling enforces it** (owner,
+  2026-12-12). A new release of a dependency is taken once it is two weeks old. What holds
+  that is the check made when a dependency is added or bumped, and the upper bounds in the
+  `pyproject.toml` files: neither uv, npm, CI nor either audit refuses a release for its age.
+- **A base image is pinned to the newest published digest of its tag** (owner, 2026-12-06
+  and 2026-12-12). `python:3.14-slim` and `lambda/python:3.14` are pinned by digest in every
+  Dockerfile, and **no Dockerfile has an upgrade step** (`apt-get upgrade`, `dnf upgrade`).
+  **The two-week rule does not apply to a vendor's base digest**: the newest is taken. A
+  base move is one head for both bases; it rebuilds all eleven images, and it changes the
+  two digests in `tests/unit/test_image_layers.py` and what
+  `tests/unit/image_packages.json` records (`uv run scripts/image_packages.py --write`),
+  each shown to the owner first.
+- **A finding of the image scan is accepted only by its exact ID and package, with a
+  written reason and a date** (owner, 2026-12-12). Entries of `image-scan-acceptances.toml`:
+  one finding ID, in one package, at one installed version. **Never by severity and never
+  by package alone, so a new finding still fails the scan the day it appears. Nothing a
+  published base digest fixes is accepted.** `uv run scripts/scan_images.py` (the scheduled
+  Advisories workflow) fails on a high or critical finding with a fix that no entry covers,
+  on an entry past its expiry, on an entry that covers nothing any more, and on a finding
+  accepted as having no fix once the scanner names one. **The periods:** findings Debian
+  has no fix for, in `python:3.14-slim`: until 2027-01-11; findings of the Lambda base whose
+  fix is in no AWS base yet: until 2026-12-26; compress in the Pulumi AWS provider plugin:
+  until 2026-12-22 (`pulumi-aws` 7.56.0 is its own head on 2026-12-21). **Before a finding
+  is accepted, whether the code can reach it is checked inside the built images; the worker
+  opens documents from outside, so anything reachable there stops for the owner.** Held by
+  `tests/unit/test_image_scan_acceptances.py`.
 - **Dev holds four real documents, all the owner's own** (owner, 2026-12-01 and
   2026-12-03; Infinity Loans): a five-page and a six-page document, and two seven-page
   samples signed through the Crypton Mobile e-signature service. (A fifth document ID in
@@ -171,12 +197,92 @@ change. Where this file and the spec differ, the spec wins.
 | 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** **The next deploy and deploy 3 (migration `0021`) are deployed and verified in dev (owner, 2026-12-04), with two things to look at: two parts merged, and a stamp name cut short.** **Deployed by the owner's wake of 2026-12-04, late night (stack update 71; awake and verified at `0022`; the seed run done): the stamp fix (1d0030a; the rules' version 4) and the catalog deploy (37138a7; the two new models, migration `0022`).** **Deployed and verified in dev by the owner's second wake of that night (5 updated, 3 replaced, 367 unchanged; the revision stays `0022`; isolation 88, 28, 199 and 28): the title rule (fa035b3).** The merged parts were not a regression of `0021`: the split's title rule refused a title in sentence case. **Deployed (stack update 73 at d41a73d, 2026-12-05: 12 updated, 351 unchanged; the evidence is in the owner's diagnostic files): the title rule's condition (7b4f49f: a sentence-case title only among a page's first three lines shown) and the evidence build (09ec128; migration `0023`).** **No call has reached Claude Haiku 5.5 yet: it was never selected for the tenant.** **2026-12-06: the five builds and file 45 deployed and verified (owner's wake of aea5b69: 9 updated, 6 replaced; isolation 88, 28, 199 and 28). The header-table check, the label guard, the model's name (migration `0024`), Q13 and the pane on `build-step-6`, **deployed and verified in dev** (owner's wake of b774f3b, 2026-12-06, about 19:20 UTC: 12 replaced, 12 updated, 351 unchanged, as worked out; migration `0024`; isolation 88, 28, 199 and 28; the deployment check passed with the new retention lines).** See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: step 6 merged to `main`; head 1 of the demo (the query, the Ask page) on `build-step-8`; head 2 (document types) next on `build-step-7`; demo on Tuesday evening (state on 2026-12-07)
+## Start here: step 6 merged to `main`; head 1 of the demo (the query, the Ask page) on `build-step-8`, waking; head 2 (document types) built on `build-step-7`; demo on Tuesday evening (state on 2026-12-07)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-12: the base-image head (both bases moved; image-scan acceptances by ID)
+
+Where a section below gives a base digest, the table "Accepted until a fixed base image is
+published" of 2026-12-06, or "Dated: the `semver` bump", this is the present state.
+
+- **Before it** (owner, 2026-12-12): f71e819 is deployed from `build-step-7`, and pull request
+  #8 (the same commit for `main`) is merged: `semver` 3.1.3, `pyhanko-certvalidator` 0.33.1,
+  the expired exception removed. `audit-exceptions.toml` has no entry.
+- **Both bases moved to the newest published digest of their tag** (checked again when the
+  head was built: no newer one existed). Python is 3.14.11 and pip 26.3 in both.
+
+  | Base | Was | Is | Built |
+  | --- | --- | --- | --- |
+  | `python:3.14-slim` (API, provisioning, worker) | `f57c4c23…f0a604` | `03d49e06…a2ae2e` | 2026-12-08 |
+  | `lambda/python:3.14` (five Lambda images, three trigger images) | `696a3702…f312a6` | `e96ab9df…7290a8` | 2026-12-11 |
+
+- **High findings, as the pinned scanner counts them** (2026-12-12; "with a fix" is what can
+  fail the scan):
+
+  | Image | Before: high (with a fix) | After: high (with a fix) |
+  | --- | --- | --- |
+  | `python:3.14-slim`, and the API and worker images | 90 (32) | 58 (0) |
+  | The provisioning image | 91 (33) | 59 (1: compress) |
+  | `lambda/python:3.14`, the five Lambda images and the three trigger images | 16 (16) | 14 (14) |
+
+  Removed by the new digests: OpenSSL (27), glibc (4) and Python (1) in slim; Python and
+  sqlite in the Lambda base.
+- **The image scan has dated acceptances** (`image-scan-acceptances.toml`,
+  `scripts/scan_images.py`; working rules). 73 entries, each one finding ID in one package at
+  one version: 58 Debian findings with no fix (17 IDs; until 2027-01-11), 14 Amazon Linux
+  findings whose fix is in no AWS base yet (7 advisories; until 2026-12-26), and compress
+  v1.18.7 in the Pulumi AWS provider plugin (`GHSA-fpmh-frq8-7rj8`; until 2026-12-22).
+  Nothing the new digests fix is accepted.
+  - **What fails a run is as it was** (owner, 2026-12-06): a high or critical finding with a
+    fix. **A new high finding with no fix is listed under its image ("not accepted, no fix")
+    and does not fail the run**; `test_advisories.py` is unchanged.
+  - **The scan now covers all eleven built images** (`built_images()`): the three trigger
+    images were not scanned before.
+  - **Not judged by the scan:** 14 Go findings of unknown severity in the Pulumi CLI and the
+    provider plugin (the Go standard library and `golang.org/x/net`): only high and critical
+    findings can fail it.
+- **Checked inside the built images before anything was accepted** (2026-12-12; file names
+  and symbol names only).
+  - **psycopg's libpq does not load the system Kerberos library.** The `psycopg-binary` wheel
+    carries its own libpq and its own Kerberos client libraries; the process maps those and
+    never `/usr/lib64/libkrb5.so.3`, also after a connection attempt. The advisory's flaws
+    are in server programs (the KDC, kadmind, the GSS-RPC library), which no function runs.
+    **Known:** the wheel's own copies are in no scan.
+  - **No native library makes the affected libstdc++ calls.** In the worker image `greenlet`
+    and `frozenlist` link the system libstdc++ (in the provisioning image also gRPC, protobuf
+    and debugpy). Of 791, 774 and 781 ELF files (worker, API, provisioning), none imports an
+    aligned operator new and none names the pb_ds containers. **PDFium, which opens uploaded
+    PDFs, carries its own C++ library and does not link it.**
+  - No module of the project loads sqlite, curses, readline or (in a Lambda image) a YAML
+    parser; the system libyaml, gpgme, rpm and sqlite libraries of the Lambda base are loaded
+    only by its package tools.
+- **Python that CI tests.** `.python-version` says `3.14` and nothing pins a patch release:
+  CI's `uv python install` already installed 3.14.11 on 2026-12-12, the Python the images
+  now ship. Nothing was moved. **Known:** CI takes the newest 3.14 patch release its uv
+  offers, so it can run ahead of the images until the bases move again. The development
+  machine's uv-managed Python is 3.14.10: its uv (0.13.14) does not offer 3.14.11 yet, so
+  the local suite runs on 3.14.10 and the image tests on 3.14.11.
+- **The existing assertions it changed** (approved in advance, for this head only): the two
+  digests of `PINNED` in `tests/unit/test_image_layers.py` (above), and `pip==26.2.2` to
+  `pip==26.3` in all eight entries of `tests/unit/image_packages.json`; the record changed in
+  nothing else.
+- **Also in it:** the comment on `WHY_SIGNATURE_DOES_NOT_HOLD` in `sandbox/jobs.py` ("Its
+  mathematics fails, or it names an algorithm its certificate's key cannot make.").
+- **Expected preview** (worked out from the triggers, and the same in a read-only preview):
+  every image's tag holds its Dockerfile, so all eleven images rebuild, with the API, worker
+  and provisioning task definitions: **14 to replace**; the thirteen functions on those
+  images, the API service and the two state machines: **16 to update**; **346 unchanged**.
+  On a wake from asleep also the two schedules and the `api-5xx` alarm's actions: 19 to
+  update, 343 unchanged. No migration, and no isolation check added or removed.
+- **Tested** (2026-12-12, on `build-step-7`): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,356 passed, 0 failed** (5,325 before; 31 new tests, `tests/unit/test_image_scan_acceptances.py`). Ruff, the format check, mypy (422 files), Bandit and line endings pass. `uv run scripts/scan_images.py` on the three bases and all eleven images: every line `ok`, all 73 entries used, exit 0. No billed call.
+- **Dated, from here:** 2026-12-14, the `lxml` cap; 2026-12-21, `pulumi-aws` 7.56.0 as its
+  own head (the compress acceptance ends 2026-12-22); 2026-12-26, the Lambda acceptances
+  (a newer AWS base, or decide again); 2027-01-11, the Debian acceptances. ESLint and the
+  undated caps wait for the owner's schedule.
 
 ### Where the build stands
 
@@ -283,6 +389,153 @@ section is the record: read the part a task touches.
   (deploy 2).
 - **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
   cap can be lifted on 2026-12-14.
+
+### 2026-12-07, night: the wake of 97c41b9; head 3 built on `build-step-7`
+
+Where the sections below say head 2 waits for a wake, this is the present state.
+
+- **The wake of 97c41b9** (owner): awake and verified; 12 replaced, 12 updated, 352
+  unchanged; migration `0025` to `0026`, the four new tables under row-level security;
+  isolation 97, 28, 200 and 28, and 8 for the API role, all passed. The stack sleeps.
+- **Recorded** (owner): the narrowing to UPDATE by column is accepted because it only
+  narrows; **when the owner says stop, stop and ask**. **Diagnostic files are read only
+  from `.test-files\diagnostics`, never from the owner's Downloads folder.** The demo flow
+  works: LOANPKT made, Lindqvist Ready by "Ignore review reasons for this type" with no model
+  call, questions 3 and 9 right, bullets right, the five document_type_* audit rows.
+- **Head 3** (items 3a to 3f and 4): the form's checks and its close rule; audit targets;
+  the histories' blank range; what each answer cost (tenant admins); Billing (migration
+  `0027`); a bolder theme, first step. Rules, columns and assertions: BUILD_SPEC.md
+  section 14, "Demo head 3", and the report of 2026-12-07, night.
+- **The demo tenant's data** (item 4): the files name "Cobalt Harbor Lending, LLC
+  (fictional)" as the lender already. Lindqvist's packet (07) is the one meant to need
+  review: its signature page last, after the payment authorization, with no title or loan
+  number (`UNCERTAIN_PACKET`). Measured on Claude Haiku 5.5, the split step's own request:
+  below 0.7 in about half of the runs (6 of 10 in its final form); the other forms tried
+  were no better. The batch is to be named "November 2026 loan closings".
+- **Billed this round: about $0.0195** (36 split calls on the made-up Lindqvist packet). In
+  all since the morning: about $0.022 of the $2.00.
+- **Tested** (head 3 whole): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,324 passed, 0 failed**. Ruff, the format check, mypy (420 files), Bandit and line endings pass. Portal: type check, lint, **370 of 370** unit tests; the rendered check **139 passed, 3 skipped**.
+
+### 2026-12-07, late night: the fix on `build-step-8`; head 2 approved, with two changes
+
+- **Approved** (owner): the isolation fix d25495a; head 2 with M1, M2, M4, M5 and H as
+  listed; the loaded demo set stays as it is.
+- **M3, checked before the push, and narrowed.** As built, the tenant role had table-level
+  UPDATE on `document_type_fields`, `document_type_reasons` and
+  `document_type_assignments`, so a field's name or kind, an ignored reason's code, or an
+  assignment's document could be changed in place. **Now UPDATE is by column on all four
+  tables** (migration `0026`): `document_types` (title, title_hints, status, updated_at),
+  `document_type_fields` (retired_at), `document_type_reasons` (retired_at),
+  `document_type_assignments` (type_id, assigned_by, assigned_at); SELECT and INSERT on each;
+  no DELETE. The routes use no other column. The matrix holds `{SEL, INS}` for each
+  (`test_db_security.py`), and `test_the_tenant_role_updates_only_these_columns_and_never_a_code`
+  holds the columns.
+- **Home**: "You can already invite and manage your organization's users." is gone (owner);
+  no test held it, and the Home e2e test now requires it absent.
+- **The demo type** (offline: the generator's printed labels for all 14 documents, and
+  Lindqvist's stored fields from the owner's diagnostic file of attempt 1): code `LOANPKT`,
+  title "Loan packet", hints "Promissory note" and "Loan disclosure statement"; required
+  Borrower, Lender, Loan number; optional Principal amount, Annual percentage rate, Date of
+  note, Maturity date, Monthly payment; ignores `low_split_confidence`. Suggested for files
+  01 to 08 only. Assigning a type never changes a status; applying works only on a document
+  that needs review.
+
+### 2026-12-07, night: the isolation fix; the demo set loaded; head 2's items 2 and 3
+
+Where the section below says head 2 is document types alone, this is the present state.
+**Nothing of it is deployed or pushed.**
+
+- **The owner's message with the isolation-test fix did not reach this session.** The
+  isolation Lambda's log of the wake on 6d247a4 (17:30 UTC) shows the one failure:
+  `test_chat_access_writes_under_chat_only` built its fixture key with `chat_key`, which
+  refuses the reserved document ID (`ReservedId`); 89 of 90 passed. **The fix**:
+  `keys.isolation_fixture_chat_key()` (`chat/{reserved}/{reserved}.json`), as every other
+  isolation fixture has, and a unit test that no isolation test hands the reserved ID to a
+  key builder that checks it (`tests/unit/test_isolation_chat_fixture.py`). No existing
+  assertion changed. Tested on 6d247a4's tree: the whole Python suite, nothing skipped: **5,249 passed, 0 failed**.
+- **Recorded** (owner): the demo set is loaded in MagaSpeed Bank, 13 of 14 ready; file 07
+  (Lindqvist) needs review for `low_split_confidence` (its last page joined the payment
+  authorization at 0.6) and stays the demo's document in review. Of the ten questions, eight
+  answered as predicted, with citations; questions 3 and 9 left Lindqvist out, as designed.
+- **2a. A reviewed document in answers.** The spec: only `ready` documents are retrieved;
+  "Mark as reviewed" makes `needs_review` `ready`. So a reviewed document is in answers, and
+  the code does that today. **The type path, built:** `POST /documents/{id}/type/apply`
+  (tenant admins) applies the type to a document that needs review at once, with no model
+  call: its latest attempt's recorded reasons, less those its type ignores, and a missing
+  required field read from its stored fields. When none is left the document is `ready`,
+  with a `review` event naming the admin and an audit row `document_type_applied`. The
+  pane's "Ignore review reasons for this type" saves the reasons and applies them.
+- **2b, 2c.** Answers show as paragraphs and lists, all text (`answerText.ts`); the
+  "do not answer" sentence is said once.
+- **2d. The Carter file was inconsistent**: its note says the borrowers "sign this note
+  below", and the in-person signature page stood after the payment authorization, so it
+  read as that form's signatures. In-person packets now have the signature page straight
+  after the note (`make_demo_files.py`). The loaded set is unchanged until it is made again.
+- **3a.** The Received filter: Last 30 minutes, Last hour, Last 24 hours, Last 7 days
+  (default), This month and Year to date, the last two from local midnight on the first;
+  both histories and their exports. **3b, 3c.** Home: the later-release sentence is gone;
+  four large buttons (Ask, Upload, Ingestion history, Users), each for the roles whose
+  navigation has the screen, with four original SVG illustrations in `assets/`
+  (`home-ask.svg`, `home-upload.svg`, `home-ingestion.svg`, `home-users.svg`).
+- **The pre-approved existing assertion it changed** (owner: the Home page's text and
+  layout): `portal/e2e/home.e2e.ts`, "the tenant home page says only that asking questions
+  is still to come" (the sentence visible; Upload and Ingestion history in the navigation)
+  became, for each tenant role, "no word of a later release, and a button for each of the
+  role's screens", and a narrow-window check of the buttons. No assertion of the filter's
+  options existed.
+- **Tested** (head 2 whole): as in the section below.
+
+### 2026-12-07, evening: the demo tenant; head 2 (document types) built on `build-step-7`
+
+Where the section below says head 2 is next, this is the present state. **Nothing of head 2
+is deployed or pushed.**
+
+- **Recorded** (owner): the demo tenant is active, MagaSpeed Bank
+  (`9ed6bcfb-deef-42a4-b8f2-de20a18901ba`), on Claude Haiku 5.5 for ingest and AI query;
+  provisioning went through first time under the S3 Vectors endpoint policy. The demo set
+  keeps Cobalt Harbor Lending as its fictional lender. The answer on the Bedrock endpoint
+  tests is accepted; the two test names and the docstring are reworded after the demo. The
+  owner wakes on 6d247a4 from the main folder; until the wake result arrives, nothing is
+  committed, pushed or checked out there or on `build-step-8`.
+- **Head 2, as built** (in the worktree `wt-t`, branch `build-step-7` cut from 6d247a4):
+  - `assay_schemas.doctypes`: the lists (`IGNORABLE`, `NEVER_IGNORED`,
+    `REQUIRED_FIELD_MISSING`), the limits, and the matching in code.
+  - Migration `0026` and four models (`document_types`, `document_type_fields`,
+    `document_type_reasons`, `document_type_assignments`): forced row-level security;
+    `app_tenant` SELECT, INSERT, UPDATE and no DELETE; `code` and `tenant_id` not in its
+    UPDATE on `document_types`; the reasons' check is the ceiling's database half.
+    `pipeline.worker_document_type()` (owner `pipeline_lookup`, EXECUTE for `app_worker`):
+    its bound document's active type, required fields and ignored reasons.
+  - The worker (`embed.by_type`): `required_field_missing`, and ignored reasons recorded as
+    `ignored`, with `document_type`, `required_fields` and `required_missing` in the event;
+    a document with no type has none of these keys. `extract` hands on the stored fields'
+    names and labels in memory.
+  - Routes (`routes/doctypes.py`): `GET /document-types` (members), `POST /document-types`,
+    `PUT /document-types/{id}`, `PUT /document-types/{id}/ignored-reasons` (admins),
+    `GET /documents/{id}/type` (members), `PUT /documents/{id}/type` (admins). Audit
+    rows (category `document`): `document_type_created`, `document_type_changed`,
+    `document_type_reasons_changed`, `document_type_assigned`; codes and IDs only.
+  - Portal: Document types on Settings (tenant admins); a Document type section in the
+    pane (assign, suggestion, expected fields found or not, the reasons ignored, and on a
+    document that needs review "Ignore review reasons for this type"). `required_field_missing`
+    has its words.
+  - Isolation Lambda (`tests/isolation/test_rows.py`): 7 more (each table shows no other
+    tenant's rows, 4; no type made for another tenant; a code never changes and nothing is
+    deleted; a never-ignored reason refused by the database).
+- **The pre-approved existing assertions, as applied** (owner, 2026-12-07: only adding what
+  was approved): M1 `pgtest.HEAD_REVISION` `"0025"` to `"0026"`; M2 `len(TENANT_TABLES) ==
+  27` to `== 31`; M3 the privilege matrix gains `"document_types": {SEL, INS}` for
+  `app_tenant` (its UPDATE is by column, so no table-level privilege); M4 the lookup
+  functions gain `"worker_document_type": "app_worker"`; M5 the lookup owner's columns gain
+  the four tables' columns the function reads. No other existing assertion changed.
+- **Tested:** the whole Python suite, nothing skipped, with the test PostgreSQL and the image tests required: **5,308 passed, 0 failed** (5,247 at 6d247a4; the isolation fix's 2 and head 2's 59 new tests). Ruff, the format check, mypy (416 files) and line endings pass. Portal: the type check, lint and **361 of 361** unit tests (350 before); the rendered check **123 passed, 3 skipped** (119 before).
+- **Expected preview from awake, on top of 6d247a4, worked out from the triggers:**
+  `db/assay_db` changes, so all eight images that hash it rebuild, with the API, worker and
+  provisioning task definitions and the portal build: **12 to replace**; the nine functions
+  on those images, the two state machines and the API service: **12 to update**; **352
+  unchanged**. Migration `0025` to `0026`. **Isolation: 97, 28, 200 and 28, and 8 for the API
+  role.**
+- **Billed for head 2:** none.
 
 ### 2026-12-07, afternoon: PR #5 merged; A1 to A3 applied; head 1 on `build-step-8`
 

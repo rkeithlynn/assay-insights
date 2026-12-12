@@ -62,6 +62,11 @@ APP_TENANT_READ_WRITE = frozenset(TENANT_TABLES) - {
     "chunks",
     # Migration 0019: read only. Only a bound worker session writes a stamp row.
     "signature_stamps",
+    # Migration 0026: UPDATE by column only (tests/unit/test_db_document_types.py).
+    "document_types",
+    "document_type_fields",
+    "document_type_reasons",
+    "document_type_assignments",
 }
 
 SEL, INS, UPD, DEL = "SELECT", "INSERT", "UPDATE", "DELETE"
@@ -77,6 +82,12 @@ EXPECTED_PRIVILEGES: dict[str, dict[str, set[str]]] = {
         "audit_log": {INS},
         "chunks": {SEL},
         "signature_stamps": {SEL},
+        # Migration 0026: UPDATE on these four is by column (never a code, a name, a
+        # kind, a reason, a document or a tenant), so it is no table-level privilege.
+        "document_types": {SEL, INS},
+        "document_type_fields": {SEL, INS},
+        "document_type_reasons": {SEL, INS},
+        "document_type_assignments": {SEL, INS},
     },
     # The pipeline's worker task (migration 0010): otherwise column-level only, and bound to
     # one document by its policies (tests/unit/test_db_worker.py).
@@ -143,7 +154,8 @@ def test_every_table_except_ai_models_has_tenant_id_and_forced_rls(db: TestDb) -
         ).fetchall()
     tables = {r[0]: r[1:] for r in rows}
     assert set(tables) == {*TENANT_TABLES, "ai_models"}
-    assert len(TENANT_TABLES) == 27
+    # 31 since migration 0026 (the four document-type tables; owner, 2026-12-07).
+    assert len(TENANT_TABLES) == 31
     for name, (rls, forced, has_tenant_id, policies) in tables.items():
         if name == "ai_models":
             assert not has_tenant_id

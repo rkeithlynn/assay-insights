@@ -329,6 +329,25 @@ def signed_in_person_page(loan: Loan) -> list[str]:
     ]
 
 
+# The one packet meant to need review (owner, 2026-12-07): signed in person, with its
+# signature page last, after the payment authorization, and with no title or loan number of
+# its own, so that it could belong to the note (whose borrowers "sign this note below") or
+# to the authorization. The split step then places it with low confidence, a reason for
+# review a document type may ignore ("Some pages may be assigned to the wrong form"):
+# measured on Claude Haiku 5.5, in about half of the runs. Every other packet signed in
+# person has its signature page, titled, straight after the note.
+UNCERTAIN_PACKET = "lindqvist"
+
+
+def uncertain_signature_page(loan: Loan) -> list[str]:
+    """The signature page with nothing that ties it to one form: no title, no loan number."""
+    return [
+        line
+        for line in signed_in_person_page(loan)
+        if line != "SIGNATURE PAGE" and not line.startswith("Loan number")
+    ]
+
+
 def loan_application_pages(loan: Loan) -> list[list[str]]:
     return [
         [
@@ -430,8 +449,17 @@ def demo_files(tenant_id: uuid.UUID | None, run: str | None = None) -> dict[str,
 
     out: dict[str, bytes] = {}
     for n, loan in enumerate(DEMO_LOANS, start=1):
-        pages = [note_page(loan), disclosure_page(loan), authorization_page(loan)]
-        pages.append(audit_trail_page(loan) if loan.signed_at else signed_in_person_page(loan))
+        if loan.signed_at:
+            pages = [note_page(loan), disclosure_page(loan), authorization_page(loan)]
+            pages.append(audit_trail_page(loan))
+        else:
+            # Signed in person: the note says its borrowers "sign this note below", so its
+            # signature page follows the note (owner, 2026-12-07). After the payment
+            # authorization it read as that form's signatures.
+            pages = [note_page(loan), signed_in_person_page(loan), disclosure_page(loan)]
+            pages.append(authorization_page(loan))
+            if loan.key == UNCERTAIN_PACKET:
+                pages = [pages[0], pages[2], pages[3], uncertain_signature_page(loan)]
         name, body = document(f"{n:02d}-loan-packet-{loan.key}.pdf", pages)
         out[name] = body
     for n, loan in ((9, DEMO_LOANS[0]), (10, DEMO_LOANS[4])):

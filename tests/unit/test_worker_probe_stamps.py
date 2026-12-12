@@ -42,7 +42,7 @@ def test_the_stamp_row_checks_pass_on_a_correct_system_and_each_refusal_is_named
         assert names.count(expected) == 1, expected
     # And the five of the signature check since, and the two of the older method: 199.
     assert (
-        len(names) == len(set(names)) == CHECKS_WITH_STAMPS + 5 + 2 + 1 == 200
+        len(names) == len(set(names)) == CHECKS_WITH_STAMPS + 5 + 2 + 1 + 1 == 201
     )  # and 1: /resolve refuses the worker (chat), 2026-12-07
     by_name = {c.name: (c.expected, c.outcome) for c in checks}
     assert by_name[STAMP_CHECKS[0]] == ("allowed", "allowed")
