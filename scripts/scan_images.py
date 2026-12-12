@@ -9,16 +9,38 @@ scheduled run that fails is the report.
 - The scanner is Grype, run from its image pinned by digest (`SCANNER`), with its public
   vulnerability database. No credentials and no registry sign-in: every image is public.
 - The images: the three pinned base images (`ci_base_images.images()`, read from the
-  Dockerfiles) and each image the project builds (`image_packages.IMAGES`), built here for
-  linux/amd64 from the working tree, saved to a file, scanned from that file and removed.
+  Dockerfiles) and each image the project builds (`built_images()`: every Dockerfile but the
+  portal's, eleven today), built here for linux/amd64 from the working tree, saved to a
+  file, scanned from that file and removed.
 - What fails the run: a vulnerability of severity high or critical **for which a fixed
-  version exists**, in any image. Everything else is listed, and does not fail it.
+  version exists**, in any image, **unless a dated acceptance covers it** (below).
+  Everything else is listed, and does not fail it.
 - Nothing here reaches AWS.
+
+**Dated acceptances** (owner, 2026-12-12; `image-scan-acceptances.toml`). An entry accepts
+one finding: one ID, in one package, at one installed version, with the fix the scanner named
+when it was accepted (`fix`: `none`, or the fixed version), until a date, with a written
+reason. Never a severity, and never a package alone.
+
+- A finding that fails the run does not fail it while an entry covers it: the same ID, the
+  same package, the same version, and the same answer on whether a fix exists.
+- **An entry past its expiry is a failure**, whether or not the finding is still reported,
+  and it covers nothing. The day of the expiry is the last day it holds.
+- **An entry that covers no high or critical finding of any image is a failure** (a whole
+  run only, not `--only-base`): the base was updated or the finding withdrawn, and the entry
+  is to be removed.
+- **An entry accepted as having no fix stops covering its finding the day the scanner names
+  a fix**: that finding then fails the run, as any other with a fix does.
+- An entry with no reason, no expiry, or anything it should not have is a failure.
+- A high or critical finding with no fix that no entry covers is listed by name under its
+  image ("not accepted, no fix"). It does not fail the run: the rule of 2026-12-06 is as it
+  was.
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import importlib.util
 import json
 import shutil
@@ -27,8 +49,10 @@ import shutil
 import subprocess  # nosec B404
 import sys
 import tempfile
+import tomllib
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +71,6 @@ def sibling(name: str) -> Any:
 
 
 ci_base_images = sibling("ci_base_images")
-image_packages = sibling("image_packages")
 
 # Grype v0.122.1 (released 2026-11-18), the multi-platform index on GitHub's registry.
 SCANNER = (
@@ -55,6 +78,13 @@ SCANNER = (
 )
 FAIL_ON = frozenset({"High", "Critical"})
 SEVERITIES = ("Critical", "High", "Medium", "Low", "Negligible", "Unknown")
+
+ACCEPTANCES = ROOT / "image-scan-acceptances.toml"
+KEYS = {"id", "package", "version", "fix", "expires", "reason"}
+# What an entry's `fix` says of a finding the scanner names no fixed version for.
+NO_FIX = "none"
+# A reason is a sentence about why the finding is accepted, not a word.
+MIN_REASON_CHARS = 40
 
 Run = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
@@ -87,6 +117,189 @@ def summary(report: dict[str, Any]) -> tuple[Counter[str], list[str]]:
                 f"{artifact.get('version')} (fixed in {', '.join(fixed)})"
             )
     return counts, sorted(set(failing))
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One high or critical vulnerability the scanner reports in one package of an image."""
+
+    id: str
+    package: str
+    version: str
+    severity: str
+    fixed: tuple[str, ...] = ()
+
+    @property
+    def fails(self) -> bool:
+        """The rule of 2026-12-06: it fails the run only if a fixed version exists."""
+        return bool(self.fixed)
+
+    def line(self) -> str:
+        fix = f"fixed in {', '.join(self.fixed)}" if self.fixed else "no fix"
+        return f"{self.id} {self.severity}: {self.package} {self.version} ({fix})"
+
+
+@dataclass(frozen=True)
+class Acceptance:
+    """One finding accepted until a date: one ID, one package, one version."""
+
+    id: str
+    package: str
+    version: str
+    fix: str
+    expires: dt.date
+    reason: str
+
+    def names(self, finding: Finding) -> bool:
+        """The entry is about this finding: the same ID, package and installed version."""
+        return (
+            self.id.casefold() == finding.id.casefold()
+            and self.package == finding.package
+            and self.version == finding.version
+        )
+
+    def covers(self, finding: Finding) -> bool:
+        """It names the finding, and the scanner still answers as it did on whether a fix
+        exists: an entry made when there was none does not cover a finding that has one."""
+        return self.names(finding) and (self.fix == NO_FIX) == (not finding.fixed)
+
+    def label(self) -> str:
+        return f"{self.id} ({self.package} {self.version})"
+
+
+def findings(report: Mapping[str, Any]) -> list[Finding]:
+    """Grype's JSON report as its high and critical findings, each once."""
+    found: set[Finding] = set()
+    for match in report.get("matches", []):
+        vulnerability = match.get("vulnerability", {})
+        severity = str(vulnerability.get("severity") or "Unknown")
+        if severity not in FAIL_ON:
+            continue
+        fix = vulnerability.get("fix", {})
+        fixed = [str(v) for v in fix.get("versions", [])] if fix.get("state") == "fixed" else []
+        artifact = match.get("artifact", {})
+        found.add(
+            Finding(
+                id=str(vulnerability.get("id")),
+                package=str(artifact.get("name")),
+                version=str(artifact.get("version")),
+                severity=severity,
+                fixed=tuple(fixed),
+            )
+        )
+    return sorted(found, key=lambda f: (f.id, f.package, f.version))
+
+
+def acceptances_of(text: str) -> tuple[list[Acceptance], list[str]]:
+    """The file's acceptances, and what is wrong with the file itself."""
+    name = ACCEPTANCES.name
+    try:
+        entries = tomllib.loads(text).get("accepted", [])
+    except tomllib.TOMLDecodeError as exc:
+        return [], [f"{name} cannot be read: {exc}"]
+    if not isinstance(entries, list):
+        return [], [f"{name}: `accepted` is not a list of entries"]
+    problems: list[str] = []
+    found: list[Acceptance] = []
+    for number, entry in enumerate(entries, start=1):
+        where = f"acceptance {number}"
+        if not isinstance(entry, dict) or set(entry) != KEYS:
+            problems.append(f"{where}: it must have exactly {', '.join(sorted(KEYS))}")
+            continue
+        texts = {key: entry[key] for key in KEYS - {"expires"}}
+        if not all(isinstance(value, str) and value.strip() for value in texts.values()):
+            problems.append(f"{where}: its id, package, version, fix and reason must be text")
+            continue
+        # A date and not a time: `datetime` is a kind of `date`, so its type is asked exactly.
+        if type(entry["expires"]) is not dt.date:
+            problems.append(f"{where} ({entry['id']}): its expiry must be a date, as 2026-12-26")
+            continue
+        if len(" ".join(entry["reason"].split())) < MIN_REASON_CHARS:
+            problems.append(f"{where} ({entry['id']}): its reason must say why it is accepted")
+            continue
+        found.append(
+            Acceptance(
+                id=entry["id"].strip(),
+                package=entry["package"].strip(),
+                version=entry["version"].strip(),
+                fix=entry["fix"].strip(),
+                expires=entry["expires"],
+                reason=" ".join(entry["reason"].split()),
+            )
+        )
+    seen: set[tuple[str, str, str]] = set()
+    for acceptance in found:
+        key = (acceptance.id.casefold(), acceptance.package, acceptance.version)
+        if key in seen:
+            problems.append(f"{acceptance.label()}: it is listed twice")
+        seen.add(key)
+    return found, problems
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """One image's high and critical findings, judged against the acceptances."""
+
+    failing: tuple[Finding, ...]  # a fix exists and no live acceptance covers it
+    accepted: tuple[tuple[Finding, dt.date], ...]  # covered, with the day it runs out
+    noted: tuple[Finding, ...]  # no fix and no acceptance: listed, never a failure
+
+
+def judge(found: Sequence[Finding], acceptances: Sequence[Acceptance], today: dt.date) -> Verdict:
+    live = [a for a in acceptances if today <= a.expires]
+    failing: list[Finding] = []
+    accepted: list[tuple[Finding, dt.date]] = []
+    noted: list[Finding] = []
+    for finding in found:
+        covering = [a for a in live if a.covers(finding)]
+        if covering:
+            accepted.append((finding, min(a.expires for a in covering)))
+        elif finding.fails:
+            failing.append(finding)
+        else:
+            noted.append(finding)
+    return Verdict(tuple(failing), tuple(accepted), tuple(noted))
+
+
+def file_problems(
+    acceptances: Sequence[Acceptance],
+    found: Sequence[Finding],
+    today: dt.date,
+    *,
+    whole: bool,
+) -> list[str]:
+    """What is wrong with the acceptances themselves, given every finding of the run: an
+    entry past its expiry, and (on a whole run) an entry that covers nothing any more."""
+    problems: list[str] = []
+    for acceptance in acceptances:
+        if today > acceptance.expires:
+            problems.append(
+                f"{acceptance.label()}: its acceptance expired on "
+                f"{acceptance.expires.isoformat()}. Fix the finding or decide again, and "
+                "remove the entry."
+            )
+        if not whole or any(acceptance.covers(finding) for finding in found):
+            continue
+        if any(acceptance.names(finding) for finding in found):
+            was = "no fix" if acceptance.fix == NO_FIX else "a fix"
+            now = "names a fix" if acceptance.fix == NO_FIX else "names no fix"
+            problems.append(
+                f"{acceptance.label()}: it was accepted with {was}, and the scanner now "
+                f"{now}. The entry covers nothing: decide again, and remove it."
+            )
+        else:
+            problems.append(
+                f"{acceptance.label()}: no image has this finding at high or critical any "
+                "more. Remove the entry."
+            )
+    return problems
+
+
+def built_images() -> list[str]:
+    """Every Dockerfile the project builds an image from in CI's reach: all but the
+    portal's. The eight that install locked dependencies and the three that are the Lambda
+    base and a few source files."""
+    return [path.relative_to(ROOT).as_posix() for path in ci_base_images.dockerfiles(ROOT)]
 
 
 def scan(archive: Path, run: Run = docker) -> dict[str, Any]:
@@ -129,33 +342,62 @@ def built(dockerfile: str, run: Run = docker) -> str:
     return tag
 
 
-def main(arguments: Sequence[str] | None = None) -> int:
+def main(arguments: Sequence[str] | None = None, *, today: dt.date | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--only-base", action="store_true", help="scan the base images only")
     args = parser.parse_args(arguments)
     targets: list[tuple[str, str]] = [(name, name) for name in ci_base_images.images()]
     if not args.only_base:
-        targets += [(dockerfile, "") for dockerfile in image_packages.IMAGES]
+        targets += [(dockerfile, "") for dockerfile in built_images()]
+    today = today or dt.datetime.now(dt.UTC).date()
+    acceptances, problems = acceptances_of(
+        ACCEPTANCES.read_text(encoding="utf-8") if ACCEPTANCES.exists() else ""
+    )
     failed = 0
+    everything: list[Finding] = []
     with tempfile.TemporaryDirectory() as work:
         for label, image in targets:
             tag = image or built(label)
             try:
                 archive = save(tag, Path(work))
-                counts, failing = summary(scan(archive))
+                report = scan(archive)
                 archive.unlink()
             finally:
                 if not image:
                     docker(["rmi", "-f", tag])
+            counts, _ = summary(report)
+            found = findings(report)
+            everything += found
+            verdict = judge(found, acceptances, today)
             line = ", ".join(f"{n} {s.lower()}" for s in SEVERITIES if (n := counts[s]))
-            print(f"{'FAIL' if failing else 'ok  '}  {label}: {line or 'no known vulnerability'}")
-            for finding in failing:
-                print(f"        {finding}")
-            failed += bool(failing)
+            if verdict.accepted:
+                until = min(day for _, day in verdict.accepted).isoformat()
+                line += f"; {len(verdict.accepted)} high or critical accepted, first expiry {until}"
+            print(
+                f"{'FAIL' if verdict.failing else 'ok  '}  {label}: "
+                f"{line or 'no known vulnerability'}"
+            )
+            for finding in verdict.failing:
+                print(f"        {finding.line()}")
+            for finding in verdict.noted:
+                print(f"        not accepted, no fix: {finding.line()}")
+            failed += bool(verdict.failing)
+    problems += file_problems(acceptances, everything, today, whole=not args.only_base)
+    for problem in problems:
+        print(f"FAIL  {ACCEPTANCES.name}: {problem}")
     if failed:
-        print(f"\n{failed} image(s) have a high or critical vulnerability with a fix available.")
+        print(
+            f"\n{failed} image(s) have a high or critical vulnerability with a fix available "
+            "that no acceptance covers."
+        )
+    if problems:
+        print(f"\n{len(problems)} problem(s) with {ACCEPTANCES.name}.")
+    if failed or problems:
         return 1
-    print("\nNo image has a high or critical vulnerability with a fix available.")
+    print(
+        "\nNo image has a high or critical vulnerability with a fix available that no "
+        "acceptance covers."
+    )
     return 0
 
 
