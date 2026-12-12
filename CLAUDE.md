@@ -133,6 +133,32 @@ change. Where this file and the spec differ, the spec wins.
   since 2026-12-03), which no public database carries: an advisory there that covers the
   locked version fails the audit with no exception path, and so does a list that cannot be
   read.
+- **The two-week age rule is followed by hand; no tooling enforces it** (owner,
+  2026-12-12). A new release of a dependency is taken once it is two weeks old. What holds
+  that is the check made when a dependency is added or bumped, and the upper bounds in the
+  `pyproject.toml` files: neither uv, npm, CI nor either audit refuses a release for its age.
+- **A base image is pinned to the newest published digest of its tag** (owner, 2026-12-06
+  and 2026-12-12). `python:3.14-slim` and `lambda/python:3.14` are pinned by digest in every
+  Dockerfile, and **no Dockerfile has an upgrade step** (`apt-get upgrade`, `dnf upgrade`).
+  **The two-week rule does not apply to a vendor's base digest**: the newest is taken. A
+  base move is one head for both bases; it rebuilds all eleven images, and it changes the
+  two digests in `tests/unit/test_image_layers.py` and what
+  `tests/unit/image_packages.json` records (`uv run scripts/image_packages.py --write`),
+  each shown to the owner first.
+- **A finding of the image scan is accepted only by its exact ID and package, with a
+  written reason and a date** (owner, 2026-12-12). Entries of `image-scan-acceptances.toml`:
+  one finding ID, in one package, at one installed version. **Never by severity and never
+  by package alone, so a new finding still fails the scan the day it appears. Nothing a
+  published base digest fixes is accepted.** `uv run scripts/scan_images.py` (the scheduled
+  Advisories workflow) fails on a high or critical finding with a fix that no entry covers,
+  on an entry past its expiry, on an entry that covers nothing any more, and on a finding
+  accepted as having no fix once the scanner names one. **The periods:** findings Debian
+  has no fix for, in `python:3.14-slim`: until 2027-01-11; findings of the Lambda base whose
+  fix is in no AWS base yet: until 2026-12-26; compress in the Pulumi AWS provider plugin:
+  until 2026-12-22 (`pulumi-aws` 7.56.0 is its own head on 2026-12-21). **Before a finding
+  is accepted, whether the code can reach it is checked inside the built images; the worker
+  opens documents from outside, so anything reachable there stops for the owner.** Held by
+  `tests/unit/test_image_scan_acceptances.py`.
 - **Dev holds four real documents, all the owner's own** (owner, 2026-12-01 and
   2026-12-03; Infinity Loans): a five-page and a six-page document, and two seven-page
   samples signed through the Crypton Mobile e-signature service. (A fifth document ID in
@@ -177,6 +203,86 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-12: the base-image head (both bases moved; image-scan acceptances by ID)
+
+Where a section below gives a base digest, the table "Accepted until a fixed base image is
+published" of 2026-12-06, or "Dated: the `semver` bump", this is the present state.
+
+- **Before it** (owner, 2026-12-12): f71e819 is deployed from `build-step-7`, and pull request
+  #8 (the same commit for `main`) is merged: `semver` 3.1.3, `pyhanko-certvalidator` 0.33.1,
+  the expired exception removed. `audit-exceptions.toml` has no entry.
+- **Both bases moved to the newest published digest of their tag** (checked again when the
+  head was built: no newer one existed). Python is 3.14.11 and pip 26.3 in both.
+
+  | Base | Was | Is | Built |
+  | --- | --- | --- | --- |
+  | `python:3.14-slim` (API, provisioning, worker) | `f57c4c23…f0a604` | `03d49e06…a2ae2e` | 2026-12-08 |
+  | `lambda/python:3.14` (five Lambda images, three trigger images) | `696a3702…f312a6` | `e96ab9df…7290a8` | 2026-12-11 |
+
+- **High findings, as the pinned scanner counts them** (2026-12-12; "with a fix" is what can
+  fail the scan):
+
+  | Image | Before: high (with a fix) | After: high (with a fix) |
+  | --- | --- | --- |
+  | `python:3.14-slim`, and the API and worker images | 90 (32) | 58 (0) |
+  | The provisioning image | 91 (33) | 59 (1: compress) |
+  | `lambda/python:3.14`, the five Lambda images and the three trigger images | 16 (16) | 14 (14) |
+
+  Removed by the new digests: OpenSSL (27), glibc (4) and Python (1) in slim; Python and
+  sqlite in the Lambda base.
+- **The image scan has dated acceptances** (`image-scan-acceptances.toml`,
+  `scripts/scan_images.py`; working rules). 73 entries, each one finding ID in one package at
+  one version: 58 Debian findings with no fix (17 IDs; until 2027-01-11), 14 Amazon Linux
+  findings whose fix is in no AWS base yet (7 advisories; until 2026-12-26), and compress
+  v1.18.7 in the Pulumi AWS provider plugin (`GHSA-fpmh-frq8-7rj8`; until 2026-12-22).
+  Nothing the new digests fix is accepted.
+  - **What fails a run is as it was** (owner, 2026-12-06): a high or critical finding with a
+    fix. **A new high finding with no fix is listed under its image ("not accepted, no fix")
+    and does not fail the run**; `test_advisories.py` is unchanged.
+  - **The scan now covers all eleven built images** (`built_images()`): the three trigger
+    images were not scanned before.
+  - **Not judged by the scan:** 14 Go findings of unknown severity in the Pulumi CLI and the
+    provider plugin (the Go standard library and `golang.org/x/net`): only high and critical
+    findings can fail it.
+- **Checked inside the built images before anything was accepted** (2026-12-12; file names
+  and symbol names only).
+  - **psycopg's libpq does not load the system Kerberos library.** The `psycopg-binary` wheel
+    carries its own libpq and its own Kerberos client libraries; the process maps those and
+    never `/usr/lib64/libkrb5.so.3`, also after a connection attempt. The advisory's flaws
+    are in server programs (the KDC, kadmind, the GSS-RPC library), which no function runs.
+    **Known:** the wheel's own copies are in no scan.
+  - **No native library makes the affected libstdc++ calls.** In the worker image `greenlet`
+    and `frozenlist` link the system libstdc++ (in the provisioning image also gRPC, protobuf
+    and debugpy). Of 791, 774 and 781 ELF files (worker, API, provisioning), none imports an
+    aligned operator new and none names the pb_ds containers. **PDFium, which opens uploaded
+    PDFs, carries its own C++ library and does not link it.**
+  - No module of the project loads sqlite, curses, readline or (in a Lambda image) a YAML
+    parser; the system libyaml, gpgme, rpm and sqlite libraries of the Lambda base are loaded
+    only by its package tools.
+- **Python that CI tests.** `.python-version` says `3.14` and nothing pins a patch release:
+  CI's `uv python install` already installed 3.14.11 on 2026-12-12, the Python the images
+  now ship. Nothing was moved. **Known:** CI takes the newest 3.14 patch release its uv
+  offers, so it can run ahead of the images until the bases move again. The development
+  machine's uv-managed Python is 3.14.10: its uv (0.13.14) does not offer 3.14.11 yet, so
+  the local suite runs on 3.14.10 and the image tests on 3.14.11.
+- **The existing assertions it changed** (approved in advance, for this head only): the two
+  digests of `PINNED` in `tests/unit/test_image_layers.py` (above), and `pip==26.2.2` to
+  `pip==26.3` in all eight entries of `tests/unit/image_packages.json`; the record changed in
+  nothing else.
+- **Also in it:** the comment on `WHY_SIGNATURE_DOES_NOT_HOLD` in `sandbox/jobs.py` ("Its
+  mathematics fails, or it names an algorithm its certificate's key cannot make.").
+- **Expected preview** (worked out from the triggers, and the same in a read-only preview):
+  every image's tag holds its Dockerfile, so all eleven images rebuild, with the API, worker
+  and provisioning task definitions: **14 to replace**; the thirteen functions on those
+  images, the API service and the two state machines: **16 to update**; **346 unchanged**.
+  On a wake from asleep also the two schedules and the `api-5xx` alarm's actions: 19 to
+  update, 343 unchanged. No migration, and no isolation check added or removed.
+- **Tested** (2026-12-12, on `build-step-7`): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,356 passed, 0 failed** (5,325 before; 31 new tests, `tests/unit/test_image_scan_acceptances.py`). Ruff, the format check, mypy (422 files), Bandit and line endings pass. `uv run scripts/scan_images.py` on the three bases and all eleven images: every line `ok`, all 73 entries used, exit 0. No billed call.
+- **Dated, from here:** 2026-12-14, the `lxml` cap; 2026-12-21, `pulumi-aws` 7.56.0 as its
+  own head (the compress acceptance ends 2026-12-22); 2026-12-26, the Lambda acceptances
+  (a newer AWS base, or decide again); 2027-01-11, the Debian acceptances. ESLint and the
+  undated caps wait for the owner's schedule.
 
 ### Where the build stands
 
