@@ -5,8 +5,9 @@ installed version, until a date, with a written reason. Never a severity and nev
 alone, so a new finding still fails the scan the day it appears. An entry past its expiry,
 and one that covers nothing any more, fail the run themselves.
 
-What fails a run is as it was (owner, 2026-12-06): a high or critical finding for which a
-fixed version exists. `tests/unit/test_advisories.py` holds that, unchanged.
+What fails a run: a high finding for which a fixed version exists (owner, 2026-12-06), and a
+critical finding with or without one (owner, 2026-12-13). `tests/unit/test_advisories.py`
+holds both.
 """
 
 from __future__ import annotations
@@ -203,14 +204,68 @@ def test_a_finding_accepted_with_a_fix_is_not_covered_once_the_scanner_names_non
     assert "accepted with a fix, and the scanner now names no fix" in problem
 
 
-def test_a_finding_with_no_fix_and_no_entry_is_listed_and_does_not_fail(
+def test_a_high_finding_with_no_fix_and_no_entry_is_listed_and_does_not_fail(
     scan: ModuleType,
 ) -> None:
-    """The rule of 2026-12-06 is as it was: only a finding with a fix fails a run."""
+    """For a high finding the rule of 2026-12-06 is as it was: it fails a run only with a
+    fix."""
     found = scan.findings({"matches": [match(fixed=()), match("CVE-0000-2")]})
     verdict = scan.judge(found, [], TODAY)
     assert [f.id for f in verdict.noted] == ["CVE-0000-1"]
     assert [f.id for f in verdict.failing] == ["CVE-0000-2"]
+
+
+def test_a_critical_finding_with_no_fix_fails_until_an_entry_accepts_it(
+    scan: ModuleType,
+) -> None:
+    """Owner, 2026-12-13: a new critical finding fails the scan even when it has no fix. It
+    is accepted as any finding is: by its ID, package and version, until a date."""
+    found = scan.findings(
+        {"matches": [match(severity="Critical", fixed=()), match("CVE-0000-2", fixed=())]}
+    )
+    critical, high = found
+    assert critical.fails and not high.fails
+    assert critical.line() == "CVE-0000-1 Critical: libexample 1.2.3 (no fix)"
+
+    verdict = scan.judge(found, [], TODAY)
+    assert verdict.failing == (critical,)
+    assert verdict.noted == (high,)
+
+    entries = accepted(scan, entry(fix="none", expires=dt.date(2027, 1, 11)))
+    verdict = scan.judge(found, entries, TODAY)
+    assert verdict.failing == ()
+    assert verdict.accepted == ((critical, dt.date(2027, 1, 11)),)
+    assert scan.judge(found, entries, dt.date(2027, 1, 12)).failing == (critical,)
+    # An entry for another ID, another package or another version does not accept it.
+    for other in (entry(id="CVE-0000-9", fix="none"), entry(package="libother", fix="none")):
+        assert scan.judge(found, accepted(scan, other), TODAY).failing == (critical,)
+    # Nor does an entry that was made for a finding with a fix.
+    assert scan.judge(found, accepted(scan, entry()), TODAY).failing == (critical,)
+
+
+def test_a_run_fails_on_a_critical_finding_with_no_fix(
+    scan: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    clean: dict[str, Any] = {"matches": []}
+    reports = {
+        BASE: clean,
+        "one/Dockerfile": {"matches": [match(severity="Critical", fixed=())]},
+        "two/Dockerfile": {"matches": [match("CVE-0000-2", fixed=())]},
+    }
+    code, out = run_with(scan, monkeypatch, tmp_path, capsys, reports, "", [])
+    assert code == 1
+    assert "FAIL  one/Dockerfile: 1 critical" in out
+    assert "        CVE-0000-1 Critical: libexample 1.2.3 (no fix)" in out
+    # The high finding with no fix is still only listed, and its image passes.
+    assert "ok    two/Dockerfile: 1 high" in out
+    assert "not accepted, no fix: CVE-0000-2 High: libexample 1.2.3 (no fix)" in out
+
+    code, out = run_with(scan, monkeypatch, tmp_path, capsys, reports, entry(fix="none"), [])
+    assert code == 0, out
+    assert "ok    one/Dockerfile: 1 critical; 1 high or critical accepted" in out
 
 
 @pytest.mark.parametrize(
@@ -294,7 +349,8 @@ def test_a_run_passes_only_when_every_failing_finding_is_accepted_and_every_entr
     assert code == 0, out
     assert "FAIL" not in out
     assert out.count("1 high or critical accepted, first expiry 2026-12-26") == 3
-    # A finding with no fix that nothing accepts is named under its image, and fails nothing.
+    # A high finding with no fix that nothing accepts is named under its image, and fails
+    # nothing.
     assert out.count("not accepted, no fix: CVE-0000-5 High: libexample 1.2.3 (no fix)") == 2
 
     # Without the second entry the image that has that finding fails, and only that image.
