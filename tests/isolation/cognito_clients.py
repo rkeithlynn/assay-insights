@@ -61,6 +61,17 @@ reached from the VPC.
    to act on it; each move of the MFA mode is read back until it holds. Every wait has a
    limit and says which condition never came. No check's own call is asked twice, and a
    refused set-up names the call that was refused.
+7. **The invitation email** (owner, 2026-12-14: the owner's own text in place of Cognito's
+   sentence). AWS's API reference says a custom invitation message is "allowed only if
+   EmailSendingAccount is DEVELOPER"; the pools use Cognito's built-in sender.
+   - **on the replica, which has that sender: Cognito accepts the invitation in place and
+     stores it as it was written.** `scripts/run_isolation.py --replica-only` runs the
+     replica's checks alone, so this can be seen before a deploy changes a real pool;
+   - each deployed pool's stored invitation is the program's, built here from the pool's
+     own facts: its client's callback host as the sign-in address, and its own
+     temporary-password days.
+   Not shown by any check: that the email Cognito then sends is this text. The replica's
+   users are created with no message; only a real invitation shows it.
 """
 
 from __future__ import annotations
@@ -78,6 +89,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 import boto3
 from botocore import UNSIGNED
@@ -919,6 +931,99 @@ def deployed_trigger(
     ]
 
 
+# --- The invitation email ---------------------------------------------------------------------
+
+# The invitation for a portal at this address, in a pool whose temporary passwords last this
+# many days, as Cognito's API names its three fields (`assay_infra.invitation`, handed in by
+# the run: this module is also in the isolation Lambda's image, which has no infra code).
+Invitation = Callable[[str, int], dict[str, str]]
+AS_WRITTEN = "as_written"
+
+
+def _stored_invitation(pool: dict[str, Any]) -> dict[str, str]:
+    return dict((pool.get("AdminCreateUserConfig") or {}).get("InviteMessageTemplate") or {})
+
+
+def _pools_invitation(
+    pool: dict[str, Any], client: dict[str, Any], write: Invitation
+) -> dict[str, str]:
+    """What the program writes for this pool, from the pool's own facts: the host its portal
+    client calls back to, and its own temporary-password days."""
+    host = urlsplit((client.get("CallbackURLs") or [""])[0]).netloc
+    days = int(pool["Policies"]["PasswordPolicy"]["TemporaryPasswordValidityDays"])
+    return write(f"https://{host}/", days)
+
+
+def _compared(stored: dict[str, str], wanted: dict[str, str]) -> str:
+    if stored == wanted:
+        return AS_WRITTEN
+    if not stored:
+        return "no invitation of its own"
+    differing = sorted(key for key in {*stored, *wanted} if stored.get(key) != wanted.get(key))
+    return "differs in " + ", ".join(differing)
+
+
+def deployed_invitations(
+    cognito: Any, clients: dict[str, tuple[str, str]], write: Invitation
+) -> list[Check]:
+    """Each deployed pool's invitation is the program's, for that pool's own portal address
+    and days. Reads only."""
+    found = []
+    for kind, (pool_id, client_id) in sorted(clients.items()):
+        pool = cognito.describe_user_pool(UserPoolId=pool_id)["UserPool"]
+        client = cognito.describe_user_pool_client(UserPoolId=pool_id, ClientId=client_id)[
+            "UserPoolClient"
+        ]
+        found.append(
+            Check(
+                f"{kind} pool: the invitation is the program's, with its portal's address "
+                "and its own days",
+                AS_WRITTEN,
+                _compared(_stored_invitation(pool), _pools_invitation(pool, client, write)),
+            )
+        )
+    return found
+
+
+def invitation_rehearsal(cognito: Any, *, pool_id: str, invitation: dict[str, str]) -> list[Check]:
+    """The deploy's change to a pool, rehearsed on the replica, which sends email as the
+    deployed pools do (Cognito's built-in sender): the invitation is set in place, on a pool
+    that exists, and read back. Made straight after the replica is created and before
+    anything else is set on it: `UpdateUserPool` puts every setting it is not given back to
+    its default, and at that moment the replica has none of its own."""
+    try:
+        cognito.update_user_pool(
+            UserPoolId=pool_id,
+            DeletionProtection="INACTIVE",
+            AdminCreateUserConfig={
+                "AllowAdminCreateUserOnly": True,
+                "InviteMessageTemplate": invitation,
+            },
+        )
+        accepted = ACCEPTED
+    except ClientError as exc:
+        accepted = f"refused:{exc.response.get('Error', {}).get('Code')}"
+    pool = cognito.describe_user_pool(UserPoolId=pool_id)["UserPool"]
+    sender = str((pool.get("EmailConfiguration") or {}).get("EmailSendingAccount"))
+    return [
+        Check(
+            "replica: sends email with Cognito's built-in sender, as the deployed pools do",
+            "COGNITO_DEFAULT",
+            sender,
+        ),
+        Check(
+            "replica: Cognito accepts the invitation in place with that sender",
+            ACCEPTED,
+            accepted,
+        ),
+        Check(
+            "replica: Cognito stores the invitation as it was written",
+            AS_WRITTEN,
+            _compared(_stored_invitation(pool), invitation),
+        ),
+    ]
+
+
 def replica_attempt(
     session: boto3.Session,
     cognito: Any,
@@ -926,6 +1031,7 @@ def replica_attempt(
     tenant_pool: str,
     tenant_client: str,
     name_prefix: str,
+    invitation: Invitation | None = None,
 ) -> list[Check]:
     real_pool = cognito.describe_user_pool(UserPoolId=tenant_pool)["UserPool"]
     real_client = cognito.describe_user_pool_client(UserPoolId=tenant_pool, ClientId=tenant_client)[
@@ -960,6 +1066,14 @@ def replica_attempt(
     pool_id = replica["Id"]
     checks: list[Check] = []
     try:
+        if invitation is not None:
+            # First of all, while the replica has no setting of its own: the tenant pool's
+            # invitation, as the program writes it for that pool.
+            checks += invitation_rehearsal(
+                cognito,
+                pool_id=pool_id,
+                invitation=_pools_invitation(real_pool, real_client, invitation),
+            )
         # The authenticator app is the replica's one factor from its first second, MFA
         # optional, as the tenant pool was made: the rehearsals below then use a setting
         # that is many seconds old, and `setting_in_effect` waits for it by name.
@@ -1078,12 +1192,15 @@ def run(
     rotated: dict[str, bool],
     tenant_mfa_required: bool = False,
     pre_token_function: str | None = None,
+    invitation: Invitation | None = None,
 ) -> list[Check]:
     """`rotated`: which of the two clients the stack means to have refresh-token rotation on
     (stack outputs `tenant_refresh_token_rotation` and `platform_refresh_token_rotation`).
     `tenant_mfa_required`: whether the stack means the tenant pool to require MFA (stack
     output `tenant_mfa_required`). `pre_token_function`: the deployed pre-token trigger's
-    name (stack output `pre_token_function_name`); it is asked directly when given."""
+    name (stack output `pre_token_function_name`); it is asked directly when given.
+    `invitation`: the program's invitation text for an address and a number of days
+    (`assay_infra.invitation`); the invitation checks run when it is given."""
     cognito = session.client("cognito-idp")
     as_anyone = session.client("cognito-idp", config=Config(signature_version=UNSIGNED))
     checks = deployed_clients(cognito, as_anyone, {"tenant": tenant, "platform": platform}, rotated)
@@ -1098,7 +1215,16 @@ def run(
             region=str(session.region_name),
             tenant_required=tenant_mfa_required,
         )
+    if invitation is not None:
+        checks += deployed_invitations(
+            cognito, {"tenant": tenant, "platform": platform}, invitation
+        )
     checks += replica_attempt(
-        session, cognito, tenant_pool=tenant[0], tenant_client=tenant[1], name_prefix=name_prefix
+        session,
+        cognito,
+        tenant_pool=tenant[0],
+        tenant_client=tenant[1],
+        name_prefix=name_prefix,
+        invitation=invitation,
     )
     return checks

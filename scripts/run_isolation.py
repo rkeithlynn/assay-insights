@@ -78,6 +78,7 @@ import boto3
 from botocore.config import Config
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from assay_infra import invitation
 from tests.isolation import api_bedrock, cognito_clients
 
 INFRA_DIR = Path(__file__).resolve().parent.parent / "infra"
@@ -615,6 +616,30 @@ def run_cognito_clients(session: boto3.Session, stack: str) -> bool:
             pulumi("stack", "output", "tenant_mfa_required", stack=stack) == "true"
         ),
         pre_token_function=pulumi("stack", "output", "pre_token_function_name", stack=stack),
+        invitation=written_invitation,
+    )
+    return report_cognito(checks)
+
+
+def written_invitation(sign_in_url: str, days: int) -> dict[str, str]:
+    """The program's invitation for a portal at this address and this many days."""
+    return invitation.write(sign_in_url, days).as_cognito()
+
+
+def run_replica_only(session: boto3.Session, stack: str) -> bool:
+    """The replica pool's checks alone (`--replica-only`): a throwaway user pool is made,
+    used and deleted, and nothing deployed is called but two reads of the tenant pool and
+    its client. For a change to a pool's settings that is not deployed yet (the invitation
+    email, 2026-12-14): the replica shows what Cognito does with it before a real pool is
+    changed. It uses this working tree's code. No billed call."""
+    print("\nRunning the replica pool's checks alone ...", flush=True)
+    checks = cognito_clients.replica_attempt(
+        session,
+        session.client("cognito-idp"),
+        tenant_pool=pulumi("stack", "output", "tenant_user_pool_id", stack=stack),
+        tenant_client=pulumi("stack", "output", "tenant_app_client_id", stack=stack),
+        name_prefix=f"assay-{stack.rsplit('/', 1)[-1]}",
+        invitation=written_invitation,
     )
     return report_cognito(checks)
 
@@ -682,7 +707,23 @@ def main() -> int:
     parser.add_argument("--tenant-a", type=uuid.UUID)
     parser.add_argument("--tenant-b", type=uuid.UUID)
     parser.add_argument("--stack", default=DEFAULT_STACK)
+    parser.add_argument(
+        "--replica-only",
+        action="store_true",
+        help="run only the replica user pool's checks (made, used and deleted; nothing "
+        "deployed is changed and no billed call is made), with this working tree's code",
+    )
     args = parser.parse_args()
+
+    if args.replica_only:
+        profile = pulumi("config", "get", "aws:profile", stack=args.stack)
+        region = pulumi("config", "get", "aws:region", stack=args.stack)
+        session = boto3.Session(profile_name=profile, region_name=region)
+        if not run_replica_only(session, args.stack):
+            print("The replica pool's checks did not all pass.", file=sys.stderr)
+            return 1
+        print("Every check on the replica pool passed. Nothing else was run.")
+        return 0
 
     if args.tenant_a and args.tenant_b:
         tenants = (args.tenant_a, args.tenant_b)

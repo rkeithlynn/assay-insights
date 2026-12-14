@@ -1,0 +1,153 @@
+"""The invitation email a new user gets (owner, 2026-12-14).
+
+Cognito's own text was "Your username is ... and temporary password is ...". Gmail showed
+that password as a "code" with a Copy button, Cognito's set-up page then asked to "Enter
+code", and a user pasted the password where the authenticator app's six digits belong. The
+sentence also ended with a full stop straight after the password, which was copied with it.
+
+The text below is the owner's. Its rules:
+
+- the sign-in address is a link, on a line of its own, to the portal's sign-in page;
+- **the username and the temporary password each end their line: nothing follows either
+  placeholder**, in the email's source and in what a reader sees (no full stop, comma, quote
+  mark, bracket or tag). `problems()` holds it, and the program refuses to build a pool with
+  an invitation that breaks it;
+- the days are the pool's own setting, and the address is the portal's own host: both are
+  handed in, and neither is written here.
+
+Cognito has one email body for an invitation, and it may hold HTML; there is no separate
+plain-text version to write. The SMS message exists because the provider sends all three
+fields of an invitation template and Cognito refuses an empty one; no SMS is ever sent (the
+pools have no SMS configuration). It follows the same rules.
+
+Pure text: no Pulumi and no AWS import, so the isolation run can build the same words.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+
+# Cognito's two placeholders, exactly as it replaces them.
+USERNAME = "{username}"
+TEMPORARY = "{####}"
+PLACEHOLDERS = (USERNAME, TEMPORARY)
+
+SUBJECT = "Your Assay Insights account is ready"
+
+# Cognito's limits (API reference, MessageTemplateType).
+EMAIL_MAX, SUBJECT_MAX, SMS_MAX, MESSAGE_MIN = 20_000, 140, 140, 6
+# A sign-in address is https, a host name and the root path: nothing that could carry markup.
+SIGN_IN_URL = re.compile(r"https://[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?/")
+TAG = re.compile(r"<[^<>]{1,200}>")
+
+
+@dataclass(frozen=True)
+class Invitation:
+    email_message: str
+    email_subject: str
+    sms_message: str
+
+    def as_cognito(self) -> dict[str, str]:
+        """The template as Cognito's API names its three fields."""
+        return {
+            "EmailMessage": self.email_message,
+            "EmailSubject": self.email_subject,
+            "SMSMessage": self.sms_message,
+        }
+
+
+def email_message(sign_in_url: str, days: int) -> str:
+    """The invitation's body. Each placeholder is the last thing on its line of the source,
+    and the tag that ends its line for the reader begins the next source line."""
+    if not SIGN_IN_URL.fullmatch(sign_in_url):
+        raise ValueError("the invitation's sign-in address must be https://<host>/")
+    if days < 1:
+        raise ValueError("the invitation's temporary password must last at least a day")
+    lasts = "1 day" if days == 1 else f"{days} days"
+    return "\n".join(
+        [
+            "<p>You have been invited to Assay Insights.</p>",
+            "<p>Sign in here:",
+            f'<br><a href="{sign_in_url}">{sign_in_url}</a></p>',
+            f"<p>Email: {USERNAME}",
+            f"<br>Temporary password: {TEMPORARY}",
+            "</p>",
+            "<p>What happens next:</p>",
+            "<ol>",
+            "<li>You choose a new password. The temporary password above works once and "
+            f"expires in {lasts}.</li>",
+            "<li>You set up an authenticator app on your phone (for example Microsoft "
+            "Authenticator, Google Authenticator or 1Password). The page shows a QR code to "
+            "scan.</li>",
+            "<li>You type the 6-digit code from that app. That code is not in this email.</li>",
+            "</ol>",
+            "<p>After that, each sign-in asks for your password and a 6-digit code from the "
+            "app.</p>",
+            "<p>If you did not expect this invitation, you can ignore this email.</p>",
+        ]
+    )
+
+
+def sms_message() -> str:
+    """Never sent: the pools have no SMS configuration. Cognito still requires it of a
+    template, with both placeholders, in 6 to 140 characters."""
+    return f"Assay Insights. Email: {USERNAME}\nTemporary password: {TEMPORARY}"
+
+
+def as_read(message: str) -> str:
+    """The message with its tags taken out: the text a reader sees, line for line."""
+    return TAG.sub("", message)
+
+
+def _allowed(character: str) -> bool:
+    # Cognito's pattern: letters, marks, symbols, numbers, punctuation and white space.
+    return character.isspace() or unicodedata.category(character)[0] in "LMSNP"
+
+
+def problems(invitation: Invitation) -> list[str]:
+    """Everything wrong with an invitation, in words; empty when it may be sent."""
+    found: list[str] = []
+    sizes = (
+        ("email message", invitation.email_message, MESSAGE_MIN, EMAIL_MAX),
+        ("email subject", invitation.email_subject, 1, SUBJECT_MAX),
+        ("SMS message", invitation.sms_message, MESSAGE_MIN, SMS_MAX),
+    )
+    for name, text, least, most in sizes:
+        if not least <= len(text) <= most:
+            found.append(f"the {name} has {len(text)} characters, not {least} to {most}")
+        if not all(_allowed(c) for c in text):
+            found.append(f"the {name} has a character Cognito does not accept")
+    if "\n" in invitation.email_subject or any(p in invitation.email_subject for p in PLACEHOLDERS):
+        found.append("the email subject is one line with no placeholder")
+    for name, text in (
+        ("email message", invitation.email_message),
+        ("SMS message", invitation.sms_message),
+    ):
+        for placeholder in PLACEHOLDERS:
+            if text.count(placeholder) != 1:
+                found.append(f"the {name} has {placeholder} {text.count(placeholder)} times")
+                continue
+            # As written and as read: the placeholder ends its line.
+            for form, shown in (("written", text), ("read", as_read(text))):
+                after = shown[shown.index(placeholder) + len(placeholder) :]
+                if after and not after.startswith("\n"):
+                    found.append(
+                        f"in the {name} as {form}, {after[0]!r} follows {placeholder} on its line"
+                    )
+    return found
+
+
+def write(sign_in_url: str, days: int) -> Invitation:
+    """The invitation for a portal at this address, in a pool whose temporary passwords last
+    this many days. Raises if it would break a rule."""
+    invitation = Invitation(
+        email_message=email_message(sign_in_url, days),
+        email_subject=SUBJECT,
+        sms_message=sms_message(),
+    )
+    wrong = problems(invitation)
+    if wrong:
+        raise ValueError("the invitation breaks its rules: " + "; ".join(wrong))
+    return invitation
