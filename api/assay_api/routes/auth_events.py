@@ -19,6 +19,18 @@ session start and MFA enrolment.
     `auth_time`) conflicts on the primary key and writes nothing.
   - Only within `SESSION_START_WINDOW` of `auth_time`: later, the request's address may no
     longer be where the user signed in, so the call is refused (`session_not_new`).
+  - **It completes a tenant user's first sign-in** (owner, 2026-12-14). A user who is still
+    `invited` becomes `active`, with `last_sign_in_at` the token's `auth_time`, and an audit
+    row `first_sign_in_completed` says so. A valid token is the proof: Cognito issues none
+    before the new password is set and, where the pool requires MFA, an authenticator app
+    is set up. Needed because Cognito's post-authentication trigger does not run again
+    after an authenticator app is set up in managed login, so in a pool that requires MFA
+    the first sign-in sends `temporary_password_accepted` and no `sign_in`: the user worked
+    at once and was shown as Invited until the second sign-in. This is not tied to the
+    window: a first sign-in can take longer than that (a new app to install). A user who
+    abandons the new-password form gets no token, so they stay Invited, as decided on
+    2026-11-24 (migration 0007). Platform users are not touched: their first sign-in is
+    completed by `temporary_password_accepted` (the same migration).
 - `POST /auth/mfa-enabled` (tenant pool only): the MFA setup screen calls it after Cognito
   accepted the code. The row is written only if Cognito confirms, through the Cognito admin
   Lambda's read-only `mfa_status`, that the caller's TOTP MFA is on (`mfa_not_enabled`
@@ -37,8 +49,9 @@ import uuid
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Connection
+from sqlalchemy import Connection, text
 
 from assay_api.database import Databases
 from assay_api.requestinfo import request_info
@@ -132,11 +145,61 @@ def password_changed(caller: AnySignedIn, dbs: Dbs, request: Request) -> Respons
     return _record(caller, dbs, request, "password_changed")
 
 
+def complete_first_sign_in(caller: Caller, request: Request, signed_in_at: dt.datetime) -> bool:
+    """A tenant user who is still `invited` and holds a valid token has finished their first
+    sign-in: `active`, signed in at the token's `auth_time`, with an audit row. In the
+    caller's own transaction, as `app_tenant` in their own tenant. Whether anything changed.
+
+    The statement itself asks for `invited` again, so a `sign_in` event recorded in the same
+    moment (a pool where MFA is optional sends one) and this make one change between them."""
+    account = caller.account
+    if account.principal.pool != "tenant" or account.status != "invited":
+        return False
+    changed = caller.conn.execute(
+        text(
+            "UPDATE assay.users SET status = 'active', "
+            "last_sign_in_at = GREATEST(COALESCE(last_sign_in_at, :at), :at) "
+            "WHERE id = :id AND status = 'invited'"
+        ),
+        {"id": account.user_id, "at": signed_in_at},
+    ).rowcount
+    if not changed:
+        return False
+    audit.write(
+        caller.conn,
+        tenant_id=account.tenant_id,
+        actor=audit.AuditActor(role=account.role, user_id=account.user_id, email=account.email),
+        category="auth",
+        action="first_sign_in_completed",
+        target_type="user",
+        target_id=str(account.user_id),
+        target_label=account.email,
+        detail={
+            "before": {"status": "invited"},
+            "after": {"status": "active"},
+            "reported_by": "portal",
+        },
+        request=request_info(request),
+    )
+    return True
+
+
 @router.post("/session-started", status_code=status.HTTP_204_NO_CONTENT)
 def session_started(caller: AnySignedIn, dbs: Dbs, request: Request) -> Response:
     signed_in_at = dt.datetime.fromtimestamp(caller.principal.auth_time, dt.UTC)
     now = dt.datetime.now(dt.UTC)
-    if not now - SESSION_START_WINDOW <= signed_in_at <= now + CLOCK_LEEWAY:
+    in_window = now - SESSION_START_WINDOW <= signed_in_at <= now + CLOCK_LEEWAY
+    # A sign-in from the future is no sign-in to complete; an old one still is.
+    completed = signed_in_at <= now + CLOCK_LEEWAY and complete_first_sign_in(
+        caller, request, signed_in_at
+    )
+    if not in_window:
+        if completed:
+            # Answered, not raised: the first sign-in's completion above is committed, and
+            # the refusal of the session row is the same answer as ever.
+            return JSONResponse(
+                status_code=status.HTTP_409_CONFLICT, content={"detail": "session_not_new"}
+            )
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="session_not_new")
     return _record(
         caller,
