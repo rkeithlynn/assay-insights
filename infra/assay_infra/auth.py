@@ -139,6 +139,15 @@ def trigger_role_policy(*, log_group: str, user_pool: str) -> str:
                     "Action": "cognito-idp:AdminGetUser",
                     "Resource": user_pool,
                 },
+                # Whether the pool itself requires MFA (2026-12-14): a user who set up an
+                # authenticator app on Cognito's own page is not listed as having one, so
+                # the user's settings alone cannot show that a session passed MFA.
+                {
+                    "Sid": "ReadPoolMfaRequirement",
+                    "Effect": "Allow",
+                    "Action": "cognito-idp:GetUserPoolMfaConfig",
+                    "Resource": user_pool,
+                },
             ],
         }
     )

@@ -1121,6 +1121,14 @@ owner accepted.
   run has shown the move from optional to required on the replica pool. **Set for dev on
   2026-12-14** (owner), after all seven checks of that move passed. A user then sets up
   an authenticator app in managed login, and that enrolment writes no `mfa_enabled` row.
+- **The token's `mfa` claim says that the session passed MFA** (2026-12-14). The
+  pre-token trigger asks the pool first: a pool that requires MFA issues no token
+  without it, so the claim is true. Only for a pool that leaves MFA optional does the
+  user's own TOTP setting decide, as before. (A user who sets up an authenticator app on
+  Cognito's own page is never listed as having TOTP on; the user's setting alone gave
+  such a user `mfa: false`, and the portal asked for a second set-up.) A call that fails
+  never makes the claim true. The trigger's role reads the pool's MFA setting
+  (`cognito-idp:GetUserPoolMfaConfig`, the tenant pool only).
 - No custom Cognito message templates while email uses `COGNITO_DEFAULT`.
 
 **Pipeline (section 8)**

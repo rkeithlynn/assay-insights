@@ -206,6 +206,132 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-14, later: a new tenant user was asked to set up MFA twice; the pre-token trigger now asks the pool
+
+Where the section below says a tenant user "sets one up in managed login, and no longer on
+the portal's own MFA screen", that was the expectation. What happened, and the fix, are here.
+**The fix is committed on `build-step-7` and not deployed: the owner wakes.**
+
+- **Before it** (owner, 2026-12-14): `dbb92cc` is deployed and verified. The tenant pool
+  updated in place and reads MFA `ON`; isolation 113, 28, 201, 39 and 16.
+- **What the owner saw:** a newly invited tenant user set up an authenticator app on
+  Cognito's page at the first sign-in, and was then shown the portal's "Set up multi-factor
+  authentication" and set up a second one. The app held two entries for one user.
+- **The cause: the pre-token trigger read the user as having no MFA.** Read-only, from
+  CloudTrail, the trigger's own log and `AdminGetUser` (times UTC, 2026-12-14; no name):
+
+  | Time | What |
+  | --- | --- |
+  | 18:45:51 | The temporary password is accepted |
+  | 18:45:59 | Cognito's page asks for an authenticator secret (`AssociateSoftwareToken`, with the sign-in's session) |
+  | 18:47:16 | Its code is verified (`VerifySoftwareToken`: `SUCCESS`). **No `SetUserMFAPreference` follows** |
+  | 18:47:18 | The token is made. The trigger's `AdminGetUser` finds no MFA setting listed: **`mfa: false`** |
+  | 18:47:31 | The portal's screen asks for a second secret (`AssociateSoftwareToken`, with the access token) |
+  | 18:48:53 | A code is refused (`EnableSoftwareTokenMFAException`); which code was typed is not recorded |
+  | 18:49:10 | A code is verified, and the portal's `SetUserMFAPreference` turns the setting on |
+  | 19:02:26 | The next sign-in: the trigger says `mfa: true` |
+
+  - **`UserMFASettingList` lists an authenticator app only after `SetUserMFAPreference`,
+    and Cognito's own page never calls it.** The platform pool's master admin, who set up on
+    Cognito's page on 2026-11-23 and has signed in with a code ever since, reads no MFA
+    setting at all. Not a delay: a fact of that page. AWS's pages do not state it.
+  - The trigger's rule was "the user's list has TOTP". It was right while the pool left MFA
+    optional and every set-up was the portal's own.
+  - **Four more confirmed tenant users had no authenticator app listed** on 2026-12-14:
+    each would have been asked twice at their next sign-in.
+- **The second set-up replaced the first** (AWS's API reference for `AssociateSoftwareToken`,
+  word for word: "Amazon Cognito disassociates an existing software token when you verify
+  the new token in a VerifySoftwareToken API request."; the TOTP page says the same). So
+  from 18:49:10 UTC the entry named for the login domain gives codes Cognito refuses, and
+  the entry "Assay Insights: ..." is the user's authenticator. **From AWS's pages; not
+  tested** (the owner can: a code from the first entry is refused at sign-in).
+- **The fix** (`api/assay_api/cognito_pre_token.py`, `passed_mfa`): the trigger asks the
+  pool first (`GetUserPoolMfaConfig`).
+  - **A pool that requires MFA: `mfa: true`**, and the user is not read. Cognito issues no
+    token of such a pool until a code was entered, or an authenticator app was set up and
+    its first code entered, in that sign-in.
+  - **Any other pool setting: the user's own setting decides, as before.** So with
+    `tenantMfaRequired` back at `"false"` everything is as it was before 2026-12-14.
+  - **A call that fails never makes `mfa` true**: a pool that cannot be read leaves it to
+    the user's setting; a user that cannot be read is `false`.
+  - The pool is read at each token, never from stack config and never cached: a pool put
+    back to optional is followed at the next token.
+  - The log line gains `mfa_basis` (`pool_requires_mfa` or `user_setting`): a code.
+  - **The API's refusal of a tenant token without MFA is unchanged**, and so is the portal:
+    it shows its set-up screen only when `GET /me` says `mfa_required`.
+- **One widening, for the owner's decision before the wake** (not approved in advance):
+  the trigger's role may call **`cognito-idp:GetUserPoolMfaConfig` on the tenant pool**
+  (statement `ReadPoolMfaRequirement`, beside `ReadMfaSettings`). Read-only, one pool.
+  IAM's policy simulator on the policy as built: that action and `AdminGetUser` allowed on
+  the tenant pool; `SetUserPoolMfaConfig`, `DescribeUserPool`, `AdminSetUserMFAPreference`,
+  `ListUsers` and `AdminDeleteUser` not; nothing on the platform pool.
+  - **If the owner refuses it, the other ways** (none built): the trigger told by stack
+    config (no permission; wrong for as long as the pool and the config differ, and for
+    some seconds at a switch); or the portal turning the user's setting on after Cognito's
+    set-up (no permission; the first token is still wrong, and it rests on Cognito
+    accepting that call, which is not shown).
+- **Known limit.** A session begun without MFA while a pool was optional gets `mfa: true` at
+  its next refresh once the pool requires MFA, for the rest of its 8 hours. In dev there is
+  none: every token made in the 36 hours before this was built had `mfa: true` but the invited
+  user's own (the trigger's log).
+- **Isolation: the Cognito checks go from 39 to 48.** The other counts stay (113, 28, 201
+  and 16).
+  - **Eight on the replica** (`invited_user_rehearsal`): the pool requires MFA; a newly
+    invited user is asked for a new password, then to set up an authenticator app, sets it
+    up once and is signed in; **"the pre-token trigger's rule says that user's session
+    passed MFA"**; the pool is optional again; the rule says a user without an authenticator
+    app did not pass MFA; and that user cannot make it say otherwise by turning the setting
+    on for themselves.
+  - **One on the deployed trigger** (`deployed_trigger`): the function is invoked with an
+    event of Cognito's shape for a user that does not exist (no sign-in, no token), and its
+    answer must be `mfa:true` for a tenant pool that requires MFA. It tries the deployed
+    image, the role's new permission and the pool's setting together.
+  - **Not known until the run:** Cognito's answer when a user with no authenticator app
+    turns the setting on for themselves. The trust in a user's listed setting, which is as
+    old as the trigger, rests on a refusal. If that check fails, stop: it is a finding.
+  - **If the deployed check reads `mfa:false` on the first run after the wake**, the role's
+    new permission may not be in effect yet: the trigger's log then has "GetUserPoolMfaConfig
+    failed". Run the isolation suite again.
+- **What covers the pool and the portal together, for a newly invited user.** No one test
+  drives Cognito's page and the portal; the chain is held link by link:
+
+  | Link | Held by |
+  | --- | --- |
+  | The pool has an invited user set up an authenticator app, and what Cognito then reports | The replica checks, against Cognito |
+  | The trigger's verdict on that very pool and user | The same checks: they call the trigger's own function. **This check fails on the trigger as it was** (`test_with_the_triggers_rule_as_it_was_the_check_fails_by_name`) |
+  | What is deployed says the same | The deployed-trigger check |
+  | A token with `mfa: true` gives `mfa_required: false` | `test_me_for_a_tenant_user` (`test_api_routes.py`) |
+  | `mfa_required: false` shows Home and asks Cognito for no new secret; `true` still shows the screen | `portal/e2e/mfa.e2e.ts`, both tenant roles, both widths |
+
+- **The name in the authenticator app** (the owner's question; nothing changed). Cognito's
+  page named its entry for the login domain. AWS's pages say nothing of an issuer or a label
+  for that page, and name no setting for one. **Nothing documented sets it to "Assay
+  Insights".** The nearest: a custom domain for the tenant pool's sign-in pages (a certificate,
+  a DNS record, the pool's domain replaced), after which the entry would presumably carry
+  that host name; not shown. The exact words need the set-up to be the portal's own, which
+  a pool that requires MFA does not leave to the portal: Cognito's page comes first.
+- **Existing assertions changed: none.** Test setup extended: the stand-in for Cognito in
+  `tests/unit/test_pre_token.py` also answers the pool's MFA setting (optional unless a test
+  says so), so every assertion there holds as written. The role's `ReadMfaSettings`
+  statement is as it was, so `test_pre_token_trigger_outside_the_vpc_reads_only_its_pool`
+  holds; the new statement has its own test.
+- **Seen on the way, nothing changed.**
+  1. **A new tenant user stays Invited after the first sign-in** (the "not known" of the
+     section below; now seen). The sign-in audit trigger sent `temporary_password_accepted`
+     at 18:45:51 and nothing after the set-up; the first `sign_in` came with the second
+     sign-in, at 19:02:24. The user works at once and shows Invited, with "Resend
+     invitation", until then. The fix is the owner's decision (a migration).
+  2. **The stack read awake** when this was built (2026-12-14, about 19:25 UTC:
+     `dev_sleep.py status` and the stack's own output; the API service running), though
+     the owner's message says asleep.
+- **The preview, read-only, from awake** (2026-12-14): **4 to update, 5 to replace, 367
+  unchanged.** Replace: the API image, the pre-token trigger's image, the isolation-tests
+  image, the API task definition, the portal build. Update: the pre-token function (its
+  image), **its role's policy (`assay-dev-auth-pre-token-tenant-policy`)**, the isolation
+  function, the API service. No user pool, no output, no migration. From asleep, also the
+  three every wake changes: 7 to update, 364 unchanged.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,664 passed, 0 failed** (5,605 before; 59 new tests). Ruff, the format check, mypy (437 files), Bandit and line endings pass. Portal: type check, lint, **406 of 406** unit tests, the build; the rendered check **184 passed, 4 skipped** (176 before: the four MFA checks at both widths). Nothing ran in AWS but reads: CloudTrail, two log groups, `AdminGetUser`, the policy simulator, `dev_sleep.py status` and one preview. No billed call.
+
 ### 2026-12-14: the tenant pool's MFA switch, its own head on `build-step-7`
 
 Where the sections below say nothing of head C, D or E is deployed, or that

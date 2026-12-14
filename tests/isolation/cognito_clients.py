@@ -43,13 +43,26 @@ reached from the VPC.
      authenticator app, who was signed in before, is then asked to set one up, does, and is
      signed in; at the next sign-in the code is asked for; and the way back is accepted. Each
      answer is required by name.
+5. **A newly invited user, the pool and the pre-token trigger together** (owner, 2026-12-14,
+   after such a user was asked to set up an authenticator app twice).
+   - on the replica, with MFA required: an invited user signs in with a temporary password,
+     sets a new one, sets up an authenticator app from Cognito's challenge and is signed in;
+     **the pre-token trigger's own rule, run against that pool and user, must then say the
+     session passed MFA**, which is what keeps the portal's set-up screen away;
+   - the backstop, with the replica optional again: the rule says a user with no
+     authenticator app did not pass MFA, also after that user tries to turn the setting on
+     for themselves;
+   - **the deployed trigger, asked directly** (no sign-in, no token): its answer for a
+     session of the deployed tenant pool is what that pool requires.
 """
 
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import struct
@@ -539,6 +552,251 @@ def mfa_rehearsal(
     return found
 
 
+# --- A newly invited user: the pool, and what the pre-token trigger concludes ----------------
+#
+# Found on 2026-12-14, the day the tenant pool began to require MFA: a newly invited user set
+# up an authenticator app on Cognito's own page, the pre-token trigger gave their token
+# `mfa: false`, and the portal had them set up a second one. The seven checks above had
+# passed: they ask Cognito alone. These ask Cognito and the trigger's rule together.
+
+PASSED, NOT_PASSED = "passed_mfa", "no_mfa"
+# The claim the trigger adds (`assay_api.claims.MFA_CLAIM`; a unit test holds the two equal).
+# Not imported: this module is also in the isolation Lambda's image, which has no API code.
+MFA_CLAIM = "mfa"
+# Whether a session of this user in this pool passed MFA, and why: the trigger's own rule.
+Rule = Callable[[str, str, Any], tuple[bool, str]]
+
+
+def trigger_rule() -> Rule:
+    """The pre-token trigger's own rule (`assay_api.cognito_pre_token.passed_mfa`), from the
+    source its image is built from. Imported here and not at the top: only the run on the
+    owner's machine has the API's code. The trigger's module sets the root logger's level for
+    its Lambda; that is put back."""
+    import logging
+
+    root = logging.getLogger()
+    level = root.level
+    try:
+        from assay_api import cognito_pre_token
+    finally:
+        root.setLevel(level)
+    return cognito_pre_token.passed_mfa
+
+
+def _verdict(rule: Rule, cognito: Any, pool_id: str, username: str) -> str:
+    return PASSED if rule(pool_id, username, cognito)[0] else NOT_PASSED
+
+
+def _step(call: Callable[[], dict[str, Any]]) -> tuple[str, dict[str, Any]]:
+    """One step of a sign-in: signed in, the challenge Cognito answered with, or its refusal."""
+    try:
+        answer = call()
+    except ClientError as exc:
+        return f"refused:{exc.response.get('Error', {}).get('Code')}", {}
+    if answer.get("AuthenticationResult"):
+        return "signed_in", answer
+    return f"challenge:{answer.get('ChallengeName')}", answer
+
+
+def invited_user_rehearsal(
+    cognito: Any,
+    as_user: Any,
+    *,
+    pool_id: str,
+    client_id: str,
+    tenant_attribute: str,
+    rule: Rule,
+) -> list[Check]:
+    """A newly invited user's first sign-in to a pool that requires MFA, by the challenges
+    managed login walks a user through (a new password, then an authenticator app), and then
+    **what the pre-token trigger's rule says of that user**: the session passed MFA, so the
+    portal has nothing to set up. Then the backstop, with the pool optional again: a user
+    with no authenticator app did not pass MFA, and cannot make the rule say otherwise by
+    turning the setting on for themselves. The replica ends optional, as it began."""
+    found = [
+        Check(
+            "replica (invited user): the pool requires MFA",
+            ACCEPTED,
+            _mfa_move(cognito, pool_id, MFA_ON),
+        )
+    ]
+
+    def create(prefix: str, **password: str) -> str:
+        email = f"{prefix}-{secrets.token_hex(4)}@example.invalid"
+        cognito.admin_create_user(
+            UserPoolId=pool_id,
+            Username=email,
+            MessageAction="SUPPRESS",
+            UserAttributes=[
+                {"Name": "email", "Value": email},
+                {"Name": "email_verified", "Value": "true"},
+                {"Name": tenant_attribute, "Value": str(uuid.uuid4())},
+            ],
+            **password,
+        )
+        return email
+
+    def sign_in(email: str, password: str) -> tuple[str, dict[str, Any]]:
+        return _step(
+            lambda: cognito.admin_initiate_auth(
+                UserPoolId=pool_id,
+                ClientId=client_id,
+                AuthFlow="ADMIN_USER_PASSWORD_AUTH",
+                AuthParameters={"USERNAME": email, "PASSWORD": password},
+            )
+        )
+
+    def respond(name: str, session: str, **responses: str) -> dict[str, Any]:
+        answer: dict[str, Any] = cognito.admin_respond_to_auth_challenge(
+            UserPoolId=pool_id,
+            ClientId=client_id,
+            ChallengeName=name,
+            Session=session,
+            ChallengeResponses=responses,
+        )
+        return answer
+
+    # An invitation: a temporary password, as the portal's "Invite user" makes one.
+    temporary = f"Tt1!{secrets.token_urlsafe(24)}"
+    password = f"Aa1!{secrets.token_urlsafe(24)}"
+    invited = create("invited", TemporaryPassword=temporary)
+    first, asked = sign_in(invited, temporary)
+    found.append(
+        Check(
+            "replica: a newly invited user is first asked for a new password",
+            "challenge:NEW_PASSWORD_REQUIRED",
+            first,
+        )
+    )
+    second, setup = (
+        _step(
+            lambda: respond(
+                "NEW_PASSWORD_REQUIRED", asked["Session"], USERNAME=invited, NEW_PASSWORD=password
+            )
+        )
+        if asked.get("Session")
+        else ("not_offered", {})
+    )
+    found.append(
+        Check(
+            "replica: then, in the same sign-in, to set up an authenticator app",
+            "challenge:MFA_SETUP",
+            second,
+        )
+    )
+
+    def set_up() -> dict[str, Any]:
+        associated = as_user.associate_software_token(Session=setup["Session"])
+        verified = as_user.verify_software_token(
+            Session=associated["Session"], UserCode=totp(associated["SecretCode"])
+        )
+        return respond("MFA_SETUP", verified["Session"], USERNAME=invited)
+
+    found.append(
+        Check(
+            "replica: the invited user sets it up once and is signed in",
+            "signed_in",
+            _step(set_up)[0] if setup.get("Session") else "not_offered",
+        )
+    )
+    # The check that fails on the trigger as it was: Cognito does not list an authenticator
+    # app set up this way among the user's MFA settings, and the trigger read only those.
+    found.append(
+        Check(
+            "replica: the pre-token trigger's rule says that user's session passed MFA",
+            PASSED,
+            _verdict(rule, cognito, pool_id, invited),
+        )
+    )
+
+    found.append(
+        Check(
+            "replica (invited user): the pool is optional again",
+            ACCEPTED,
+            _mfa_move(cognito, pool_id, MFA_OPTIONAL),
+        )
+    )
+    plain = create("no-app")
+    cognito.admin_set_user_password(
+        UserPoolId=pool_id, Username=plain, Password=password, Permanent=True
+    )
+    found.append(
+        Check(
+            "replica: with MFA optional, the rule says a user without an authenticator app "
+            "did not pass MFA",
+            NOT_PASSED,
+            _verdict(rule, cognito, pool_id, plain),
+        )
+    )
+    entered, tokens = sign_in(plain, password)
+    token = (tokens.get("AuthenticationResult") or {}).get("AccessToken")
+    if token:
+        # What the portal's own set-up screen sends last, here with nothing set up. Whatever
+        # Cognito answers, the rule's verdict afterwards is what is judged.
+        with contextlib.suppress(ClientError):
+            as_user.set_user_mfa_preference(
+                AccessToken=token,
+                SoftwareTokenMfaSettings={"Enabled": True, "PreferredMfa": True},
+            )
+    found.append(
+        Check(
+            "replica: that user cannot make the rule say otherwise by turning the setting "
+            "on for themselves",
+            NOT_PASSED,
+            _verdict(rule, cognito, pool_id, plain) if token else f"not_signed_in:{entered}",
+        )
+    )
+    return found
+
+
+def deployed_trigger(
+    lambda_client: Any, *, function_name: str, tenant_pool: str, region: str, tenant_required: bool
+) -> list[Check]:
+    """The deployed pre-token trigger, asked directly what it would say of a session of the
+    deployed tenant pool: its image, its role's permissions and the pool's setting together.
+    No sign-in is made and no token is issued: the function is handed an event of the shape
+    Cognito sends, for a user that does not exist and a made-up tenant ID, and only reads.
+    A pool that requires MFA must be answered `mfa: true`; a pool that does not, `false` for
+    a user nobody knows."""
+    event = {
+        "version": "2",
+        "triggerSource": "IsolationRun_NoSignIn",
+        "region": region,
+        "userPoolId": tenant_pool,
+        "userName": f"isolation-{secrets.token_hex(8)}",
+        "callerContext": {"awsSdkVersion": "isolation-run", "clientId": "isolation-run"},
+        "request": {
+            "userAttributes": {TENANT_ATTRIBUTE: str(uuid.uuid4())},
+            "groupConfiguration": {},
+            "scopes": [],
+        },
+        "response": {"claimsAndScopeOverrideDetails": None},
+    }
+    try:
+        answer = lambda_client.invoke(
+            FunctionName=function_name, Payload=json.dumps(event).encode()
+        )
+        if answer.get("FunctionError"):
+            outcome = "the trigger raised an error"
+        else:
+            details = json.loads(answer["Payload"].read())["response"][
+                "claimsAndScopeOverrideDetails"
+            ]
+            claims = details["accessTokenGeneration"]["claimsToAddOrOverride"]
+            outcome = f"mfa:{json.dumps(claims.get(MFA_CLAIM))}"
+    except ClientError as exc:
+        outcome = f"not invoked:{exc.response.get('Error', {}).get('Code')}"
+    except KeyError, TypeError, ValueError:
+        outcome = "an answer that is not the trigger's"
+    return [
+        Check(
+            "deployed: the pre-token trigger's answer for a session of the tenant pool",
+            "mfa:true" if tenant_required else "mfa:false",
+            outcome,
+        )
+    ]
+
+
 def replica_attempt(
     session: boto3.Session,
     cognito: Any,
@@ -665,6 +923,15 @@ def replica_attempt(
             client_id=client_id,
             tenant_attribute=TENANT_ATTRIBUTE,
         )
+        # After it: the replica is optional again, and this moves it once more.
+        checks += invited_user_rehearsal(
+            cognito,
+            as_user,
+            pool_id=pool_id,
+            client_id=client_id,
+            tenant_attribute=TENANT_ATTRIBUTE,
+            rule=trigger_rule(),
+        )
     finally:
         cognito.delete_user_pool(UserPoolId=pool_id)
     return checks
@@ -678,17 +945,27 @@ def run(
     name_prefix: str,
     rotated: dict[str, bool],
     tenant_mfa_required: bool = False,
+    pre_token_function: str | None = None,
 ) -> list[Check]:
     """`rotated`: which of the two clients the stack means to have refresh-token rotation on
     (stack outputs `tenant_refresh_token_rotation` and `platform_refresh_token_rotation`).
     `tenant_mfa_required`: whether the stack means the tenant pool to require MFA (stack
-    output `tenant_mfa_required`)."""
+    output `tenant_mfa_required`). `pre_token_function`: the deployed pre-token trigger's
+    name (stack output `pre_token_function_name`); it is asked directly when given."""
     cognito = session.client("cognito-idp")
     as_anyone = session.client("cognito-idp", config=Config(signature_version=UNSIGNED))
     checks = deployed_clients(cognito, as_anyone, {"tenant": tenant, "platform": platform}, rotated)
     checks += deployed_mfa(
         cognito, {"tenant": tenant[0], "platform": platform[0]}, tenant_mfa_required
     )
+    if pre_token_function:
+        checks += deployed_trigger(
+            session.client("lambda"),
+            function_name=pre_token_function,
+            tenant_pool=tenant[0],
+            region=str(session.region_name),
+            tenant_required=tenant_mfa_required,
+        )
     checks += replica_attempt(
         session, cognito, tenant_pool=tenant[0], tenant_client=tenant[1], name_prefix=name_prefix
     )
