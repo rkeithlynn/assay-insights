@@ -15,6 +15,7 @@
  * | Banner text #FFFFFF | Navy #0B1630 to #1E3260 | 12.5:1 or more |
  * | Body text #000716; secondary #5F6B7A | Page tint #F2F4F9 | 18.3:1; 4.9:1 |
  * | Links and headings, navy #14213D | White panels; page tint | 16.0:1; 14.5:1 |
+ * | Welcome heading #FFFFFF (Home's band, home.css; 2026-12-13) | Navy #0B1630 to #1E3260 | 12.5:1 or more |
  *
  * Gold text on white fails AA, so links stay navy; gold appears on white only as a border
  * or a focus ring (#B07D12). Nothing loads from outside the portal.

@@ -34,5 +34,12 @@ test("billing shows each tenant's usage with its totals once a range is applied"
   await expect(page.getByText("Amazon Textract (pages)")).toBeVisible();
   await expect(page.getByTestId("billing-totals")).toContainText("10,954 calls");
   await expect(page.getByTestId("billing-totals")).toContainText("$1.31");
+  // A row's cost has four decimal places and the total two (owner, 2026-12-13).
+  await expect(page.getByText("$0.7113", { exact: true })).toBeVisible();
+  await expect(page.getByText("$0.4770", { exact: true })).toBeVisible();
+  await expect(page.getByText("$0.0562", { exact: true })).toBeVisible();
+  await expect(page.getByText("$0.0614", { exact: true })).toBeVisible();
+  await expect(page.getByText("$0.711348")).toHaveCount(0);
+  await expect(page.getByTestId("billing-totals")).not.toContainText("$1.3059");
   await expect(page.getByRole("button", { name: "Export CSV" })).toBeEnabled();
 });

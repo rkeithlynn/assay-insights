@@ -3,15 +3,28 @@
 import { describe, expect, it } from "vitest";
 
 import { costText, usageText } from "./Ask";
-import { countText, dollars } from "./Billing";
+import { countText, rowCost, totalCost } from "./Billing";
 
 describe("billing's numbers", () => {
-  it("shows counts with separators and dollars with the places a small amount needs", () => {
+  it("shows counts with separators, a row's cost to four decimal places and the total's to two", () => {
     expect(countText(6724873)).toBe("6,724,873");
-    expect(dollars("1.305926")).toBe("$1.31");
-    expect(dollars("0.000500")).toBe("$0.0005");
-    expect(dollars("0")).toBe("$0.00");
-    expect(dollars("1234.5")).toBe("$1,234.50");
+    expect(totalCost("1.305926")).toBe("$1.31");
+    expect(rowCost("0.000500")).toBe("$0.0005");
+    expect(totalCost("0")).toBe("$0.00");
+    expect(totalCost("1234.5")).toBe("$1,234.50");
+  });
+
+  it("gives every row four decimal places and every total two, whatever the amount (owner, 2026-12-13)", () => {
+    expect(rowCost("0.711348")).toBe("$0.7113");
+    expect(rowCost("0.477000")).toBe("$0.4770");
+    expect(rowCost("0.056209")).toBe("$0.0562");
+    expect(rowCost("0.000061")).toBe("$0.0001");
+    expect(rowCost("0")).toBe("$0.0000");
+    expect(rowCost("1234.5")).toBe("$1,234.5000");
+    expect(rowCost(2)).toBe("$2.0000");
+    expect(totalCost("0.000500")).toBe("$0.00");
+    expect(totalCost("0.711348")).toBe("$0.71");
+    expect(totalCost(2)).toBe("$2.00");
   });
 });
 

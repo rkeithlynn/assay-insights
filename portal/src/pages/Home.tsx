@@ -3,6 +3,10 @@
  * Ask, Upload, Ingestion history and Users, each only for the roles that see that screen in
  * the navigation. Each button has an original illustration bundled with the portal, its
  * screen's name and one line under it. Nothing here reads tenant content.
+ *
+ * The bolder look, second step (owner, 2026-12-13): the welcome heading stands on a navy band
+ * across the page's content (white on navy, the banner's own colours; theme.ts has the
+ * contrast), and a button lifts slightly under the pointer (home.css).
  */
 
 import Container from "@cloudscape-design/components/container";
@@ -46,7 +50,13 @@ export function Home() {
   const screens = new Map(screensFor(me.role).map((s) => [s.id, s]));
   const buttons = homeButtonsFor(me.role);
   return (
-    <ContentLayout header={<Header variant="h1">Welcome, {me.user.name}</Header>}>
+    <ContentLayout
+      header={
+        <div className="home-welcome" data-testid="home-welcome">
+          <h1 className="home-welcome-title">Welcome, {me.user.name}</h1>
+        </div>
+      }
+    >
       <Container header={<Header variant="h2">{me.tenant.name}</Header>}>
         <SpaceBetween size="l">
           <div className="home-buttons" data-testid="home-buttons">

@@ -1,10 +1,22 @@
-"""Bedrock is the worker task's alone (build step 6, second half, stage 3a).
+"""Bedrock is the worker task's and the API task's, and no other role's.
 
-The VPC's `bedrock-runtime` endpoint admits one role, the pipeline's worker task, one action
-and the catalog's ingest inference profiles with their models. This Lambda's role is not that
-role, and its own IAM policy *allows* the same call the worker makes, statement for statement
-(owner, 2026-11-28, P4): so the endpoint's policy is the only thing left that can refuse it,
-and the test requires that refusal by name.
+The VPC's `bedrock-runtime` endpoint admits two roles, each by its ARN, for one action
+(`bedrock:InvokeModel`):
+
+- the pipeline's worker task, for the catalog's ingest inference profiles with their models
+  (build step 6, second half, stage 3a) and for the embedding model (stage 4a);
+- the API task, for the AI query profiles of stack config `apiQueryModels` with their models
+  and for the embedding model (the demo's head 1, 2026-12-07).
+
+This Lambda's role is neither. Its own IAM policy *allows* the same calls the worker makes,
+statement for statement (owner, 2026-11-28, P4): so the endpoint's policy is the only thing
+left that can refuse it, and each test requires that refusal by name.
+
+**What these tests show, and what they do not.** They make one call each as this role and
+require the endpoint's refusal. They read neither the endpoint's policy nor the roles it
+admits: that the API task's statements admit that role and no other is held by the policy's
+own unit tests and by the API role's checks in the isolation run (`tests/isolation/
+api_bedrock.py`).
 
 What is sent, if the endpoint's policy were ever loosened, is the fixed sentence below:
 nothing of any tenant's. The profile it is sent to is the stack's default ingest model, from
@@ -14,10 +26,10 @@ The worker's own side (its one call works; the streaming call, the `global.` for
 profile, the model's bare ID and the document's storage credentials are refused) is tried by
 its probe, as the worker task (`assay_workers.worker.probe`).
 
-Since stage 4a the endpoint also admits the worker task's role for the embedding model, and
-this Lambda's role holds the worker's statement for it too (owner, 2026-11-30, P2): the
-endpoint's policy must refuse that call in the same way. What would be sent is one fixed
-sentence; the model is named by the function's environment (stack config `embeddingModel`).
+This Lambda's role holds the worker's statement for the embedding model too (owner,
+2026-11-30, P2): the endpoint's policy must refuse that call in the same way. What would be
+sent is one fixed sentence; the model is named by the function's environment (stack config
+`embeddingModel`).
 """
 
 from __future__ import annotations
@@ -47,7 +59,9 @@ def fixed_request(profile: str) -> dict[str, Any]:
     }
 
 
-def test_the_bedrock_endpoint_refuses_every_role_but_the_worker_task(env: Env) -> None:
+def test_the_bedrock_endpoint_refuses_a_role_that_is_not_the_worker_task_or_the_api_task(
+    env: Env,
+) -> None:
     bedrock: Any = boto3.client("bedrock-runtime", region_name=env.region, config=CONFIG)
     with pytest.raises(ClientError) as refused:
         bedrock.converse(**fixed_request(env.bedrock_probe_profile))
@@ -68,7 +82,7 @@ def fixed_embedding_request(model_id: str, dimensions: int) -> dict[str, Any]:
     }
 
 
-def test_the_bedrock_endpoint_refuses_the_embedding_model_to_every_role_but_the_worker_task(
+def test_the_bedrock_endpoint_refuses_the_embedding_model_to_a_role_it_does_not_admit(
     env: Env,
 ) -> None:
     bedrock: Any = boto3.client("bedrock-runtime", region_name=env.region, config=CONFIG)

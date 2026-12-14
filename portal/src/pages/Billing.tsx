@@ -41,10 +41,19 @@ export function countText(value: number): string {
   return value.toLocaleString("en-US");
 }
 
-/** Dollars: cents, and as many places as a small amount needs, up to six. */
-export function dollars(value: string | number): string {
-  const n = Number(value);
-  return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: n !== 0 && Math.abs(n) < 1 ? 6 : 2 })}`;
+/** Dollars to a fixed number of decimal places, with separators. */
+function dollars(value: string | number, places: number): string {
+  return `$${Number(value).toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places })}`;
+}
+
+/** A row's cost: always four decimal places (owner, 2026-12-13). */
+export function rowCost(value: string | number): string {
+  return dollars(value, 4);
+}
+
+/** The total's cost: always two decimal places (owner, 2026-12-13). */
+export function totalCost(value: string | number): string {
+  return dollars(value, 2);
 }
 
 function query(filters: Filters) {
@@ -99,7 +108,7 @@ export function Billing() {
     { id: "calls", header: "Calls", cell: (r) => countText(r.calls) },
     { id: "tokens_in", header: "Tokens in", cell: (r) => countText(r.tokens_in) },
     { id: "tokens_out", header: "Tokens out", cell: (r) => countText(r.tokens_out) },
-    { id: "cost", header: "Cost", cell: (r) => <span style={ONE_LINE}>{dollars(r.cost)}</span> },
+    { id: "cost", header: "Cost", cell: (r) => <span style={ONE_LINE}>{rowCost(r.cost)}</span> },
   ];
 
   return (
@@ -183,7 +192,7 @@ export function Billing() {
                   <span>{countText(data.totals.calls)} calls</span>
                   <span>{countText(data.totals.tokens_in)} tokens in</span>
                   <span>{countText(data.totals.tokens_out)} tokens out</span>
-                  <Box variant="strong">{dollars(data.totals.cost)}</Box>
+                  <Box variant="strong">{totalCost(data.totals.cost)}</Box>
                 </SpaceBetween>
               </Box>
             ) : undefined

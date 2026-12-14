@@ -2202,7 +2202,12 @@ step 6**
   the answer and of the question's embedding, and the question's cost, from its own usage
   rows.
 - **The ingestion histories and Billing start with no time range and ask for nothing until
-  Apply**; the CSV export is available once results are shown.
+  Apply**; the CSV export is available once results are shown. **Since 2026-12-08 they open
+  with "Last 24 hours" chosen**, and still ask for nothing until Apply. **With the range
+  cleared, Apply says "Choose a time range." and sends no request** (held again by the
+  rendered check on all three pages since 2026-12-13).
+- **Billing's costs** (owner, 2026-12-13): a row's cost is shown to four decimal places and
+  the total's to two.
 - **Document types**: the form checks each field before Save and keeps unsaved work (a
   click outside never closes it; Cancel, the close button and Escape ask first). Audit
   rows name their target: a type by its code, a document by its ID, never a file name.

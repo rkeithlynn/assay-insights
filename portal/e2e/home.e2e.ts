@@ -12,6 +12,9 @@
  * - the two portals' drawings are different files;
  * - the page does not scroll sideways, and the backdrop never makes a short page scroll;
  * - no other screen has a backdrop.
+ * - the welcome heading stands on a navy band, a button lifts slightly under the pointer (and
+ *   stays put for a viewer who asked for less motion), and a primary button is gold with navy
+ *   words (owner, 2026-12-13).
  *
  * Each home page is saved as a screenshot (`screens/` in the output directory), at each width.
  */
@@ -195,6 +198,132 @@ for (const home of [HOMES[0], HOMES[1]] as HomePage[]) {
     await row.getByRole("button").first().focus();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/ask$/);
+  });
+}
+
+// --- The bolder look, second step (owner, 2026-12-13) ---------------------------------------
+
+const WHITE = "rgb(255, 255, 255)";
+const NAVY = "rgb(20, 33, 61)";
+const GOLD = "rgb(242, 182, 50)";
+
+for (const home of [HOMES[0], HOMES[1]] as HomePage[]) {
+  test(`${home.id}: the welcome heading stands on a navy band`, async ({ page, context }) => {
+    await show(page, context, home);
+    const band = page.getByTestId("home-welcome");
+    const heading = band.getByRole("heading", { level: 1, name: "Welcome, Ada Lovelace" });
+    await expect(heading).toBeVisible();
+    // White words on the banner's navy: the colour behind the gradient is navy too, so the
+    // words read even where a gradient is not drawn.
+    const look = await band.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const title = element.querySelector("h1") as HTMLElement;
+      const other = document.querySelector("h2") as HTMLElement;
+      return {
+        colour: style.backgroundColor,
+        image: style.backgroundImage,
+        words: getComputedStyle(title).color,
+        font: getComputedStyle(title).fontFamily,
+        otherFont: getComputedStyle(other).fontFamily,
+        size: getComputedStyle(title).fontSize,
+      };
+    });
+    expect(look.colour, "the band is navy").toBe(NAVY);
+    expect(look.image, "the band has the banner's gradient").toMatch(/^linear-gradient\(/);
+    expect(look.words, "the heading is white").toBe(WHITE);
+    expect(look.font, "the heading is in the portal's own font").toBe(look.otherFont);
+    expect(look.size).toBe("24px");
+    // The band is behind the heading, across the content, above the buttons, inside the window.
+    const bandBox = await band.boundingBox();
+    const headingBox = await heading.boundingBox();
+    const buttons = await page.getByTestId("home-buttons").boundingBox();
+    const width = page.viewportSize()?.width ?? 0;
+    if (!bandBox || !headingBox || !buttons) throw new Error("the band, its heading or the buttons are not drawn");
+    expect(headingBox.x).toBeGreaterThan(bandBox.x);
+    expect(headingBox.y).toBeGreaterThan(bandBox.y);
+    expect(headingBox.x + headingBox.width).toBeLessThanOrEqual(bandBox.x + bandBox.width);
+    expect(headingBox.y + headingBox.height).toBeLessThan(bandBox.y + bandBox.height);
+    expect(bandBox.y + bandBox.height, "the band is above the buttons").toBeLessThanOrEqual(buttons.y);
+    expect(bandBox.x + bandBox.width, "the band is inside the window").toBeLessThanOrEqual(width);
+    expect(Math.abs(bandBox.width - buttons.width), "the band is as wide as the content").toBeLessThan(60);
+  });
+}
+
+test("the welcome band fits a narrow window, with a long name on it", async ({ page, context }, info) => {
+  test.skip(info.project.name !== "1280", "the narrow check runs once");
+  await page.setViewportSize(NARROW);
+  await show(page, context, HOMES[0] as HomePage);
+  const band = await page.getByTestId("home-welcome").boundingBox();
+  const heading = await page.getByRole("heading", { level: 1 }).boundingBox();
+  if (!band || !heading) throw new Error("the band or its heading is not drawn");
+  expect(band.x + band.width).toBeLessThanOrEqual(NARROW.width);
+  expect(heading.x + heading.width).toBeLessThanOrEqual(band.x + band.width);
+  const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(pageWidth, "the page does not scroll sideways").toBeLessThanOrEqual(NARROW.width);
+});
+
+test("a home button lifts slightly under the pointer, and no other button moves", async ({ page, context }, info) => {
+  await show(page, context, HOMES[0] as HomePage);
+  const buttons = page.getByTestId("home-buttons").getByRole("button");
+  const first = buttons.nth(0);
+  const second = buttons.nth(1);
+  const at = (target: typeof first) =>
+    target.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { transform: style.transform, shadow: style.boxShadow, top: element.getBoundingClientRect().top };
+    });
+  const before = await at(first);
+  expect(before.transform, "at rest a button is where it is laid out").toBe("none");
+  expect(before.shadow).toBe("none");
+  await first.hover();
+  // The lift takes 120 ms: wait until it has ended.
+  await expect.poll(async () => (await at(first)).transform).toBe("matrix(1, 0, 0, 1, 0, -3)");
+  const lifted = await at(first);
+  expect(lifted.shadow, "a lifted button has a soft shadow").not.toBe("none");
+  expect(before.top - lifted.top, "three pixels, no more").toBeCloseTo(3, 1);
+  expect((await at(second)).transform, "the button beside it stays").toBe("none");
+  // The lift moves nothing else: the page does not scroll and its width is as it was.
+  const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(pageWidth).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+  await page.screenshot({ path: shot(info, `${info.project.name}-home-tenant-admin-hover.png`) });
+  // Still a button from the keyboard and to the pointer: a click opens its screen.
+  await first.click();
+  await expect(page).toHaveURL(/\/ask$/);
+});
+
+test("for a viewer who asked for less motion, a home button changes colour and stays where it is", async ({ page, context }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await show(page, context, HOMES[0] as HomePage);
+  const first = page.getByTestId("home-buttons").getByRole("button").first();
+  const border = () => first.evaluate((element) => getComputedStyle(element).borderTopColor);
+  const resting = await border();
+  await first.hover();
+  await expect.poll(border).not.toBe(resting);
+  const style = await first.evaluate((element) => {
+    const computed = getComputedStyle(element);
+    return { transform: computed.transform, transition: computed.transitionDuration };
+  });
+  expect(style.transform, "it does not move").toBe("none");
+  expect(style.transition, "and nothing is animated").toBe("0s");
+});
+
+const PRIMARY: { persona: Persona; path: string; button: string }[] = [
+  { persona: "tenant-admin", path: "/users", button: "Invite user" },
+  { persona: "master-admin", path: "/tenants", button: "Add tenant" },
+];
+
+for (const primary of PRIMARY) {
+  test(`a primary button is gold with navy words: ${primary.button}`, async ({ page, context }) => {
+    await signIn(context, primary.persona);
+    await open(page, primary.persona, primary.path);
+    const button = page.getByRole("button", { name: primary.button, exact: true });
+    await expect(button).toBeVisible();
+    const look = await button.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { background: style.backgroundColor, words: style.color };
+    });
+    expect(look.background, "the theme's gold").toBe(GOLD);
+    expect(look.words, "navy on gold: 8.8 to 1").toBe(NAVY);
   });
 }
 

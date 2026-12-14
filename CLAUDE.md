@@ -238,6 +238,41 @@ bump as open, this is the present state.
 - **The two-week rule can be held by tooling** (not built): uv's `exclude-newer` takes a
   duration ("14 days"), and npm 11's `min-release-age` takes days.
 
+### 2026-12-13: the small portal head on `build-step-7`
+
+After the dependency head (2b7796f), on `build-step-7` only: `main` has none of these pages'
+later versions.
+
+- **The cleared-range check is back** (`portal/e2e/range.e2e.ts`; head 4 had dropped it):
+  on Ingestion history, the admin ingestion history and Billing, with the range cleared
+  (the picker's own clear button), Apply shows "Choose a time range.", shows no row, leaves
+  Export CSV unavailable and sends no request; choosing a range and Apply then asks.
+- **Billing: a row's cost has four decimal places and the total's two** (`rowCost`,
+  `totalCost` in `Billing.tsx`; they replace `dollars`, which gave a small amount up to six).
+- **Theme, one small step** (Home only): the welcome heading stands on a navy band (the
+  banner's gradient and gold line, the heading white on it, 12.5:1 or more), and a home
+  button lifts three pixels with a soft shadow under the pointer; for a viewer who asked for
+  less motion it changes colour and stays where it is. **Primary buttons already used the
+  gold** (head 3's theme tokens): a rendered check now holds it (gold background, navy
+  words). **Known:** a filter bar's Apply is not a primary button and is not gold.
+- **The Bedrock endpoint isolation tests say what they test** (`tests/isolation/
+  test_bedrock.py`): the endpoint admits two roles, the worker task and the API task, and
+  the runner's role is neither. Names only, and the docstring; no assertion changed:
+  `test_the_bedrock_endpoint_refuses_every_role_but_the_worker_task` is
+  `test_the_bedrock_endpoint_refuses_a_role_that_is_not_the_worker_task_or_the_api_task`,
+  and `test_the_bedrock_endpoint_refuses_the_embedding_model_to_every_role_but_the_worker_task`
+  is `test_the_bedrock_endpoint_refuses_the_embedding_model_to_a_role_it_does_not_admit`.
+- **The existing assertions it changed** (`portal/src/pages/billingFormat.test.ts`; each
+  expected value is as it was, and names the function that now gives it):
+  `dollars("1.305926")`, `dollars("0")` and `dollars("1234.5")` are `totalCost(...)`
+  (`"$1.31"`, `"$0.00"`, `"$1,234.50"`); `dollars("0.000500")` is `rowCost("0.000500")`
+  (`"$0.0005"`). No rendered-check expectation changed.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,361 passed, 0 failed**. Portal: type check, lint, **371 of 371** unit tests, the build; the rendered check **160 passed, 4 skipped**.
+- **Expected preview on top of 662ee9f (deployed), with the dependency head:** the portal
+  build (its sources and its lockfile) and the isolation-tests image (its test file):
+  **2 to replace**; the isolation function: **1 to update**. No migration; isolation counts
+  as they were (the two renamed tests are the same two).
+
 ### 2026-12-12: the base-image head (both bases moved; image-scan acceptances by ID)
 
 Where a section below gives a base digest, the table "Accepted until a fixed base image is
