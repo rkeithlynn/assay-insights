@@ -786,14 +786,14 @@ class Probe:
         the grant alone."""
         rows = connection.execute(
             "SELECT model_id, profile_id, price_in, price_out, strict_tools, "
-            "long_prompt_tokens FROM pipeline.worker_model()"
+            "long_prompt_tokens, long_price_in, long_price_out FROM pipeline.worker_model()"
         ).fetchall()
         connection.commit()
         if not rows:
             return NO_MODEL, None
         if len(rows) != 1:
             return f"unexpected:{len(rows)}_rows", None
-        model_id, profile, price_in, price_out, strict, long_prompt = rows[0]
+        model_id, profile, price_in, price_out, strict, long_prompt, long_in, long_out = rows[0]
         if (
             isinstance(model_id, uuid.UUID)
             and isinstance(profile, str)
@@ -809,6 +809,9 @@ class Probe:
                 long_prompt is None
                 or (isinstance(long_prompt, int) and not isinstance(long_prompt, bool))
             )
+            # Its long-prompt prices (migration 0028): both or neither, each a price.
+            and (long_in is None) == (long_out is None)
+            and all(p is None or (isinstance(p, Decimal) and p >= 0) for p in (long_in, long_out))
         ):
             return A_MODEL, model.WorkerModel(
                 model_id,
@@ -817,6 +820,8 @@ class Probe:
                 price_out,
                 strict_tools=strict,
                 long_prompt_tokens=long_prompt,
+                long_price_in=long_in,
+                long_price_out=long_out,
             )
         return "unexpected:not_a_model", None
 

@@ -5,8 +5,9 @@ The VPC's `bedrock-runtime` endpoint admits two roles, each by its ARN, for one 
 
 - the pipeline's worker task, for the catalog's ingest inference profiles with their models
   (build step 6, second half, stage 3a) and for the embedding model (stage 4a);
-- the API task, for the AI query profiles of stack config `apiQueryModels` with their models
-  and for the embedding model (the demo's head 1, 2026-12-07).
+- the API task, for the catalog's query inference profiles with their models (every model
+  with the `query` job since 2026-12-13) and for the embedding model (the demo's head 1,
+  2026-12-07).
 
 This Lambda's role is neither. Its own IAM policy *allows* the same calls the worker makes,
 statement for statement (owner, 2026-11-28, P4): so the endpoint's policy is the only thing

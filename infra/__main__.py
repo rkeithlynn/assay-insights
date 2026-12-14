@@ -240,8 +240,8 @@ ingest_profiles: pulumi.Output[list[BedrockProfile]] = pulumi.Output.all(
     ]
 )
 bedrock_endpoint_id = network.interface_endpoints["bedrock-runtime"].id
-# The profiles the API may call to answer questions (owner, 2026-12-07; `apiQueryModels`),
-# as Bedrock lists them now, like the ingest profiles.
+# The profiles the API may call to answer questions (owner, 2026-12-07): every catalog model
+# with the `query` job (owner, 2026-12-13), as Bedrock lists them now, like the ingest profiles.
 query_profiles: pulumi.Output[list[BedrockProfile]] = pulumi.Output.all(
     *[
         aws.bedrock.get_inference_profile_output(inference_profile_id=profile_id)
@@ -376,6 +376,7 @@ api = ApiService(
     aws_profile=aws_profile,
     sleeping=config.sleeping,
     query_profile_ids=config.api.query_profiles,
+    question_cost_cap=config.api.question_cost_cap,
     query_policy=(
         pulumi.Output.all(
             profiles=query_profiles, embedding=embedding_arn, endpoint=bedrock_endpoint_id

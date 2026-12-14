@@ -134,6 +134,9 @@ def test_the_lookup_owner_reads_only_the_columns_the_lookups_need(db: TestDb) ->
             "status",
             "strict_tools",
             "long_prompt_tokens",
+            # Migration 0028 (owner, 2026-12-13): the two long-prompt prices.
+            "long_price_in",
+            "long_price_out",
         },
         # Migration 0026 (owner, 2026-12-07): what `worker_document_type()` reads. No
         # code, title, hint or kind.

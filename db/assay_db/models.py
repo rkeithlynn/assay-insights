@@ -22,6 +22,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Computed,
     Date,
     DateTime,
     ForeignKey,
@@ -51,6 +52,8 @@ NAMING_CONVENTION = {
 # Enumerated values from the spec. The API and workers import these.
 TENANT_KINDS = ("platform", "business")
 TENANT_STATUSES = ("provisioning", "active", "suspended", "failed")
+# A catalog model's status (migration 0028). A retired model is selected by no tenant.
+MODEL_STATUSES = ("active", "retired")
 # assay_tss.models.IsolationMode and StorageStatus.
 STORAGE_MODES = ("dedicated",)
 STORAGE_STATUSES = ("active", "offboarded")
@@ -220,6 +223,15 @@ class AiModel(Base):
             "NOT ('embed' = ANY (jobs)) OR (strict_tools IS FALSE AND long_prompt_tokens IS NULL)",
             name="embed_no_tool_settings",
         ),
+        # Migration 0028.
+        one_of("status", MODEL_STATUSES),
+        # The long-prompt prices: both or neither, and only for a model with a threshold.
+        CheckConstraint(
+            "(long_price_in IS NULL) = (long_price_out IS NULL) AND (long_price_in IS NULL OR "
+            "(long_prompt_tokens IS NOT NULL AND long_price_in >= 0 AND long_price_out >= 0))",
+            name="long_prices",
+        ),
+        UniqueConstraint("selectable_id", name="uq_ai_models_selectable_id"),
     )
 
     id: Mapped[uuid_pk]
@@ -239,6 +251,16 @@ class AiModel(Base):
     # model that has one (stack config `longPromptTokens`). The worker holds a request to
     # such a model under it. Empty: one price.
     long_prompt_tokens: Mapped[int | None]
+    # What AWS charges, per million tokens, for a call whose prompt is above that
+    # threshold (migration 0028; stack config `longPromptPriceIn`, `longPromptPriceOut`).
+    long_price_in: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    long_price_out: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    # The model's own ID while it is active, empty otherwise (migration 0028). A tenant's
+    # two selections reference it, so a selection names an active model and a selected
+    # model cannot be retired: the database refuses both, for every role.
+    selectable_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), Computed("CASE WHEN status = 'active' THEN id END", persisted=True)
+    )
 
 
 # --- Tenants and users -----------------------------------------------------------------
@@ -251,6 +273,17 @@ class Tenant(Base):
         one_of("status", TENANT_STATUSES),
         CheckConstraint("max_pages >= 1 AND max_pages <= max_pages_ceiling", name="max_pages"),
         CheckConstraint("max_pages_ceiling >= 1", name="max_pages_ceiling"),
+        # Migration 0028: each selection names an active model (`ai_models.selectable_id`).
+        ForeignKeyConstraint(
+            ["extraction_model"],
+            [f"{SCHEMA}.ai_models.selectable_id"],
+            name="fk_tenants_extraction_model_selectable",
+        ),
+        ForeignKeyConstraint(
+            ["answer_model"],
+            [f"{SCHEMA}.ai_models.selectable_id"],
+            name="fk_tenants_answer_model_selectable",
+        ),
     )
 
     # Here `id` is the tenant ID.

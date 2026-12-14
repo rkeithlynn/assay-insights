@@ -206,6 +206,95 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-13: head A (lxml 6.2.1) and head C (model selection, migration `0028`) on `build-step-7`
+
+Where the sections below say the `lxml` cap is not lifted, that `apiQueryModels` names what
+the API may call, that new tenants start on Claude Haiku 4.5 and Claude Sonnet 4.6, or that a
+filter bar's Apply is not a primary button, this is the present state. **Nothing of head C is
+deployed.**
+
+- **Before it** (owner, 2026-12-13): pull request #10 is merged; the stack is asleep.
+- **Head A, `lxml` 6.2.1** (5c12c0b; pull request #11 for `main`, only this): the `<6.2` cap is
+  lifted; the three assertions were approved exactly as shown (the lock at exactly 6.2.1 and
+  no manifest bound; the worker extra's list without `lxml<6.2`; `lxml==6.2.1` in the worker's
+  entry of `tests/unit/image_packages.json`). A lock change: every image rebuilds.
+- **Head C, as the owner decided it** (2026-12-13):
+
+  | Decision | As built |
+  | --- | --- |
+  | Retire by config and seed; no button, no new write grant | An `aiModels` entry says `retired: true`; `seed_models` gives the status. `scripts/seed.py` first asks the seed Lambda (`models_in_use`, as `platform_writer`) which tenants select such a model and stops naming each (tenant ID, name, job). The catalog load stops when an active chat model has no entry |
+  | Store the long-context prices; the byte ceiling on Ask; cost over the threshold at them in both paths | `ai_models.long_price_in`, `long_price_out` (`longPromptPriceIn`, `longPromptPriceOut`: 0.55 and 2.75 for Claude Haiku 5.5). `query.fitted` cuts the data so a request is within `query.ceiling_bytes`; `model.cost` (worker) and `query.call_cost` (API) use the long prices for a call reported above the threshold |
+  | A cap per question, stack config, default $1.00 | `questionCostCap` (`QUESTION_COST_CAP` on the API task). Refused before any model call with `question_over_cost_cap` when one call at the model's ceiling could cost more; a second try only if it fits |
+  | New tenants default to Haiku 5.5 for both | `defaultIngestModel`, `defaultQueryModel`. Existing tenants are not touched |
+  | The API may call the four other catalog models | The API's query profiles are the catalog's `query` models; `apiQueryModels` is gone, and a stack that still has it stops the preview |
+  | Simulator checks 8 to 16 | Three a query profile (five) and one for the embedding model. No "another catalog model" is left in dev; a catalog model without the `query` job would still get that check |
+  | Migration `0028` | Below |
+  | Apply is a primary button on all four pages | `FilterBar` (both ingestion histories, Billing) and Audit history's own form |
+
+- **Migration `0028`** (its docstring is the authority): `ck_ai_models_status` (`active`,
+  `retired`); `ai_models.selectable_id` (generated: the model's ID while active) with a
+  unique constraint, and two foreign keys from `tenants.extraction_model` and
+  `tenants.answer_model` to it; `long_price_in`, `long_price_out` with `ck_ai_models_long_prices`;
+  `pipeline.worker_model()` answers the two prices (dropped and made again with the usage
+  policy, word for word, as `0022` did).
+  - **Foreign keys where the proposal said two triggers.** A referential check sees every
+    tenant's row past row-level security with no grant to anyone, and takes the row locks
+    that make "select" and "retire" wait for each other. A trigger on `ai_models` would have
+    needed a definer function and a new column grant (`tenants.answer_model`).
+  - **Found on the way: PostgreSQL checks a NEW foreign key against the rows there are as
+    the table's owner, under forced row-level security**, so `migrator`, which sees no
+    tenant's row, would have passed over every row (shown in a scratch database: a tenant
+    selecting a retired model, and the key added and marked valid). The revision gives
+    `migrator` a SELECT policy on `tenants` for the time it adds the two keys and drops it
+    before it ends (as `0013` did for its own work). The checks made afterwards, on every
+    write, are made past row-level security: tested as `migrator`, `app_tenant` and
+    `platform_writer`. **A later migration that adds a foreign key from a tenant table must
+    do the same.**
+- **Grants and read paths as built.** `pipeline_lookup`: SELECT on the two price columns of
+  `ai_models` (for the function). `app_worker` learns the two prices of its tenant's model
+  through `worker_model()`. `app_tenant` and `platform_writer` read the three new columns of
+  `ai_models` by their table grant of `0001` (the API reads the prices as `app_tenant`). The
+  seed Lambda's `models_in_use` answers tenant IDs, names and jobs to the operator. No master
+  view shows the long prices. No new role, policy, function or table.
+- **IAM as built** (the widening the owner approved): the API task's query policy and the
+  Bedrock endpoint's `ApiTaskCallsQueryModels` statement gain Claude Haiku 4.5, Claude
+  Sonnet 4.6, Claude Opus 4.6 and Claude Sonnet 5.5: each one's US inference profile, and
+  its model in the three Regions the profile lists. `bedrock:InvokeModel` only, only with
+  `aws:SourceVpce`, no streaming action.
+- **The cap in numbers** (the catalog's prices; one call at the ceiling, worst case):
+  Claude Opus 4.6 $0.7716, Claude Sonnet 4.6 $0.4629, Claude Sonnet 5.5 $0.3086, Claude Haiku
+  4.5 $0.1543, Claude Haiku 5.5 $0.0110. So the default cap refuses no model of today's
+  catalog; on Claude Opus 4.6 a second try is made only when the first call was cheap enough.
+- **Known limits.**
+  - The seed's refusal comes after `pulumi up`: an active entry removed from `aiModels`
+    without retiring it first loses its permission and alarm at the update, and the seed then
+    stops and says to put the entry back.
+  - A tenant whose selected model is retired cannot exist; a tenant may still have a
+    retired model in its available list (`tenant_models`), where every list leaves it out.
+  - The cap's worst case counts a token a byte: a question is refused outright only for a
+    model whose one call at the ceiling passes the cap, never for its real size.
+- **The existing assertions it changed** (each by what the owner's decisions say):
+
+  | Where (`tests/unit/`) | Was | Is |
+  | --- | --- | --- |
+  | `pgtest.py` | `HEAD_REVISION = "0027"` | `"0028"` |
+  | `test_db_migration_0022.py`, the lookup role's columns of `ai_models` | six and the two of `0022` | and `long_price_in`, `long_price_out` |
+  | `test_db_step6.py`, the lookup owner's columns of `ai_models` | eight | and the same two |
+  | `test_db_worker_stage3.py`, the case `not_active` | a tenant selects a retired model, and the worker has no model | the selection itself is refused (`fk_tenants_extraction_model_selectable`); the worker has no model |
+  | `test_infra_catalog_deploy.py`, `test_no_default_and_no_other_setting_of_the_stack_changed` | defaults are the catalog's first entry (ingest) and second (query) | renamed `test_new_tenants_start_on_the_fourth_entry_for_both_and_no_other_setting_changed`: both are the fourth |
+  | `test_query_permissions.py`, `..._must_be_catalog_query_models_named_once` | `query_profiles_setting(None) == ()`; a string is refused | the catalog's query profiles are the API's; `apiQueryModels` given is refused ("no longer a setting") |
+  | The same file, `test_the_dev_stack_lets_the_api_call_one_catalog_query_model` | `apiQueryModels` has one entry, a catalog query model | renamed `..._every_catalog_query_model`: the key is absent; five query models; the cap is "1.00" |
+  | The isolation run's API-role checks (`tests/isolation/api_bedrock.py`, no code change) | 8: 3 for Claude Haiku 5.5, 1 embedding, 4 "another catalog model: denied" | 16: each of those four models now has "through the endpoint: allowed", "the streaming call: denied", "not through the endpoint: denied" |
+
+  Test setup extended, no assertion changed: the probe test's stand-in `worker_model()`
+  answers eight columns; the seed fixture's entry with a threshold gives its two long-prompt
+  prices.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,446 passed, 0 failed** (5,361 before; 85 new tests). Ruff, the format check, mypy (428 files), Bandit and line endings pass. Portal: type check, lint, **372 of 372** unit tests, the build; the rendered check **168 passed, 4 skipped** (160 before: the Apply button on four pages, at both widths).
+- **Deploy order when the owner wakes:** the update, migration `0028`, then
+  `uv run scripts/seed.py` (it loads the two long-prompt prices; **billed:** five chat test
+  calls and one embedding call, about a cent). **Until `0028` is in, the worker's split step
+  and the Ask page fail** (both name the new columns); upload nothing in between.
+
 ### 2026-12-13: the dependency head (ESLint, the scan's rule for a critical finding)
 
 Where the section below says a finding with no fix never fails the scan, or lists the ESLint

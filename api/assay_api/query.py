@@ -20,6 +20,16 @@ demo slice of 2026-12-07, with the owner's answers of that day).
    reaches the model.
 5. A citation may name a passage's page or a field's page of its document; any other is
    dropped.
+6. **A request has a ceiling in bytes, and a question a cap in dollars** (owner,
+   2026-12-13). A token is never shorter than a byte, so a request of at most
+   `ceiling_bytes` has at most that many prompt tokens: for a model with a long-prompt
+   threshold the ceiling is under the threshold (the worker's own share of it), so the
+   model's ordinary price stays true. A call's worst case is its bytes as tokens, the
+   request's own overhead, and its whole output cap, at the catalog's prices. A
+   question whose one call at the ceiling could cost more than the cap is refused
+   before any model is called; a second try is made only if what was spent and its own
+   worst case stay inside the cap. A call a reply reports above the threshold is costed
+   at the model's long-prompt prices.
 
 Nothing of a question, a passage, a field or an answer is logged or stored in a database row:
 the API writes them under `chat/` in the tenant's bucket only.
@@ -51,6 +61,18 @@ MAX_FIELD_CHARS = 300
 # Everything the model is sent in one call, at most: about 30,000 tokens.
 MAX_DATA_CHARS = 120_000
 MAX_OUTPUT_TOKENS = 2048
+# The most bytes of one request to any model: the instructions, the tool, the question and
+# the data. About what a full data block of plain text comes to today.
+MAX_REQUEST_BYTES = 128_000
+# How much of a model's long-prompt threshold a request may fill, in bytes; and what a
+# request is counted as costing beyond its text. Both as the worker counts them
+# (assay_workers.worker.ask: LONG_PROMPT_SHARE_PERCENT, REQUEST_OVERHEAD_TOKENS).
+LONG_PROMPT_SHARE_PERCENT = 90
+REQUEST_OVERHEAD_TOKENS = 2048
+# The least room for data that is worth a call.
+MIN_DATA_BYTES = 1024
+# The model is asked once more if its reply is not one valid call of the tool.
+ANSWER_TRIES = 2
 PRIOR_TURNS = 3
 MAX_CITATIONS = 20
 # A grounded field the label guard flagged is left out (owner, 2026-12-07: unflagged only).
@@ -315,11 +337,108 @@ def documents_in_play(conn: Connection, passages: Sequence[Hit]) -> list[Documen
 # --- The request and the answer -------------------------------------------------------------
 
 
+# A marker is this many hexadecimal characters.
+MARKER_CHARS = 32
+TOOL_DESCRIPTION = "Give the answer to the question and its citations."
+
+
 def _marker(contents: str) -> str:
     while True:
-        value = secrets.token_hex(16)
+        value = secrets.token_hex(MARKER_CHARS // 2)
         if value not in contents:
             return value
+
+
+def _body(marker: str, question: str, data: str) -> str:
+    """The user's message: the data between its markers, then the question."""
+    return (
+        f"BEGIN DATA {marker}\n{data}\nEND DATA {marker}\n\n"
+        f"The question, from the lender's user (answer it from the data only):\n{question}"
+    )
+
+
+@dataclass(frozen=True)
+class QueryModel:
+    """The tenant's selected query model, as the catalog has it: its prices for a million
+    tokens, whether its tool is marked `strict`, and, for a model AWS charges more above
+    a number of prompt tokens, that threshold and the two higher prices."""
+
+    model_id: Any
+    profile_id: str
+    price_in: Decimal
+    price_out: Decimal
+    strict_tools: bool
+    long_prompt_tokens: int | None = None
+    long_price_in: Decimal | None = None
+    long_price_out: Decimal | None = None
+
+
+class NoRoomForData(Exception):
+    """The model's ceiling leaves no room for a question's data."""
+
+
+def ceiling_bytes(model: QueryModel) -> int:
+    """The most bytes one request to this model may have (instructions, tool, question and
+    data). For a model with a long-prompt threshold: under the threshold by the worker's
+    own margin, so that the request has fewer prompt tokens than the threshold."""
+    if model.long_prompt_tokens is None:
+        return MAX_REQUEST_BYTES
+    under = model.long_prompt_tokens * LONG_PROMPT_SHARE_PERCENT // 100 - REQUEST_OVERHEAD_TOKENS
+    return max(0, min(MAX_REQUEST_BYTES, under))
+
+
+def _tool_bytes() -> int:
+    schema = json.dumps(TOOL_SCHEMA, separators=(",", ":"))
+    return sum(len(part.encode("utf-8")) for part in (TOOL_NAME, TOOL_DESCRIPTION, schema))
+
+
+def request_bytes(question: str, data: str) -> int:
+    """How many bytes a request with this question and this data has: the instructions, the
+    tool, and the user's message as `request` writes it."""
+    body = _body("0" * MARKER_CHARS, question, data)
+    return len(SYSTEM.encode("utf-8")) + _tool_bytes() + len(body.encode("utf-8"))
+
+
+def fitted(model: QueryModel, question: str, data: str) -> str:
+    """The data, cut at a whole character so that the request stays within the model's
+    ceiling. `NoRoomForData` if the ceiling leaves less than `MIN_DATA_BYTES` for it."""
+    room = ceiling_bytes(model) - request_bytes(question, "")
+    if room < MIN_DATA_BYTES:
+        raise NoRoomForData
+    raw = data.encode("utf-8")
+    if len(raw) <= room:
+        return data
+    return raw[:room].decode("utf-8", "ignore")
+
+
+def call_prices(model: QueryModel, input_tokens: int) -> tuple[Decimal, Decimal]:
+    """The prices a call of that many prompt tokens is charged at: the long-prompt prices
+    above the model's threshold, where the catalog has them."""
+    if (
+        model.long_prompt_tokens is not None
+        and input_tokens > model.long_prompt_tokens
+        and model.long_price_in is not None
+        and model.long_price_out is not None
+    ):
+        return model.long_price_in, model.long_price_out
+    return model.price_in, model.price_out
+
+
+def call_cost(model: QueryModel, input_tokens: int, output_tokens: int) -> Decimal:
+    """What one call cost, at the prices its prompt tokens are charged at."""
+    price_in, price_out = call_prices(model, input_tokens)
+    return cost(input_tokens, output_tokens, price_in, price_out)
+
+
+def worst_case(model: QueryModel, size_bytes: int) -> Decimal:
+    """The most one call with a request of that many bytes can cost: every byte a token,
+    the request's own overhead, and the whole output cap."""
+    return call_cost(model, size_bytes + REQUEST_OVERHEAD_TOKENS, MAX_OUTPUT_TOKENS)
+
+
+def embedding_worst_case(question: str, price_in: Decimal) -> Decimal:
+    """The most the question's embedding can cost: every byte a token."""
+    return cost(len(question.encode("utf-8")), 0, price_in, Decimal(0))
 
 
 def data_block(docs: Sequence[DocumentData], prior: Sequence[tuple[str, str]]) -> str:
@@ -348,14 +467,10 @@ def data_block(docs: Sequence[DocumentData], prior: Sequence[tuple[str, str]]) -
 def request(*, profile_id: str, strict: bool, question: str, data: str) -> dict[str, Any]:
     """One Converse call: fixed instructions; the data and the question in the user's
     message, the data between markers made for this call. One tool, `auto`."""
-    marker = _marker(data + question)
-    body = (
-        f"BEGIN DATA {marker}\n{data}\nEND DATA {marker}\n\n"
-        f"The question, from the lender's user (answer it from the data only):\n{question}"
-    )
+    body = _body(_marker(data + question), question, data)
     spec: dict[str, Any] = {
         "name": TOOL_NAME,
-        "description": "Give the answer to the question and its citations.",
+        "description": TOOL_DESCRIPTION,
         "inputSchema": {"json": TOOL_SCHEMA},
     }
     if strict:

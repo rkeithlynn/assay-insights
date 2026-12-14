@@ -484,6 +484,9 @@ row commit in the same transaction.
   once, then answer with Sonnet 4.6 and record the swap in `chat_audit`.
 - Audit `models_available_changed` (master admin) and `model_selected` (tenant admin)
   with before and after values.
+- **Since 2026-12-13** (section 14, "Model selection"): new tenants start with Claude Haiku
+  5.5 for both jobs; a model a tenant has selected cannot be retired; every catalog model
+  with the `query` job may be chosen for AI questions; a question has a cost cap.
 
 ## 8. Ingestion pipeline
 
@@ -2245,3 +2248,38 @@ step 6**
 - "Process again" applies the type's and the policy's current version to the new attempt.
 - Supporting files are linked from the companion file (version 2, section 8), not uploaded
   by a tenant admin or paired by file name (section 8a).
+
+**Model selection (owner, 2026-12-13; migration `0028`)**
+
+- **A model's status is `active` or `retired`**, held by the database. A tenant's selection
+  must name an active model, and a model that any tenant has selected cannot be retired:
+  the database refuses both, for every role (two foreign keys from `tenants` to a generated
+  column of `ai_models` that holds the model's ID only while it is active).
+- **Retiring is config's and the seed's.** An `aiModels` entry says `retired: true`;
+  `scripts/seed.py` first names every tenant that still selects such a model (tenant ID,
+  name, job) and stops if there is one; otherwise the catalog load gives the model that
+  status. There is no button and no route, and no application role writes the catalog.
+  A retired entry keeps its permissions and its spend alarm until the entry itself is
+  removed, and the catalog load stops when an active chat model has no entry: retire first,
+  remove afterwards.
+- **New tenants start with Claude Haiku 5.5 for both jobs** (`defaultIngestModel`,
+  `defaultQueryModel`). A tenant that exists keeps its selection.
+- **Every catalog model with the `query` job may be chosen for AI questions.** The API task
+  role's Bedrock permission, the Bedrock endpoint's statement for it and `QUERY_PROFILES`
+  follow the catalog; the stack setting `apiQueryModels` is gone. `InvokeModel` only, only
+  through the VPC's endpoint, no streaming call. The third-party rule is unchanged.
+- **Long prompts.** The catalog holds, for a model AWS charges more above a number of prompt
+  tokens, that number and the two higher prices (`longPromptTokens`, `longPromptPriceIn`,
+  `longPromptPriceOut`). The worker and the API each hold a request under the number, by
+  its size in bytes (a token is never shorter than a byte). A call a reply still reports
+  above it is costed at the higher prices, in both paths, and logged at ERROR.
+- **A request to answer a question has a ceiling of 128,000 bytes** (instructions, tool,
+  question and data), or less for a model with a long-prompt number.
+- **A cap per question** (`questionCostCap`, US dollars; 1.00 when a stack does not say). A
+  call's worst case is its bytes as tokens, the request's own overhead and its whole output
+  cap, at the catalog's prices. If one call at the model's ceiling, with the question's
+  embedding, could cost more than the cap, the question is refused before any model is
+  called (`question_over_cost_cap`), and the user is told why and that a tenant admin can
+  choose another model. The second try (made when a reply is not one valid tool call) is
+  made only if what was spent and its own worst case stay inside the cap. So no question
+  costs more than the cap.

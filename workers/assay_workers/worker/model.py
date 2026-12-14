@@ -101,7 +101,9 @@ class WorkerModel:
     `strict_tools`: whether a request to it marks its tool `strict`. No default: whoever
     makes one says which. `long_prompt_tokens`: the number of prompt tokens above which AWS
     charges the model a higher price, or nothing for a model with one price; a request to
-    such a model is held under it (`ask.text_room`)."""
+    such a model is held under it (`ask.text_room`). `long_price_in`, `long_price_out`
+    (migration 0028): those higher prices, for a million tokens; a call whose reply reports
+    more prompt tokens than the threshold is costed at them (`cost`)."""
 
     model_id: Any  # uuid.UUID, as the database returns it
     profile_id: str
@@ -109,6 +111,8 @@ class WorkerModel:
     price_out: Decimal
     strict_tools: bool
     long_prompt_tokens: int | None = None
+    long_price_in: Decimal | None = None
+    long_price_out: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -206,12 +210,27 @@ def parse(response: Mapping[str, Any], tool: Tool) -> Reply:
     )
 
 
+def prices(input_tokens: int, model: WorkerModel) -> tuple[Decimal, Decimal]:
+    """The two prices a call of that many prompt tokens is charged at: the model's
+    long-prompt prices when the reply reports more than its threshold and the catalog has
+    them (owner, 2026-12-13), its ordinary prices otherwise."""
+    if (
+        model.long_prompt_tokens is not None
+        and input_tokens > model.long_prompt_tokens
+        and model.long_price_in is not None
+        and model.long_price_out is not None
+    ):
+        return model.long_price_in, model.long_price_out
+    return model.price_in, model.price_out
+
+
 def cost(reply: Reply, model: WorkerModel) -> Decimal:
     """What the call cost at the catalog's prices, in US dollars, to six places. Rounded up:
-    the record never says less than the prices give."""
+    the record never says less than the prices give. A call reported above the model's
+    long-prompt threshold is costed at its long-prompt prices (`prices`)."""
+    price_in, price_out = prices(reply.input_tokens, model)
     dollars = (
-        Decimal(reply.input_tokens) * model.price_in
-        + Decimal(reply.output_tokens) * model.price_out
+        Decimal(reply.input_tokens) * price_in + Decimal(reply.output_tokens) * price_out
     ) / TOKENS_PER_PRICE
     return dollars.quantize(COST_PLACES, rounding=ROUND_UP)
 

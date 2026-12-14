@@ -19,4 +19,15 @@ describe("messageFor", () => {
     expect(messageFor(new ApiError(500, "something_new"))).toBe("The request failed (something_new).");
     expect(messageFor(new Error("offline"))).toBe("Something went wrong. Check your connection and try again.");
   });
+
+  it("says why a question was not sent when it could cost more than the cap, and what to do", () => {
+    // Refused before any model was called (owner, 2026-12-13): the message says that nothing
+    // was sent, that the reason is the cost limit for one question with the selected model,
+    // and who can change the model. It names no amount: the cap is the stack's.
+    const message = messageFor(new ApiError(409, "question_over_cost_cap"));
+    expect(message).toBe(
+      "This question was not sent. With the AI query model your organization selected, one question could cost more than the limit set for a single question. A tenant admin can choose a less costly model in Settings.",
+    );
+    expect(message).not.toMatch(/[$0-9]/);
+  });
 });

@@ -486,3 +486,136 @@ def test_a_tenant_admin_sees_what_each_answer_cost_and_a_tenant_user_does_not(w:
     assert asked["usage"] is None
     listed = w.req("GET", f"/api/chat/conversations/{user_cid}/messages", "a-user").json()
     assert [m["usage"] for m in listed] == [None]
+
+
+# --- The cap per question, the ceiling and the long-prompt prices (owner, 2026-12-13) --------
+
+
+def _answering(w: World) -> Answering:
+    found: Answering = w.client.app.state.answering  # type: ignore[attr-defined]
+    return found
+
+
+def test_a_question_that_could_cost_more_than_the_cap_is_refused_before_any_model_call(
+    w: World,
+) -> None:
+    """One call at the model's ceiling, at its worst case, against the cap: refused before
+    the question is embedded or any model is asked, and nothing is recorded."""
+    cid = conversation(w)
+    model = query.QueryModel("m", TEST_INGEST_PROFILE, Decimal("1.00"), Decimal("5.00"), True)
+    at_ceiling = query.worst_case(model, query.ceiling_bytes(model))
+    assert at_ceiling == Decimal("0.140288")
+    embedded, sent = len(w.bedrock.embedded), len(w.bedrock.sent)
+    usage = w.db.rows("SELECT count(*) FROM assay.ai_usage")[0][0]
+    asked = w.db.rows("SELECT count(*) FROM assay.chat_audit")[0][0]
+    answering = _answering(w)
+    answering.question_cost_cap = Decimal("0.14")
+    try:
+        refused = ask(w, cid, "What is the loan amount?")
+    finally:
+        answering.question_cost_cap = None
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "question_over_cost_cap"
+    assert (len(w.bedrock.embedded), len(w.bedrock.sent)) == (embedded, sent)
+    assert w.db.rows("SELECT count(*) FROM assay.ai_usage")[0][0] == usage
+    assert w.db.rows("SELECT count(*) FROM assay.chat_audit")[0][0] == asked
+    # A cap a call at the ceiling fits under: the question is asked.
+    answering.question_cost_cap = Decimal("0.15")
+    try:
+        w.index.hits = [hit(w.docs["note"], 0, 1, NOTE_TEXT)]
+        w.bedrock.reply = lambda a: tool_reply("An answer.", [])
+        assert ask(w, cid, "What is the loan amount?").status_code == 200
+    finally:
+        answering.question_cost_cap = None
+
+
+def test_a_second_try_is_made_only_if_the_cap_has_room_for_it(w: World) -> None:
+    """The first reply is no tool call. What it cost, and the second call's own worst case,
+    must stay inside the cap, or the model is not asked again."""
+    w.index.hits = [hit(w.docs["note"], 0, 1, NOTE_TEXT)]
+
+    def prose(tokens_in: int) -> Mapping[str, Any]:
+        return {
+            "stopReason": "end_turn",
+            "usage": {"inputTokens": tokens_in, "outputTokens": 10},
+            "output": {"message": {"content": [{"text": "prose"}]}},
+        }
+
+    answering = _answering(w)
+    answering.question_cost_cap = Decimal("0.15")
+    try:
+        # A dear first call (0.14 of the 0.15): no room for a second, whose own worst case
+        # is over a cent.
+        replies = iter([prose(140_000), tool_reply("Second time.", [])])
+        w.bedrock.reply = lambda a: next(replies)
+        sent = len(w.bedrock.sent)
+        body = ask(w, conversation(w, "a-admin"), "Once only?", "a-admin").json()
+        assert len(w.bedrock.sent) == sent + 1
+        assert body["answer"] == "The answer could not be produced. Try asking again."
+        assert Decimal(body["usage"]["cost"]) <= Decimal("0.15")
+        # A cheap first call: the second is made, as without a cap.
+        replies = iter([prose(1_000), tool_reply("Second time.", [])])
+        sent = len(w.bedrock.sent)
+        body = ask(w, conversation(w, "a-admin"), "Twice?", "a-admin").json()
+        assert len(w.bedrock.sent) == sent + 2
+        assert body["answer"] == "Second time."
+    finally:
+        answering.question_cost_cap = None
+
+
+def test_a_call_reported_above_the_threshold_is_costed_at_the_long_prompt_prices(
+    w: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    w.db.execute(
+        "UPDATE assay.ai_models SET long_prompt_tokens = 10000, long_price_in = 5, "
+        "long_price_out = 25 WHERE id = %s",
+        TEST_INGEST_MODEL,
+    )
+    try:
+        w.index.hits = [hit(w.docs["note"], 0, 1, NOTE_TEXT)]
+        under = dict(
+            tool_reply("An answer.", []), usage={"inputTokens": 10_000, "outputTokens": 100}
+        )
+        over = dict(
+            tool_reply("An answer.", []), usage={"inputTokens": 10_001, "outputTokens": 100}
+        )
+        costs: list[Decimal] = []
+        for reply in (under, over):
+
+            def answer(
+                arguments: Mapping[str, Any], reply: Mapping[str, Any] = reply
+            ) -> Mapping[str, Any]:
+                return reply
+
+            w.bedrock.reply = answer
+            body = ask(w, conversation(w, "a-admin"), "What did it cost?", "a-admin").json()
+            [(cost,)] = w.db.rows(
+                "SELECT cost FROM assay.ai_usage WHERE chat_audit_id = %s AND job = 'query'",
+                body["id"],
+            )
+            costs.append(Decimal(cost))
+            # The request stayed under the model's ceiling in bytes.
+            sent = w.bedrock.sent[-1]["messages"][0]["content"][0]["text"]
+            assert len(sent.encode("utf-8")) < 10_000 * 90 // 100 - 2048
+        # At the threshold: 10,000 x 1 + 100 x 5. Above it: 10,001 x 5 + 100 x 25. Per million.
+        assert costs == [Decimal("0.010500"), Decimal("0.052505")]
+        said = [r for r in caplog.records if "above the model's long-prompt threshold" in r.message]
+        assert len(said) == 1 and said[0].levelname == "ERROR"
+        assert (said[0].input_tokens, said[0].long_prompt_tokens) == (10_001, 10_000)  # type: ignore[attr-defined]
+    finally:
+        w.db.execute(
+            "UPDATE assay.ai_models SET long_prompt_tokens = NULL, long_price_in = NULL, "
+            "long_price_out = NULL WHERE id = %s",
+            TEST_INGEST_MODEL,
+        )
+
+
+def test_a_tenant_cannot_be_left_on_a_retired_query_model(w: World) -> None:
+    """The database refuses retiring the model a tenant asks its questions of (migration
+    0028): the Ask page can no longer meet a selected model that is not active."""
+    import psycopg
+
+    with pytest.raises(psycopg.errors.ForeignKeyViolation, match="fk_tenants_"):
+        w.db.execute(
+            "UPDATE assay.ai_models SET status = 'retired' WHERE id = %s", TEST_INGEST_MODEL
+        )

@@ -76,12 +76,11 @@ config:
   # The most documents one request may mark as reviewed (owner, 2026-12-03). The list
   # shows at most 50 rows a page, and the portal selects from one page.
   assay-platform:reviewManyMax: "50"
-  # The inference profiles the API may call to answer questions (owner, 2026-12-07): Claude
-  # Haiku 5.5's only, the owner's accepted dev risk, for the owner's own and made-up
-  # documents. Each must be a catalog model with the query job. Empty or unset: no question
-  # can be asked.
-  assay-platform:apiQueryModels:
-    - us.anthropic.claude-haiku-5-5
+  # The most one question on the Ask page may cost, in US dollars (owner, 2026-12-13). A
+  # question whose one call at the model's size ceiling could cost more, at the catalog's
+  # prices below, is refused before any model is called, and the user is told why. A second
+  # try is made only if what was spent and its own worst case stay inside the cap.
+  assay-platform:questionCostCap: "1.00"
   # The model catalog (ai_models), loaded by scripts/seed.py as migrator through the migration
   # Lambda. Bedrock `us.` inference profiles only. Prices are US dollars per million tokens;
   # seed.py refuses to load the catalog while any price is blank.
@@ -91,6 +90,13 @@ config:
   # longPromptTokens: only for a model AWS charges a higher price above that many prompt
   # tokens. The worker holds each request to such a model under the number, so its one
   # price here stays true. A model without it keeps its requests as they are.
+  # longPromptPriceIn, longPromptPriceOut (owner, 2026-12-13): what AWS charges such a model
+  # above that number, per million tokens. A call a reply reports above it is costed at them.
+  # retired: true (owner, 2026-12-13) retires a model: seed.py gives it that status, and the
+  # database refuses while any tenant has it selected. Leave the entry here until the seed
+  # has run: its permissions and its alarm go only when the entry itself is removed.
+  # Every entry with the query job may be chosen for the Ask page: the API's permission
+  # follows this list (the earlier list apiQueryModels is gone).
   # Each model has a spend alarm of its own, named after it (bedrockDailySpendAlarm).
   assay-platform:aiModels:
     - name: Claude Haiku 4.5
@@ -118,6 +124,8 @@ config:
       priceOut: "0.55"
       strictTools: false
       longPromptTokens: 100000
+      longPromptPriceIn: "0.55"
+      longPromptPriceOut: "2.75"
     - name: Claude Sonnet 5.5
       profileId: us.anthropic.claude-sonnet-5-5
       jobs: [ingest, query]
@@ -144,8 +152,9 @@ config:
   # time); `uv run scripts/check_deployment.py --ai-services` reads it and changes nothing.
   assay-platform:zeroDataRetentionRegions: "us-east-1,us-east-2"
   # The models every new tenant starts with (section 7b). Must be aiModels profile IDs.
-  assay-platform:defaultIngestModel: us.anthropic.claude-haiku-4-5-20251001-v1:0
-  assay-platform:defaultQueryModel: us.anthropic.claude-sonnet-4-6
+  # Claude Haiku 5.5 for both (owner, 2026-12-13). A tenant that exists keeps its selection.
+  assay-platform:defaultIngestModel: us.anthropic.claude-haiku-5-5
+  assay-platform:defaultQueryModel: us.anthropic.claude-haiku-5-5
   # The Bedrock spend guard (owner, 2026-11-28): an alarm, sent to the alarms topic, when the
   # account's calls to the models above cost more than this many US dollars in 24 hours, at
   # the prices above (every caller, the isolation probe included). An alert only: it stops

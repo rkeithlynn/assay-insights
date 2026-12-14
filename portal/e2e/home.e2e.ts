@@ -310,20 +310,29 @@ test("for a viewer who asked for less motion, a home button changes colour and s
 const PRIMARY: { persona: Persona; path: string; button: string }[] = [
   { persona: "tenant-admin", path: "/users", button: "Invite user" },
   { persona: "master-admin", path: "/tenants", button: "Add tenant" },
+  // A filter bar's Apply is a primary button on all four pages that have one (owner, 2026-12-13).
+  { persona: "tenant-admin", path: "/ingestion", button: "Apply" },
+  { persona: "master-admin", path: "/ingestion", button: "Apply" },
+  { persona: "master-admin", path: "/audit", button: "Apply" },
+  { persona: "master-admin", path: "/billing", button: "Apply" },
 ];
 
 for (const primary of PRIMARY) {
-  test(`a primary button is gold with navy words: ${primary.button}`, async ({ page, context }) => {
+  test(`a primary button is gold with navy words: ${primary.button} (${primary.persona} ${primary.path})`, async ({ page, context }) => {
     await signIn(context, primary.persona);
     await open(page, primary.persona, primary.path);
     const button = page.getByRole("button", { name: primary.button, exact: true });
     await expect(button).toBeVisible();
-    const look = await button.evaluate((element) => {
-      const style = getComputedStyle(element);
-      return { background: style.backgroundColor, words: style.color };
-    });
-    expect(look.background, "the theme's gold").toBe(GOLD);
-    expect(look.words, "navy on gold: 8.8 to 1").toBe(NAVY);
+    // Opening a history or Billing selects Apply, which leaves the pointer on it: the button
+    // is read at rest, with the pointer away.
+    await page.mouse.move(0, 0);
+    const look = () =>
+      button.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { background: style.backgroundColor, words: style.color };
+      });
+    await expect.poll(async () => (await look()).background, { message: "the theme's gold" }).toBe(GOLD);
+    expect((await look()).words, "navy on gold: 8.8 to 1").toBe(NAVY);
   });
 }
 

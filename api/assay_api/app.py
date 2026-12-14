@@ -123,6 +123,7 @@ def app_from_env() -> FastAPI:
                 index=S3VectorIndex(),
                 profiles=frozenset(settings.query_profiles),
                 dimensions=settings.vector_dimensions,
+                question_cost_cap=settings.question_cost_cap,
             )
             if settings.query_profiles and settings.vector_dimensions
             else None

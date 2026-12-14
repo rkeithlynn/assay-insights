@@ -11,6 +11,7 @@ import json
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 from assay_db.connect import DbTarget
@@ -36,6 +37,18 @@ def _whole_number(env: Mapping[str, str], name: str) -> int:
     if not raw.isascii() or not raw.isdigit() or int(raw) < 1:
         raise SettingsError(f"{name} is not a whole number of at least 1")
     return int(raw)
+
+
+def _dollars(env: Mapping[str, str], name: str) -> Decimal:
+    """An amount of US dollars above zero. Anything else stops the API at startup."""
+    raw = _required(env, name)
+    try:
+        amount = Decimal(raw)
+    except InvalidOperation:
+        raise SettingsError(f"{name} is not an amount of US dollars") from None
+    if not amount.is_finite() or amount <= 0:
+        raise SettingsError(f"{name} is not an amount of US dollars above zero")
+    return amount
 
 
 def _jwks(env: Mapping[str, str], name: str) -> Mapping[str, Any]:
@@ -83,10 +96,14 @@ class Settings:
     # from code.
     review_many_max: int
     # The query (owner, 2026-12-07): the inference profiles the API may call to answer
-    # questions (stack config `apiQueryModels`), and the size of a tenant's vector index.
+    # questions (every catalog model with the `query` job), and the size of a tenant's vector
+    # index.
     # Both from the task's environment; without them no question can be asked.
     query_profiles: tuple[str, ...] = ()
     vector_dimensions: int | None = None
+    # The most one question may cost, in US dollars (stack config `questionCostCap`;
+    # owner, 2026-12-13). From the task's environment, never from code.
+    question_cost_cap: Decimal | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -121,5 +138,8 @@ class Settings:
             query_profiles=tuple(p for p in env.get("QUERY_PROFILES", "").split(",") if p),
             vector_dimensions=(
                 _whole_number(env, "VECTOR_DIMENSIONS") if env.get("VECTOR_DIMENSIONS") else None
+            ),
+            question_cost_cap=(
+                _dollars(env, "QUESTION_COST_CAP") if env.get("QUESTION_COST_CAP") else None
             ),
         )

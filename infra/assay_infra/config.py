@@ -156,10 +156,15 @@ class ApiConfig:
     # The most documents one request may mark as reviewed (`reviewManyMax`; owner,
     # 2026-12-03). A stack setting: no such number is in the API's code.
     review_many_max: int
-    # The inference profiles the API may call to answer questions (`apiQueryModels`; owner,
-    # 2026-12-07: one profile in dev). Each is a catalog model with the `query` job.
+    # The inference profiles the API may call to answer questions: every catalog model
+    # (`aiModels`) with the `query` job (owner, 2026-12-13; it replaces the list
+    # `apiQueryModels`). `load_config` fills it from the catalog.
     # Empty: the API calls no model, and asking a question is refused.
     query_profiles: tuple[str, ...] = ()
+    # The most one question may cost, in US dollars (`questionCostCap`; owner,
+    # 2026-12-13). A question that could cost more is refused before any model is
+    # called. A stack that does not say has `DEFAULT_QUESTION_COST_CAP`.
+    question_cost_cap: str = "1.00"
 
 
 @dataclass(frozen=True)
@@ -199,7 +204,13 @@ class CatalogModel:
     number of prompt tokens above which AWS charges the model a higher price, for a model
     that has one; the worker then holds a request to it under that number. The program
     checks both and uses neither: `scripts/seed.py` loads them into the catalog, and the
-    worker learns them from the database."""
+    worker learns them from the database.
+
+    `long_price_in`, `long_price_out` (`longPromptPriceIn`, `longPromptPriceOut`; owner,
+    2026-12-13): what AWS charges above that number, as text; both or neither, and only
+    with `longPromptTokens`. `retired` (`retired: true`): the seed gives the model that
+    status, which the database refuses while a tenant selects it. A retired entry keeps
+    its permissions and its alarm until the entry itself is removed."""
 
     profile_id: str
     jobs: tuple[str, ...]
@@ -209,6 +220,9 @@ class CatalogModel:
     name: str
     strict_tools: bool
     long_prompt_tokens: int | None = None
+    long_price_in: str = ""
+    long_price_out: str = ""
+    retired: bool = False
 
 
 @dataclass(frozen=True)
@@ -245,6 +259,12 @@ class ModelsConfig:
     def ingest_profiles(self) -> tuple[str, ...]:
         """The profiles the worker task may call: the catalog's `ingest` models."""
         return tuple(m.profile_id for m in self.catalog if INGEST_JOB in m.jobs)
+
+    @property
+    def query_profiles(self) -> tuple[str, ...]:
+        """The profiles the API may call to answer questions: the catalog's `query`
+        models (owner, 2026-12-13)."""
+        return tuple(m.profile_id for m in self.catalog if QUERY_JOB in m.jobs)
 
 
 @dataclass(frozen=True)
@@ -494,10 +514,29 @@ WAF_RATE_LIMIT_RANGE = (100, 20_000_000)
 REVIEW_MANY_MAX_RANGE = (1, 500)
 
 
+# The cap per question (`questionCostCap`; owner, 2026-12-13), in US dollars.
+DEFAULT_QUESTION_COST_CAP = "1.00"
+QUESTION_COST_CAP_RANGE = (Decimal("0.01"), Decimal("100"))
+
+
+def question_cost_cap_setting(raw: str | None) -> str:
+    """`questionCostCap` as text: the stack's own, or the default when it does not say."""
+    text = (raw or "").strip() or DEFAULT_QUESTION_COST_CAP
+    try:
+        dollars = Decimal(text)
+    except InvalidOperation:
+        raise ValueError("questionCostCap must be a number of US dollars") from None
+    low, high = QUESTION_COST_CAP_RANGE
+    if not dollars.is_finite() or not low <= dollars <= high:
+        raise ValueError(f"questionCostCap must be between {low} and {high}")
+    return text
+
+
 def validate_api(cfg: ApiConfig) -> ApiConfig:
     low, high = REVIEW_MANY_MAX_RANGE
     if not low <= cfg.review_many_max <= high:
         raise ValueError(f"reviewManyMax must be between {low} and {high}")
+    question_cost_cap_setting(cfg.question_cost_cap)
     return cfg
 
 
@@ -515,13 +554,15 @@ def validate_api_query(cfg: ApiConfig, models: ModelsConfig) -> ApiConfig:
     return cfg
 
 
-def query_profiles_setting(raw: object) -> tuple[str, ...]:
-    """`apiQueryModels`: a list of profile IDs, or nothing."""
-    if raw is None:
-        return ()
-    if not isinstance(raw, list) or not all(isinstance(p, str) and p for p in raw):
-        raise ValueError("apiQueryModels must be a list of inference profile IDs")
-    return tuple(raw)
+def no_api_query_models_setting(raw: object) -> None:
+    """`apiQueryModels` is no longer a setting (owner, 2026-12-13): the API may call every
+    catalog model with the `query` job. A stack that still has the key is told so, not
+    read as if the list still narrowed anything."""
+    if raw is not None:
+        raise ValueError(
+            "apiQueryModels is no longer a setting: remove it. The API may call every "
+            "aiModels entry with the query job"
+        )
 
 
 PORTAL_IDLE_MINUTES_RANGE = (5, 480)
@@ -578,6 +619,30 @@ def _long_prompt_tokens(entry: dict[str, object], profile: str) -> int | None:
             f"{MIN_LONG_PROMPT_TOKENS} (the prompt tokens above which AWS charges the model "
             "a higher price), or left out"
         )
+    return value
+
+
+def _long_prices(entry: dict[str, object], profile: str, threshold: int | None) -> tuple[str, str]:
+    """`longPromptPriceIn`, `longPromptPriceOut`: both or neither, and only for an entry
+    that has `longPromptTokens`."""
+    price_in = _price(entry, "longPromptPriceIn", profile)
+    price_out = _price(entry, "longPromptPriceOut", profile)
+    if bool(price_in) != bool(price_out):
+        raise ValueError(
+            f"aiModels longPromptPriceIn and longPromptPriceOut of {profile!r} go together"
+        )
+    if price_in and threshold is None:
+        raise ValueError(f"aiModels long-prompt prices of {profile!r} need its longPromptTokens")
+    return price_in, price_out
+
+
+def _retired(entry: dict[str, object], profile: str) -> bool:
+    """`retired`: left out, or true or false."""
+    value = entry.get("retired")
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise ValueError(f"aiModels retired of {profile!r} must be true or false")
     return value
 
 
@@ -658,6 +723,8 @@ def build_models(
                 "with a letter or a digit"
             )
         slugs.append(model_slug(name))
+        threshold = _long_prompt_tokens(entry, profile)
+        long_in, long_out = _long_prices(entry, profile, threshold)
         catalog.append(
             CatalogModel(
                 profile_id=profile,
@@ -666,7 +733,10 @@ def build_models(
                 price_out=_price(entry, "priceOut", profile),
                 name=name,
                 strict_tools=_strict_tools(entry, profile),
-                long_prompt_tokens=_long_prompt_tokens(entry, profile),
+                long_prompt_tokens=threshold,
+                long_price_in=long_in,
+                long_price_out=long_out,
+                retired=_retired(entry, profile),
             )
         )
     if len(set(profiles)) != len(profiles):
@@ -683,6 +753,13 @@ def build_models(
     by_profile = {m.profile_id: m for m in catalog}
     if INGEST_JOB not in by_profile[default_ingest].jobs:
         raise ValueError("defaultIngestModel must be an aiModels entry with the ingest job")
+    for name, value in (
+        ("defaultIngestModel", default_ingest),
+        ("defaultQueryModel", default_query),
+    ):
+        # A new tenant is never started on a model no tenant may select.
+        if by_profile[value].retired:
+            raise ValueError(f"{name} must not be an aiModels entry that says retired")
     alarm = ""
     if daily_spend_alarm is not None:
         alarm = daily_spend_alarm.strip()
@@ -734,6 +811,14 @@ def validate_tenancy(cfg: TenancyConfig) -> TenancyConfig:
 def load_config() -> PlatformConfig:
     conf = pulumi.Config()
     default_tags = (pulumi.Config("aws").get_object("defaultTags") or {}).get("tags") or {}
+    no_api_query_models_setting(conf.get_object("apiQueryModels"))
+    models = build_models(
+        conf.require_object("aiModels"),
+        conf.require("defaultIngestModel"),
+        conf.require("defaultQueryModel"),
+        conf.require("bedrockDailySpendAlarm"),
+        conf.require_object("embeddingModel"),
+    )
     cfg = PlatformConfig(
         region=pulumi.Config("aws").require("region"),
         name_prefix=f"assay-{pulumi.get_stack()}",
@@ -817,7 +902,8 @@ def load_config() -> PlatformConfig:
         api=validate_api(
             ApiConfig(
                 review_many_max=conf.require_int("reviewManyMax"),
-                query_profiles=query_profiles_setting(conf.get_object("apiQueryModels")),
+                query_profiles=models.query_profiles,
+                question_cost_cap=question_cost_cap_setting(conf.get("questionCostCap")),
             )
         ),
         edge=validate_edge(
@@ -826,13 +912,7 @@ def load_config() -> PlatformConfig:
                 portal_idle_minutes=conf.require_int("portalIdleTimeoutMinutes"),
             )
         ),
-        models=build_models(
-            conf.require_object("aiModels"),
-            conf.require("defaultIngestModel"),
-            conf.require("defaultQueryModel"),
-            conf.require("bedrockDailySpendAlarm"),
-            conf.require_object("embeddingModel"),
-        ),
+        models=models,
         sleeping=sleep_setting(
             sleep=conf.get_bool("sleep"),
             allowed=conf.get_bool("allowSleep"),

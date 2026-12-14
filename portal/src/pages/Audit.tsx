@@ -408,7 +408,7 @@ export function Audit() {
                     onChange={({ detail }) => setDraft({ ...draft, actor: detail.value })}
                   />
                 </FormField>
-                <Button formAction="submit">Apply</Button>
+                <Button variant="primary" formAction="submit">Apply</Button>
               </SpaceBetween>
             </form>
           }

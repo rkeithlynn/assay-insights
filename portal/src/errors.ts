@@ -33,6 +33,9 @@ const MESSAGES: Record<string, string> = {
   // AI questions (owner, 2026-12-07).
   query_not_available: "Asking questions is not switched on for this environment.",
   query_model_not_available: "Your organization's AI query model cannot answer questions yet. A tenant admin can choose another in Settings.",
+  // The cap per question (owner, 2026-12-13): refused before any model was called.
+  question_over_cost_cap:
+    "This question was not sent. With the AI query model your organization selected, one question could cost more than the limit set for a single question. A tenant admin can choose a less costly model in Settings.",
   answer_failed: "The answer could not be produced. Try asking again.",
   conversation_not_found: "That conversation is not available. Start a new one.",
   question_empty: "Type a question first.",

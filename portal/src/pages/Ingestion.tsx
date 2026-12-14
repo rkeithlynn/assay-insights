@@ -1293,7 +1293,7 @@ export function FilterBar({ children, onApply }: { children: ReactNode; onApply:
       <SpaceBetween direction="horizontal" size="s" alignItems="end">
         {children}
         <span data-testid="filter-apply">
-          <Button formAction="submit">Apply</Button>
+          <Button variant="primary" formAction="submit">Apply</Button>
         </span>
       </SpaceBetween>
     </form>
