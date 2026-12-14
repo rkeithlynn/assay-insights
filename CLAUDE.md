@@ -206,6 +206,70 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-14: the tenant pool's MFA switch, its own head on `build-step-7`
+
+Where the sections below say nothing of head C, D or E is deployed, or that
+`tenantMfaRequired` is not set, this is the present state. **The switch is committed and not
+deployed: the owner wakes.**
+
+- **Before it** (owner, 2026-12-14): `fee8b9f` is deployed and verified. Migration `0029`;
+  isolation 113, 28, 201, 39 and 16; the seed ran. **All seven replica MFA checks passed**,
+  the move from optional to required in place and the way back among them.
+- **The head, and nothing else in it:** `assay-platform:tenantMfaRequired: "true"` in
+  `infra/Pulumi.dev.yaml` (the key was a comment), and
+  `tests/unit/test_tenant_mfa_switch.py` (4 tests). No program code, no migration, no grant,
+  no permission, no portal change.
+- **The preview from awake, run read-only on 2026-12-14** (three times: with `--diff`, and plain
+  before and after the records were written):
+  **1 to update, 375 unchanged.**
+  - The line: `~  aws:cognito:UserPool assay-dev-auth-tenant-pool update [diff: ~mfaConfiguration]`.
+    With the diff: `~ mfaConfiguration: "OPTIONAL" => "ON"`, on pool `us-east-1_qPZSlzN6i`.
+  - One output: `tenant_mfa_required: false => true`.
+  - No image, task definition, function, policy or portal build: no file an image or the
+    portal is built from changed.
+  - **The word `replace` on that line, a second resource, or the platform pool: stop.** The
+    pool is protected, so Pulumi would refuse a replacement in any case.
+- **Isolation after it: the counts as they were** (113, 28, 201, 39 and 16). One Cognito
+  check's expectation follows the stack's output: "tenant pool: MFA is as the stack says"
+  then expects `ON`. The replica pool is made with no MFA of its own, whatever the deployed
+  pool says, so the seven rehearsal checks run as before.
+- **Existing assertions changed: none.** `test_tenant_pool` (`test_infra_auth_api.py`) still
+  asserts `OPTIONAL`: it builds its own stand-in config, where the switch is off.
+- **The way back:** `"false"`, or the key left out, and a wake: the same one in-place update
+  the other way (the rehearsal's seventh check). A user who set up an authenticator app
+  keeps it.
+- **Effects to expect, none seen yet; for the owner to look at after the wake.**
+  1. **A tenant user with no authenticator app sets one up in managed login**, at the next
+     sign-in, and no longer on the portal's own MFA screen (as platform users always have).
+  2. **That enrolment writes no `mfa_enabled` audit row**: the row is written by the
+     portal's MFA screen, and no Cognito trigger runs for an enrolment in managed login (the
+     known limit recorded for the platform pool, now the tenant pool's too).
+  3. **Not known: whether a new tenant user's first sign-in still makes them Active.** In
+     the tenant pool only a `sign_in` event sets `last_sign_in_at` and moves Invited to
+     Active (migration `0007`). On the platform pool, where MFA is required, the one first
+     sign-in seen sent `temporary_password_accepted` and nothing after the MFA setup. If the
+     tenant pool now does the same, a new user works at once and still shows Invited, with
+     "Resend invitation" offered, until their second sign-in. **The check:** invite a test
+     user, sign in once, and read the Users screen and Audit history. If so, the fix is the
+     owner's decision (a migration that lets `temporary_password_accepted` count in the
+     tenant pool as it does in the platform pool, with that pool's known limit).
+- **The worker probe's count, corrected** (owner, 2026-12-14). The report for heads A to E
+  gave it as 200 before and after. **It is 201, and has been since head 3**:
+
+  | Count | Since | The check added |
+  | --- | --- | --- |
+  | 199 | `f7c57d3` (2026-12-03) | - |
+  | 200 | `6d247a4` (2026-12-07, head 1) | "/resolve refuses the worker (chat)" |
+  | 201 | `6a380da` (2026-12-08, head 3) | "database: a bound session cannot read the usage totals view" |
+
+  - **No check was removed.** From the 199-check version to today the probe's source has
+    two commits: head 3 added the one check, and head C changed what one existing check
+    reads (`worker_model()`'s eight columns, where it read six), with its name and the count
+    as they were. Head 1 (`384c093`) added `chat` to the storage accesses the probe walks.
+  - The records of 200 for the wakes of head 1 and head 2 (`97c41b9`) are right for their
+    time. No record gave 201 after head 3 until this one; the wakes printed it.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,605 passed, 0 failed** (5,601 before; 4 new tests). Ruff, the format check, mypy (436 files), Bandit and line endings pass. The portal is not touched. A first run had 5,604 passed and 1 failed: the new test file itself, which combined its waits in a helper the mock-settling guard does not know; the new file was changed, not the guard.
+
 ### 2026-12-14: head E (tenant profile, migration `0029`) on `build-step-7`
 
 **Nothing of head E is deployed.** The owner's decisions (2026-12-13): the EIN in the
@@ -328,7 +392,9 @@ refresh lifetime (8 hours), the idle timeout and the access token's 60 minutes a
      refused on every route but `GET /me` and the sign-in reports (`mfa_required`), for
      tenant users as for tenant admins; `GET /me` says `mfa_required`, and the portal shows
      its setup screen ("You need an authenticator app ...").
-  2. **The pool** (`tenantMfaRequired`, **not set**): `"true"` makes the tenant pool's MFA
+  2. **The pool** (`tenantMfaRequired`, **set for dev on 2026-12-14 after the rehearsal
+     passed: the section on the switch, above**; as written before that:) `"true"` makes
+     the tenant pool's MFA
      `ON`. **The rehearsal on the replica pool could not be run by Claude: the AWS sign-in
      had expired** (2026-12-14), and Claude does not sign in. It is now part of the
      isolation run, which the wake runs: seven checks on the replica (the move accepted in

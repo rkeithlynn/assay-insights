@@ -1118,7 +1118,9 @@ owner accepted.
   3). The API refuses a tenant token without it on every route but `GET /me` and the
   sign-in reports (`mfa_required`), and the portal then shows its setup screen. The tenant
   pool itself requires MFA once the stack says so (`tenantMfaRequired`), after the isolation
-  run has shown the move from optional to required on the replica pool.
+  run has shown the move from optional to required on the replica pool. **Set for dev on
+  2026-12-14** (owner), after all seven checks of that move passed. A user then sets up
+  an authenticator app in managed login, and that enrolment writes no `mfa_enabled` row.
 - No custom Cognito message templates while email uses `COGNITO_DEFAULT`.
 
 **Pipeline (section 8)**
