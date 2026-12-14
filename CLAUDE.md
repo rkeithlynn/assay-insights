@@ -150,7 +150,9 @@ change. Where this file and the spec differ, the spec wins.
   one finding ID, in one package, at one installed version. **Never by severity and never
   by package alone, so a new finding still fails the scan the day it appears. Nothing a
   published base digest fixes is accepted.** `uv run scripts/scan_images.py` (the scheduled
-  Advisories workflow) fails on a high or critical finding with a fix that no entry covers,
+  Advisories workflow) fails on a high finding with a fix that no entry covers, **on a
+  critical finding with or without a fix that no entry covers** (owner, 2026-12-13; a new
+  high finding with no fix is listed and does not fail),
   on an entry past its expiry, on an entry that covers nothing any more, and on a finding
   accepted as having no fix once the scanner names one. **The periods:** findings Debian
   has no fix for, in `python:3.14-slim`: until 2027-01-11; findings of the Lambda base whose
@@ -203,6 +205,38 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-13: the dependency head (ESLint, the scan's rule for a critical finding)
+
+Where the section below says a finding with no fix never fails the scan, or lists the ESLint
+bump as open, this is the present state.
+
+- **Before it** (owner, 2026-12-13): 662ee9f is deployed and verified, pull request #9 is
+  merged, and the stack is asleep.
+- **ESLint 10.14.0 to 10.15.0 and `typescript-eslint` 8.72.1 to 8.74.0** (development only),
+  resolved in the pinned Node container with `--before` two weeks back. No rule was turned
+  off or loosened, and lint needed no change to any source file. The nine moderate
+  `minimatch` findings are gone. **One low finding remains, development only**
+  (GHSA-3924-r96c-gp9w, `minimatch` 11.0.9): its fix, 11.0.10, is two weeks old on
+  2026-12-14 at 19:39 UTC. The audit of what ships is clean, as before.
+- **The image scan: a critical finding fails a run with or without a fix**, unless an entry
+  of `image-scan-acceptances.toml` covers it (`fix = "none"`). A high finding with no fix is
+  listed and does not fail, as before. No image has a critical finding today.
+- **Two tests changed their names and nothing else**:
+  `test_only_a_high_or_critical_finding_with_a_fix_fails` is
+  `test_a_high_finding_fails_only_with_a_fix_and_nothing_below_high_fails`
+  (`test_advisories.py`), and
+  `test_a_finding_with_no_fix_and_no_entry_is_listed_and_does_not_fail` is
+  `test_a_high_finding_with_no_fix_and_no_entry_is_listed_and_does_not_fail`
+  (`test_image_scan_acceptances.py`).
+- **The `lxml` cap is not lifted in this head.** 6.2.1 is two weeks old (uploaded
+  2026-11-29 18:01 UTC). Lifting the cap changes two existing assertions beyond the one the
+  owner named: the `worker` extra's exact list in
+  `test_everything_it_brought_in_is_locked_and_reaches_only_the_worker_extra`, and
+  `lxml==6.1.3` in the worker's entry of `tests/unit/image_packages.json`. Both are shown to
+  the owner first.
+- **The two-week rule can be held by tooling** (not built): uv's `exclude-newer` takes a
+  duration ("14 days"), and npm 11's `min-release-age` takes days.
 
 ### 2026-12-12: the base-image head (both bases moved; image-scan acceptances by ID)
 

@@ -12,8 +12,9 @@ scheduled run that fails is the report.
   Dockerfiles) and each image the project builds (`built_images()`: every Dockerfile but the
   portal's, eleven today), built here for linux/amd64 from the working tree, saved to a
   file, scanned from that file and removed.
-- What fails the run: a vulnerability of severity high or critical **for which a fixed
-  version exists**, in any image, **unless a dated acceptance covers it** (below).
+- What fails the run, in any image, **unless a dated acceptance covers it** (below): a
+  vulnerability of severity high **for which a fixed version exists** (owner, 2026-12-06),
+  and **a vulnerability of severity critical, with or without a fix** (owner, 2026-12-13).
   Everything else is listed, and does not fail it.
 - Nothing here reaches AWS.
 
@@ -32,9 +33,10 @@ reason. Never a severity, and never a package alone.
 - **An entry accepted as having no fix stops covering its finding the day the scanner names
   a fix**: that finding then fails the run, as any other with a fix does.
 - An entry with no reason, no expiry, or anything it should not have is a failure.
-- A high or critical finding with no fix that no entry covers is listed by name under its
-  image ("not accepted, no fix"). It does not fail the run: the rule of 2026-12-06 is as it
-  was.
+- A high finding with no fix that no entry covers is listed by name under its image ("not
+  accepted, no fix"). It does not fail the run: for a high finding the rule of 2026-12-06
+  is as it was. A critical finding with no fix fails the run until an entry (`fix`: `none`)
+  covers it.
 """
 
 from __future__ import annotations
@@ -77,6 +79,9 @@ SCANNER = (
     "ghcr.io/anchore/grype@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c"
 )
 FAIL_ON = frozenset({"High", "Critical"})
+# Of those, the severities that fail a run also when no fixed version exists (owner,
+# 2026-12-13): a new critical finding is never only listed.
+FAIL_WITHOUT_A_FIX = frozenset({"Critical"})
 SEVERITIES = ("Critical", "High", "Medium", "Low", "Negligible", "Unknown")
 
 ACCEPTANCES = ROOT / "image-scan-acceptances.toml"
@@ -101,7 +106,8 @@ def docker(arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
 
 def summary(report: dict[str, Any]) -> tuple[Counter[str], list[str]]:
     """Grype's JSON report: the count by severity, and each failing finding as one line
-    (its ID, package, installed version and fixed versions)."""
+    (its ID, package, installed version and fixed versions). A high finding fails with a
+    fix; a critical one fails with or without."""
     counts: Counter[str] = Counter()
     failing: list[str] = []
     for match in report.get("matches", []):
@@ -110,11 +116,12 @@ def summary(report: dict[str, Any]) -> tuple[Counter[str], list[str]]:
         counts[severity if severity in SEVERITIES else "Unknown"] += 1
         fix = vulnerability.get("fix", {})
         fixed = [str(v) for v in fix.get("versions", [])] if fix.get("state") == "fixed" else []
-        if severity in FAIL_ON and fixed:
+        if severity in FAIL_ON and (fixed or severity in FAIL_WITHOUT_A_FIX):
             artifact = match.get("artifact", {})
+            fix_text = f"fixed in {', '.join(fixed)}" if fixed else "no fix"
             failing.append(
                 f"{vulnerability.get('id')} {severity}: {artifact.get('name')} "
-                f"{artifact.get('version')} (fixed in {', '.join(fixed)})"
+                f"{artifact.get('version')} ({fix_text})"
             )
     return counts, sorted(set(failing))
 
@@ -131,8 +138,9 @@ class Finding:
 
     @property
     def fails(self) -> bool:
-        """The rule of 2026-12-06: it fails the run only if a fixed version exists."""
-        return bool(self.fixed)
+        """A fixed version exists (the rule of 2026-12-06), or it is critical (the rule
+        of 2026-12-13: with or without a fix)."""
+        return bool(self.fixed) or self.severity in FAIL_WITHOUT_A_FIX
 
     def line(self) -> str:
         fix = f"fixed in {', '.join(self.fixed)}" if self.fixed else "no fix"
@@ -240,9 +248,9 @@ def acceptances_of(text: str) -> tuple[list[Acceptance], list[str]]:
 class Verdict:
     """One image's high and critical findings, judged against the acceptances."""
 
-    failing: tuple[Finding, ...]  # a fix exists and no live acceptance covers it
+    failing: tuple[Finding, ...]  # it fails a run, and no live acceptance covers it
     accepted: tuple[tuple[Finding, dt.date], ...]  # covered, with the day it runs out
-    noted: tuple[Finding, ...]  # no fix and no acceptance: listed, never a failure
+    noted: tuple[Finding, ...]  # high, no fix and no acceptance: listed, never a failure
 
 
 def judge(found: Sequence[Finding], acceptances: Sequence[Acceptance], today: dt.date) -> Verdict:
@@ -387,16 +395,16 @@ def main(arguments: Sequence[str] | None = None, *, today: dt.date | None = None
         print(f"FAIL  {ACCEPTANCES.name}: {problem}")
     if failed:
         print(
-            f"\n{failed} image(s) have a high or critical vulnerability with a fix available "
-            "that no acceptance covers."
+            f"\n{failed} image(s) have a critical vulnerability, or a high one with a fix "
+            "available, that no acceptance covers."
         )
     if problems:
         print(f"\n{len(problems)} problem(s) with {ACCEPTANCES.name}.")
     if failed or problems:
         return 1
     print(
-        "\nNo image has a high or critical vulnerability with a fix available that no "
-        "acceptance covers."
+        "\nNo image has a critical vulnerability, or a high one with a fix available, that "
+        "no acceptance covers."
     )
     return 0
 

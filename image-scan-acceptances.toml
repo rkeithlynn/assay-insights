@@ -6,10 +6,11 @@
 # version), until a date, with a written reason. Never a severity, and never a package alone:
 # a new finding fails the scan the day it appears.
 #
-# The scan fails when a high or critical finding with a fix has no entry here, when an entry
-# is past its expiry (the day of the expiry is the last day it holds), when an entry covers
-# no finding of any image any more (the base was updated: remove it), and when the scanner
-# names a fix for a finding that was accepted as having none.
+# The scan fails when a high finding with a fix, or a critical finding with or without one
+# (owner, 2026-12-13), has no entry here; when an entry is past its expiry (the day of the
+# expiry is the last day it holds); when an entry covers no finding of any image any more
+# (the base was updated: remove it); and when the scanner names a fix for a finding that was
+# accepted as having none.
 #
 # The periods (owner, 2026-12-12), and nothing a published base digest fixes is accepted:
 #   - python:3.14-slim, findings Debian has no fix for:             until 2027-01-11
