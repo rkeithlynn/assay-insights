@@ -82,6 +82,19 @@ class Pool:
         return {"Status": "SUCCESS", "Session": "verified"}
 
 
+@pytest.fixture(autouse=True)
+def a_clock_the_tests_move(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test setup (2026-12-14): a move of the MFA mode is read back with a pause between
+    reads, up to a limit. Here a pause takes no time and moves the clock."""
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    monkeypatch.setattr(checks, "_now", lambda: now[0])
+    monkeypatch.setattr("tests.isolation.cognito_clients.time.sleep", sleep)
+
+
 def rehearse(pool: Pool) -> list[checks.Check]:
     return checks.mfa_rehearsal(
         pool, pool, pool_id="pool", client_id="client", tenant_attribute="custom:tenant_id"
@@ -119,8 +132,11 @@ def test_a_pool_that_moves_in_place_passes_every_check() -> None:
         ),
         (
             "ignores",
+            # Since 2026-12-14 a move is read back until it holds, and a move that never
+            # does says which condition never came (it read "reads:OPTIONAL" and no more).
             "replica: the pool moves from optional to required MFA in place: "
-            "expected accepted, was reads:OPTIONAL",
+            "expected accepted, was reads:OPTIONAL (the pool did not read ON 3 times in a "
+            "row within 30 seconds of the move)",
         ),
     ],
 )
