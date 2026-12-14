@@ -616,9 +616,15 @@ def run_cognito_clients(session: boto3.Session, stack: str) -> bool:
         ),
         pre_token_function=pulumi("stack", "output", "pre_token_function_name", stack=stack),
     )
+    return report_cognito(checks)
+
+
+def report_cognito(checks: list[cognito_clients.Check]) -> bool:
     for check in checks:
         mark = "PASS" if check.ok else "FAIL"
-        print(f"{mark}  {check.check} (expected {check.expected}, was {check.outcome})")
+        # A wait's note (how long, how many early refusals) is printed, never judged.
+        note = f" [{check.note}]" if check.note else ""
+        print(f"{mark}  {check.check} (expected {check.expected}, was {check.outcome}){note}")
     failed = [c for c in checks if not c.ok]
     print(f"\n{len(checks) - len(failed)} passed, {len(failed)} failed")
     return bool(checks) and not failed

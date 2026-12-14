@@ -54,6 +54,13 @@ reached from the VPC.
      for themselves;
    - **the deployed trigger, asked directly** (no sign-in, no token): its answer for a
      session of the deployed tenant pool is what that pool requires.
+6. **A setting that was just made is waited for by name** (owner, 2026-12-14, after one run
+   was refused `SoftwareTokenMFANotFoundException` six seconds after the replica's
+   authenticator-app setting was first made, and the next run was not). The setting is made
+   when the replica is made; before the MFA rehearsals the run waits until Cognito is seen
+   to act on it; each move of the MFA mode is read back until it holds. Every wait has a
+   limit and says which condition never came. No check's own call is asked twice, and a
+   refused set-up names the call that was refused.
 """
 
 from __future__ import annotations
@@ -69,7 +76,7 @@ import struct
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import boto3
@@ -114,6 +121,9 @@ class Check:
     check: str
     expected: str
     outcome: str
+    # What a wait saw on its way (how long, how many early refusals). Printed beside the
+    # check; never part of what is judged.
+    note: str = field(default="", compare=False)
 
     @property
     def ok(self) -> bool:
@@ -431,15 +441,123 @@ def deployed_mfa(cognito: Any, pools: dict[str, str], tenant_required: bool) -> 
     return found
 
 
+# --- Timing: a pool setting that was just made is not in effect at once ----------------------
+#
+# Found on 2026-12-14 (CloudTrail, both runs of that evening). In the run that failed,
+# `AssociateSoftwareToken` answered `SoftwareTokenMFANotFoundException`, "Software Token MFA
+# has not been enabled by the userPool", six seconds after the replica's authenticator-app
+# setting was first made, with four changes of the MFA mode in those six seconds. The run
+# after it made the same call at the same point and was answered. AWS's pages give that
+# exception to the pool's setting, never to a user, and say nothing of a delay. So the answer
+# came from a part of Cognito that had not yet learned the setting.
+#
+# What the run does about it, each by name and with a limit:
+# - the setting is made when the replica is made (`replica_attempt`), not seconds before use;
+# - before the MFA rehearsals it waits until Cognito is seen to act on the setting
+#   (`setting_in_effect`): the very call that was refused, for a signed-in user of the
+#   replica, answered several times in a row;
+# - each move of the MFA mode is read back until it holds (`_mfa_move`).
+# No check's own call is ever asked twice: a refusal inside a rehearsal fails its check.
+SETTING_NOT_IN_EFFECT = "SoftwareTokenMFANotFoundException"
+IN_EFFECT = "in_effect"
+SETTING_WAIT_SECONDS = 60.0
+SETTING_ANSWERS_IN_A_ROW = 5
+MODE_WAIT_SECONDS = 30.0
+MODE_READS_IN_A_ROW = 3
+WAIT_STEP_SECONDS = 1.0
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
 def _mfa_move(cognito: Any, pool_id: str, mode: str) -> str:
+    """Sets the replica's MFA mode and reads it back until it holds: `MODE_READS_IN_A_ROW`
+    reads in a row that give the mode, within `MODE_WAIT_SECONDS`. A refused move is
+    reported at once and never asked again."""
     try:
         cognito.set_user_pool_mfa_config(
             UserPoolId=pool_id, SoftwareTokenMfaConfiguration=TOTP_ONLY, MfaConfiguration=mode
         )
     except ClientError as exc:
         return f"refused:{exc.response.get('Error', {}).get('Code')}"
-    now = cognito.get_user_pool_mfa_config(UserPoolId=pool_id).get("MfaConfiguration")
-    return ACCEPTED if now == mode else f"reads:{now}"
+    started, agreed = _now(), 0
+    while True:
+        now = cognito.get_user_pool_mfa_config(UserPoolId=pool_id).get("MfaConfiguration")
+        agreed = agreed + 1 if now == mode else 0
+        if agreed >= MODE_READS_IN_A_ROW:
+            return ACCEPTED
+        if _now() - started >= MODE_WAIT_SECONDS:
+            return (
+                f"reads:{now} (the pool did not read {mode} {MODE_READS_IN_A_ROW} times in a "
+                f"row within {MODE_WAIT_SECONDS:.0f} seconds of the move)"
+            )
+        time.sleep(WAIT_STEP_SECONDS)
+
+
+def setting_in_effect(as_user: Any, access_token: str) -> Check:
+    """Waits until Cognito is seen to act on the replica's authenticator-app setting.
+
+    The condition: `AssociateSoftwareToken`, for a user of the replica who is signed in,
+    answered `SETTING_ANSWERS_IN_A_ROW` times in a row. Only the pool's own "not enabled"
+    answer (`SETTING_NOT_IN_EFFECT`) is waited out, and only for `SETTING_WAIT_SECONDS`;
+    any other refusal ends the wait at once and fails it by name. The secrets it is handed
+    are never verified, so the user it asks for has no authenticator app afterwards.
+
+    Several answers in a row are evidence, not proof, that every part of Cognito has the
+    setting. If a rehearsal is refused all the same, its own check fails and names the call."""
+    started, answered, refused = _now(), 0, 0
+    while True:
+        try:
+            as_user.associate_software_token(AccessToken=access_token)
+        except ClientError as exc:
+            code = str(exc.response.get("Error", {}).get("Code"))
+            if code != SETTING_NOT_IN_EFFECT:
+                outcome = f"refused:{code} at AssociateSoftwareToken"
+                break
+            answered, refused = 0, refused + 1
+        else:
+            answered += 1
+            if answered >= SETTING_ANSWERS_IN_A_ROW:
+                outcome = IN_EFFECT
+                break
+        if _now() - started >= SETTING_WAIT_SECONDS:
+            outcome = (
+                f"never: AssociateSoftwareToken was not answered {SETTING_ANSWERS_IN_A_ROW} "
+                f"times in a row within {SETTING_WAIT_SECONDS:.0f} seconds; Cognito still "
+                f"answered {SETTING_NOT_IN_EFFECT}"
+            )
+            break
+        time.sleep(WAIT_STEP_SECONDS)
+    return Check(
+        "replica: Cognito acts on the authenticator-app setting before it is used",
+        IN_EFFECT,
+        outcome,
+        note=f"waited {_now() - started:.0f} seconds; refused as not enabled {refused} times",
+    )
+
+
+def _set_up_app(
+    as_user: Any, session: str, finish: Callable[[str], dict[str, Any]]
+) -> tuple[str, dict[str, Any]]:
+    """Sets up an authenticator app from an `MFA_SETUP` challenge, as Cognito's own page does:
+    a secret is asked for, its first code is verified, and the challenge is answered
+    (`finish`, with the session the verification returned). Each call is made once. A
+    refusal names the call that was refused."""
+    call = "AssociateSoftwareToken"
+    try:
+        associated = as_user.associate_software_token(Session=session)
+        call = "VerifySoftwareToken"
+        verified = as_user.verify_software_token(
+            Session=associated["Session"], UserCode=totp(associated["SecretCode"])
+        )
+        call = "RespondToAuthChallenge"
+        answer = finish(verified["Session"])
+    except ClientError as exc:
+        return f"refused:{exc.response.get('Error', {}).get('Code')} at {call}", {}
+    if answer.get("AuthenticationResult"):
+        return "signed_in", answer
+    return f"challenge:{answer.get('ChallengeName')}", answer
 
 
 def mfa_rehearsal(
@@ -514,16 +632,12 @@ def mfa_rehearsal(
         )
     )
 
-    def set_up() -> dict[str, Any]:
-        associated = as_user.associate_software_token(Session=challenge["Session"])
-        verified = as_user.verify_software_token(
-            Session=associated["Session"], UserCode=totp(associated["SecretCode"])
-        )
+    def finish(session: str) -> dict[str, Any]:
         done: dict[str, Any] = cognito.admin_respond_to_auth_challenge(
             UserPoolId=pool_id,
             ClientId=client_id,
             ChallengeName="MFA_SETUP",
-            Session=verified["Session"],
+            Session=session,
             ChallengeResponses={"USERNAME": email},
         )
         return done
@@ -532,7 +646,9 @@ def mfa_rehearsal(
         Check(
             "replica: the user sets it up from that challenge and is signed in",
             "signed_in",
-            outcome(set_up)[0] if challenge.get("Session") else "not_offered",
+            _set_up_app(as_user, challenge["Session"], finish)[0]
+            if challenge.get("Session")
+            else "not_offered",
         )
     )
     found.append(
@@ -685,27 +801,33 @@ def invited_user_rehearsal(
         )
     )
 
-    def set_up() -> dict[str, Any]:
-        associated = as_user.associate_software_token(Session=setup["Session"])
-        verified = as_user.verify_software_token(
-            Session=associated["Session"], UserCode=totp(associated["SecretCode"])
-        )
-        return respond("MFA_SETUP", verified["Session"], USERNAME=invited)
-
+    completed = (
+        _set_up_app(
+            as_user,
+            setup["Session"],
+            lambda session: respond("MFA_SETUP", session, USERNAME=invited),
+        )[0]
+        if setup.get("Session")
+        else "not_offered"
+    )
     found.append(
         Check(
             "replica: the invited user sets it up once and is signed in",
             "signed_in",
-            _step(set_up)[0] if setup.get("Session") else "not_offered",
+            completed,
         )
     )
     # The check that fails on the trigger as it was: Cognito does not list an authenticator
     # app set up this way among the user's MFA settings, and the trigger read only those.
+    # It is about a session that exists: with no completed sign-in there is none to judge,
+    # and the rule is not asked (in a pool that requires MFA it would say "passed" of anyone).
     found.append(
         Check(
             "replica: the pre-token trigger's rule says that user's session passed MFA",
             PASSED,
-            _verdict(rule, cognito, pool_id, invited),
+            _verdict(rule, cognito, pool_id, invited)
+            if completed == "signed_in"
+            else f"not_judged: the set-up did not end in a sign-in ({completed})",
         )
     )
 
@@ -838,6 +960,14 @@ def replica_attempt(
     pool_id = replica["Id"]
     checks: list[Check] = []
     try:
+        # The authenticator app is the replica's one factor from its first second, MFA
+        # optional, as the tenant pool was made: the rehearsals below then use a setting
+        # that is many seconds old, and `setting_in_effect` waits for it by name.
+        cognito.set_user_pool_mfa_config(
+            UserPoolId=pool_id,
+            SoftwareTokenMfaConfiguration=TOTP_ONLY,
+            MfaConfiguration=MFA_OPTIONAL,
+        )
         client_id = cognito.create_user_pool_client(
             UserPoolId=pool_id,
             ClientName="replica-of-portal-client",
@@ -915,6 +1045,8 @@ def replica_attempt(
             checks += refresh_checks(
                 cognito, as_user, client_id=client_id, refresh_token=signed_in["RefreshToken"]
             )
+        # Before the rehearsals: Cognito is seen to act on the authenticator-app setting.
+        checks.append(setting_in_effect(as_user, token))
         # Last: it changes the replica pool's MFA setting.
         checks += mfa_rehearsal(
             cognito,

@@ -136,6 +136,12 @@ class Cognito:
         return {}
 
 
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A move of the MFA mode is read back with a pause between reads: none here."""
+    monkeypatch.setattr("tests.isolation.cognito_clients.time.sleep", lambda seconds: None)
+
+
 def rule_as_it_was(pool_id: str, username: str, client: Any) -> tuple[bool, str]:
     """The trigger's rule until 2026-12-14: the user's own MFA settings, and nothing else."""
     return cognito_pre_token.has_totp(pool_id, username, client), "user_setting"
@@ -197,6 +203,10 @@ def test_a_pool_that_lets_the_invited_user_in_with_no_authenticator_app_fails_by
         "expected challenge:MFA_SETUP, was signed_in",
         "replica: the invited user sets it up once and is signed in: "
         "expected signed_in, was not_offered",
+        # Since 2026-12-14 (owner): with no sign-in that came out of the set-up there is no
+        # session to judge, so the rule's check fails too and says why.
+        f"{SAYS_PASSED}: expected passed_mfa, was not_judged: the set-up did not end in a "
+        "sign-in (not_offered)",
     ]
 
 
