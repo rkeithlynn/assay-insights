@@ -9,7 +9,7 @@
 
 FROM ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
 
-FROM public.ecr.aws/lambda/python:3.14@sha256:696a370244496a9da31a2c3348392e1c5547947b3d681fb3cee3dbf8b0f312a6 AS build
+FROM public.ecr.aws/lambda/python:3.14@sha256:e96ab9df3d4b686a3d39301c4e558f83cf0c48d9a2d92144394a3126077290a8 AS build
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /src
 COPY pyproject.toml uv.lock ./
@@ -35,7 +35,7 @@ FROM scratch AS rds-ca
 ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b \
     https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /global-bundle.pem
 
-FROM public.ecr.aws/lambda/python:3.14@sha256:696a370244496a9da31a2c3348392e1c5547947b3d681fb3cee3dbf8b0f312a6
+FROM public.ecr.aws/lambda/python:3.14@sha256:e96ab9df3d4b686a3d39301c4e558f83cf0c48d9a2d92144394a3126077290a8
 # World-readable, writable by no one: Lambda runs code as a non-root user. The directory
 # is created first, because COPY --chmod would give it the file's mode.
 RUN install -d -m 0755 /opt/rds-ca

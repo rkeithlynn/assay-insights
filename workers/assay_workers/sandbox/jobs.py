@@ -207,7 +207,8 @@ def _one_signature(
 # Why an answer is `modified` or `unchecked`: a code from a fixed set, for the task's log. It
 # is never shown as a line of its own; it is what lets a result be explained without the file.
 WHY_COVERED_BYTES_CHANGED = "covered_bytes_changed"  # the digest is not that of what it covers
-WHY_SIGNATURE_DOES_NOT_HOLD = "signature_does_not_hold"  # its mathematics fails
+# Its mathematics fails, or it names an algorithm its certificate's key cannot make.
+WHY_SIGNATURE_DOES_NOT_HOLD = "signature_does_not_hold"
 WHY_LESS_THAN_A_REVISION = "less_than_a_revision"  # it leaves bytes of its own revision unsigned
 WHY_LATER_CHANGES = "later_changes"  # added afterwards, and not a change a signed PDF allows
 WHY_NOT_OPENED = "not_opened"  # PDFium could not open the file or count its signatures

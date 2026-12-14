@@ -1,0 +1,1051 @@
+# Dated acceptances for the image scan (owner, 2026-12-12).
+#
+# `uv run scripts/scan_images.py` (the scheduled Advisories workflow's "Scan the images" step)
+# reads this file. An entry accepts one finding: one ID, in one package, at one installed
+# version, with the fix the scanner named when it was accepted (`fix`: `none`, or the fixed
+# version), until a date, with a written reason. Never a severity, and never a package alone:
+# a new finding fails the scan the day it appears.
+#
+# The scan fails when a high or critical finding with a fix has no entry here, when an entry
+# is past its expiry (the day of the expiry is the last day it holds), when an entry covers
+# no finding of any image any more (the base was updated: remove it), and when the scanner
+# names a fix for a finding that was accepted as having none.
+#
+# The periods (owner, 2026-12-12), and nothing a published base digest fixes is accepted:
+#   - python:3.14-slim, findings Debian has no fix for:             until 2027-01-11
+#   - the Lambda base, findings whose fix is in no AWS base yet:     until 2026-12-26
+#   - compress, in the Pulumi AWS provider plugin:                   until 2026-12-22
+#
+# The base digest rule: both bases are pinned to the newest published digest of their tag,
+# with no upgrade step in a Dockerfile. When a base moves, the entries it fixed fail the scan
+# until they are removed.
+
+# --- python:3.14-slim (the API, provisioning and worker images): no fix from Debian (58) ---
+
+[[accepted]]
+id = "CVE-2026-76642"
+package = "bsdutils"
+version = "1:2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in mount(8) from util-linux: a failed mount helper's exit status is not checked \
+before the X-mount hooks run. Nothing in any image mounts a filesystem or calls libmount, no \
+image has an fstab entry or a second user who can sign in, and Fargate gives no task the \
+privilege to mount. The worker's sandbox child runs with no_new_privs and cannot exec, so \
+the set-user-ID mount program is out of its reach. The scanner lists it against every \
+package built from the same source; this is one. Debian has published no fixed version for \
+trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78408"
+package = "bsdutils"
+version = "1:2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in nsenter --join-cgroup from util-linux, when a privileged operator uses it on \
+a target an attacker controls. Nothing in any image runs nsenter, and no task has an \
+operator or a second user. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78409"
+package = "bsdutils"
+version = "1:2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the X-mount.subdir option of mount(8) from util-linux, for a local user with \
+an fstab entry that authorises it. Nothing in any image mounts a filesystem or calls \
+libmount, no image has an fstab entry or a second user who can sign in, and Fargate gives no \
+task the privilege to mount. The worker's sandbox child runs with no_new_privs and cannot \
+exec, so the set-user-ID mount program is out of its reach. The scanner lists it against \
+every package built from the same source; this is one. Debian has published no fixed version \
+for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78410"
+package = "bsdutils"
+version = "1:2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in restricted bind mounts that a set-user-ID mount(8) from util-linux makes from \
+fstab. Nothing in any image mounts a filesystem or calls libmount, no image has an fstab \
+entry or a second user who can sign in, and Fargate gives no task the privilege to mount. \
+The worker's sandbox child runs with no_new_privs and cannot exec, so the set-user-ID mount \
+program is out of its reach. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-102010"
+package = "gcc-14-base"
+version = "14.2.0-19"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in erase_if on a binary-heap priority queue of libstdc++'s pb_ds containers, a \
+header-only template: it exists only in a program compiled with it. Checked inside the built \
+worker, API and provisioning images on 2026-12-12: none of their 791, 774 and 781 ELF files \
+names those containers, and libstdc++.so itself exports none of them. The scanner lists it \
+against every package built from the same source; this is one. Debian has published no fixed \
+version for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-95619"
+package = "gcc-14-base"
+version = "14.2.0-19"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in libstdc++'s aligned operator new, for a caller that passes it a very large \
+size. Checked inside the built worker, API and provisioning images on 2026-12-12: of their \
+791, 774 and 781 ELF files, none imports an aligned operator new. The modules that link the \
+system libstdc++ are greenlet and frozenlist, and in the provisioning image gRPC, protobuf \
+and debugpy; PDFium, which opens uploaded PDFs, carries its own C++ library and does not \
+link it. The scanner lists it against every package built from the same source; this is one. \
+Debian has published no fixed version for trixie, so no digest of python:3.14-slim can carry \
+one yet."""
+
+[[accepted]]
+id = "CVE-2026-54369"
+package = "libacl1"
+version = "2.3.2-2+b1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in libacl's pathname functions, when a privileged caller follows a path that \
+another local user controls. The library is loaded only by cp, mv, tar, sed, install, \
+useradd and usermod (checked inside the built worker image, 2026-12-12), and no code of the \
+project starts any of them: it starts only its own sandbox child and, in the provisioning \
+task, the Pulumi CLI. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-54370"
+package = "libacl1"
+version = "2.3.2-2+b1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is a race in libacl and in getfacl, setfacl and chacl, when a privileged process \
+works over a path that another local user controls. The library is loaded only by cp, mv, \
+tar, sed, install, useradd and usermod (checked inside the built worker image, 2026-12-12), \
+and no code of the project starts any of them. Debian has published no fixed version for \
+trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-76642"
+package = "libblkid1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in mount(8) from util-linux: a failed mount helper's exit status is not checked \
+before the X-mount hooks run. Nothing in any image mounts a filesystem or calls libmount, no \
+image has an fstab entry or a second user who can sign in, and Fargate gives no task the \
+privilege to mount. The worker's sandbox child runs with no_new_privs and cannot exec, so \
+the set-user-ID mount program is out of its reach. The scanner lists it against every \
+package built from the same source; this is one. Debian has published no fixed version for \
+trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78408"
+package = "libblkid1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in nsenter --join-cgroup from util-linux, when a privileged operator uses it on \
+a target an attacker controls. Nothing in any image runs nsenter, and no task has an \
+operator or a second user. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78409"
+package = "libblkid1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the X-mount.subdir option of mount(8) from util-linux, for a local user with \
+an fstab entry that authorises it. Nothing in any image mounts a filesystem or calls \
+libmount, no image has an fstab entry or a second user who can sign in, and Fargate gives no \
+task the privilege to mount. The worker's sandbox child runs with no_new_privs and cannot \
+exec, so the set-user-ID mount program is out of its reach. The scanner lists it against \
+every package built from the same source; this is one. Debian has published no fixed version \
+for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78410"
+package = "libblkid1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in restricted bind mounts that a set-user-ID mount(8) from util-linux makes from \
+fstab. Nothing in any image mounts a filesystem or calls libmount, no image has an fstab \
+entry or a second user who can sign in, and Fargate gives no task the privilege to mount. \
+The worker's sandbox child runs with no_new_privs and cannot exec, so the set-user-ID mount \
+program is out of its reach. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-146837"
+package = "libc-bin"
+version = "2.41-12+deb13u6"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in glibc's catopen, for an attacker who can set LANG in the environment of the \
+process. A task's environment comes from its task definition alone, the worker's sandbox \
+child is started with an empty one, and no document or request can set either. Debian has \
+published no fixed version for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-146838"
+package = "libc-bin"
+version = "2.41-12+deb13u6"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in glibc's wcrtomb and wcsrtombs under the CP1255 character set, which only the \
+yi_US locale uses. The images hold the C, C.utf8 and POSIX locales and no other (checked \
+inside the built worker image, 2026-12-12), and no document or request can choose a \
+process's locale. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-146837"
+package = "libc6"
+version = "2.41-12+deb13u6"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in glibc's catopen, for an attacker who can set LANG in the environment of the \
+process. A task's environment comes from its task definition alone, the worker's sandbox \
+child is started with an empty one, and no document or request can set either. Debian has \
+published no fixed version for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-146838"
+package = "libc6"
+version = "2.41-12+deb13u6"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in glibc's wcrtomb and wcsrtombs under the CP1255 character set, which only the \
+yi_US locale uses. The images hold the C, C.utf8 and POSIX locales and no other (checked \
+inside the built worker image, 2026-12-12), and no document or request can choose a \
+process's locale. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-102010"
+package = "libgcc-s1"
+version = "14.2.0-19"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in erase_if on a binary-heap priority queue of libstdc++'s pb_ds containers, a \
+header-only template: it exists only in a program compiled with it. Checked inside the built \
+worker, API and provisioning images on 2026-12-12: none of their 791, 774 and 781 ELF files \
+names those containers, and libstdc++.so itself exports none of them. The scanner lists it \
+against every package built from the same source; this is one. Debian has published no fixed \
+version for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-95619"
+package = "libgcc-s1"
+version = "14.2.0-19"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in libstdc++'s aligned operator new, for a caller that passes it a very large \
+size. Checked inside the built worker, API and provisioning images on 2026-12-12: of their \
+791, 774 and 781 ELF files, none imports an aligned operator new. The modules that link the \
+system libstdc++ are greenlet and frozenlist, and in the provisioning image gRPC, protobuf \
+and debugpy; PDFium, which opens uploaded PDFs, carries its own C++ library and does not \
+link it. The scanner lists it against every package built from the same source; this is one. \
+Debian has published no fixed version for trixie, so no digest of python:3.14-slim can carry \
+one yet."""
+
+[[accepted]]
+id = "CVE-2026-76642"
+package = "liblastlog2-2"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in mount(8) from util-linux: a failed mount helper's exit status is not checked \
+before the X-mount hooks run. Nothing in any image mounts a filesystem or calls libmount, no \
+image has an fstab entry or a second user who can sign in, and Fargate gives no task the \
+privilege to mount. The worker's sandbox child runs with no_new_privs and cannot exec, so \
+the set-user-ID mount program is out of its reach. The scanner lists it against every \
+package built from the same source; this is one. Debian has published no fixed version for \
+trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78408"
+package = "liblastlog2-2"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in nsenter --join-cgroup from util-linux, when a privileged operator uses it on \
+a target an attacker controls. Nothing in any image runs nsenter, and no task has an \
+operator or a second user. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78409"
+package = "liblastlog2-2"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the X-mount.subdir option of mount(8) from util-linux, for a local user with \
+an fstab entry that authorises it. Nothing in any image mounts a filesystem or calls \
+libmount, no image has an fstab entry or a second user who can sign in, and Fargate gives no \
+task the privilege to mount. The worker's sandbox child runs with no_new_privs and cannot \
+exec, so the set-user-ID mount program is out of its reach. The scanner lists it against \
+every package built from the same source; this is one. Debian has published no fixed version \
+for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78410"
+package = "liblastlog2-2"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in restricted bind mounts that a set-user-ID mount(8) from util-linux makes from \
+fstab. Nothing in any image mounts a filesystem or calls libmount, no image has an fstab \
+entry or a second user who can sign in, and Fargate gives no task the privilege to mount. \
+The worker's sandbox child runs with no_new_privs and cannot exec, so the set-user-ID mount \
+program is out of its reach. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-76642"
+package = "libmount1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in mount(8) from util-linux: a failed mount helper's exit status is not checked \
+before the X-mount hooks run. Nothing in any image mounts a filesystem or calls libmount, no \
+image has an fstab entry or a second user who can sign in, and Fargate gives no task the \
+privilege to mount. The worker's sandbox child runs with no_new_privs and cannot exec, so \
+the set-user-ID mount program is out of its reach. The scanner lists it against every \
+package built from the same source; this is one. Debian has published no fixed version for \
+trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78408"
+package = "libmount1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in nsenter --join-cgroup from util-linux, when a privileged operator uses it on \
+a target an attacker controls. Nothing in any image runs nsenter, and no task has an \
+operator or a second user. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78409"
+package = "libmount1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the X-mount.subdir option of mount(8) from util-linux, for a local user with \
+an fstab entry that authorises it. Nothing in any image mounts a filesystem or calls \
+libmount, no image has an fstab entry or a second user who can sign in, and Fargate gives no \
+task the privilege to mount. The worker's sandbox child runs with no_new_privs and cannot \
+exec, so the set-user-ID mount program is out of its reach. The scanner lists it against \
+every package built from the same source; this is one. Debian has published no fixed version \
+for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78410"
+package = "libmount1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in restricted bind mounts that a set-user-ID mount(8) from util-linux makes from \
+fstab. Nothing in any image mounts a filesystem or calls libmount, no image has an fstab \
+entry or a second user who can sign in, and Fargate gives no task the privilege to mount. \
+The worker's sandbox child runs with no_new_privs and cannot exec, so the set-user-ID mount \
+program is out of its reach. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2025-69720"
+package = "libncursesw6"
+version = "6.5+20250216-2"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the infocmp command-line program of ncurses. No code of the project starts \
+infocmp, and no task has a terminal. Python's curses and readline modules, which load the \
+library, are loaded by none of the project's modules (checked inside the built images, \
+2026-12-12). The scanner lists it against every package built from the same source; this is \
+one. Debian has published no fixed version for trixie, so no digest of python:3.14-slim can \
+carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-76642"
+package = "libsmartcols1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in mount(8) from util-linux: a failed mount helper's exit status is not checked \
+before the X-mount hooks run. Nothing in any image mounts a filesystem or calls libmount, no \
+image has an fstab entry or a second user who can sign in, and Fargate gives no task the \
+privilege to mount. The worker's sandbox child runs with no_new_privs and cannot exec, so \
+the set-user-ID mount program is out of its reach. The scanner lists it against every \
+package built from the same source; this is one. Debian has published no fixed version for \
+trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78408"
+package = "libsmartcols1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in nsenter --join-cgroup from util-linux, when a privileged operator uses it on \
+a target an attacker controls. Nothing in any image runs nsenter, and no task has an \
+operator or a second user. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78409"
+package = "libsmartcols1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the X-mount.subdir option of mount(8) from util-linux, for a local user with \
+an fstab entry that authorises it. Nothing in any image mounts a filesystem or calls \
+libmount, no image has an fstab entry or a second user who can sign in, and Fargate gives no \
+task the privilege to mount. The worker's sandbox child runs with no_new_privs and cannot \
+exec, so the set-user-ID mount program is out of its reach. The scanner lists it against \
+every package built from the same source; this is one. Debian has published no fixed version \
+for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78410"
+package = "libsmartcols1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in restricted bind mounts that a set-user-ID mount(8) from util-linux makes from \
+fstab. Nothing in any image mounts a filesystem or calls libmount, no image has an fstab \
+entry or a second user who can sign in, and Fargate gives no task the privilege to mount. \
+The worker's sandbox child runs with no_new_privs and cannot exec, so the set-user-ID mount \
+program is out of its reach. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-119373"
+package = "libsqlite3-0"
+version = "3.46.1-7+deb13u2"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in SQLite's FTS5 extension, for an attacker who can fill a table and run a query \
+against it. No code of the project uses SQLite (the database is Aurora PostgreSQL): \
+importing every module of the project's own packages inside the built images loads neither \
+sqlite3 nor the library (2026-12-12). Debian has published no fixed version for trixie, so \
+no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-119374"
+package = "libsqlite3-0"
+version = "3.46.1-7+deb13u2"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in SQLite's FTS5 extension, for an attacker who can supply a database file. No \
+code of the project uses SQLite or opens a database file: importing every module of the \
+project's own packages inside the built images loads neither sqlite3 nor the library \
+(2026-12-12). Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-119379"
+package = "libsqlite3-0"
+version = "3.46.1-7+deb13u2"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in SQLite's session extension, for an attacker who can supply a changeset. No \
+code of the project uses SQLite: importing every module of the project's own packages inside \
+the built images loads neither sqlite3 nor the library (2026-12-12). Debian has published no \
+fixed version for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-102010"
+package = "libstdc++6"
+version = "14.2.0-19"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in erase_if on a binary-heap priority queue of libstdc++'s pb_ds containers, a \
+header-only template: it exists only in a program compiled with it. Checked inside the built \
+worker, API and provisioning images on 2026-12-12: none of their 791, 774 and 781 ELF files \
+names those containers, and libstdc++.so itself exports none of them. The scanner lists it \
+against every package built from the same source; this is one. Debian has published no fixed \
+version for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-95619"
+package = "libstdc++6"
+version = "14.2.0-19"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in libstdc++'s aligned operator new, for a caller that passes it a very large \
+size. Checked inside the built worker, API and provisioning images on 2026-12-12: of their \
+791, 774 and 781 ELF files, none imports an aligned operator new. The modules that link the \
+system libstdc++ are greenlet and frozenlist, and in the provisioning image gRPC, protobuf \
+and debugpy; PDFium, which opens uploaded PDFs, carries its own C++ library and does not \
+link it. The scanner lists it against every package built from the same source; this is one. \
+Debian has published no fixed version for trixie, so no digest of python:3.14-slim can carry \
+one yet."""
+
+[[accepted]]
+id = "CVE-2025-69720"
+package = "libtinfo6"
+version = "6.5+20250216-2"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the infocmp command-line program of ncurses. No code of the project starts \
+infocmp, and no task has a terminal. Python's curses and readline modules, which load the \
+library, are loaded by none of the project's modules (checked inside the built images, \
+2026-12-12). The scanner lists it against every package built from the same source; this is \
+one. Debian has published no fixed version for trixie, so no digest of python:3.14-slim can \
+carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-76642"
+package = "libuuid1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in mount(8) from util-linux: a failed mount helper's exit status is not checked \
+before the X-mount hooks run. Nothing in any image mounts a filesystem or calls libmount, no \
+image has an fstab entry or a second user who can sign in, and Fargate gives no task the \
+privilege to mount. The worker's sandbox child runs with no_new_privs and cannot exec, so \
+the set-user-ID mount program is out of its reach. The scanner lists it against every \
+package built from the same source; this is one. Debian has published no fixed version for \
+trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78408"
+package = "libuuid1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in nsenter --join-cgroup from util-linux, when a privileged operator uses it on \
+a target an attacker controls. Nothing in any image runs nsenter, and no task has an \
+operator or a second user. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78409"
+package = "libuuid1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the X-mount.subdir option of mount(8) from util-linux, for a local user with \
+an fstab entry that authorises it. Nothing in any image mounts a filesystem or calls \
+libmount, no image has an fstab entry or a second user who can sign in, and Fargate gives no \
+task the privilege to mount. The worker's sandbox child runs with no_new_privs and cannot \
+exec, so the set-user-ID mount program is out of its reach. The scanner lists it against \
+every package built from the same source; this is one. Debian has published no fixed version \
+for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78410"
+package = "libuuid1"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in restricted bind mounts that a set-user-ID mount(8) from util-linux makes from \
+fstab. Nothing in any image mounts a filesystem or calls libmount, no image has an fstab \
+entry or a second user who can sign in, and Fargate gives no task the privilege to mount. \
+The worker's sandbox child runs with no_new_privs and cannot exec, so the set-user-ID mount \
+program is out of its reach. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-76642"
+package = "login"
+version = "1:4.16.0-2+really2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in mount(8) from util-linux: a failed mount helper's exit status is not checked \
+before the X-mount hooks run. Nothing in any image mounts a filesystem or calls libmount, no \
+image has an fstab entry or a second user who can sign in, and Fargate gives no task the \
+privilege to mount. The worker's sandbox child runs with no_new_privs and cannot exec, so \
+the set-user-ID mount program is out of its reach. The scanner lists it against every \
+package built from the same source; this is one. Debian has published no fixed version for \
+trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78408"
+package = "login"
+version = "1:4.16.0-2+really2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in nsenter --join-cgroup from util-linux, when a privileged operator uses it on \
+a target an attacker controls. Nothing in any image runs nsenter, and no task has an \
+operator or a second user. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78409"
+package = "login"
+version = "1:4.16.0-2+really2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the X-mount.subdir option of mount(8) from util-linux, for a local user with \
+an fstab entry that authorises it. Nothing in any image mounts a filesystem or calls \
+libmount, no image has an fstab entry or a second user who can sign in, and Fargate gives no \
+task the privilege to mount. The worker's sandbox child runs with no_new_privs and cannot \
+exec, so the set-user-ID mount program is out of its reach. The scanner lists it against \
+every package built from the same source; this is one. Debian has published no fixed version \
+for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78410"
+package = "login"
+version = "1:4.16.0-2+really2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in restricted bind mounts that a set-user-ID mount(8) from util-linux makes from \
+fstab. Nothing in any image mounts a filesystem or calls libmount, no image has an fstab \
+entry or a second user who can sign in, and Fargate gives no task the privilege to mount. \
+The worker's sandbox child runs with no_new_privs and cannot exec, so the set-user-ID mount \
+program is out of its reach. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-76642"
+package = "mount"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in mount(8) from util-linux: a failed mount helper's exit status is not checked \
+before the X-mount hooks run. Nothing in any image mounts a filesystem or calls libmount, no \
+image has an fstab entry or a second user who can sign in, and Fargate gives no task the \
+privilege to mount. The worker's sandbox child runs with no_new_privs and cannot exec, so \
+the set-user-ID mount program is out of its reach. The scanner lists it against every \
+package built from the same source; this is one. Debian has published no fixed version for \
+trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78408"
+package = "mount"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in nsenter --join-cgroup from util-linux, when a privileged operator uses it on \
+a target an attacker controls. Nothing in any image runs nsenter, and no task has an \
+operator or a second user. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78409"
+package = "mount"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the X-mount.subdir option of mount(8) from util-linux, for a local user with \
+an fstab entry that authorises it. Nothing in any image mounts a filesystem or calls \
+libmount, no image has an fstab entry or a second user who can sign in, and Fargate gives no \
+task the privilege to mount. The worker's sandbox child runs with no_new_privs and cannot \
+exec, so the set-user-ID mount program is out of its reach. The scanner lists it against \
+every package built from the same source; this is one. Debian has published no fixed version \
+for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78410"
+package = "mount"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in restricted bind mounts that a set-user-ID mount(8) from util-linux makes from \
+fstab. Nothing in any image mounts a filesystem or calls libmount, no image has an fstab \
+entry or a second user who can sign in, and Fargate gives no task the privilege to mount. \
+The worker's sandbox child runs with no_new_privs and cannot exec, so the set-user-ID mount \
+program is out of its reach. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2025-69720"
+package = "ncurses-base"
+version = "6.5+20250216-2"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the infocmp command-line program of ncurses. No code of the project starts \
+infocmp, and no task has a terminal. Python's curses and readline modules, which load the \
+library, are loaded by none of the project's modules (checked inside the built images, \
+2026-12-12). The scanner lists it against every package built from the same source; this is \
+one. Debian has published no fixed version for trixie, so no digest of python:3.14-slim can \
+carry one yet."""
+
+[[accepted]]
+id = "CVE-2025-69720"
+package = "ncurses-bin"
+version = "6.5+20250216-2"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the infocmp command-line program of ncurses. No code of the project starts \
+infocmp, and no task has a terminal. Python's curses and readline modules, which load the \
+library, are loaded by none of the project's modules (checked inside the built images, \
+2026-12-12). The scanner lists it against every package built from the same source; this is \
+one. Debian has published no fixed version for trixie, so no digest of python:3.14-slim can \
+carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-148636"
+package = "perl-base"
+version = "5.40.1-6+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in Perl's CPAN::Meta::YAML, for an attacker who can supply a YAML document to \
+it. Nothing in any image runs Perl on such input: no code of the project starts perl, and \
+only the package tools of the base image use it. Debian has published no fixed version for \
+trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-82560"
+package = "perl-base"
+version = "5.40.1-6+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in Perl's Pod::Text, for an attacker who can supply a POD document to it. \
+Nothing in any image runs Perl on such input: no code of the project starts perl, and only \
+the package tools of the base image use it. Debian has published no fixed version for \
+trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-9538"
+package = "perl-base"
+version = "5.40.1-6+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in Perl's Archive::Tar, for an attacker who can supply a tar file to it. Nothing \
+in any image runs Perl on such input: no code of the project starts perl, and only the \
+package tools of the base image use it. Debian has published no fixed version for trixie, so \
+no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-76642"
+package = "util-linux"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in mount(8) from util-linux: a failed mount helper's exit status is not checked \
+before the X-mount hooks run. Nothing in any image mounts a filesystem or calls libmount, no \
+image has an fstab entry or a second user who can sign in, and Fargate gives no task the \
+privilege to mount. The worker's sandbox child runs with no_new_privs and cannot exec, so \
+the set-user-ID mount program is out of its reach. The scanner lists it against every \
+package built from the same source; this is one. Debian has published no fixed version for \
+trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78408"
+package = "util-linux"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in nsenter --join-cgroup from util-linux, when a privileged operator uses it on \
+a target an attacker controls. Nothing in any image runs nsenter, and no task has an \
+operator or a second user. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78409"
+package = "util-linux"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the X-mount.subdir option of mount(8) from util-linux, for a local user with \
+an fstab entry that authorises it. Nothing in any image mounts a filesystem or calls \
+libmount, no image has an fstab entry or a second user who can sign in, and Fargate gives no \
+task the privilege to mount. The worker's sandbox child runs with no_new_privs and cannot \
+exec, so the set-user-ID mount program is out of its reach. The scanner lists it against \
+every package built from the same source; this is one. Debian has published no fixed version \
+for trixie, so no digest of python:3.14-slim can carry one yet."""
+
+[[accepted]]
+id = "CVE-2026-78410"
+package = "util-linux"
+version = "2.41.5-0+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in restricted bind mounts that a set-user-ID mount(8) from util-linux makes from \
+fstab. Nothing in any image mounts a filesystem or calls libmount, no image has an fstab \
+entry or a second user who can sign in, and Fargate gives no task the privilege to mount. \
+The worker's sandbox child runs with no_new_privs and cannot exec, so the set-user-ID mount \
+program is out of its reach. The scanner lists it against every package built from the same \
+source; this is one. Debian has published no fixed version for trixie, so no digest of \
+python:3.14-slim can carry one yet."""
+
+# --- public.ecr.aws/lambda/python:3.14 (the eight Lambda images): fixed by Amazon Linux, in no AWS base yet (14) ---
+
+[[accepted]]
+id = "ALAS2023-2026-3571"
+package = "glibc"
+version = "2.34-231.amzn2023.0.6"
+fix = "2.34-231.amzn2023.0.7"
+expires = 2026-12-26
+reason = """
+The flaw is in glibc's gettext functions, for an attacker who can set LANGUAGE and the \
+locale in the environment of the process and place a file it can read. A function's \
+environment comes from its configuration alone, and no request or event can set it. The \
+scanner lists it against every package built from the same source; this is one. Amazon Linux \
+has the fix, and no published digest of the Lambda base image carries it yet (the newest, \
+built 2026-12-11, was scanned on 2026-12-12)."""
+
+[[accepted]]
+id = "ALAS2023-2026-3597"
+package = "glibc"
+version = "2.34-231.amzn2023.0.6"
+fix = "2.34-231.amzn2023.0.8"
+expires = 2026-12-26
+reason = """
+The flaw is in glibc's handling of OUTPUT_CHARSET for set-user-ID programs, for an attacker \
+who can set the environment and run such a program. A function's environment comes from its \
+configuration alone, and no function starts a set-user-ID program. The scanner lists it \
+against every package built from the same source; this is one. Amazon Linux has the fix, and \
+no published digest of the Lambda base image carries it yet (the newest, built 2026-12-11, \
+was scanned on 2026-12-12)."""
+
+[[accepted]]
+id = "ALAS2023-2026-3571"
+package = "glibc-common"
+version = "2.34-231.amzn2023.0.6"
+fix = "2.34-231.amzn2023.0.7"
+expires = 2026-12-26
+reason = """
+The flaw is in glibc's gettext functions, for an attacker who can set LANGUAGE and the \
+locale in the environment of the process and place a file it can read. A function's \
+environment comes from its configuration alone, and no request or event can set it. The \
+scanner lists it against every package built from the same source; this is one. Amazon Linux \
+has the fix, and no published digest of the Lambda base image carries it yet (the newest, \
+built 2026-12-11, was scanned on 2026-12-12)."""
+
+[[accepted]]
+id = "ALAS2023-2026-3597"
+package = "glibc-common"
+version = "2.34-231.amzn2023.0.6"
+fix = "2.34-231.amzn2023.0.8"
+expires = 2026-12-26
+reason = """
+The flaw is in glibc's handling of OUTPUT_CHARSET for set-user-ID programs, for an attacker \
+who can set the environment and run such a program. A function's environment comes from its \
+configuration alone, and no function starts a set-user-ID program. The scanner lists it \
+against every package built from the same source; this is one. Amazon Linux has the fix, and \
+no published digest of the Lambda base image carries it yet (the newest, built 2026-12-11, \
+was scanned on 2026-12-12)."""
+
+[[accepted]]
+id = "ALAS2023-2026-3571"
+package = "glibc-langpack-en"
+version = "2.34-231.amzn2023.0.6"
+fix = "2.34-231.amzn2023.0.7"
+expires = 2026-12-26
+reason = """
+The flaw is in glibc's gettext functions, for an attacker who can set LANGUAGE and the \
+locale in the environment of the process and place a file it can read. A function's \
+environment comes from its configuration alone, and no request or event can set it. The \
+scanner lists it against every package built from the same source; this is one. Amazon Linux \
+has the fix, and no published digest of the Lambda base image carries it yet (the newest, \
+built 2026-12-11, was scanned on 2026-12-12)."""
+
+[[accepted]]
+id = "ALAS2023-2026-3597"
+package = "glibc-langpack-en"
+version = "2.34-231.amzn2023.0.6"
+fix = "2.34-231.amzn2023.0.8"
+expires = 2026-12-26
+reason = """
+The flaw is in glibc's handling of OUTPUT_CHARSET for set-user-ID programs, for an attacker \
+who can set the environment and run such a program. A function's environment comes from its \
+configuration alone, and no function starts a set-user-ID program. The scanner lists it \
+against every package built from the same source; this is one. Amazon Linux has the fix, and \
+no published digest of the Lambda base image carries it yet (the newest, built 2026-12-11, \
+was scanned on 2026-12-12)."""
+
+[[accepted]]
+id = "ALAS2023-2026-3571"
+package = "glibc-minimal-langpack"
+version = "2.34-231.amzn2023.0.6"
+fix = "2.34-231.amzn2023.0.7"
+expires = 2026-12-26
+reason = """
+The flaw is in glibc's gettext functions, for an attacker who can set LANGUAGE and the \
+locale in the environment of the process and place a file it can read. A function's \
+environment comes from its configuration alone, and no request or event can set it. The \
+scanner lists it against every package built from the same source; this is one. Amazon Linux \
+has the fix, and no published digest of the Lambda base image carries it yet (the newest, \
+built 2026-12-11, was scanned on 2026-12-12)."""
+
+[[accepted]]
+id = "ALAS2023-2026-3597"
+package = "glibc-minimal-langpack"
+version = "2.34-231.amzn2023.0.6"
+fix = "2.34-231.amzn2023.0.8"
+expires = 2026-12-26
+reason = """
+The flaw is in glibc's handling of OUTPUT_CHARSET for set-user-ID programs, for an attacker \
+who can set the environment and run such a program. A function's environment comes from its \
+configuration alone, and no function starts a set-user-ID program. The scanner lists it \
+against every package built from the same source; this is one. Amazon Linux has the fix, and \
+no published digest of the Lambda base image carries it yet (the newest, built 2026-12-11, \
+was scanned on 2026-12-12)."""
+
+[[accepted]]
+id = "ALAS2023-2026-3527"
+package = "gpgme"
+version = "1.23.2-182.amzn2023.0.1"
+fix = "1.23.2-183.amzn2023"
+expires = 2026-12-26
+reason = """
+The flaw is a double free in gpgme's reading of a status line from gpg. Only the base \
+image's package tools load it (librepo, libdnf, libmodulemd and the rpm programs; checked \
+inside a built Lambda image, 2026-12-12), and no function starts them. Amazon Linux has the \
+fix, and no published digest of the Lambda base image carries it yet (the newest, built \
+2026-12-11, was scanned on 2026-12-12)."""
+
+[[accepted]]
+id = "ALAS2023-2026-3525"
+package = "krb5-libs"
+version = "1.21.3-8.amzn2023.0.2"
+fix = "1.21.3-8.amzn2023.0.3"
+expires = 2026-12-26
+reason = """
+The flaws are in Kerberos server code: the KDC, kadmind and the GSS-RPC library it serves \
+through. No function runs a Kerberos server. Checked inside the built Lambda and worker \
+images on 2026-12-12: psycopg's libpq loads the Kerberos libraries its own wheel carries and \
+never the system's, also after a connection attempt; the only other files that need the \
+system's are curl and the package tools, which no function starts. Amazon Linux has the fix, \
+and no published digest of the Lambda base image carries it yet (the newest, built \
+2026-12-11, was scanned on 2026-12-12)."""
+
+[[accepted]]
+id = "ALAS2023-2026-3601"
+package = "libyaml"
+version = "0.2.5-5.amzn2023.0.2"
+fix = "0.2.5-5.amzn2023.0.3"
+expires = 2026-12-26
+reason = """
+The flaw is in libyaml's parser, for a deeply nested YAML document from an attacker. Only \
+the base image's package tools load it (librepo, libdnf, libmodulemd and the rpm programs; \
+checked inside a built Lambda image, 2026-12-12), and no function starts them. No Lambda \
+image holds a Python YAML package. Amazon Linux has the fix, and no published digest of the \
+Lambda base image carries it yet (the newest, built 2026-12-11, was scanned on 2026-12-12)."""
+
+[[accepted]]
+id = "ALAS2023-2026-3430"
+package = "rpm"
+version = "4.16.1.3-29.amzn2023.0.9"
+fix = "4.16.1.3-29.amzn2023.0.10"
+expires = 2026-12-26
+reason = """
+The flaws are in rpm, when it reads a package or a source package an attacker supplies. Only \
+the base image's package tools load it (librepo, libdnf, libmodulemd and the rpm programs; \
+checked inside a built Lambda image, 2026-12-12), and no function starts them. Amazon Linux \
+has the fix, and no published digest of the Lambda base image carries it yet (the newest, \
+built 2026-12-11, was scanned on 2026-12-12)."""
+
+[[accepted]]
+id = "ALAS2023-2026-3430"
+package = "rpm-libs"
+version = "4.16.1.3-29.amzn2023.0.9"
+fix = "4.16.1.3-29.amzn2023.0.10"
+expires = 2026-12-26
+reason = """
+The flaws are in rpm, when it reads a package or a source package an attacker supplies. Only \
+the base image's package tools load it (librepo, libdnf, libmodulemd and the rpm programs; \
+checked inside a built Lambda image, 2026-12-12), and no function starts them. Amazon Linux \
+has the fix, and no published digest of the Lambda base image carries it yet (the newest, \
+built 2026-12-11, was scanned on 2026-12-12)."""
+
+[[accepted]]
+id = "ALAS2023-2026-3573"
+package = "sqlite-libs"
+version = "3.40.0-1.amzn2023.0.8"
+fix = "3.40.0-1.amzn2023.0.10"
+expires = 2026-12-26
+reason = """
+The flaw is in the sqlite3 command-line shell's .recover command. No function starts that \
+shell, Python's own SQLite library is another file (under /var/lang), and no module of the \
+project loads sqlite3 (checked inside a built Lambda image, 2026-12-12). Amazon Linux has \
+the fix, and no published digest of the Lambda base image carries it yet (the newest, built \
+2026-12-11, was scanned on 2026-12-12)."""
+
+# --- The provisioning image: the Pulumi AWS provider plugin (1) ---
+
+[[accepted]]
+id = "GHSA-fpmh-frq8-7rj8"
+package = "github.com/klauspost/compress"
+version = "v1.18.7"
+fix = "1.20.2"
+expires = 2026-12-22
+reason = """
+The Pulumi AWS provider plugin baked into the provisioning image (v7.55.0) is built with \
+compress v1.18.7, which can panic on a crafted two-block frame (GO-2026-6865). In the \
+provisioning task the plugin decompresses only AWS's own responses, and a panic there fails \
+one provisioning run, which is retried. The fix is pulumi-aws 7.56.0, its own head on \
+2026-12-21 (owner, 2026-12-12)."""
