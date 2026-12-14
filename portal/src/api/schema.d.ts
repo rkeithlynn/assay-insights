@@ -163,6 +163,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/tenants/{tenant_id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Legal Name
+         * @description The tenant's legal name: a master admin's to change, never the tenant's own. The
+         *     display name is the tenant's, and is not touched.
+         */
+        put: operations["set_legal_name_api_admin_tenants__tenant_id__name_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tenants/{tenant_id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tenant Profile */
+        get: operations["tenant_profile_api_admin_tenants__tenant_id__profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/tenants/{tenant_id}/retry": {
         parameters: {
             query?: never;
@@ -683,6 +721,24 @@ export interface paths {
         get: operations["settings_models_api_settings_models_get"];
         /** Select Models */
         put: operations["select_models_api_settings_models_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Settings Profile */
+        get: operations["settings_profile_api_settings_profile_get"];
+        /** Set Profile */
+        put: operations["set_profile_api_settings_profile_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1911,6 +1967,11 @@ export interface components {
             /** Step */
             step: string;
         };
+        /** NameIn */
+        NameIn: {
+            /** Name */
+            name: string;
+        };
         /**
          * PageSplitEvidence
          * @description How one page came to be in its part. Numbers and codes only.
@@ -1963,6 +2024,104 @@ export interface components {
             expires_at: string;
             /** Url */
             url: string;
+        };
+        /**
+         * ProfileForAdmins
+         * @description A tenant's profile, as master roles see it: no EIN, its last four digits only.
+         */
+        ProfileForAdmins: {
+            /** Address Line1 */
+            address_line1: string | null;
+            /** Address Line2 */
+            address_line2: string | null;
+            /** Alerts Email */
+            alerts_email: string | null;
+            /** Billing Email */
+            billing_email: string | null;
+            /** City */
+            city: string | null;
+            /** Country */
+            country: string;
+            /** Display Name */
+            display_name: string;
+            /** Ein Last4 */
+            ein_last4: string | null;
+            /** Legal Name */
+            legal_name: string;
+            /** Phone */
+            phone: string | null;
+            /** Primary Email */
+            primary_email: string | null;
+            /** State */
+            state: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Zip */
+            zip: string | null;
+        };
+        /**
+         * ProfileIn
+         * @description Every value the page shows, as the admin left it. An empty value clears the field.
+         */
+        ProfileIn: {
+            /** Address Line1 */
+            address_line1?: string | null;
+            /** Address Line2 */
+            address_line2?: string | null;
+            /** Alerts Email */
+            alerts_email?: string | null;
+            /** Billing Email */
+            billing_email?: string | null;
+            /** City */
+            city?: string | null;
+            /** Display Name */
+            display_name: string;
+            /** Ein */
+            ein?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Primary Email */
+            primary_email?: string | null;
+            /** State */
+            state?: string | null;
+            /** Zip */
+            zip?: string | null;
+        };
+        /**
+         * ProfileOut
+         * @description A tenant's profile, as its own admins see it.
+         */
+        ProfileOut: {
+            /** Address Line1 */
+            address_line1: string | null;
+            /** Address Line2 */
+            address_line2: string | null;
+            /** Alerts Email */
+            alerts_email: string | null;
+            /** Billing Email */
+            billing_email: string | null;
+            /** City */
+            city: string | null;
+            /** Country */
+            country: string;
+            /** Display Name */
+            display_name: string;
+            /** Ein */
+            ein: string | null;
+            /** Ein Last4 */
+            ein_last4: string | null;
+            /** Legal Name */
+            legal_name: string;
+            /** Phone */
+            phone: string | null;
+            /** Primary Email */
+            primary_email: string | null;
+            /** State */
+            state: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Zip */
+            zip: string | null;
         };
         /** QuestionIn */
         QuestionIn: {
@@ -2846,6 +3005,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TenantModels"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_legal_name_api_admin_tenants__tenant_id__name_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileForAdmins"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tenant_profile_api_admin_tenants__tenant_id__profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileForAdmins"];
                 };
             };
             /** @description Validation Error */
@@ -3932,6 +4157,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsModels"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    settings_profile_api_settings_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileOut"];
+                };
+            };
+        };
+    };
+    set_profile_api_settings_profile_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileOut"];
                 };
             };
             /** @description Validation Error */

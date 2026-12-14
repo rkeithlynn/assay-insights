@@ -196,6 +196,35 @@ def test_add_tenant_inserts_a_provisioning_tenant_and_its_audit_row(
     }
 
 
+def test_add_tenant_makes_the_tenants_profile_under_its_legal_name_once(
+    db: TestDb, writer: Engine
+) -> None:
+    """Migration 0029 (owner, 2026-12-13): the profile is made with the tenant, by the role
+    that makes the tenant, which can neither read nor change it afterwards."""
+    tenant_id = uuid.uuid4()
+    admin = tenants.FirstAdmin("Ada Admin", "ada@example.test")
+    for _ in range(2):
+        with writer.begin() as conn:
+            tenants.add_tenant(
+                conn,
+                tenant_id=tenant_id,
+                name="  Profiled   Lender ",
+                first_admin=admin,
+                actor=tenants.SYSTEM,
+            )
+    with psycopg.connect(db.url) as conn:
+        rows = conn.execute(
+            "SELECT display_name, ein, country, updated_at FROM assay.tenant_profile "
+            "WHERE tenant_id = %s",
+            (tenant_id,),
+        ).fetchall()
+        legal = conn.execute(
+            "SELECT name FROM assay.tenants WHERE id = %s", (tenant_id,)
+        ).fetchone()
+    assert rows == [("Profiled Lender", None, "US", None)]
+    assert legal == ("Profiled Lender",)
+
+
 def test_add_tenant_twice_changes_nothing(db: TestDb, writer: Engine) -> None:
     tenant_id = uuid.uuid4()
     admin = tenants.FirstAdmin("Ada Admin", "ada@example.test")

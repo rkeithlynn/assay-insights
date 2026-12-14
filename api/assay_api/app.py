@@ -26,6 +26,7 @@ from assay_api.routes import (
     limits,
     me,
     models,
+    profile,
     users,
 )
 from assay_api.routes.chat import Answering
@@ -97,6 +98,7 @@ def create_app(
         audit.router,
         models.router,
         limits.router,
+        profile.router,
         batches.router,
         documents.router,
         document_actions.router,

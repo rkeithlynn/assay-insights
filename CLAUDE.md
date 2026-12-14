@@ -206,6 +206,103 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-14: head E (tenant profile, migration `0029`) on `build-step-7`
+
+**Nothing of head E is deployed.** The owner's decisions (2026-12-13): the EIN in the
+database, returned in full only to that tenant's admins; the legal name changed by a master
+admin only, the display name by the tenant admin; master roles see everything but the full
+EIN; the three email addresses stored only, with nothing sent and the page saying so.
+
+- **Migration `0029`** (its docstring is the authority): one table, `tenant_profile`, one row
+  a business tenant, keyed by `tenant_id`, under forced row-level security. `display_name`,
+  `ein` (`NN-NNNNNNN`; a Social Security number's form does not fit), `ein_last4`
+  (generated), a United States address, `phone` (`+1` and ten digits), three email
+  addresses, `updated_at`, `updated_by`. **`tenants` and every grant on it are untouched.**
+  Each business tenant there is gets a row under its legal name; the revision gives
+  `migrator` two policies for that one statement and drops both (as `0013` and `0028` did).
+- **Routes** (`routes/profile.py`):
+
+  | Route | Who | What |
+  | --- | --- | --- |
+  | `GET`, `PUT /settings/profile` | Tenant admin | The tenant's own profile, the EIN in full. The legal name is read-only |
+  | `GET /admin/tenants/{id}/profile` | Both master roles | The profile from `platform.tenant_profiles_v`: the EIN's last four digits and no EIN |
+  | `PUT /admin/tenants/{id}/name` | Master admin | The legal name (`tenants.name`) |
+  | `GET /me` | Everyone | `tenant.name` is the display name for a tenant-pool user; the legal name for a platform user |
+
+- **Audit** (category `tenant`): `profile_changed` (the names of what changed, and their
+  values before and after; **the EIN only as `ein_last4`**) and `renamed` (the legal name
+  before and after). A save that changes nothing writes no row. The keys are `zip` and
+  `country`: Audit history redacts a key that ends in "code".
+- **Portal.** Settings begins with "Organization profile" (tenant admins): the legal name as
+  words, the fields, "United States" as words, and above the three addresses "Nothing is
+  sent to these addresses yet. They are kept for later use." A tenant's page in the admin
+  portal has a read-only "Profile" panel under Admins, with the same sentence, the EIN as
+  `••-•••4567`, and "Change legal name" for the master admin.
+- **Decisions made while building, for the owner to correct.**
+  1. **`GET /settings/profile` is for tenant admins only.** The proposal let tenant users
+     read the profile with the EIN's last four digits; no screen of theirs shows it, so
+     they get the display name through `GET /me` and nothing else. Narrower than proposed.
+  2. **Changing the legal name does not change the display name**, also where the tenant
+     never chose one of its own: `platform_writer` can neither read nor change a profile.
+     After a corrected legal name the tenant's users see the old display name until its
+     admin changes it on Settings.
+  3. **`platform_writer`'s INSERT is by column** (`tenant_id`, `display_name`): narrower than
+     the "INSERT on the table" stated.
+  4. **A phone number is stored one way** (`+1` and ten digits) and shown as
+     `(404) 555-0100`. States: the 50, DC, five territories and the three military codes.
+  5. **A request's own 422** (a missing field, an unknown key, a value over 400 characters)
+     is FastAPI's, which repeats what was sent to the caller who sent it. The route's own
+     refusals are codes and repeat nothing.
+- **Grants and read paths as built** (the widenings the owner approved):
+  - `app_tenant`: SELECT on `tenant_profile`; UPDATE of thirteen columns (the eleven it
+    edits, `updated_at`, `updated_by`), its own row only. No INSERT, no DELETE, nothing new
+    on `tenants`.
+  - `platform_writer`: INSERT of `tenant_id` and `display_name`. It cannot read or change a
+    profile. (`tenants.name` it could already update.)
+  - `platform_view_owner`: SELECT on every column **but `ein`**, with a read policy;
+    `platform_reader`: SELECT on `platform.tenant_profiles_v`.
+  - New for tenant admins: the EIN in full on `GET /settings/profile`. New for both master
+    roles: a tenant's address, phone and three email addresses, its display name and the
+    EIN's last four digits, on the new route and in audit rows. New for tenant users:
+    nothing but the display name.
+  - No IAM, endpoint, bucket, key, queue or tenant stack change. No new environment
+    variable.
+- **Isolation.** The isolation Lambda gains 15 tests in `tests/isolation/test_rows.py`:
+  a tenant reads and changes its own profile and not the other's; it adds and removes none,
+  and never changes its key, its country or its legal name (5); no role but the tenant's
+  own has the `ein` column or the table, read from the deployed database's grants (8
+  roles); what master roles read has `ein_last4` and no `ein`. **Expect 113 in the
+  Lambda** (98 before, by collection; the last count recorded from a run was 97, before head 3 added
+  one test). `tests/unit/test_isolation_profile_rows.py` runs the same checks
+  against the test PostgreSQL and shows each failing when what it guards is broken.
+- **The existing assertions it changed**, each by the approved migration:
+
+  | Where (`tests/unit/`) | Was | Is |
+  | --- | --- | --- |
+  | `pgtest.py` | `HEAD_REVISION = "0028"` | `"0029"` |
+  | `test_db_security.py`, the forced-RLS test | `len(TENANT_TABLES) == 31` | `== 32` |
+  | `test_db_security.py`, the privilege matrix | - | `tenant_profile` leaves the tables `app_tenant` reads and writes at table level, and is `{SELECT}`: its UPDATE is by column |
+
+  Lists extended for the new routes, no assertion changed: the role matrix of
+  `test_api_audit_models.py` (two tenant-admin routes, one for both master roles, one for
+  the master admin). Generated: `portal/src/api/openapi.json`, `schema.d.ts`.
+- **Known limits.**
+  - **Until `0029` is in, `GET /me` fails for every tenant user** (it reads the new table),
+    so the tenant portal does not load, and adding a tenant fails. Wake runs the migration
+    straight after the update.
+  - A tenant made before its profile row exists cannot happen after `0029`; a tenant with no
+    row shows under its legal name and cannot save a profile (`profile_not_found`).
+  - The email addresses are checked for their form only. Nothing confirms that one exists.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,601 passed, 0 failed** (5,466 before; 135 new tests). Ruff, the format check, mypy (435 files), Bandit and line endings pass. Portal: type check, lint, **406 of 406** unit tests, the build; the rendered check **176 passed, 4 skipped** (168 before: the profile's four checks at both widths).
+- **Expected preview, worked out from the triggers and not previewed** (the AWS sign-in had
+  expired on 2026-12-14): on top of 662ee9f, with heads A, C, D and E and the two small
+  heads before them, from asleep. Replace: the eight image builds (the lock and
+  `db/assay_db` changed), the API, worker and provisioning task definitions, the portal
+  build: **12**. Update: the nine functions on those images, the API service, the two
+  state machines, the API task's query policy and the Bedrock endpoint's policy (head C),
+  and the three every wake changes: **17**. **347 unchanged.** No resource created or
+  deleted; one new output (`tenant_mfa_required`). Migrations `0028` and `0029`.
+
 ### 2026-12-13 and 2026-12-14: head D (sign-in) on `build-step-7`
 
 Where a section below says a tenant user needs no MFA, that sign-in goes straight to managed

@@ -1351,6 +1351,67 @@ class DocumentTypeAssignment(Base):
     assigned_at: Mapped[tstz_now]
 
 
+# --- A tenant's profile (migration 0029; owner, 2026-12-13) ----------------------------------
+
+_EMAIL = "char_length({0}) <= 254 AND {0} ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'"
+
+
+def _email_or_none(column: str) -> CheckConstraint:
+    return CheckConstraint(f"{column} IS NULL OR (" + _EMAIL.format(column) + ")", name=column)
+
+
+class TenantProfile(Base):
+    """What a tenant says of itself: one row a business tenant, keyed by the tenant.
+
+    `ein` is readable by the tenant's own role only: master roles read
+    `platform.tenant_profiles_v`, which has its last four digits (`ein_last4`) in its place.
+    The three email addresses are stored only: nothing is sent to them.
+    """
+
+    __tablename__ = "tenant_profile"
+    __table_args__ = (
+        CheckConstraint("char_length(display_name) BETWEEN 1 AND 200", name="display_name"),
+        CheckConstraint("ein IS NULL OR ein ~ '^[0-9]{2}-[0-9]{7}$'", name="ein"),
+        CheckConstraint(
+            "address_line1 IS NULL OR char_length(address_line1) BETWEEN 1 AND 100",
+            name="address_line1",
+        ),
+        CheckConstraint(
+            "address_line2 IS NULL OR char_length(address_line2) BETWEEN 1 AND 100",
+            name="address_line2",
+        ),
+        CheckConstraint("city IS NULL OR char_length(city) BETWEEN 1 AND 60", name="city"),
+        CheckConstraint("state IS NULL OR state ~ '^[A-Z]{2}$'", name="state"),
+        CheckConstraint("zip IS NULL OR zip ~ '^[0-9]{5}(-[0-9]{4})?$'", name="zip"),
+        CheckConstraint("country = 'US'", name="country"),
+        CheckConstraint("phone IS NULL OR phone ~ '^[+]1[2-9][0-9]{9}$'", name="phone"),
+        _email_or_none("primary_email"),
+        _email_or_none("billing_email"),
+        _email_or_none("alerts_email"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.tenants.id"), primary_key=True
+    )
+    display_name: Mapped[str]
+    ein: Mapped[str | None]
+    ein_last4: Mapped[str | None] = mapped_column(
+        Text(), Computed('"right"(ein, 4)', persisted=True)
+    )
+    address_line1: Mapped[str | None]
+    address_line2: Mapped[str | None]
+    city: Mapped[str | None]
+    state: Mapped[str | None]
+    zip: Mapped[str | None]
+    country: Mapped[str] = mapped_column(server_default="US")
+    phone: Mapped[str | None]
+    primary_email: Mapped[str | None]
+    billing_email: Mapped[str | None]
+    alerts_email: Mapped[str | None]
+    updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+
+
 # Every table except `ai_models` carries the tenant and has forced RLS.
 TENANT_TABLES: tuple[str, ...] = tuple(
     t.name for t in Base.metadata.sorted_tables if t.name != AiModel.__tablename__

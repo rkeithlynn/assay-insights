@@ -24,6 +24,11 @@ export type CatalogModel = Schemas["AvailableModel"];
 export type AdminCatalogModel = Schemas["AdminCatalogModel"];
 export type TenantLimits = Schemas["TenantLimits"];
 export type TenantLimitsForAdmins = Schemas["TenantLimitsForAdmins"];
+// A tenant's profile (owner, 2026-12-13): as its own admins see it (the EIN in full), as
+// they save it, and as master roles see it (the EIN's last four digits only).
+export type TenantProfile = Schemas["ProfileOut"];
+export type ProfileIn = Schemas["ProfileIn"];
+export type TenantProfileForAdmins = Schemas["ProfileForAdmins"];
 // Build step 6: batches, uploads and ingestion history.
 export type BatchOut = Schemas["BatchOut"];
 export type BatchSummary = Schemas["BatchSummary"];

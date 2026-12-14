@@ -415,6 +415,23 @@ const MASTER_ROWS = DOCUMENTS.map((d, i) => ({
 
 const CONVERSATION_ID = "5a1c9e2b-7d3f-4b6a-8c9d-0e1f2a3b4c5d";
 
+const PROFILE = {
+  legal_name: "Infinity Loans of the Greater Metropolitan Area, LLC",
+  display_name: "Infinity Loans",
+  ein_last4: "4567",
+  address_line1: "1200 Example Parkway Northwest",
+  address_line2: "Building C, Suite 450",
+  city: "Springfield",
+  state: "GA",
+  zip: "30301-0001",
+  country: "US",
+  phone: "+14045550100",
+  primary_email: "operations.office@infinity-loans.example.test",
+  billing_email: "accounts.payable@infinity-loans.example.test",
+  alerts_email: "document.alerts@infinity-loans.example.test",
+  updated_at: "2026-12-10T15:04:00Z",
+};
+
 function apiResponse(persona: Persona, mfaRequired: boolean, method: string, path: string): unknown {
   if (path === "/api/me") return me(persona, mfaRequired);
   if (method !== "GET") return null;
@@ -476,6 +493,10 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
   if (/^\/api\/admin\/tenants\/[^/]+\/limits$/.test(path)) {
     return { max_pages: 100, max_pages_ceiling: 250, platform_ceiling: 1000 };
   }
+  // A tenant's profile (owner, 2026-12-13): made up, with an EIN's form and no organization's.
+  // The tenant's own admins get the EIN in full; master roles its last four digits and no EIN.
+  if (path === "/api/settings/profile") return { ...PROFILE, ein: "00-1234567" };
+  if (/^\/api\/admin\/tenants\/[^/]+\/profile$/.test(path)) return PROFILE;
   if (path === "/api/admin/tenants") return { tenants: TENANTS };
   if (/^\/api\/admin\/tenants\/[^/]+\/admins$/.test(path)) {
     return {

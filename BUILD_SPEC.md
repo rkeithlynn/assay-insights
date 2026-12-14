@@ -310,6 +310,7 @@ everywhere. Every table below except `ai_models` has `tenant_id` and forced RLS.
 | `tenants` | `name`, `kind` (platform, business), `status` (provisioning, active, suspended, failed), `extraction_model`, `answer_model`, `identity_scoring_enabled`, `created_at` (here `id` is the tenant ID) |
 | `ai_models` | `name`, `profile_id`, `jobs` (ingest, query), `price_in`, `price_out`, `status`; platform-wide |
 | `tenant_models` | `model_id`, `job` (ingest, query), `enabled_by`, `enabled_at`; the models available to a tenant |
+| `tenant_profile` | One row a business tenant, keyed by `tenant_id` (no `id`): `display_name`, `ein`, `ein_last4` (generated), `address_line1`, `address_line2`, `city`, `state`, `zip`, `country` (`US`), `phone`, `primary_email`, `billing_email`, `alerts_email`, `updated_at`, `updated_by`. `ein` is readable by the tenant's own role only (section 14, "Tenant profile") |
 | `tenant_storage` | `mode`, `bucket`, `prefix`, `kms_key_arn`, `role_arn`, `vector_bucket`, `vector_index`, `region`, `version`, `status`; readable only by the TSS role |
 | `users` | `cognito_sub`, `email`, `name`, `role`, `status` (invited, active, disabled), `invited_by`, `last_sign_in_at` |
 | `batches` | `name`, `status` (open, closed, discarded), `opened_by`, `opened_at`, `closed_at` |
@@ -443,7 +444,7 @@ row commit in the same transaction.
 | `auth` | `sign_out` | `POST /auth/signed-out` |
 | `auth` | `password_reset`, `password_changed` (by the user) | Cognito post-confirmation trigger and the change-password path |
 | `user` | `invited`, `invite_resent`, `role_changed`, `disabled`, `enabled`, `password_reset_sent`, `mfa_reset` | The API |
-| `tenant` | `created`, `provisioning_succeeded`, `provisioning_failed`, `provisioning_retried`, `suspended`, `reactivated`, `models_available_changed`, `model_selected`, `settings_changed` (identity scoring), `limits_changed` (the page limit or its ceiling: the setting's name and its value before and after) | The API and the provisioning task |
+| `tenant` | `created`, `provisioning_succeeded`, `provisioning_failed`, `provisioning_retried`, `suspended`, `reactivated`, `models_available_changed`, `model_selected`, `settings_changed` (identity scoring), `limits_changed` (the page limit or its ceiling: the setting's name and its value before and after), `profile_changed` (a tenant admin's change to its profile: the names of what changed and their values before and after, the EIN only as its last four digits), `renamed` (the legal name, by a master admin: before and after) | The API and the provisioning task |
 | `auth` | `session_started` (the sign-in's IP address and browser), `mfa_enabled` (tenant pool), `temporary_password_accepted` | `POST /auth/session-started`, `POST /auth/mfa-enabled`, the post-authentication trigger |
 | `audit` | `exported` (an Audit history or ingestion history CSV: who, the filters, the row count) | The API |
 | `security` | `file_quarantined` (tenant, uploader, batch and document IDs, GuardDuty's threat name, the quarantine key and source version; never a file name or content) | The scan Lambda, which also publishes a security notice |
@@ -902,6 +903,9 @@ hides what a role can't do. Generate the portal's API client from the OpenAPI sc
 | `GET /admin/tenants/{id}/models`, `PUT /admin/tenants/{id}/models` | master-admin (GET also master-user) | Read; set the models available to a tenant per job |
 | `GET /settings/models`, `PUT /settings/models` | tenant-admin | Read available models and current selection; select the ingest and AI query models |
 | `GET /settings/limits`, `PUT /settings/limits` | tenant-admin | Read the tenant's page limit and its ceiling; set the limit, up to the ceiling |
+| `GET /settings/profile`, `PUT /settings/profile` | tenant-admin | Read and save the tenant's profile: display name, EIN (in full here and nowhere else), address, phone, three contact email addresses. The legal name is read-only |
+| `GET /admin/tenants/{id}/profile` | master-admin, master-user | A tenant's profile with the EIN's last four digits and no EIN |
+| `PUT /admin/tenants/{id}/name` | master-admin | Change a business tenant's legal name |
 | `GET /admin/tenants/{id}/limits`, `PUT /admin/tenants/{id}/limits` | master-admin (GET also master-user) | Read a tenant's page limit, its ceiling and the platform's; set the ceiling, up to the platform's (`textMaxPages`). Lowering it below the tenant's limit lowers that limit in the same change |
 | `GET /admin/audit` | master-admin, master-user | Audit history: `from`, `to`, `tenant_id`, `category` (auth, user, tenant), `actor_email`, `sort`, `page`, `format=csv` |
 | `POST /auth/signed-out` | All | Records a sign-out; the portal calls it before Cognito logout |
@@ -2298,3 +2302,32 @@ step 6**
   choose another model. The second try (made when a reply is not one valid tool call) is
   made only if what was spent and its own worst case stay inside the cap. So no question
   costs more than the cap.
+
+**Tenant profile (owner, 2026-12-13; migration `0029`)**
+
+- **A tenant has a profile**: a display name, an EIN, a United States address, a phone
+  number and three contact email addresses (primary, billing, alerts). One row a business
+  tenant in `tenant_profile`, made with the tenant under its legal name. `tenants` and its
+  grants are unchanged.
+- **Two names.** `tenants.name` is the legal name: **only a master admin changes it**
+  (`PUT /admin/tenants/{id}/name`, audited as `renamed`). The display name is the tenant
+  admin's to edit, and is what the portal shows its users (`GET /me`). Changing one never
+  changes the other.
+- **The EIN** is stored in the database as `NN-NNNNNNN`; a Social Security number's form is
+  refused by a code of its own. **It is returned in full only to that tenant's admins**
+  (`GET /settings/profile`). Master roles, every audit row and every log see at most its
+  last four digits: master roles read `platform.tenant_profiles_v`, which has no `ein`
+  column, and no role but the tenant's own has the column.
+- **Master roles see everything else of a profile** (`GET /admin/tenants/{id}/profile`), and
+  the changes in Audit history, with each value before and after.
+- **The three email addresses are stored only.** There is no mail service and no
+  confirmation link, and nothing is sent to them. Both portals say so beside them.
+- **The tenant's role** reads its own row and updates the profile's columns, by column: never
+  the key, the country or the generated last four digits. It adds and removes no row.
+  `platform_writer` inserts the row (the tenant and its display name) and can neither read
+  nor change it.
+- **Forms.** State: a United States Postal Service abbreviation. ZIP: five digits, or nine
+  with a hyphen. Phone: a United States number, stored as `+1` and ten digits however it was
+  typed. Country: `US`. Each is checked by the API and again by the database.
+- **Not built:** which notices each address may receive, sending anything, a tenant-wide
+  deletion of a profile.

@@ -172,6 +172,12 @@ def add_tenant(
     ).rowcount
     if inserted != 1:
         return False
+    # The tenant's profile (migration 0029): made with the tenant, under its legal name. The
+    # tenant's admin edits it from then on; this role can neither read nor change it.
+    conn.execute(
+        text("INSERT INTO assay.tenant_profile (tenant_id, display_name) VALUES (:id, :name)"),
+        {"id": tenant_id, "name": name},
+    )
     _audit(
         conn,
         tenant=TenantRow(tenant_id, name, KIND_BUSINESS, STATUS_PROVISIONING),

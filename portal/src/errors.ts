@@ -31,6 +31,18 @@ const MESSAGES: Record<string, string> = {
   // The tenant page limit.
   page_limit_over_ceiling: "That is more pages than your organization may allow. Choose a number up to the ceiling shown.",
   page_ceiling_over_platform: "That is more pages than the platform allows. Choose a number up to the one shown.",
+  // A tenant's profile (owner, 2026-12-13).
+  profile_not_found: "Your organization's profile is not available. Contact Assay Insights.",
+  display_name_invalid: "Enter a display name of 1 to 200 characters.",
+  ein_invalid: "Enter the EIN as two digits, a hyphen and seven digits: 12-3456789.",
+  ein_is_ssn: "That has the form of a Social Security number. Enter the organization's EIN, as 12-3456789.",
+  address_invalid: "Check the address: each line may have up to 100 characters, the city up to 60, and a second line needs a first.",
+  state_invalid: "Choose a state from the list.",
+  zip_invalid: "Enter a ZIP code as 12345 or 12345-6789.",
+  phone_invalid: "Enter a United States phone number with its area code: (404) 555-0100.",
+  email_invalid: "Enter an email address, such as name@example.com.",
+  profile_value_invalid: "A value has characters that cannot be stored. Type it again.",
+  tenant_name_invalid: "Enter a legal name of 1 to 200 characters.",
   invalid_range: "Choose a date range of up to 13 months, with the start before the end.",
   // AI questions (owner, 2026-12-07).
   query_not_available: "Asking questions is not switched on for this environment.",
