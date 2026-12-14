@@ -158,6 +158,9 @@ Build in this order. Tag every resource `app=assay-insights`, `env=dev`.
      day and sends from a generic AWS address. The application sends no email of its
      own in this deployment. Keep the email configuration in one Pulumi component so a
      later switch to SES is a config change.
+   - The invitation is the one custom message (2026-12-14): a link to the pool's own
+     portal, the username and the temporary password each ending a line of its own, and
+     what the first sign-in asks for. Section 14 has its rules.
 5. **Tenant Storage Service (TSS).** Section 6.
 6. **API.** FastAPI on ECS Fargate (one task, 0.5 vCPU, 1 GB) behind an internal
    Application Load Balancer.
@@ -446,6 +449,7 @@ row commit in the same transaction.
 | `user` | `invited`, `invite_resent`, `role_changed`, `disabled`, `enabled`, `password_reset_sent`, `mfa_reset` | The API |
 | `tenant` | `created`, `provisioning_succeeded`, `provisioning_failed`, `provisioning_retried`, `suspended`, `reactivated`, `models_available_changed`, `model_selected`, `settings_changed` (identity scoring), `limits_changed` (the page limit or its ceiling: the setting's name and its value before and after), `profile_changed` (a tenant admin's change to its profile: the names of what changed and their values before and after, the EIN only as its last four digits), `renamed` (the legal name, by a master admin: before and after) | The API and the provisioning task |
 | `auth` | `session_started` (the sign-in's IP address and browser), `mfa_enabled` (tenant pool), `temporary_password_accepted` | `POST /auth/session-started`, `POST /auth/mfa-enabled`, the post-authentication trigger |
+| `auth` | `first_sign_in_completed` (tenant pool: an invited user's first session; the status before and after) | `POST /auth/session-started` |
 | `audit` | `exported` (an Audit history or ingestion history CSV: who, the filters, the row count) | The API |
 | `security` | `file_quarantined` (tenant, uploader, batch and document IDs, GuardDuty's threat name, the quarantine key and source version; never a file name or content) | The scan Lambda, which also publishes a security notice |
 | `document` | `reprocess_requested`, `marked_reviewed`, `companion_replace_requested` | The API (tenant admins) |
@@ -1129,7 +1133,21 @@ owner accepted.
   such a user `mfa: false`, and the portal asked for a second set-up.) A call that fails
   never makes the claim true. The trigger's role reads the pool's MFA setting
   (`cognito-idp:GetUserPoolMfaConfig`, the tenant pool only).
-- No custom Cognito message templates while email uses `COGNITO_DEFAULT`.
+- **The invitation is the one custom Cognito message** (owner, 2026-12-14; it replaces "no
+  custom Cognito message templates while email uses `COGNITO_DEFAULT`"). Nothing follows
+  the username or the temporary password on its line, as written and as read; the sign-in
+  address is the pool's own portal and the days are the pool's own setting. AWS's API
+  reference says a custom invitation message needs SES; the isolation run rehearses on its
+  replica, with the built-in sender, that Cognito accepts it in place and stores it as
+  written (`run_isolation.py --replica-only`, before a deploy). Verification and reset
+  codes keep Cognito's text. The wording of managed login's own pages cannot be changed.
+- **A tenant user's first sign-in is complete when the portal reports its session**
+  (2026-12-14): `POST /auth/session-started` makes an invited user who holds a valid token
+  `active`, with an audit row `first_sign_in_completed`. In a pool that requires MFA the
+  post-authentication trigger sends no `sign_in` for a first sign-in. A user who abandons
+  the new-password form stays Invited (2026-11-24). No migration and no grant.
+- **A pool setting that was just made is waited for by name in the isolation run**
+  (2026-12-14): never by asking a check's own call twice.
 
 **Pipeline (section 8)**
 
