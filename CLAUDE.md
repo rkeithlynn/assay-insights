@@ -206,6 +206,71 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-13 and 2026-12-14: head D (sign-in) on `build-step-7`
+
+Where a section below says a tenant user needs no MFA, that sign-in goes straight to managed
+login, or that the server checks no session age, this is the present state. **Nothing of head
+D is deployed.** No migration. The owner's three decisions (2026-12-13), and nothing else: the
+refresh lifetime (8 hours), the idle timeout and the access token's 60 minutes are unchanged.
+
+- **Sign-in always goes through Cognito's logout endpoint first**, on both portals. The Sign
+  in button leaves a mark in sessionStorage (`auth.SIGN_IN_MARK_KEY`, good for two minutes)
+  and goes to the logout endpoint; back at the portal's root, the mark starts the sign-in
+  (`Root.tsx`). So managed login's own session cookie can no longer let a user in with no
+  password and no MFA. Two redirects where there was one. If the mark cannot be stored the
+  sign-in starts directly.
+- **The API refuses a tenant token whose `auth_time` is older than the refresh lifetime**
+  (`security._refuse_an_old_session`): 401 `session_expired`, with the verifier's 30 seconds
+  of leeway, before the role, MFA and account checks. **One setting drives both:**
+  `auth.REFRESH_TOKEN_HOURS` (8) is the app clients' refresh token lifetime and, times 3,600,
+  the API task's `SESSION_MAX_AGE_SECONDS`, which the API does not start without. Platform
+  tokens are not judged by it. The portal ends the session on its sign-in screen whichever
+  page asked (`apiClient`'s `onSessionExpired`).
+- **MFA is required of every tenant user**, in two layers.
+  1. **The API** (built, deployed with the wake): a tenant token without the `mfa` claim is
+     refused on every route but `GET /me` and the sign-in reports (`mfa_required`), for
+     tenant users as for tenant admins; `GET /me` says `mfa_required`, and the portal shows
+     its setup screen ("You need an authenticator app ...").
+  2. **The pool** (`tenantMfaRequired`, **not set**): `"true"` makes the tenant pool's MFA
+     `ON`. **The rehearsal on the replica pool could not be run by Claude: the AWS sign-in
+     had expired** (2026-12-14), and Claude does not sign in. It is now part of the
+     isolation run, which the wake runs: seven checks on the replica (the move accepted in
+     place; a user without an authenticator app asked to set one up, doing so and signed in;
+     the code asked for at the next sign-in; the way back). **The owner sets the key only
+     after those pass, then wakes again** (one in-place update of the pool; the preview must
+     show the pool updated, never replaced: it is protected).
+  - **AWS's pages, read 2026-12-14:** no sentence says MFA can be required only at creation;
+    "Managed login prompts users to set up MFA when you set MFA to be required"; and a
+    warning that a user who "has only an email address" that is also the recovery method
+    "can't complete sign-in with MFA required and Amazon Cognito returns an error", which
+    the pages do not reconcile with the `MFA_SETUP` challenge for the authenticator app. The
+    platform pool is the same shape and its users do set up MFA in managed login. The
+    rehearsal's fourth check is what settles it for the tenant pool.
+  - **If the replica refuses the move, or locks the user out: stop.** The options then: stay
+    with the API's rule alone (it already requires MFA of every tenant user); or a new
+    tenant pool made with MFA required, and every user moved (a pool cannot be replaced in
+    place: it holds the users).
+- **The isolation run's Cognito checks: 39** (28 before): four on the deployed pools (each
+  one's MFA setting is what the stack says, and the authenticator app is its one factor) and
+  the seven of the rehearsal. New stack output `tenant_mfa_required`.
+- **Known effects.**
+  - A tenant user without MFA (every tenant user who never set it up) meets the setup
+    screen at the next sign-in after the wake, then signs in again.
+  - A session older than 8 hours could not be refreshed before either; now its last access
+    token is refused too.
+  - The pre-token trigger's `mfa` claim is false when its `AdminGetUser` fails: such a
+    sign-in now meets the setup screen for a tenant user too, as it always did for an admin.
+- **The existing assertions it changed:**
+
+  | Where | Was | Is |
+  | --- | --- | --- |
+  | `tests/unit/test_api_routes.py`, `test_me_for_a_tenant_user` | a tenant user's token without MFA; `mfa_required` is false | the token has MFA; `mfa_required` is false. Without MFA it is true and every other route is refused: the new `test_tenant_user_without_mfa_gets_me_but_nothing_else` |
+  | `portal/src/Root.test.tsx`, "signs in again from that screen with one click" | the click calls `signinRedirect` once | renamed "..., through Cognito's logout first": the click goes to the logout endpoint and leaves the mark; `signinRedirect` is not called until the browser is back (new tests) |
+
+  Test setup extended, no assertion changed: `SESSION_MAX_AGE_SECONDS` in the two tests'
+  API environments; the root test's stand-in API client keeps the hook it is given.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,466 passed, 0 failed** (5,446 before; 20 new tests). Ruff, the format check, mypy (430 files), Bandit and line endings pass. Portal: type check, lint, **385 of 385** unit tests, the build; the rendered check **168 passed, 4 skipped**.
+
 ### 2026-12-13: head A (lxml 6.2.1) and head C (model selection, migration `0028`) on `build-step-7`
 
 Where the sections below say the `lxml` cap is not lifted, that `apiQueryModels` names what

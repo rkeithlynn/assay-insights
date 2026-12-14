@@ -34,12 +34,25 @@ reached from the VPC.
      answer is required by name: another refusal fails the check;
    - on the replica, the way back: a client with rotation on is changed in one update to
      rotation off with the refresh flow restored, which is what the stack's switch does.
+4. **MFA** (owner, 2026-12-13: MFA is required of every tenant user).
+   - each deployed pool's MFA setting is what the stack says (the platform pool requires it;
+     the tenant pool once `tenantMfaRequired` says so), with the authenticator app as its
+     one factor;
+   - **the tenant pool's move, rehearsed on the replica** before the stack's switch is
+     turned on: a pool made with MFA optional is set to required in place; a user without an
+     authenticator app, who was signed in before, is then asked to set one up, does, and is
+     signed in; at the next sign-in the code is asked for; and the way back is accepted. Each
+     answer is required by name.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import re
 import secrets
+import struct
 import time
 import uuid
 from collections.abc import Callable
@@ -351,6 +364,181 @@ def way_back_rehearsal(cognito: Any, *, pool_id: str, real_client: dict[str, Any
     )
 
 
+# --- MFA: the deployed pools' setting, and the move rehearsed on the replica ----------------------
+
+MFA_ON, MFA_OPTIONAL = "ON", "OPTIONAL"
+TOTP_ONLY = {"Enabled": True}
+ACCEPTED = "accepted"
+
+
+def totp(secret: str, at: float | None = None) -> str:
+    """The six-digit code an authenticator app shows for this secret now (RFC 6238: SHA-1,
+    30 seconds). Only for the made-up user of the replica pool."""
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8), casefold=True)
+    counter = int((time.time() if at is None else at) // 30)
+    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    number = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
+    return f"{number % 1_000_000:06d}"
+
+
+def deployed_mfa(cognito: Any, pools: dict[str, str], tenant_required: bool) -> list[Check]:
+    """Each deployed pool's MFA setting is what the stack says: the platform pool requires
+    MFA; the tenant pool requires it once the stack says so (stack output
+    `tenant_mfa_required`), and is optional until then. The authenticator app is the one
+    factor of both."""
+    wanted = {"platform": MFA_ON, "tenant": MFA_ON if tenant_required else MFA_OPTIONAL}
+    found: list[Check] = []
+    for kind, pool_id in sorted(pools.items()):
+        config = cognito.get_user_pool_mfa_config(UserPoolId=pool_id)
+        found.append(
+            Check(
+                f"{kind} pool: MFA is as the stack says",
+                wanted[kind],
+                str(config.get("MfaConfiguration")),
+            )
+        )
+        factors = sorted(
+            name
+            for name, key in (
+                ("authenticator app", "SoftwareTokenMfaConfiguration"),
+                ("SMS", "SmsMfaConfiguration"),
+                ("email", "EmailMfaConfiguration"),
+            )
+            if key in config
+            and (key != "SoftwareTokenMfaConfiguration" or (config[key] or {}).get("Enabled"))
+        )
+        found.append(
+            Check(
+                f"{kind} pool: the authenticator app is its one MFA factor",
+                "authenticator app",
+                ", ".join(factors) or "none",
+            )
+        )
+    return found
+
+
+def _mfa_move(cognito: Any, pool_id: str, mode: str) -> str:
+    try:
+        cognito.set_user_pool_mfa_config(
+            UserPoolId=pool_id, SoftwareTokenMfaConfiguration=TOTP_ONLY, MfaConfiguration=mode
+        )
+    except ClientError as exc:
+        return f"refused:{exc.response.get('Error', {}).get('Code')}"
+    now = cognito.get_user_pool_mfa_config(UserPoolId=pool_id).get("MfaConfiguration")
+    return ACCEPTED if now == mode else f"reads:{now}"
+
+
+def mfa_rehearsal(
+    cognito: Any, as_user: Any, *, pool_id: str, client_id: str, tenant_attribute: str
+) -> list[Check]:
+    """The tenant pool's move from optional to required MFA, rehearsed on the replica pool
+    (owner, 2026-12-13): the move is accepted in place; a user who has no authenticator app
+    is then asked to set one up at sign-in, can do so, and is signed in; and the way back is
+    accepted. The replica starts as the tenant pool was made: optional, the authenticator
+    app its one factor. Nothing of a deployed pool is changed."""
+    found = [
+        Check(
+            "replica: starts with MFA optional, as the tenant pool was made",
+            ACCEPTED,
+            _mfa_move(cognito, pool_id, MFA_OPTIONAL),
+        )
+    ]
+    email = f"no-mfa-{secrets.token_hex(4)}@example.invalid"
+    password = f"Aa1!{secrets.token_urlsafe(24)}"
+    cognito.admin_create_user(
+        UserPoolId=pool_id,
+        Username=email,
+        MessageAction="SUPPRESS",
+        UserAttributes=[
+            {"Name": "email", "Value": email},
+            {"Name": "email_verified", "Value": "true"},
+            {"Name": tenant_attribute, "Value": str(uuid.uuid4())},
+        ],
+    )
+    cognito.admin_set_user_password(
+        UserPoolId=pool_id, Username=email, Password=password, Permanent=True
+    )
+
+    def sign_in() -> dict[str, Any]:
+        answer: dict[str, Any] = cognito.admin_initiate_auth(
+            UserPoolId=pool_id,
+            ClientId=client_id,
+            AuthFlow="ADMIN_USER_PASSWORD_AUTH",
+            AuthParameters={"USERNAME": email, "PASSWORD": password},
+        )
+        return answer
+
+    def outcome(call: Callable[[], dict[str, Any]]) -> tuple[str, dict[str, Any]]:
+        try:
+            answer = call()
+        except ClientError as exc:
+            return f"refused:{exc.response.get('Error', {}).get('Code')}", {}
+        if answer.get("AuthenticationResult"):
+            return "signed_in", answer
+        return f"challenge:{answer.get('ChallengeName')}", answer
+
+    found.append(
+        Check(
+            "replica: with MFA optional, a user without an authenticator app is signed in",
+            "signed_in",
+            outcome(sign_in)[0],
+        )
+    )
+    found.append(
+        Check(
+            "replica: the pool moves from optional to required MFA in place",
+            ACCEPTED,
+            _mfa_move(cognito, pool_id, MFA_ON),
+        )
+    )
+    asked, challenge = outcome(sign_in)
+    found.append(
+        Check(
+            "replica: with MFA required, that user is asked to set up an authenticator app",
+            "challenge:MFA_SETUP",
+            asked,
+        )
+    )
+
+    def set_up() -> dict[str, Any]:
+        associated = as_user.associate_software_token(Session=challenge["Session"])
+        verified = as_user.verify_software_token(
+            Session=associated["Session"], UserCode=totp(associated["SecretCode"])
+        )
+        done: dict[str, Any] = cognito.admin_respond_to_auth_challenge(
+            UserPoolId=pool_id,
+            ClientId=client_id,
+            ChallengeName="MFA_SETUP",
+            Session=verified["Session"],
+            ChallengeResponses={"USERNAME": email},
+        )
+        return done
+
+    found.append(
+        Check(
+            "replica: the user sets it up from that challenge and is signed in",
+            "signed_in",
+            outcome(set_up)[0] if challenge.get("Session") else "not_offered",
+        )
+    )
+    found.append(
+        Check(
+            "replica: at the next sign-in that user is asked for the code",
+            "challenge:SOFTWARE_TOKEN_MFA",
+            outcome(sign_in)[0],
+        )
+    )
+    found.append(
+        Check(
+            "replica: the way back (required to optional) is accepted in place",
+            ACCEPTED,
+            _mfa_move(cognito, pool_id, MFA_OPTIONAL),
+        )
+    )
+    return found
+
+
 def replica_attempt(
     session: boto3.Session,
     cognito: Any,
@@ -469,6 +657,14 @@ def replica_attempt(
             checks += refresh_checks(
                 cognito, as_user, client_id=client_id, refresh_token=signed_in["RefreshToken"]
             )
+        # Last: it changes the replica pool's MFA setting.
+        checks += mfa_rehearsal(
+            cognito,
+            as_user,
+            pool_id=pool_id,
+            client_id=client_id,
+            tenant_attribute=TENANT_ATTRIBUTE,
+        )
     finally:
         cognito.delete_user_pool(UserPoolId=pool_id)
     return checks
@@ -481,12 +677,18 @@ def run(
     platform: tuple[str, str],
     name_prefix: str,
     rotated: dict[str, bool],
+    tenant_mfa_required: bool = False,
 ) -> list[Check]:
     """`rotated`: which of the two clients the stack means to have refresh-token rotation on
-    (stack outputs `tenant_refresh_token_rotation` and `platform_refresh_token_rotation`)."""
+    (stack outputs `tenant_refresh_token_rotation` and `platform_refresh_token_rotation`).
+    `tenant_mfa_required`: whether the stack means the tenant pool to require MFA (stack
+    output `tenant_mfa_required`)."""
     cognito = session.client("cognito-idp")
     as_anyone = session.client("cognito-idp", config=Config(signature_version=UNSIGNED))
     checks = deployed_clients(cognito, as_anyone, {"tenant": tenant, "platform": platform}, rotated)
+    checks += deployed_mfa(
+        cognito, {"tenant": tenant[0], "platform": platform[0]}, tenant_mfa_required
+    )
     checks += replica_attempt(
         session, cognito, tenant_pool=tenant[0], tenant_client=tenant[1], name_prefix=name_prefix
     )

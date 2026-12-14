@@ -28,6 +28,13 @@ config:
   # off, the refresh flow restored); unset leaves the client as it was.
   assay-platform:tenantRefreshTokenRotation: "true"
   assay-platform:platformRefreshTokenRotation: "true"
+  # MFA at the tenant pool (owner, 2026-12-13: MFA is required of every tenant user). The API
+  # requires it of every tenant user already, whatever this says. tenantMfaRequired: "true"
+  # also makes the pool itself require it at sign-in (managed login then has a user set up
+  # an authenticator app). NOT SET YET: set it only after an isolation run has shown the
+  # move on the replica pool ("replica: the pool moves from optional to required MFA in
+  # place", and the four checks after it). "false", or the key left out, is the way back.
+  # assay-platform:tenantMfaRequired: "true"
   # The only principal that may assume the break-glass role: the owner's IAM Identity Center
   # AdministratorAccess role. Production needs a separate, approval-gated role instead.
   assay-platform:breakGlassPrincipalArn: arn:aws:iam::429100266783:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_d20a664f5ea3111b

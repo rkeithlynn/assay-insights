@@ -66,12 +66,34 @@ export function errorFrom(status: number, body: unknown): ApiError {
   return new ApiError(status, `http_${status}`);
 }
 
-export function apiClient(token: () => string | null): Api {
+/** The API's code for a tenant session older than it may be (owner, 2026-12-13). */
+export const SESSION_EXPIRED = "session_expired";
+
+/** Whether the API refused the request because the session is too old: 401 with that code. */
+export async function saysSessionExpired(response: Response): Promise<boolean> {
+  if (response.status !== 401) return false;
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as { detail?: unknown } | null;
+  return body?.detail === SESSION_EXPIRED;
+}
+
+/**
+ * `onSessionExpired` is called when the API refuses a request because the session's sign-in
+ * is older than a session may last: the portal then ends the session on its sign-in screen,
+ * whichever page made the request.
+ */
+export function apiClient(token: () => string | null, onSessionExpired?: () => void): Api {
   const auth: Middleware = {
     onRequest({ request }) {
       const value = token();
       if (value) request.headers.set("Authorization", `Bearer ${value}`);
       return request;
+    },
+    async onResponse({ response }) {
+      if (onSessionExpired && (await saysSessionExpired(response))) onSessionExpired();
+      return response;
     },
   };
   const client = createClient<paths>({ baseUrl: "" });

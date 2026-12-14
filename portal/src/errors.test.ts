@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "./api/client";
-import { messageFor } from "./errors";
+import { messageFor, SIGN_IN_AGAIN } from "./errors";
 
 describe("messageFor", () => {
   it("says a refused Process again may be about a few minutes ago, not only about now", () => {
@@ -18,6 +18,11 @@ describe("messageFor", () => {
     expect(messageFor(new ApiError(409, "not_reprocessable"))).toBe("This document cannot be processed again.");
     expect(messageFor(new ApiError(500, "something_new"))).toBe("The request failed (something_new).");
     expect(messageFor(new Error("offline"))).toBe("Something went wrong. Check your connection and try again.");
+  });
+
+  it("treats a session the API calls too old as one to sign in again from", () => {
+    expect(messageFor(new ApiError(401, "session_expired"))).toBe("Your session has ended. Sign in again.");
+    expect(SIGN_IN_AGAIN.has("session_expired")).toBe(true);
   });
 
   it("says why a question was not sent when it could cost more than the cap, and what to do", () => {

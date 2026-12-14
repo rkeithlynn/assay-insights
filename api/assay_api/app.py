@@ -60,6 +60,9 @@ def create_app(
     # The query (owner, 2026-12-07). Left out by tests that never ask a question, and when
     # the stack gives the API no query profile: asking then answers 503.
     answering: Answering | None = None,
+    # The longest a tenant session may last, from its sign-in (owner, 2026-12-13): the
+    # refresh lifetime. Left out by tests that do not look at a session's age.
+    session_max_age_seconds: int | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -82,6 +85,7 @@ def create_app(
     app.state.storage = storage
     app.state.ingest = ingest
     app.state.text_max_pages = text_max_pages
+    app.state.session_max_age_seconds = session_max_age_seconds
     app.state.review_many_max = review_many_max
     app.state.answering = answering
     for router in (
@@ -117,6 +121,7 @@ def app_from_env() -> FastAPI:
         ingest=SqsIngestQueue(settings.ingest_queue_url, region=region),
         text_max_pages=settings.text_max_pages,
         review_many_max=settings.review_many_max,
+        session_max_age_seconds=settings.session_max_age_seconds,
         answering=(
             Answering(
                 bedrock=BotoBedrock(region=region),

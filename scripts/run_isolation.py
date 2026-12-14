@@ -611,6 +611,9 @@ def run_cognito_clients(session: boto3.Session, stack: str) -> bool:
             pulumi("stack", "output", "platform_app_client_id", stack=stack),
         ),
         name_prefix=f"assay-{stack.rsplit('/', 1)[-1]}",
+        tenant_mfa_required=(
+            pulumi("stack", "output", "tenant_mfa_required", stack=stack) == "true"
+        ),
     )
     for check in checks:
         mark = "PASS" if check.ok else "FAIL"

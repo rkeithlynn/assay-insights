@@ -1100,6 +1100,21 @@ owner accepted.
 - An MFA reset or a disable ends the user's sessions at once (`sessions_revoked_at`), not
   only their refresh tokens (2026-11-23).
 - Idle timeout from stack config; cross-tab sign-out (2026-11-24).
+- **Sign-in always goes through Cognito's logout endpoint first** (owner, 2026-12-13), on
+  both portals, so a fresh sign-in always asks for the password and MFA: managed login's own
+  session cookie could otherwise let a user back in with neither. The portal leaves a mark in
+  sessionStorage (good for two minutes), goes to the logout endpoint, and starts the sign-in
+  when the browser is back at its root.
+- **The API refuses a tenant token whose sign-in (`auth_time`) is older than the refresh
+  lifetime** (owner, 2026-12-13): 401 `session_expired`, and the portal ends the session on
+  its sign-in screen. One setting drives both (`REFRESH_TOKEN_HOURS` in the program: the app
+  clients' refresh token lifetime, and the API task's `SESSION_MAX_AGE_SECONDS`). It stays
+  at 8 hours. The access token's 60 minutes and the idle timeout are unchanged.
+- **MFA is required of every tenant user** (owner, 2026-12-13; of tenant admins since step
+  3). The API refuses a tenant token without it on every route but `GET /me` and the
+  sign-in reports (`mfa_required`), and the portal then shows its setup screen. The tenant
+  pool itself requires MFA once the stack says so (`tenantMfaRequired`), after the isolation
+  run has shown the move from optional to required on the replica pool.
 - No custom Cognito message templates while email uses `COGNITO_DEFAULT`.
 
 **Pipeline (section 8)**

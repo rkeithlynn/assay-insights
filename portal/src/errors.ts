@@ -23,6 +23,8 @@ const MESSAGES: Record<string, string> = {
   role_mismatch: "Your role has changed. Sign in again.",
   session_revoked: "Your session has ended. Sign in again.",
   invalid_token: "Your session has ended. Sign in again.",
+  // A tenant session older than a session may last (owner, 2026-12-13).
+  session_expired: "Your session has ended. Sign in again.",
   invalid_input: "Some of the values are not valid.",
   model_not_available: "That model is not available to your organization.",
   model_not_in_catalog: "That model is not in the catalog or not approved for that job.",
@@ -69,7 +71,7 @@ const MESSAGES: Record<string, string> = {
 };
 
 /** Codes after which the user must sign in again. */
-export const SIGN_IN_AGAIN = new Set(["role_mismatch", "session_revoked", "invalid_token"]);
+export const SIGN_IN_AGAIN = new Set(["role_mismatch", "session_revoked", "invalid_token", "session_expired"]);
 
 export function messageFor(error: unknown): string {
   if (error instanceof ApiError) {

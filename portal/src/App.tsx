@@ -20,7 +20,7 @@ import { Shell } from "./Shell";
 
 export function App() {
   const { me, pool } = useSession();
-  // A tenant-admin without MFA can use nothing else until it is set up (the API refuses
+  // A tenant user without MFA can use nothing else until it is set up (the API refuses
   // every other route with mfa_required).
   if (me.mfa_required) return <MfaSetup />;
   const role = me.role;

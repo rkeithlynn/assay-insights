@@ -104,6 +104,10 @@ class Settings:
     # The most one question may cost, in US dollars (stack config `questionCostCap`;
     # owner, 2026-12-13). From the task's environment, never from code.
     question_cost_cap: Decimal | None = None
+    # The longest a tenant session may last from its sign-in, in seconds (owner,
+    # 2026-12-13): the app clients' refresh token lifetime, from the program's one
+    # setting for both. A tenant token with an older `auth_time` is refused.
+    session_max_age_seconds: int | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -142,4 +146,5 @@ class Settings:
             question_cost_cap=(
                 _dollars(env, "QUESTION_COST_CAP") if env.get("QUESTION_COST_CAP") else None
             ),
+            session_max_age_seconds=_whole_number(env, "SESSION_MAX_AGE_SECONDS"),
         )

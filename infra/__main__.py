@@ -509,6 +509,9 @@ pulumi.export("tenant_app_client_id", auth.tenant.client.id)
 # checks the deployed clients against these).
 pulumi.export("tenant_refresh_token_rotation", bool(config.auth.tenant_refresh_rotation))
 pulumi.export("platform_refresh_token_rotation", bool(config.auth.platform_refresh_rotation))
+# Whether the tenant pool is meant to require MFA (the isolation run compares it with the
+# deployed pool).
+pulumi.export("tenant_mfa_required", config.auth.tenant_mfa_required)
 pulumi.export("tenant_login_domain", auth.tenant.domain.domain)
 pulumi.export("platform_user_pool_id", auth.platform.pool.id)
 pulumi.export("platform_app_client_id", auth.platform.client.id)

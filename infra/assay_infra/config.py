@@ -60,6 +60,12 @@ class AuthConfig:
     # as it was before rotation existed here.
     tenant_refresh_rotation: bool | None = None
     platform_refresh_rotation: bool | None = None
+    # The tenant pool requires MFA of every user at sign-in (stack config
+    # `tenantMfaRequired`; owner, 2026-12-13). False or unset: optional, as the pool was
+    # made, which is also the way back. The API requires MFA of every tenant user either
+    # way. Set it only after the isolation run's rehearsal on the replica pool has
+    # shown the move accepted.
+    tenant_mfa_required: bool = False
 
 
 @dataclass(frozen=True)
@@ -849,6 +855,7 @@ def load_config() -> PlatformConfig:
                 platform_domain_prefix=conf.require("platformAuthDomainPrefix"),
                 tenant_refresh_rotation=conf.get_bool("tenantRefreshTokenRotation"),
                 platform_refresh_rotation=conf.get_bool("platformRefreshTokenRotation"),
+                tenant_mfa_required=bool(conf.get_bool("tenantMfaRequired")),
             )
         ),
         tenancy=validate_tenancy(

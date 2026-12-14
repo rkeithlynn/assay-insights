@@ -479,7 +479,9 @@ class Auth(pulumi.ComponentResource):
             spec=PoolSpec(
                 kind="tenant",
                 groups=TENANT_GROUPS,
-                mfa="OPTIONAL",
+                # Required of every tenant user once the stack says so (owner,
+                # 2026-12-13); optional as the pool was made, until then.
+                mfa="ON" if cfg.tenant_mfa_required else "OPTIONAL",
                 host=dns.tenant_host,
                 domain_prefix=cfg.tenant_domain_prefix,
                 tenant_attribute=True,
