@@ -52,7 +52,14 @@ vi.mock("./App", async () => {
   };
 });
 
-import { IDLE_NOTE_KEY, Root, SESSION_ENDED, SIGNED_OUT_ELSEWHERE, signedOutIdle } from "./Root";
+import {
+  IDLE_NOTE_KEY,
+  Root,
+  SESSION_ENDED,
+  SIGN_IN_NOT_COMPLETED,
+  SIGNED_OUT_ELSEWHERE,
+  signedOutIdle,
+} from "./Root";
 import { SIGN_IN_MARK_KEY, SIGN_IN_MARK_MS } from "./auth";
 import { SIGN_OUT_CHANNEL } from "./signout";
 
@@ -404,5 +411,48 @@ describe("a session the API calls too old", () => {
     expect(await screen.findByText("Your session has ended. Sign in again.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(manager.removeUser).toHaveBeenCalledOnce();
+  });
+});
+
+// Owner, 2026-12-14. Cognito issues no token when its pre-token trigger cannot read what it
+// needs (the pool's MFA setting, with nothing remembered): the sign-in comes back to the
+// portal with nothing to show for it. The user is told to try again, on the sign-in screen;
+// never an error page, and never the MFA set-up screen.
+describe("a sign-in that came back with no token", () => {
+  it("says in plain words that it could not be completed", () => {
+    expect(SIGN_IN_NOT_COMPLETED).toBe("Sign-in could not be completed. Try again.");
+  });
+
+  it("shows the sign-in screen with the reason, and loads nothing", async () => {
+    window.history.replaceState(null, "", "/auth/callback?error=invalid_request&state=xyz");
+    manager.signinRedirectCallback.mockRejectedValue(new Error("invalid_request"));
+    render(<Root />);
+    expect(await screen.findByText(SIGN_IN_NOT_COMPLETED)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByText("signed in")).toBeNull();
+    expect(screen.queryByText("The portal could not start. Reload the page.")).toBeNull();
+    // The account was never asked for, no session was reported, and the callback's address
+    // has left the address bar, so a reload does not send the same answer again.
+    expect(api.GET).not.toHaveBeenCalled();
+    expect(sessionStarts()).toHaveLength(0);
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("");
+  });
+
+  it("tries again from that screen with one click, through Cognito's logout first", async () => {
+    window.history.replaceState(null, "", "/auth/callback?error=invalid_request&state=xyz");
+    manager.signinRedirectCallback.mockRejectedValue(new Error("invalid_request"));
+    render(<Root />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    expect(redirectTo).toHaveBeenCalledOnce();
+    expect(String(redirectTo.mock.calls[0]?.[0])).toContain("/logout?");
+    expect(window.sessionStorage.getItem(SIGN_IN_MARK_KEY)).not.toBeNull();
+  });
+
+  it("a portal that cannot start at all still says that, and not this", async () => {
+    manager.getUser.mockRejectedValue(new Error("storage is not available"));
+    render(<Root />);
+    expect(await screen.findByText("The portal could not start. Reload the page.")).toBeInTheDocument();
+    expect(screen.queryByText(SIGN_IN_NOT_COMPLETED)).toBeNull();
   });
 });

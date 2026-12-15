@@ -7,9 +7,10 @@ Adds two claims to the access token:
   tenant ID gets no token at all.
 - `mfa`, true when this session passed MFA. The API refuses a tenant user's requests
   without it. Two things show it, and the pool's own setting is asked first:
-  1. **The pool requires MFA** (read from the pool at each token, never from config). Cognito
-     then issues no token until the user has entered a code, or has set up an authenticator
-     app and entered its first code, in that same sign-in.
+  1. **The pool requires MFA** (read from the pool, never from config, and remembered in
+     the running function for `POOL_ANSWER_SECONDS`). Cognito then issues no token until
+     the user has entered a code, or has set up an authenticator app and entered its first
+     code, in that same sign-in.
   2. **The user has TOTP turned on** (`UserMFASettingList`), where the pool leaves MFA
      optional: Cognito then requires it at every sign-in (remembered devices are off).
   The second alone is not enough (found 2026-12-14): a user who sets up an authenticator app
@@ -19,9 +20,18 @@ Adds two claims to the access token:
 
 Runs outside the VPC: it needs Cognito's API, which a user pool with a domain cannot reach
 through PrivateLink. It never touches the database. Cognito waits at most 5 seconds for a
-trigger, so each Cognito call has short timeouts. A call that fails never makes `mfa` true
-(fail closed): if the pool's setting cannot be read the user's own setting decides, and if
-that cannot be read `mfa` is false. The sign-in itself still goes ahead.
+trigger, so each Cognito call has short timeouts.
+
+**A lookup that fails never decides anything** (owner, 2026-12-14). `mfa: false` sends a
+user to the portal's set-up screen, and a set-up there replaces the authenticator app the
+user already has. So a failed lookup may not say `false`, any more than `true`:
+
+- the pool's setting cannot be read, and an answer is remembered: the remembered answer;
+- it cannot be read and nothing is remembered: **no token** (`TryAgain`). Cognito shows the
+  sign-in as failed and the user tries again; a refresh that fails ends the session on the
+  portal's sign-in screen;
+- the user's own setting cannot be read (asked only where the pool leaves MFA optional):
+  no token either. "No such user" is an answer, not a failure: `false`.
 
 This module and `claims.py` are the only API files in the trigger image, which uses the
 boto3 bundled with the digest-pinned Lambda base image.
@@ -31,6 +41,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -53,12 +64,30 @@ POOL_REQUIRES_MFA = "ON"
 # Why `mfa` is what it is, for the log: codes only.
 BY_POOL, BY_USER = "pool_requires_mfa", "user_setting"
 CLIENT_CONFIG = Config(connect_timeout=1, read_timeout=2, retries={"max_attempts": 2})
+# How long a running function goes on with a pool's answer before it asks again. A pool whose
+# setting is changed is followed within this time by a function that was already running.
+POOL_ANSWER_SECONDS = 300.0
+# Cognito shows a trigger's error to the user who was signing in.
+TRY_AGAIN = "Sign-in could not be completed just now. Please try again."
+NO_SUCH_USER = "UserNotFoundException"
 
 _client: CognitoIdentityProviderClient | None = None
+# Pool ID -> (whether it requires MFA, when that was read). One per execution environment.
+_pool_answers: dict[str, tuple[bool, float]] = {}
 
 
 class TenantIdMissing(PermissionError):
     """The user has no valid tenant ID. Cognito refuses to issue tokens."""
+
+
+class TryAgain(RuntimeError):
+    """Something this trigger must know could not be read, and nothing is remembered.
+    Cognito issues no token: the user tries again, and is never sent to a set-up screen on
+    the strength of a lookup that failed."""
+
+
+def _now() -> float:
+    return time.monotonic()
 
 
 def cognito() -> CognitoIdentityProviderClient:
@@ -79,31 +108,63 @@ def tenant_id_of(attributes: dict[str, str]) -> str:
 def pool_requires_mfa(
     user_pool_id: str, client: CognitoIdentityProviderClient | None = None
 ) -> bool:
-    """Whether the pool itself requires MFA at every sign-in, as the pool says now. A pool
-    that cannot be read does not require it, as far as this trigger knows."""
+    """Whether the pool itself requires MFA at every sign-in.
+
+    The trigger's own calls (no `client`) remember the answer for `POOL_ANSWER_SECONDS`, so
+    the pool is not asked at every token. When the pool cannot be read, an answer that is
+    remembered is used, however old; with none remembered, `TryAgain`.
+
+    A caller that brings its own client (the isolation run, which asks a replica pool it has
+    just changed) is always answered by the pool itself, and nothing is remembered."""
+    remember = client is None
+    remembered = _pool_answers.get(user_pool_id) if remember else None
+    if remembered is not None and _now() - remembered[1] < POOL_ANSWER_SECONDS:
+        return remembered[0]
     try:
         config = (client or cognito()).get_user_pool_mfa_config(UserPoolId=user_pool_id)
     except (BotoCoreError, ClientError) as exc:
+        if remembered is None:
+            log.error(
+                json.dumps(
+                    {
+                        "message": "GetUserPoolMfaConfig failed and nothing is remembered; "
+                        "no token",
+                        "error": str(exc),
+                    }
+                )
+            )
+            raise TryAgain(TRY_AGAIN) from None
         log.error(
             json.dumps(
                 {
-                    "message": "GetUserPoolMfaConfig failed; the user's own setting decides",
+                    "message": "GetUserPoolMfaConfig failed; the remembered answer is used",
+                    "remembered_seconds_ago": round(_now() - remembered[1]),
                     "error": str(exc),
                 }
             )
         )
-        return False
-    return config.get("MfaConfiguration") == POOL_REQUIRES_MFA
+        return remembered[0]
+    answer = config.get("MfaConfiguration") == POOL_REQUIRES_MFA
+    if remember:
+        _pool_answers[user_pool_id] = (answer, _now())
+    return answer
 
 
 def has_totp(
     user_pool_id: str, username: str, client: CognitoIdentityProviderClient | None = None
 ) -> bool:
+    """Whether the user has TOTP turned on. A user Cognito does not know has not. A read
+    that fails is no answer: `TryAgain`."""
     try:
         user = (client or cognito()).admin_get_user(UserPoolId=user_pool_id, Username=username)
-    except (BotoCoreError, ClientError) as exc:
-        log.error(json.dumps({"message": "AdminGetUser failed; mfa=false", "error": str(exc)}))
-        return False
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == NO_SUCH_USER:
+            return False
+        log.error(json.dumps({"message": "AdminGetUser failed; no token", "error": str(exc)}))
+        raise TryAgain(TRY_AGAIN) from None
+    except BotoCoreError as exc:
+        log.error(json.dumps({"message": "AdminGetUser failed; no token", "error": str(exc)}))
+        raise TryAgain(TRY_AGAIN) from None
     return TOTP in user.get("UserMFASettingList", [])
 
 

@@ -137,6 +137,12 @@ class Cognito:
 
 
 @pytest.fixture(autouse=True)
+def nothing_remembered() -> None:
+    """Test setup: each test starts as a trigger that has just started."""
+    cognito_pre_token._pool_answers.clear()
+
+
+@pytest.fixture(autouse=True)
 def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
     """A move of the MFA mode is read back with a pause between reads: none here."""
     monkeypatch.setattr("tests.isolation.cognito_clients.time.sleep", lambda seconds: None)
@@ -335,6 +341,7 @@ def test_the_event_the_run_sends_is_one_the_trigger_accepts(
             return super().invoke(FunctionName=FunctionName, Payload=Payload)
 
     for mode, required in (("ON", True), ("OPTIONAL", False)):
+        cognito_pre_token._pool_answers.clear()  # another pool: a function just started
         monkeypatch.setattr(cognito_pre_token, "_client", Pool(mode))
         assert ask(Trigger(), required).ok, mode
         # And the wrong way round fails: the check is not satisfied by any answer.

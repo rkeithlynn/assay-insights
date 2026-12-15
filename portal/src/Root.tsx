@@ -75,6 +75,8 @@ export const SIGNED_OUT_ELSEWHERE = "You signed out in another tab.";
 // was revoked, or was rotated out by another tab that shares it (a duplicated or restored
 // tab; refresh-token rotation). The tab cannot tell which, so the message does not guess.
 export const SESSION_ENDED = "Your session has ended. Sign in again to continue.";
+// A sign-in that came back from Cognito with no token to show for it.
+export const SIGN_IN_NOT_COMPLETED = "Sign-in could not be completed. Try again.";
 
 /** Whether Cognito answered the refresh and refused it, as opposed to a request that got no
  * answer (offline, a timeout). Only a refusal means the stored tokens are dead. */
@@ -208,7 +210,15 @@ export function Root() {
         // Back from Cognito's logout endpoint on the way to a sign-in (below).
         const signingIn = takeSignInMark();
         if (justSignedIn) {
-          user = await manager.signinRedirectCallback();
+          try {
+            user = await manager.signinRedirectCallback();
+          } catch {
+            // Cognito issued no token for this sign-in (its pre-token trigger could not
+            // read what it needs, for one): the sign-in screen, and the user tries again.
+            window.history.replaceState(null, "", "/");
+            if (!cancelled()) setPhase({ kind: "signed-out", note: SIGN_IN_NOT_COMPLETED });
+            return;
+          }
           window.history.replaceState(null, "", "/");
         } else {
           user = await manager.getUser();

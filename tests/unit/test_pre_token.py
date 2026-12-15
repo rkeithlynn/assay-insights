@@ -36,6 +36,13 @@ EVENT: dict[str, Any] = {
 }
 
 
+@pytest.fixture(autouse=True)
+def nothing_remembered() -> None:
+    """Test setup (2026-12-14): the trigger remembers a pool's answer in the running function;
+    each test starts as a function that has just started."""
+    trigger._pool_answers.clear()
+
+
 class FakeCognito:
     """Cognito as the trigger reads it: a user's MFA settings (`calls`), and since 2026-12-14
     the pool's own MFA setting (`pool_calls`). `pool` is the pool's `MfaConfiguration`:
@@ -74,6 +81,8 @@ class FakeCognito:
 
 
 def run(fake: FakeCognito, monkeypatch: pytest.MonkeyPatch, **changes: Any) -> dict[str, Any]:
+    # Each run is a function that has just started: nothing of an earlier pool is remembered.
+    trigger._pool_answers.clear()
     monkeypatch.setattr(trigger, "_client", fake)
     event = copy.deepcopy(EVENT)
     event.update(changes)
@@ -105,11 +114,13 @@ def test_adds_tenant_id_and_mfa(
         EndpointConnectionError(endpoint_url="https://cognito-idp.us-east-1.amazonaws.com"),
     ],
 )
-def test_cognito_failure_fails_closed_without_blocking_sign_in(
-    monkeypatch: pytest.MonkeyPatch, error: Exception
-) -> None:
-    result = run(FakeCognito(error=error), monkeypatch)
-    assert claims(result) == {"tenant_id": TENANT_ID, "mfa": False}
+def test_cognito_failure_issues_no_token(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    """Until 2026-12-14 (`test_cognito_failure_fails_closed_without_blocking_sign_in`): the
+    token was issued with `mfa: false`. That sends a user to the portal's set-up screen, and
+    a set-up there replaces the authenticator app the user already has. Now a failed lookup
+    decides nothing: no token, and the user tries again."""
+    with pytest.raises(trigger.TryAgain):
+        run(FakeCognito(error=error), monkeypatch)
 
 
 @pytest.mark.parametrize("value", [None, "", "not-a-uuid", "../other"])
@@ -192,13 +203,14 @@ def test_a_pool_that_cannot_be_read_never_makes_mfa_true_by_itself(
     listed: list[str],
     expected: bool,
 ) -> None:
-    """Fail closed: the pool would say "required", and its answer does not arrive. The user's
-    own setting decides, as it did before the pool was asked at all."""
+    """Fail closed: the pool would say "required", and its answer does not arrive. Until
+    2026-12-14 the user's own setting then decided (`mfa` true or false, the user read
+    once). Now, with nothing remembered, no token is issued and the user is not read:
+    `false` would have shown the set-up screen to a user who has an authenticator app."""
     fake = FakeCognito(mfa=listed, pool="ON", pool_error=pool_error)
-    with caplog.at_level("ERROR"):
-        result = run(fake, monkeypatch)
-    assert claims(result) == {"tenant_id": TENANT_ID, "mfa": expected}
-    assert fake.calls == [{"UserPoolId": "us-east-1_Example", "Username": "3f1c-user"}]
+    with caplog.at_level("ERROR"), pytest.raises(trigger.TryAgain):
+        run(fake, monkeypatch)
+    assert fake.calls == []
     assert any("GetUserPoolMfaConfig failed" in r.getMessage() for r in caplog.records)
 
 
