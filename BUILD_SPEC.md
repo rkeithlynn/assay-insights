@@ -1130,9 +1130,15 @@ owner accepted.
   without it, so the claim is true. Only for a pool that leaves MFA optional does the
   user's own TOTP setting decide, as before. (A user who sets up an authenticator app on
   Cognito's own page is never listed as having TOTP on; the user's setting alone gave
-  such a user `mfa: false`, and the portal asked for a second set-up.) A call that fails
-  never makes the claim true. The trigger's role reads the pool's MFA setting
-  (`cognito-idp:GetUserPoolMfaConfig`, the tenant pool only).
+  such a user `mfa: false`, and the portal asked for a second set-up.) The trigger's role
+  reads the pool's MFA setting (`cognito-idp:GetUserPoolMfaConfig`, the tenant pool only).
+- **A lookup that fails decides nothing** (2026-12-15). The trigger remembers the pool's
+  answer in the running function for five minutes. When the pool cannot be read, a
+  remembered answer is used; with none, no token is issued and the user tries again. The
+  same for the user's own setting. So neither `true` nor `false` ever comes from a failed
+  lookup: `false` would send a user to the portal's set-up screen, and a set-up there
+  replaces the authenticator app the user has. It replaces "if `AdminGetUser` fails, `mfa`
+  is false and the sign-in still goes ahead" (step 3).
 - **The invitation is the one custom Cognito message** (owner, 2026-12-14; it replaces "no
   custom Cognito message templates while email uses `COGNITO_DEFAULT`"). Nothing follows
   the username or the temporary password on its line, as written and as read; the sign-in

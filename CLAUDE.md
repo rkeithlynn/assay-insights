@@ -206,12 +206,115 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-15: the trigger remembers its pool's answer, and a failed lookup issues no token (3a applied)
+
+Where the sections below say the pre-token trigger reads the pool at each token, that a pool
+which cannot be read leaves it to the user's setting, or that 3a is a proposal, this is the
+present state. **Committed on `build-step-7` and not deployed: the owner wakes once, on this
+head, which also carries the heads of 2026-12-14, night.**
+
+- **Before it** (owner, 2026-12-15): `d3dc2a4` is not deployed. **The replica rehearsal
+  passed: 31 passed, and "replica: Cognito accepts the invitation in place with that sender"
+  passed**, so the invitation stays in what is deployed. 3b without a migration is right as
+  built. **The stack is awake** (owner; and `dev_sleep.py status`, 15:58 UTC).
+  - **The rehearsal's result is the owner's word; Claude did not see it.** CloudTrail, read
+    three times up to 16:13 UTC on 2026-12-15, has no `CreateUserPool`, `UpdateUserPool` or
+    `DeleteUserPool` in this account and Region since 2026-12-14 21:00 UTC, and the
+    rehearsal makes all three. It costs nothing to run again before the wake.
+- **As applied** (`api/assay_api/cognito_pre_token.py`; the patch of the proposal, unchanged):
+  - The pool's answer is remembered in the running function for 5 minutes
+    (`POOL_ANSWER_SECONDS`), so the pool is not asked at every token.
+  - **A lookup that fails decides nothing.** With an answer remembered, however old, that
+    answer is used. With none, **no token is issued** (`TryAgain`), so `mfa: false` can never
+    come from a failed lookup, and the portal's set-up screen, which would replace the
+    user's authenticator app, cannot follow from one.
+  - The same for the user's own setting, which is read only where a pool leaves MFA
+    optional; "no such user" is an answer (`false`), not a failure.
+  - A caller that brings its own client (the isolation run, which asks a replica pool it
+    has just changed) is always answered by the pool itself, and nothing is remembered.
+  - **It replaces the decision of step 3** ("if `AdminGetUser` fails, `mfa` is false and the
+    sign-in still goes ahead").
+- **The portal** (`portal/src/Root.tsx`): a sign-in that comes back from Cognito with no
+  token shows the sign-in screen with "Sign-in could not be completed. Try again." and the
+  Sign in button (before: "The portal could not start. Reload the page."). The callback's
+  address leaves the address bar; nothing is asked of the API.
+- **What the user sees on Cognito's own page when the trigger refuses: not seen, and it
+  cannot be seen without a real sign-in in which the trigger refuses.** AWS's pages (read
+  2026-12-15):
+  - "Managed login returns errors that Lambda triggers generate as error text above the
+    sign-in prompt." and "As a best practice, only generate errors in your Lambda functions
+    that you want your users to see."
+  - "The Amazon Cognito user pools API returns trigger errors in the format
+    `[trigger] failed with error [error text from response]`." No page gives the words as
+    shown, or an example.
+  - So the likely text, above the sign-in prompt, is "PreTokenGeneration failed with error
+    Sign-in could not be completed just now. Please try again." **Inferred from those two
+    sentences, not seen.**
+  - **The token endpoint's answer** when the trigger refuses at the code exchange or at a
+    refresh is not documented. The portal does not depend on it: any failed callback shows
+    the sentence above; any refused refresh ends on "Your session has ended. Sign in again
+    to continue."
+  - **How to see it after the wake** (the owner's, if wanted; not tried). The trigger has one
+    refusal that can be made on purpose: a user with no tenant ID. Create one in the tenant
+    pool with the owner's credentials, sign in at the tenant portal through the new password
+    and the authenticator set-up, and read the page; then delete the user. The words around
+    the trigger's message are Cognito's own and the same for both refusals; the message
+    itself would be "user has no valid tenant ID".
+    - **Its side effect:** the audit trigger queues that sign-in for a user the database
+      does not know. The message fails five times, lands in the auth-events dead-letter
+      queue and raises its alarm, once. The message stays there until it is removed.
+    - `aws cognito-idp admin-create-user --user-pool-id (pulumi stack output tenant_user_pool_id --cwd infra --stack pilartech/assay-platform/dev) --username trigger-check@example.invalid --message-action SUPPRESS --temporary-password "<a password of your choosing>" --user-attributes Name=email,Value=trigger-check@example.invalid Name=email_verified,Value=true --profile pilar-dev --region us-east-1`
+    - `aws cognito-idp admin-delete-user --user-pool-id (pulumi stack output tenant_user_pool_id --cwd infra --stack pilartech/assay-platform/dev) --username trigger-check@example.invalid --profile pilar-dev --region us-east-1`
+- **Known limits.**
+  - For up to 5 minutes after a pool's setting is changed, a function that was already
+    running answers by the setting as it was. From required to optional that is `mfa: true`
+    for a user who entered no code; from optional to required it is the second set-up of
+    2026-12-14 for a user who enrols on Cognito's page in those minutes. Only at a change of
+    the pool's setting, which is a deploy.
+  - A lookup that fails in a function that has just started now fails the sign-in, or the
+    refresh, where it used to go ahead with `mfa: false`. Never seen failing.
+- **The two existing assertions it changed** (owner's approval, 2026-12-15, exactly as
+  listed; `tests/unit/test_pre_token.py`):
+
+  | Test | Was | Is |
+  | --- | --- | --- |
+  | `test_cognito_failure_fails_closed_without_blocking_sign_in` (2 cases; since step 3) | every Cognito call fails: `claims == {"tenant_id": ..., "mfa": False}` | `pytest.raises(trigger.TryAgain)`; renamed `test_cognito_failure_issues_no_token` |
+  | `test_a_pool_that_cannot_be_read_never_makes_mfa_true_by_itself` (4 cases; since `fa104bd`) | the pool's read fails: the user's setting decides (`mfa` true or false), the user is read once | `pytest.raises(trigger.TryAgain)`, and the user is not read |
+
+  Test setup only: each test starts with nothing remembered (`test_pre_token.py`,
+  `test_cognito_invited_user_checks.py`). New: `tests/unit/test_pre_token_remembered.py`,
+  and four tests in `portal/src/Root.test.tsx`, two of which fail with the portal's change
+  undone.
+- **Grants, permissions, read paths: none new.** The trigger makes the same two calls.
+- **Isolation: the counts of 2026-12-14, night.** **Expect 113, 28, 201, 54 and 16.** The
+  deployed trigger's check invokes the function, which answers `mfa:true` for the tenant pool
+  as before.
+- **The user invited on 2026-12-14 at 21:28 UTC** (the owner's message left what happened
+  blank): by CloudTrail, read 2026-12-15, one secret was asked for at 21:31:27 and no code
+  was verified afterwards.
+- **The preview, read-only, from awake** (2026-12-15, with everything since `fa104bd`):
+  **5 to update, 5 to replace, 366 unchanged.**
+  - `~ aws:cognito/userPool:UserPool: (update)` for `assay-dev-auth-tenant-pool` and for
+    `assay-dev-auth-platform-pool`, each with `~ adminCreateUserConfig` and
+    `+ inviteMessageTemplate` (the three fields) and nothing else.
+  - Update: also the pre-token function, the isolation function, the API service.
+  - Replace: the API image, the pre-token trigger's image, the isolation-tests image, the
+    API task definition, the portal build.
+  - No output, no migration, no policy. **From asleep: 8 to update, 5 to replace, 363
+    unchanged** (the two schedules and the `api-5xx` alarm's actions as well).
+  - **Neither pool line can say `replace`:** a pool is replaced only when a setting that is
+    fixed at creation changes (its name, its sign-in attributes, a schema attribute taken
+    away), and none does: the invitation is changed in place by `UpdateUserPool`, as the
+    replica showed. Both pools are protected, so a replacement would stop the update before
+    anything was done.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,795 passed, 0 failed** (5,778 before; 17 new tests). A first run stopped part-way with errors: the local test PostgreSQL container was not running; it was started again and the suite run whole. Ruff, the format check, mypy (443 files), Bandit and line endings pass. Portal, in its pinned Node container: type check, lint, **410 of 410** unit tests (406 before), the build; the rendered check **184 passed, 4 skipped**. Read-only in AWS: CloudTrail, `dev_sleep.py status` and one preview. No billed call, and nothing in AWS created or changed.
+
 ### 2026-12-14, night: the intermittent replica check, the invitation email, a first sign-in makes a user Active
 
 Where the sections below say a new tenant user stays Invited after the first sign-in, that
 the pools have no custom message, or give the Cognito checks as 48, this is the present state.
 **Committed on `build-step-7` and not deployed: the owner wakes.** The pre-token trigger's
-remembered answer (3a) is a proposal in a worktree, on no branch.
+remembered answer (3a) was a proposal then; it is applied since 2026-12-15 (the section above).
 
 - **Before it** (owner, 2026-12-14): `fa104bd` is deployed from awake (4 updated, 5 replaced,
   367 unchanged). The wake ended "awake, and NOT verified" on one Cognito check; a second
@@ -348,8 +451,8 @@ in`, `refused:SoftwareTokenMFANotFoundException`).
   Invited until the next sign-in, whose `sign_in` event completes it as before.
 - **Existing assertions changed: none.** New audit action: a row in BUILD_SPEC.md section 7a.
 
-**3a. The trigger's pool lookup: proposed, built in the worktree `wt-3a`, not applied**
-(`3a-proposal.patch` in the scratchpad).
+**3a. The trigger's pool lookup: applied on 2026-12-15** (owner's approval; "2026-12-15: the
+trigger remembers its pool's answer", above, is the present state). As it was proposed:
 
 - **Remembered:** the pool's answer, in the running function, for 5 minutes
   (`POOL_ANSWER_SECONDS`); a caller with its own client (the isolation run) is always
@@ -358,22 +461,8 @@ in`, `refused:SoftwareTokenMFANotFoundException`).
   answer. With none: **no token** (`TryAgain`, "Sign-in could not be completed just now.
   Please try again."), so no set-up screen can follow. The same for the user's own setting
   (asked only where a pool leaves MFA optional), "no such user" apart.
-- **The portal** (in the same patch): a sign-in that comes back with no token shows the
-  sign-in screen with "Sign-in could not be completed. Try again." (today: "The portal
-  could not start. Reload the page.").
-- **Not known:** the words Cognito's own page shows when the trigger refuses; a refused
-  refresh ends on "Your session has ended. Sign in again to continue.", as any does.
 - **The price:** for up to 5 minutes after a pool's setting is changed, a function that was
   already running answers by the setting as it was.
-- **The two existing assertions it would change** (`tests/unit/test_pre_token.py`; untouched):
-
-  | Test | Was | Would be |
-  | --- | --- | --- |
-  | `test_cognito_failure_fails_closed_without_blocking_sign_in` (2 cases; since step 3) | every Cognito call fails: `claims == {"tenant_id": ..., "mfa": False}` | `pytest.raises(trigger.TryAgain)`; renamed `..._issues_no_token` |
-  | `test_a_pool_that_cannot_be_read_never_makes_mfa_true_by_itself` (4 cases; since `fa104bd`) | the pool's read fails: the user's setting decides (`mfa` true or false), the user is read once | `pytest.raises(trigger.TryAgain)`, and the user is not read |
-
-  Test setup only: each test starts with nothing remembered (two fixtures, two lines).
-  With those two left as they are: 6 failed, 100 passed, in the four files it touches.
 
 - **The Cognito checks go from 48 to 54**, read from the code: 1 (the wait), 2 (each
   deployed pool's invitation) and 3 (the replica's sender, acceptance and stored text).
