@@ -156,11 +156,18 @@ change. Where this file and the spec differ, the spec wins.
   on an entry past its expiry, on an entry that covers nothing any more, and on a finding
   accepted as having no fix once the scanner names one. **The periods:** findings Debian
   has no fix for, in `python:3.14-slim`: until 2027-01-11; findings of the Lambda base whose
-  fix is in no AWS base yet: until 2026-12-26; compress in the Pulumi AWS provider plugin:
-  until 2026-12-22 (`pulumi-aws` 7.56.0 is its own head on 2026-12-21). **Two critical
+  fix is in no AWS base yet: until 2027-01-11 (2026-12-26 at first: **one extension, by the
+  owner on 2026-12-18, and no further one without asking**); compress in the Pulumi AWS
+  provider plugin: until 2026-12-22 (`pulumi-aws` 7.56.0 is its own head on 2026-12-21).
+  **Accepted by the owner on 2026-12-18 with a fix that no published base or release
+  carries yet, each by exact ID, until 2027-01-11:** CVE-2026-150246 (`passwd`,
+  `login.defs`), and GO-2026-7037, 7038, 7051 and 7052 in the provisioning image's two
+  Pulumi binaries. **Two critical
   findings are accepted, as the owner's exception of 2026-12-18 for these two IDs only**:
   CVE-2026-151128 and CVE-2026-151129 in `perl-base` (the Perl module Module::Load, which no
-  image holds, and nothing in any image runs Perl), until 2027-01-11. **Before a finding
+  image holds, and nothing in any image runs Perl), until 2027-01-11. **Every image is
+  searched for that module**, in the scan and in `tests/unit/test_perl_module_absent.py`:
+  an image that holds it fails both, whatever the acceptances say. **Before a finding
   is accepted, whether the code can reach it is checked inside the built images; the worker
   opens documents from outside, so anything reachable there stops for the owner.** Held by
   `tests/unit/test_image_scan_acceptances.py`.
@@ -208,6 +215,109 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-18, later: Head 1 (scan acceptances, Vite 8.4.1, the Module::Load check)
+
+Where the section below says nothing is accepted for `passwd` or the four Go findings, that
+the Lambda acceptances end on 2026-12-26, that the scan stays red, or that the Module::Load
+check is not built, this is the present state. **Committed on `build-step-7` and not
+deployed. The stack is asleep.**
+
+- **Before it** (owner, 2026-12-18): pull request #12 is merged.
+
+**Head 1, as the owner decided it** (2026-12-18).
+
+| # | Decision | As built |
+| --- | --- | --- |
+| 1a | CVE-2026-150246: accept by exact ID until 2027-01-11, if nothing in a running container calls the account tools and no root process passes an outside string to them | **Holds; accepted.** Two entries (`login.defs`, `passwd`) |
+| 1b | The four Go findings: accept each by exact ID until 2027-01-11, if it is a resource-exhaustion flaw and the provisioning task's two binaries listen to nothing outside the task and connect only to fixed endpoints with nothing tenant-supplied | **Both hold for all four; accepted.** Five entries (GO-2026-7051 is in two packages) |
+| 1c | The 14 Lambda acceptances move from 2026-12-26 to 2027-01-11: one extension | Done; each reason says the base built 2026-12-18 was read and fixed none, and that no further extension is made without asking |
+| 1d | Vite: the newest release that fixes GHSA-p4f5-76q4-ffq7 and is two weeks old | **8.4.1** (2026-12-02), from 8.3.6 |
+| 1e | The first Module::Load check, wherever the images are built or scanned | In the scan and in CI's `python` job (below) |
+
+- **1a, what was checked** (inside the API, provisioning and worker images, 2026-12-18).
+  - Our code starts one kind of program, the sandbox's Python child, with a fixed command.
+  - No Python package and neither Pulumi binary names an account tool as a program.
+  - The API and provisioning tasks do not run as root. The worker's main process does, and
+    passes no outside string to any program but that child.
+  - `groupadd` and `useradd` run only while an image is built, with fixed arguments.
+- **1b, what was checked.**
+  - Each is resource exhaustion, in Go's own words:
+
+    | Finding | Go's summary |
+    | --- | --- |
+    | GO-2026-7037 | "Excessive allocations in media type parsing in net/http, net/http/httputil, and mime/multipart" |
+    | GO-2026-7038 | "Excessive memory consumption from unused JSON errors in decoding in encoding/json" |
+    | GO-2026-7051 | "Excessive CPU consumption in IDNA processing in net/http" (and in `golang.org/x/net/idna`) |
+    | GO-2026-7052 | "Excessive CPU usage in ReverseProxy when forwarding many trailers in net/http/httputil" |
+
+  - **Nothing outside the task can reach either binary.** The workload security group has
+    no inbound rule at all. The binaries carry the loopback address for their own servers
+    and no all-interfaces address (read from the binaries, not seen running; the Python
+    SDK's own server says `127.0.0.1:0`).
+  - **They connect only to AWS's own endpoints**, through the VPC's endpoints. The task has
+    no route to the internet or to Pulumi's services; the update check and plugin downloads
+    are switched off; state is in the state bucket.
+  - **No host name and no body comes from a tenant.** The tenant program's inputs are the
+    tenant's ID, which the platform makes, and stack settings. A new tenant's name and its
+    admin's name and email go to the database and to Cognito through Python, never into the
+    Pulumi program.
+- **1d.** Resolved in the pinned Node container with `--before` two weeks back. The lock
+  also moves what Vite itself needs: `rolldown` and its platform bindings 1.2.16 to 1.3.4,
+  `@oxc-project/types`, `postcss` 8.5.32 to 8.5.34, `source-map-js`, and two packages new
+  with them. No rule, test or source file of the portal changed.
+  - **Why CI's audit did not fail on it while Dependabot shows it:** CI's failing audit
+    covers what ships (`npm audit --omit=dev`), Vite is a development dependency, and the
+    audit of every dependency is a report that never fails; Dependabot alerts on every
+    dependency of the manifest.
+  - Left: one low finding, development only (`minimatch` 11.0.9, GHSA-3924-r96c-gp9w).
+- **1e. The search** (`perl_module` in `scripts/scan_images.py`).
+  - An image's files are read from a container that is created and never started (`docker
+    export`), so it needs no program inside the image. It fails on a file `Module/Load.pm`
+    under any directory, and on a `.pm` file that declares `package Module::Load;`. Where
+    the image has a perl, perl is also asked to load the module, with no network.
+  - **Where it runs:**
+
+    | Where | When | Which images |
+    | --- | --- | --- |
+    | CI's `python` job (`tests/unit/test_perl_module_absent.py`; the Docker tests cannot be skipped there) | Every push | All eleven built images |
+    | The scheduled Advisories workflow (`scripts/scan_images.py`) | Daily, and by hand | The three pinned bases and all eleven built images |
+    | The owner's machine | `uv run pytest`, `uv run scripts/scan_images.py` | The same |
+
+  - An image that holds the module fails the scan whatever the acceptances say, with the
+    path named.
+  - **The search is shown to fail:** a test adds the module to the pinned base and requires
+    both the file and perl's own answer to be reported.
+  - Wider than proposed, on purpose: every image, not only those built from
+    `python:3.14-slim`. It costs 5 to 10 seconds an image.
+  - **Not built, as decided:** the second test (that the acceptances cannot outlive the
+    check). One small test notes that both IDs are still accepted.
+- **The existing assertion it changed** (shown to the owner first; approved 2026-12-18):
+  `test_the_file_is_whole_and_every_entry_is_in_one_of_the_three_classes_the_owner_set`
+  (`tests/unit/test_image_scan_acceptances.py`), renamed `..._five_classes_...`.
+
+  | Was | Is |
+  | --- | --- |
+  | `LAMBDA_UNTIL` is 2026-12-26 | 2027-01-11 |
+  | Every entry that is not compress and not `ALAS2023-`: a `CVE-` ID, no fix, by 2027-01-11 | The same, after two new classes: an ID among the four `GO-` ones (package `stdlib` or `golang.org/x/net`, with a fix, by 2027-01-11), and CVE-2026-150246 (package `passwd` or `login.defs`, with a fix, by 2027-01-11) |
+
+  Test setup extended, no assertion changed: the scan's run helper in that file stands in
+  for the search, as it does for Docker.
+- **82 acceptances** (75 before): 60 Debian findings with no fix, 2 for the account tools,
+  14 Lambda, 5 Go, compress.
+- **The scan, run locally on this head** (2026-12-18; `uv run scripts/scan_images.py`, the three bases and all eleven images): **it passes.** Every line `ok`, all 82 entries used, no image holds the Perl module, exit 0: "No image has a critical vulnerability, or a high one with a fix available, that no acceptance covers." Still listed and not failing: `libsqlite3-0` (CVE-2026-119586, high, no fix). **The first run of it stopped part-way, and it was the new test, not the scan:** the test built its images under the scan's own local tag names and removed one while both ran at once. The test now uses tag names of its own.
+- **Tested** (2026-12-18): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,833 passed, 0 failed** (5,795 before; 38 new tests, `tests/unit/test_perl_module_absent.py`). The eleven image tests of that file were given their own tag names after that run, and the file was run again whole: 38 of 38. Ruff, the format check, mypy (444 files), and line endings pass. Portal on Vite 8.4.1, in its pinned Node container: type check, lint, **410 of 410** unit tests, the build; the rendered check **184 passed, 4 skipped**.
+- **The read-only preview against the sleeping stack** (2026-12-18, everything since `d784426`): **13 to update, 9 to replace, 354 unchanged.** Replace: the eight image builds on the Lambda base, and the portal build (Vite). Update: the thirteen functions on those images. **On a wake, also the two schedules, the `api-5xx` alarm's actions and the API service: 17 to update, 9 to replace, 350 unchanged.** No pool, policy, task definition or migration: anything else, stop.
+- **Checks to expect at that wake: 113, 28, 201, 54 and 16**, as the wake of `d784426` printed. Nothing that makes a check changed since: 113 (collected from `tests/isolation`) and 201 (`CHECKS`) were read from the code again.
+- **Billed calls: none.** Read-only in AWS: one preview.
+- **For the head of 2026-12-21** (it replaces the list in the section below):
+  1. `pulumi-aws` 7.56.0 after 18:40 UTC, with the compress acceptance removed.
+  2. **Its plugin has `golang.org/x/net` 0.63.0, where 7.55.0 has 0.62.0.** The CLI keeps
+     0.62.0. So the scan will then report GO-2026-7051 for a second version, which no entry
+     covers, and the five Go reasons name plugin 7.55.0. Both are shown to the owner with
+     that head.
+  3. Both bases read again. A `python:3.14-slim` that carries the `passwd` fix makes the
+     two account-tool entries stale: they are removed with the re-pin.
 
 ### 2026-12-18: the base-image head (the Lambda base re-pinned; two Perl findings accepted; the scan stays red)
 

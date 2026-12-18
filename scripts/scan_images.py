@@ -37,6 +37,12 @@ reason. Never a severity, and never a package alone.
   accepted, no fix"). It does not fail the run: for a high finding the rule of 2026-12-06
   is as it was. A critical finding with no fix fails the run until an entry (`fix`: `none`)
   covers it.
+
+**The Perl module no image may hold** (owner, 2026-12-18). CVE-2026-151128 and
+CVE-2026-151129 are accepted because no image holds the Perl module Module::Load. Every
+image scanned here is also searched for it (`perl_module`), and an image that holds it fails
+the run, whatever the acceptances say. `tests/unit/test_perl_module_absent.py` makes the same
+search of every built image in CI's `python` job.
 """
 
 from __future__ import annotations
@@ -45,18 +51,20 @@ import argparse
 import datetime as dt
 import importlib.util
 import json
+import re
 import shutil
 
 # Runs the Docker CLI with fixed arguments and no shell.
 import subprocess  # nosec B404
 import sys
+import tarfile
 import tempfile
 import tomllib
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -303,6 +311,83 @@ def file_problems(
     return problems
 
 
+# --- The Perl module no image may hold -----------------------------------------------------------
+
+# The module of CVE-2026-151128 and CVE-2026-151129, by its name and by its file.
+PERL_MODULE = "Module::Load"
+PERL_MODULE_FILE = "Module/Load.pm"
+# A Perl source file larger than this is not read for the module's declaration (none in any
+# image is near it); a file of the module's own name counts whatever its size.
+MAX_PERL_SOURCE_BYTES = 4_000_000
+_DECLARES_THE_MODULE = re.compile(rb"^[ \t]*package[ \t]+Module::Load[ \t]*;", re.MULTILINE)
+_PERL_PROGRAM = re.compile(r"(?:^|/)s?bin/perl[0-9.]*$")
+LOADS_IT = f"perl can load {PERL_MODULE}"
+
+
+def perl_module_in(files: IO[bytes]) -> tuple[list[str], bool]:
+    """An image's files as one tar stream (`docker export`): each path that holds the Perl
+    module, and whether the image has a perl program at all.
+
+    A path holds it when the file is `Module/Load.pm` under any directory, or when a `.pm`
+    file declares `package Module::Load;`. `Module/Load/Conditional.pm` is another module.
+    """
+    held: list[str] = []
+    has_perl = False
+    with tarfile.open(fileobj=files, mode="r|") as archive:
+        for member in archive:
+            name = member.name.removeprefix("./").lstrip("/")
+            if _PERL_PROGRAM.search(name) and not member.isdir():
+                has_perl = True
+            if name == PERL_MODULE_FILE or name.endswith("/" + PERL_MODULE_FILE):
+                held.append(name)
+            elif name.endswith(".pm") and member.isfile() and member.size <= MAX_PERL_SOURCE_BYTES:
+                source = archive.extractfile(member)
+                if source is not None and _DECLARES_THE_MODULE.search(source.read()):
+                    held.append(name)
+    return sorted(held), has_perl
+
+
+def exported(container: str) -> subprocess.Popen[bytes]:
+    """`docker export` of a container that was created and never started, as a stream."""
+    exe = shutil.which("docker")
+    if exe is None:
+        sys.exit("docker CLI not found on PATH")
+    return subprocess.Popen(  # noqa: S603  # nosec B603
+        [exe, "export", container], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    )
+
+
+def perl_module(tag: str) -> list[str]:
+    """What of the Perl module the image holds: nothing, in every image today.
+
+    The image's files are read from a container that is created and never started, so the
+    search needs no program inside the image. Where the image has a perl, perl itself is
+    asked as well (with no network), in case the module is somewhere the search does not see.
+    """
+    created = docker(["create", "--network", "none", tag, "-"])
+    if created.returncode != 0:
+        why = created.stderr.strip()[-300:]
+        raise RuntimeError(f"could not create a container of {tag}: {why}")
+    container = created.stdout.strip()
+    try:
+        with exported(container) as process:
+            if process.stdout is None:
+                raise RuntimeError(f"could not read the files of {tag}")
+            held, has_perl = perl_module_in(process.stdout)
+            while process.stdout.read(1 << 20):
+                pass
+        if process.returncode != 0:
+            raise RuntimeError(f"could not read the files of {tag}")
+    finally:
+        docker(["rm", "-f", container])
+    if has_perl:
+        ask = ["-e", f"require {PERL_MODULE}"]
+        asked = docker(["run", "--rm", "--network", "none", "--entrypoint", "perl", tag, *ask])
+        if asked.returncode == 0:
+            held.append(LOADS_IT)
+    return held
+
+
 def built_images() -> list[str]:
     """Every Dockerfile the project builds an image from in CI's reach: all but the
     portal's. The eight that install locked dependencies and the three that are the Lambda
@@ -362,6 +447,7 @@ def main(arguments: Sequence[str] | None = None, *, today: dt.date | None = None
         ACCEPTANCES.read_text(encoding="utf-8") if ACCEPTANCES.exists() else ""
     )
     failed = 0
+    holding = 0
     everything: list[Finding] = []
     with tempfile.TemporaryDirectory() as work:
         for label, image in targets:
@@ -370,6 +456,7 @@ def main(arguments: Sequence[str] | None = None, *, today: dt.date | None = None
                 archive = save(tag, Path(work))
                 report = scan(archive)
                 archive.unlink()
+                held = perl_module(tag)
             finally:
                 if not image:
                     docker(["rmi", "-f", tag])
@@ -382,9 +469,12 @@ def main(arguments: Sequence[str] | None = None, *, today: dt.date | None = None
                 until = min(day for _, day in verdict.accepted).isoformat()
                 line += f"; {len(verdict.accepted)} high or critical accepted, first expiry {until}"
             print(
-                f"{'FAIL' if verdict.failing else 'ok  '}  {label}: "
+                f"{'FAIL' if verdict.failing or held else 'ok  '}  {label}: "
                 f"{line or 'no known vulnerability'}"
             )
+            for path in held:
+                print(f"        the Perl module {PERL_MODULE} is in the image: {path}")
+            holding += bool(held)
             for finding in verdict.failing:
                 print(f"        {finding.line()}")
             for finding in verdict.noted:
@@ -398,9 +488,14 @@ def main(arguments: Sequence[str] | None = None, *, today: dt.date | None = None
             f"\n{failed} image(s) have a critical vulnerability, or a high one with a fix "
             "available, that no acceptance covers."
         )
+    if holding:
+        print(
+            f"\n{holding} image(s) hold the Perl module {PERL_MODULE}. CVE-2026-151128 and "
+            "CVE-2026-151129 were accepted because none did: stop, and decide again."
+        )
     if problems:
         print(f"\n{len(problems)} problem(s) with {ACCEPTANCES.name}.")
-    if failed or problems:
+    if failed or holding or problems:
         return 1
     print(
         "\nNo image has a critical vulnerability, or a high one with a fix available, that "
