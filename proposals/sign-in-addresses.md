@@ -1,8 +1,68 @@
 # Proposal: our own addresses for sign-in (2026-12-18)
 
-**A proposal only. Nothing in it is built, and nothing is decided.** Written for the owner's
-decision after the fresh-invite test of 2026-12-18, where the authenticator entry was named
-after the pool's `amazoncognito.com` sign-in address.
+**Decided by the owner on 2026-12-18 (below). Nothing of it is built: the build stopped on
+the minimum TLS setting, which waits for the owner.** Written for the owner's decision
+after the fresh-invite test of 2026-12-18, where the authenticator entry was named after the
+pool's `amazoncognito.com` sign-in address.
+
+## The owner's decisions (2026-12-18), and where the build stopped
+
+On section 15:
+
+| # | Decision |
+| --- | --- |
+| 1 | Go ahead |
+| 2 | A second certificate, for the two exact sign-in names |
+| 3 | **No rehearsal.** So no rehearsal name on the certificate, no script and no record outside Pulumi. **Deploy A is folded into deploy B: one head, one deploy** |
+| 4 | The prefix addresses go in a later head (deploy C), after the owner has verified the switch |
+| 5 | The web ACL's host rule: later, its own head |
+| 6 | The invitation's sentence: not in this head. After the invite test the owner says what the entry reads, and the sentence goes with deploy C |
+| 7 | Accepted: sign-in on dev may fail for up to an hour |
+
+Also decided:
+
+- AAAA records as the portal has.
+- **A minimum TLS of `TLS_V1_2_2021` or stricter. If the locked `pulumi-aws` cannot set it,
+  stop.**
+- Of section 13, assertions 1, 2, 3, 4 (in its deploy B form) and 10 may change. Numbers 5
+  to 9 wait for the sentence and deploy C.
+- The new read-only checks as proposed, with their new counts reported.
+
+**Where the build stopped (2026-12-18): the locked `pulumi-aws` cannot set the minimum TLS.**
+
+- `aws.cognito.UserPoolDomain` in `pulumi-aws` 7.55.0 (the locked one) takes `domain`,
+  `user_pool_id`, `certificate_arn`, `managed_login_version` and `region`, and nothing for
+  the security policy. **7.56.0 and 7.58.0, the newest, are the same** (each read from its
+  published package). No date for one that can.
+- What AWS's API has: `CustomDomainConfig.SecurityPolicy` on `CreateUserPoolDomain` and
+  `UpdateUserPoolDomain`, "Required: No", values `TLS_V1`, `TLS_V1_2_2021`, `TLS_V1_3_2025`.
+  **What Cognito applies when it is left out is not stated.**
+- What AWS's developer guide says of our case, word for word: "Custom domains that use
+  managed login (branding version 2) require a minimum TLS version of `TLS_V1_2_2021` or
+  higher. A request that sets `TLS_V1` for a managed login domain returns an
+  `InvalidInputException` error." Our domains are created at version 2. **So a domain of
+  ours should not be able to have less than the owner asked for; that the default obeys the
+  same rule is an inference, not a sentence of AWS's.**
+- `DescribeUserPoolDomain` returns the domain's `CustomDomainConfig`, so a read-only check
+  can read which policy a domain has.
+- **Nothing of the sign-in head is built.** The ways on, for the owner's decision:
+
+  | Way | What it is | To know |
+  | --- | --- | --- |
+  | A | Wait for a `pulumi-aws` release that takes the setting | None exists, and a search of the upstream provider's issues found no request for it. No date |
+  | B | Create the domain with the provider as it is (version 2, no policy sent), and make the deployment check and the isolation run **fail unless each domain reads `TLS_V1_2_2021` or `TLS_V1_3_2025`** | Rests on AWS's rule for version 2, above. If a domain read anything else, it would be up with that policy when the check failed, and setting it right is way C |
+  | C | As B, and a local command of the Pulumi program sets the policy straight after the domain is created (`UpdateUserPoolDomain`, with the owner's credentials, as the image builds and the IAM wait are local commands). The same check reads it back | The setting is then made beside the provider, not by it: Pulumi's state does not hold it, and only the check sees a change. AWS: a change to a custom domain "can take up to five minutes to propagate" |
+  | D | Not this provider for the domain at all (another provider, or a resource of our own) | More of the same reservation as C, for the whole domain |
+
+  Claude's view: B. AWS refuses anything weaker for a version 2 domain, the check proves
+  what each domain really has on every wake, and nothing is set outside the provider. C only
+  if the owner wants the value sent by us and not left to Cognito.
+
+## The proposal, as it was written
+
+What follows is the proposal as the owner read it. Where it says nothing is decided, or
+proposes a rehearsal, three deploys or the invitation's sentence now, the decisions above
+hold.
 
 What was read for it, all on 2026-12-18 and all read-only: AWS's pages (quoted where a
 sentence matters), the repository on `build-step-7`, and public DNS. No AWS call was made

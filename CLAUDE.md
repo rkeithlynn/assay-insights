@@ -216,7 +216,7 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
-### 2026-12-18, later: Head 1 (scan acceptances, Vite 8.4.1, the Module::Load check)
+### 2026-12-18, later: Head 1 (scan acceptances, Vite 8.4.1, the Module::Load check); Head 2 (sign-in addresses) stopped
 
 Where the section below says nothing is accepted for `passwd` or the four Go findings, that
 the Lambda acceptances end on 2026-12-26, that the scan stays red, or that the Module::Load
@@ -224,6 +224,11 @@ check is not built, this is the present state. **Committed on `build-step-7` and
 deployed. The stack is asleep.**
 
 - **Before it** (owner, 2026-12-18): pull request #12 is merged.
+- **Head 2, our own sign-in addresses, is not built: it stopped where the owner said to
+  stop.** The locked `pulumi-aws` (7.55.0) cannot set a custom domain's minimum TLS, and
+  neither can 7.56.0 or 7.58.0, the newest. The owner's decisions on the proposal, AWS's
+  rule for a version 2 domain and the ways on are in
+  [proposals/sign-in-addresses.md](proposals/sign-in-addresses.md).
 
 **Head 1, as the owner decided it** (2026-12-18).
 
