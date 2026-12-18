@@ -332,6 +332,43 @@ covers both.**
 - **Tested** (2026-12-18): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,795 passed, 0 failed** (the same count as before: no test was added). Ruff, the format check, mypy (443 files) and line endings pass. The portal is not touched. The scan itself: all three bases and all eleven images, as in the table above.
 - **Billed calls: none.** Read-only in AWS: one preview.
 
+### 2026-12-18: the wake of d784426, verified; a fresh invitation tried by hand
+
+Where the sections below say the heads of 2026-12-14, night, and of 2026-12-15 are committed
+and not deployed, or that the rehearsal's result was not seen, this is the present state.
+
+- **The wake** (owner; run on 2026-12-15 at about 16:35 UTC, from awake, at `d784426`).
+  - Preview: 5 to update, 5 to replace, 366 unchanged. **Result: 5 updated, 5 replaced, 366
+    unchanged, in 56 seconds**, as previewed.
+  - The five replaced: `assay-dev-api-image`, `assay-dev-api-task`,
+    `assay-dev-isolation-tests-image`, `assay-dev-auth-pre-token-image`,
+    `assay-dev-edge-portal-build`.
+  - **Both pools updated in place** (`~adminCreateUserConfig`), and both deployed-invitation
+    checks read `as_written`. So Cognito accepts a custom invitation with the built-in sender
+    (`COGNITO_DEFAULT`) on the deployed pools too.
+  - The migration stayed at `0029`.
+  - **Isolation 113, the provisioning probe 28, the worker probe 201, Cognito 54, the API
+    role 16: all passed.** The log-marker search passed.
+  - The replica's wait check: waited 5 seconds, refused 0 times.
+  - `check_deployment.py`: ok, with the same not-tested list as before (`us-west-2`; the five
+    catalog models the models endpoint does not list).
+  - Final line: "Awake and verified".
+- **Deployed with it:** the trigger's remembered pool answer and "a failed lookup issues no
+  token" (3a), the invitation email on both pools, a tenant user's first session making them
+  Active (3b), the replica's wait check, and the portal's "Sign-in could not be completed.
+  Try again."
+- **A fresh invitation, tried by hand** (owner, 2026-12-18): passed. A new email in the new
+  wording, **one** authenticator set-up, and the user was signed in.
+  - **Found: the authenticator entry is named after the pool's `amazoncognito.com` sign-in
+    address**, because Cognito's own page now does the set-up. The owner wants that gone: a
+    proposal for our own sign-in addresses is in
+    [proposals/sign-in-addresses.md](proposals/sign-in-addresses.md). **A proposal only:
+    nothing of it is built.**
+- **The stack is asleep since 2026-12-18** (owner). The `sleep` line of
+  `infra/Pulumi.dev.yaml` reads `"true"` in the working tree: never commit that.
+- **Still not seen:** what Cognito's page shows when the trigger refuses (the section below
+  has how to see it).
+
 ### 2026-12-15: the trigger remembers its pool's answer, and a failed lookup issues no token (3a applied)
 
 Where the sections below say the pre-token trigger reads the pool at each token, that a pool
