@@ -27,7 +27,15 @@ from assay_infra.branding import Asset, asset_problems
 from assay_infra.config import AuthConfig, build_dns, validate_auth
 from assay_infra.database import Database
 from assay_infra.network import Network
-from tests.unit.conftest import ACCOUNT_ID, REGION, after_settled, registered
+from tests.unit.conftest import (
+    ACCOUNT_ID,
+    REGION,
+    SIGN_IN,
+    SIGN_IN_ARGS,
+    SIGN_IN_CERTIFICATE,
+    after_settled,
+    registered,
+)
 from tests.unit.test_infra_data import DB, NET
 
 AUTH_EVENT_TRIGGER = f"arn:aws:lambda:{REGION}:{ACCOUNT_ID}:function:auth-event-trigger"
@@ -62,6 +70,7 @@ def _stack(
         f"{prefix}-auth",
         cfg=AUTH,
         dns=DNS,
+        **SIGN_IN_ARGS,
         region=REGION,
         account_id=ACCOUNT_ID,
         repo_root=REPO_ROOT,
@@ -184,6 +193,7 @@ def _auth_only(prefix: str, cfg: AuthConfig) -> Auth:
         f"{prefix}-auth",
         cfg=cfg,
         dns=DNS,
+        **SIGN_IN_ARGS,
         region=REGION,
         account_id=ACCOUNT_ID,
         repo_root=REPO_ROOT,
@@ -323,6 +333,24 @@ def test_managed_login_domains_and_branding() -> Any:
             domain = _one("aws:cognito/userPoolDomain:UserPoolDomain", f"c4-auth-{kind}-domain")
             assert domain["domain"] == prefix
             assert domain["managedLoginVersion"] == 2
+            # Beside it, the pool's own sign-in address (owner, 2026-12-18): a custom domain
+            # under the sign-in certificate, at the same managed login version. Two domains
+            # a pool until the prefix domains go.
+            own = _one(
+                "aws:cognito/userPoolDomain:UserPoolDomain", f"c4-auth-{kind}-sign-in-domain"
+            )
+            host = SIGN_IN.tenant_host if kind == "tenant" else SIGN_IN.platform_host
+            assert own["domain"] == host
+            assert own["certificateArn"] == SIGN_IN_CERTIFICATE
+            assert own["managedLoginVersion"] == 2
+            assert own["userPoolId"] == domain["userPoolId"]
+            assert "certificateArn" not in domain
+            both = [
+                n
+                for n, _ in registered("aws:cognito/userPoolDomain:UserPoolDomain")
+                if n.startswith(f"c4-auth-{kind}-")
+            ]
+            assert sorted(both) == [f"c4-auth-{kind}-domain", f"c4-auth-{kind}-sign-in-domain"]
             branding = _one(
                 "aws:cognito/managedLoginBranding:ManagedLoginBranding", f"c4-auth-{kind}-branding"
             )

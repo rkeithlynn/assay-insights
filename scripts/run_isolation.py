@@ -617,6 +617,12 @@ def run_cognito_clients(session: boto3.Session, stack: str) -> bool:
         ),
         pre_token_function=pulumi("stack", "output", "pre_token_function_name", stack=stack),
         invitation=written_invitation,
+        # Each pool's own sign-in address and their certificate (owner, 2026-12-18).
+        sign_in={
+            kind: pulumi("stack", "output", f"{kind}_sign_in_host", stack=stack)
+            for kind in ("tenant", "platform")
+        },
+        sign_in_certificate=pulumi("stack", "output", "sign_in_certificate_arn", stack=stack),
     )
     return report_cognito(checks)
 

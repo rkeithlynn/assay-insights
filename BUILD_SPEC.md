@@ -1154,6 +1154,28 @@ owner accepted.
   the new-password form stays Invited (2026-11-24). No migration and no grant.
 - **A pool setting that was just made is waited for by name in the isolation run**
   (2026-12-14): never by asking a check's own call twice.
+- **Each pool's sign-in pages are also served at a name of ours** (owner, 2026-12-18, after
+  an authenticator app named its entry after the pool's `amazoncognito.com` address): a
+  Cognito custom domain a pool (stack config `tenantSignInHost`, `platformSignInHost`),
+  beside the prefix domain, which goes in a later head once the owner has verified the
+  switch.
+  - A second certificate lists exactly the two sign-in names; a domain is made only once
+    ACM has issued it. Each name has A and AAAA alias records to the distribution Cognito
+    manages for it.
+  - The portal's `loginUrl` and the content security policy's `connect-src` name the
+    sign-in addresses, and follow the domains themselves, so neither changes before
+    Cognito has made a pool's address.
+  - **The minimum TLS is held by checks, not by the program**: the locked `pulumi-aws` has
+    no argument for it. AWS refuses less than `TLS_V1_2_2021` for a managed login (version
+    2) domain; `check_deployment.py` and the isolation run each fail unless every domain
+    reads `TLS_V1_2_2021` or `TLS_V1_3_2025`. A test fails the day the provider gains the
+    argument, and says to set it.
+  - Known limits: sign-in can fail for up to an hour after the domains are made (AWS: "it
+    can take up to one hour to distribute your SSL certificate"); a stack that is new can
+    fail its first `pulumi up` at a sign-in domain, because Cognito needs the domain's
+    parent to have an address record and the portal's records are made later (the second
+    `pulumi up` finds it); what an authenticator app then names its entry is not documented
+    by AWS and no check can read it.
 
 **Pipeline (section 8)**
 

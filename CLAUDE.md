@@ -171,6 +171,16 @@ change. Where this file and the spec differ, the spec wins.
   is accepted, whether the code can reach it is checked inside the built images; the worker
   opens documents from outside, so anything reachable there stops for the owner.** Held by
   `tests/unit/test_image_scan_acceptances.py`.
+- **Each pool's sign-in pages are at a name of ours, and their minimum TLS is held by
+  checks, not by the program** (owner, 2026-12-18, "way B"). The names are stack config
+  (`tenantSignInHost`, `platformSignInHost`), each a Cognito custom domain under the
+  sign-in certificate, which lists exactly those two names. **The locked `pulumi-aws` has
+  no argument for a domain's security policy.** AWS refuses less than `TLS_V1_2_2021` for a
+  managed login (version 2) domain, and `check_deployment.py` and the isolation run each
+  fail unless every domain reads `TLS_V1_2_2021` or `TLS_V1_3_2025`. When the provider
+  gains the argument, a test fails and says to set it
+  (`tests/unit/test_sign_in_addresses.py`). **The prefix domains stay until the owner has
+  verified the switch; they go, with the invitation's sentence, in a later head.**
 - **Dev holds four real documents, all the owner's own** (owner, 2026-12-01 and
   2026-12-03; Infinity Loans): a five-page and a six-page document, and two seven-page
   samples signed through the Crypton Mobile e-signature service. (A fifth document ID in
@@ -215,6 +225,165 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-18, night: Head 2, our own sign-in addresses (way B), built on `build-step-7`
+
+Where the section below says Head 2 stopped or is not built, or a section gives the Cognito
+checks as 54, this is the present state. **Committed on `build-step-7` and not deployed:
+the owner wakes on this head, which also carries everything since `d784426`. The stack is
+asleep.**
+
+- **The owner's decision** (2026-12-18): way B for the minimum TLS. The other decisions on
+  the proposal are in [proposals/sign-in-addresses.md](proposals/sign-in-addresses.md): one
+  head and one deploy, a second certificate, no rehearsal, AAAA records as the portal has,
+  the prefix addresses and the invitation's sentence later (deploy C), the web ACL's host
+  rule later.
+- **As built.**
+
+  | Where | What |
+  | --- | --- |
+  | Stack config | `tenantSignInHost` (`signin.` under the zone's name) and `platformSignInHost` (`admin-signin.`), both required. `config.build_sign_in`: each one label under a portal host (Cognito needs the parent to have an address record), at the same level, different, no portal host |
+  | `infra/assay_infra/signin.py` | `SignInCertificate`: a second ACM certificate that lists exactly the two names, DNS-validated in the zone, not exportable, with a waiter |
+  | `infra/assay_infra/auth.py` | Each pool: a custom domain at managed login version 2 under the issued certificate, **beside the prefix domain**, and A and AAAA alias records to the distribution Cognito makes |
+  | `infra/assay_infra/edge.py` | The portal's `loginUrl` and the policy's `connect-src` are each pool's sign-in address, in place of the two prefix addresses. **Both are built from the domains themselves**, and `config.json` also waits for the alias records |
+  | Stack outputs | `tenant_sign_in_host`, `platform_sign_in_host`, `sign_in_certificate_arn`. The prefix outputs stay |
+  | `tests/isolation/cognito_clients.py` | Six checks, three a pool (below) |
+  | `scripts/check_deployment.py` | Part 5, "Our own sign-in addresses" (below) |
+
+- **Not in this head, as decided:** the invitation's sentence, the prefix domains' removal,
+  the web ACL's host rule. No pool's own settings change: neither pool is on the preview.
+- **The minimum TLS, way B.** The program sends none: `aws.cognito.UserPoolDomain` has no
+  argument for it in 7.55.0, 7.56.0 or 7.58.0. What holds it:
+  - AWS: "Custom domains that use managed login (branding version 2) require a minimum TLS
+    version of `TLS_V1_2_2021` or higher. A request that sets `TLS_V1` for a managed login
+    domain returns an `InvalidInputException` error."
+  - A check in the isolation run and a line of the deployment check, each of which **fails
+    unless the domain reads `TLS_V1_2_2021` or `TLS_V1_3_2025`**; a domain that does not
+    say fails too.
+  - **Not known until the wake: what Cognito applies when no policy is sent.** If a domain
+    reads anything else, both checks fail by name: stop and tell Claude.
+  - A test fails the day the provider gains the argument, and says to set it.
+- **The six Cognito checks** (reads only: two descriptions and one public page a pool).
+  1. "its sign-in address is the stack's, active, under the stack's certificate, at
+     managed login version 2": the pool itself names the address; the domain is this
+     pool's.
+  2. "its sign-in address has a minimum TLS of TLS_V1_2_2021 or stricter". The policy it
+     reads is printed beside it.
+  3. "the sign-in and token addresses it publishes are on its sign-in address": the pool's
+     OpenID configuration, a public page read with no credentials. The portal follows that
+     page, so this is where a browser is really sent.
+  - **Nothing is waited for in the checks.** The provider itself waits during the update
+    until Cognito reports a new custom domain as active, for up to 60 minutes (read from the
+    upstream provider's source, not seen). A domain that is still being made when a check
+    runs fails it by name ("status CREATING"): run the checks again later.
+  - A wait of the checks' own was built first and taken out again: it would have changed an
+    existing assertion that is not on the owner's list (`test_cognito_setting_waits.py`:
+    the Cognito checks have exactly two waiting loops), and the provider's wait makes it
+    unnecessary.
+- **The deployment check's part 5**, for each pool: the domain exists, is the stack's
+  pool's, `ACTIVE`, under the stack's certificate, at version 2, **its minimum TLS as
+  above**, and the name resolves. It fails on a stack that has no such outputs yet.
+- **Counts to expect at the wake: 113, 28, 201, 60 and 16.**
+  - **Cognito: 60** (54 at the wake of `d784426`, and the six). `--replica-only` stays 31:
+    no deployed address is read there.
+  - 113 (collected from `tests/isolation`) and 201 (`CHECKS`) were read from the code
+    again. The provisioning probe (28) and the API role's checks (16) are as that wake
+    printed them: nothing that makes either changed.
+- **The existing assertions it changed**, all from the owner's list (section 13 of the
+  proposal: 1, 2, 3, 4 in its deploy B form, 10):
+
+  | # | Where (`tests/unit/`) | Was | Is |
+  | --- | --- | --- | --- |
+  | 1 | `test_infra_edge.py`, `test_csp_allows_scripts_only_from_the_portal` | `connect-src` holds the two `...auth.us-east-1.amazoncognito.com` addresses | It holds the two sign-in hosts in their place |
+  | 2 | The same file, `test_portal_bucket_is_private_and_read_only_by_the_distribution` | `loginUrl` starts `https://t-login.auth.` | Each pool's `loginUrl` is `https://<its sign-in host>`, and no `amazoncognito` is in the config |
+  | 3 | The same file, `test_portal_config_lists_both_pools` | `"loginUrl": "https://d2.auth.us-east-1.amazoncognito.com"` | `"https://admin-signin.t.example.test"`, the host it is given |
+  | 4 | `test_infra_auth_api.py`, `test_managed_login_domains_and_branding` | One domain a pool: the prefix, version 2 | The same, **and** the pool's sign-in domain (its host, the sign-in certificate, version 2, the same pool); exactly those two |
+  | 10 | The Cognito checks' count | 54 | 60. No test pins it: the run prints it |
+
+  - **No other existing assertion changed.** `test_portal_bucket_...`'s list of the edge's
+    own DNS records is as it was: the sign-in records are made with each pool.
+  - Test setup extended, no assertion: the stand-in stacks' sign-in addresses
+    (`conftest.SIGN_IN_ARGS`, seven calls of the auth component); the mocks answer a custom
+    domain with a distribution; the two functions' argument names in tests 1 and 3.
+- **Permissions, each for the owner's decision** (none widens a deployed role).
+
+  | # | What | Who |
+  | --- | --- | --- |
+  | 1 | `cognito-idp:CreateUserPoolDomain`, the ACM request and its reads, Route 53 changes in the zone, **and `cloudfront:UpdateDistribution`**, which AWS documents for a custom domain ("Amazon Cognito initially uses your IAM permissions to configure the CloudFront distribution") | The deploying identity. It holds them today: a new use |
+  | 2 | The sign-in certificate's private key is used by two distributions AWS manages for Cognito | AWS |
+  | 3 | Two new public names, published in Certificate Transparency logs with the certificate | Public |
+  | 4 | Read-only, new: `cognito-idp:DescribeUserPoolDomain` (the deployment check and the isolation run), one unauthenticated GET of each pool's OpenID configuration page (the isolation run), a DNS lookup of each name (the deployment check) | The owner's credentials |
+  | 5 | The content security policy admits two hosts of ours and no longer the two prefix addresses | Browsers |
+
+  No task, function, endpoint, bucket, key, queue, grant or migration is touched, and no
+  tenant stack.
+- **Known limits and what is not known.**
+  - **Sign-in on dev can fail for up to an hour after the wake** (accepted by the owner):
+    once a pool has its address the portal is sent to it, and AWS allows an hour for the
+    certificate to reach it.
+  - **Not known: whether Cognito accepts a parent whose address record is an alias to
+    CloudFront.** AWS's own steps say "Alias: Don't enable" for that record and "the value
+    of the record doesn't matter". If it refuses, the update fails at a sign-in domain
+    **and nothing a user sees has changed** (the certificate and its two validation records
+    exist; the policy and the portal's config were not touched). Tell Claude the message.
+  - A stack that is new can fail its first `pulumi up` at a sign-in domain (the portal's
+    records are made after it); the second finds the parent.
+  - **The update can take long, and that is expected.** It waits at the certificate until
+    ACM has issued it (minutes), and then at each sign-in domain until Cognito reports it
+    active (the provider allows 60 minutes; AWS says a domain "is online within five
+    minutes"). On 2026-11-23 the portal's certificate failed once with `CAA_ERROR`; the way
+    out is in "Notes from the build".
+  - **What an authenticator app names its entry: not documented, and no check reads it.**
+    The owner's invite test is the proof.
+  - A tab opened before the wake keeps refreshing at the prefix address, which still
+    exists.
+  - Not known: whether the distributions Cognito makes answer over IPv6. AWS's steps name
+    the A record only; the AAAA records are the owner's decision ("as the portal has"). An
+    AAAA alias to a distribution without IPv6 answers with no address, which a browser
+    treats as none and uses the A record.
+- **The way back:** revert this head and wake. The two domains, their records and the
+  certificate are deleted, and the portal and the policy go back to the prefix addresses,
+  which were never removed.
+- **The read-only preview against the sleeping stack** (2026-12-18, everything since
+  `d784426`): **11 to create, 15 to update, 9 to replace, 352 unchanged.** **On a wake,
+  also the two schedules, the `api-5xx` alarm's actions and the API service: 11 to create,
+  19 to update, 9 to replace, 348 unchanged.**
+
+  | Operation | Resources |
+  | --- | --- |
+  | Create (11) | `sign-in` (the component), `sign-in-cert`, two `sign-in-validation-...` records, `sign-in-cert-validation`; `assay-dev-auth-tenant-sign-in-domain` and `assay-dev-auth-platform-sign-in-domain`; four `...-sign-in-a` and `...-sign-in-aaaa` records |
+  | Update (15, and 4 on a wake) | `assay-dev-edge-headers` (`~securityHeadersConfig`), `assay-dev-edge-portal-config` (`~content`), the thirteen functions on the Lambda base |
+  | Replace (9) | The eight image builds on the Lambda base, and the portal build (Vite) |
+
+  - Three new outputs: `tenant_sign_in_host`, `platform_sign_in_host`,
+    `sign_in_certificate_arn`.
+  - **Stop on any of these:** a `aws:cognito:UserPool` line; `assay-dev-auth-tenant-domain`
+    or `assay-dev-auth-platform-domain` (the prefix domains) on any line; `replace` or
+    `delete` on a user pool domain, a certificate or a record; `edge-cert`,
+    `assay-dev-edge-cdn` or the load balancer's listener; any delete at all; a migration.
+- **Tested** (2026-12-18, the final tree): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,885 passed, 0 failed** (5,833 before; 52 new tests, `tests/unit/test_sign_in_addresses.py`). An earlier whole run had 5,888 passed and 1 failed: the existing loop-count assertion named above, met by the wait that was then taken out with its tests. Ruff, the format check, mypy (446 files) and line endings pass. The portal's code is not touched (its build is replaced for Head 1's Vite). Read-only in AWS: two previews. **No billed call.**
+- **The invite test after the wake** (the owner's; it is the proof of the entry's name).
+  1. If the wake ends "NOT verified" on a sign-in check that reads "status CREATING", a
+     page not yet on its address, or a name that does not resolve, wait and run
+     `uv run scripts/run_isolation.py`, then `uv run scripts/check_deployment.py`, again.
+     If the sign-in page itself shows a certificate error or does not load, wait: up to an
+     hour is expected.
+  2. Tenant portal, as a tenant admin: invite a new user with an address not used before.
+     The email is as it was on 2026-12-18 (no new sentence yet), with the portal's link.
+  3. Follow the link and choose Sign in. **The address bar must show the tenant sign-in
+     host, and `amazoncognito.com` at no point.**
+  4. The temporary password, a new password, then Cognito's set-up page with its QR code.
+     Scan it. **Read exactly what the app names the new entry, and tell Claude**: the
+     invitation's sentence is written from it. Expected, and not documented: the tenant
+     sign-in host.
+  5. Enter the code: the portal opens, signed in, with one set-up. Users shows the user
+     Active.
+  6. Sign out and in again: a password and a code at the same address.
+  7. A user who set up before the wake signs in with the app they have: no set-up, and
+     their entry keeps its old name.
+  8. The admin portal: sign out and in. The address bar shows the platform sign-in host.
+  9. To report: what the entry reads; anything that showed `amazoncognito.com`; how long
+     after the wake sign-in first worked.
 
 ### 2026-12-18, later: Head 1 (scan acceptances, Vite 8.4.1, the Module::Load check); Head 2 (sign-in addresses) stopped
 

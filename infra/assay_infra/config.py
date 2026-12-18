@@ -26,6 +26,23 @@ class DnsConfig:
 
 
 @dataclass(frozen=True)
+class SignInConfig:
+    """Our own addresses for the two pools' sign-in pages (managed login; owner, 2026-12-18).
+
+    Each is a Cognito custom domain: a name in the hosted zone, served by a CloudFront
+    distribution that Cognito manages, under the sign-in certificate. The prefix domains
+    (`AuthConfig`) stay beside them until the owner has verified the switch.
+    """
+
+    tenant_host: str
+    platform_host: str
+
+    @property
+    def hosts(self) -> list[str]:
+        return [self.tenant_host, self.platform_host]
+
+
+@dataclass(frozen=True)
 class NetworkConfig:
     vpc_cidr: str
     # Availability Zone IDs (for example use1-az2), not names: names are shuffled per account.
@@ -49,8 +66,8 @@ class DatabaseConfig:
 @dataclass(frozen=True)
 class AuthConfig:
     # Cognito prefix domains (<prefix>.auth.<region>.amazoncognito.com) for managed login.
-    # A custom domain under the hosted zone needs an A record on its parent, which exists
-    # only once CloudFront serves the portal hosts.
+    # Since 2026-12-18 each pool also has a custom domain (`SignInConfig`), which the portal
+    # uses; the prefix domains go in a later head, once the owner has verified the switch.
     tenant_domain_prefix: str
     platform_domain_prefix: str
     # Refresh-token rotation, per app client (stack config tenantRefreshTokenRotation and
@@ -279,6 +296,7 @@ class PlatformConfig:
     # Prefix for physical resource names, for example "assay-dev".
     name_prefix: str
     dns: DnsConfig
+    sign_in: SignInConfig
     network: NetworkConfig
     database: DatabaseConfig
     auth: AuthConfig
@@ -332,6 +350,45 @@ def build_dns(hosted_zone: str, tenant_host: str, admin_host: str) -> DnsConfig:
             raise ValueError(f"host {host!r} is not inside hosted zone {cfg.hosted_zone!r}")
     if cfg.tenant_host == cfg.admin_host:
         raise ValueError("tenantHost and adminHost must differ")
+    return cfg
+
+
+_DNS_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def build_sign_in(dns: DnsConfig, tenant_host: str, platform_host: str) -> SignInConfig:
+    """The two sign-in hosts, checked against what Cognito asks of a custom domain.
+
+    - Each is one label under a portal host. Cognito requires the parent of a custom domain
+      to have an address record ("Its parent domain must have a valid DNS A record"), and
+      the portal hosts are the names of the zone that have one.
+    - The two are at the same level ("Where custom domains use the same TLD, keep them at
+      the same subdomain level"), differ from each other, and are no portal host.
+    """
+    cfg = SignInConfig(
+        tenant_host=tenant_host.lower().rstrip("."),
+        platform_host=platform_host.lower().rstrip("."),
+    )
+    for key, host in (
+        ("tenantSignInHost", cfg.tenant_host),
+        ("platformSignInHost", cfg.platform_host),
+    ):
+        label, _, parent = host.partition(".")
+        if not _DNS_LABEL.match(label):
+            raise ValueError(f"{key} {host!r} must begin with a lower-case DNS label")
+        if not _within_zone(host, dns.hosted_zone):
+            raise ValueError(f"{key} {host!r} is not inside hosted zone {dns.hosted_zone!r}")
+        if host in dns.hosts:
+            raise ValueError(f"{key} {host!r} is a portal host")
+        if parent not in dns.hosts:
+            raise ValueError(
+                f"{key} {host!r} must be one label under a portal host "
+                f"({' or '.join(dns.hosts)}): Cognito needs its parent to have an address record"
+            )
+    if cfg.tenant_host == cfg.platform_host:
+        raise ValueError("tenantSignInHost and platformSignInHost must differ")
+    if cfg.tenant_host.count(".") != cfg.platform_host.count("."):
+        raise ValueError("tenantSignInHost and platformSignInHost must be at the same level")
     return cfg
 
 
@@ -825,13 +882,19 @@ def load_config() -> PlatformConfig:
         conf.require("bedrockDailySpendAlarm"),
         conf.require_object("embeddingModel"),
     )
+    dns = build_dns(
+        hosted_zone=conf.require("hostedZone"),
+        tenant_host=conf.require("tenantHost"),
+        admin_host=conf.require("adminHost"),
+    )
     cfg = PlatformConfig(
         region=pulumi.Config("aws").require("region"),
         name_prefix=f"assay-{pulumi.get_stack()}",
-        dns=build_dns(
-            hosted_zone=conf.require("hostedZone"),
-            tenant_host=conf.require("tenantHost"),
-            admin_host=conf.require("adminHost"),
+        dns=dns,
+        sign_in=build_sign_in(
+            dns,
+            tenant_host=conf.require("tenantSignInHost"),
+            platform_host=conf.require("platformSignInHost"),
         ),
         network=validate_network(
             NetworkConfig(

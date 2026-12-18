@@ -42,6 +42,7 @@ from assay_infra.pipeline import (
 from assay_infra.provisioning import Provisioning
 from assay_infra.query_policy import api_query_policy
 from assay_infra.seed import SeedFunction
+from assay_infra.signin import SignInCertificate
 from assay_infra.tss import TenantStorage, TssCaller
 from assay_infra.vectors import endpoint_check_bucket, s3vectors_endpoint_policy
 
@@ -66,6 +67,11 @@ default_models = (config.models.default_ingest_model, config.models.default_quer
 
 edge_dns = DnsAndCertificate("edge", zone_name=config.dns.hosted_zone, hosts=config.dns.hosts)
 certificate = edge_dns.validated()
+# Our own sign-in addresses (owner, 2026-12-18): a second certificate, for exactly the two
+# sign-in hosts. Each pool's custom domain is created once ACM has issued it.
+sign_in_certificate = SignInCertificate(
+    "sign-in", zone_id=edge_dns.zone.zone_id, hosts=config.sign_in.hosts
+)
 
 network = Network(prefix, cfg=config.network, region=config.region, account_id=account_id)
 
@@ -105,6 +111,9 @@ auth = Auth(
     f"{prefix}-auth",
     cfg=config.auth,
     dns=config.dns,
+    sign_in=config.sign_in,
+    zone_id=edge_dns.zone.zone_id,
+    sign_in_certificate_arn=sign_in_certificate.issued_arn,
     region=config.region,
     account_id=account_id,
     repo_root=REPO_ROOT,
@@ -513,6 +522,11 @@ pulumi.export("platform_refresh_token_rotation", bool(config.auth.platform_refre
 # deployed pool).
 pulumi.export("tenant_mfa_required", config.auth.tenant_mfa_required)
 pulumi.export("tenant_login_domain", auth.tenant.domain.domain)
+# Each pool's own sign-in address and the certificate both are under (the deployment check
+# and the isolation run compare the deployed domains with these).
+pulumi.export("tenant_sign_in_host", auth.tenant.sign_in_domain.domain)
+pulumi.export("platform_sign_in_host", auth.platform.sign_in_domain.domain)
+pulumi.export("sign_in_certificate_arn", sign_in_certificate.certificate.arn)
 pulumi.export("platform_user_pool_id", auth.platform.pool.id)
 pulumi.export("platform_app_client_id", auth.platform.client.id)
 pulumi.export("platform_login_domain", auth.platform.domain.domain)

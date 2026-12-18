@@ -88,6 +88,18 @@ event and no object, only whether one exists.
    exist. The script lists the account's vector buckets by that name (names only) and fails
    if one is there, or if the stack has no such output yet.
 
+5. Our own sign-in addresses (a failure; owner, 2026-12-18). Each user pool's sign-in pages
+   are also served at a name of ours, a Cognito custom domain (stack outputs
+   `tenant_sign_in_host` and `platform_sign_in_host`, under `sign_in_certificate_arn`). For
+   each pool the script reads the domain from Cognito and the name from DNS:
+   - the domain exists, belongs to the stack's pool, is `ACTIVE`, uses the stack's sign-in
+     certificate and is at managed login version 2;
+   - **its minimum TLS reads `TLS_V1_2_2021` or `TLS_V1_3_2025`.** The program does not set
+     it (the locked provider cannot); AWS refuses less for a version 2 domain, and this is
+     where that is read. Anything else fails, and so does a domain that does not say;
+   - the name resolves to an address.
+   It fails if the stack has no such outputs yet.
+
 Run it after the stack has been used (the isolation run starts every task and calls the
 TSS): a log whose source has no activity metric, an ECS task's for one, is `EMPTY` until the
 task has run once.
@@ -102,6 +114,7 @@ import re
 import shutil
 
 # Runs the Pulumi CLI with fixed arguments and no shell.
+import socket
 import subprocess  # nosec B404
 import sys
 from collections.abc import Callable, Iterable
@@ -1030,6 +1043,76 @@ def endpoint_check_report(s3vectors: Any, name: str | None) -> tuple[bool, list[
     return True, [*lines, f"  ok: no vector bucket named {name} exists."]
 
 
+# --- Our own sign-in addresses -------------------------------------------------------------------
+
+SIGN_IN_HOST_OUTPUTS = {"tenant": "tenant_sign_in_host", "platform": "platform_sign_in_host"}
+SIGN_IN_POOL_OUTPUTS = {"tenant": "tenant_user_pool_id", "platform": "platform_user_pool_id"}
+SIGN_IN_CERTIFICATE_OUTPUT = "sign_in_certificate_arn"
+# What a custom domain's security policy must read (`assay_infra.signin.ACCEPTED_TLS`; a unit
+# test holds the two alike). Cognito's third value, TLS_V1, permits TLS 1.0.
+ACCEPTED_TLS = ("TLS_V1_3_2025", "TLS_V1_2_2021")
+MANAGED_LOGIN_VERSION = 2
+
+
+def resolves(host: str) -> bool:
+    """Whether the name has an address, by this machine's resolver."""
+    try:
+        return bool(socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP))
+    except OSError:
+        return False
+
+
+def sign_in_report(
+    cognito: Any, outputs: dict[str, Any], resolve: Callable[[str], bool] = resolves
+) -> tuple[bool, list[str]]:
+    """Each pool's own sign-in address, as Cognito and DNS have it, against the stack's
+    outputs. Reads only."""
+    lines = ["Our own sign-in addresses:"]
+    wanted = [*SIGN_IN_HOST_OUTPUTS.values(), *SIGN_IN_POOL_OUTPUTS.values()]
+    missing = [name for name in [*wanted, SIGN_IN_CERTIFICATE_OUTPUT] if not outputs.get(name)]
+    if missing:
+        return False, [
+            *lines,
+            f"  FAILED: the stack has no output {', '.join(missing)}. Deploy the stack first: "
+            "the names are the program's.",
+        ]
+    certificate = outputs[SIGN_IN_CERTIFICATE_OUTPUT]
+    passed = True
+    for kind in sorted(SIGN_IN_HOST_OUTPUTS):
+        host = outputs[SIGN_IN_HOST_OUTPUTS[kind]]
+        pool_id = outputs[SIGN_IN_POOL_OUTPUTS[kind]]
+        domain = cognito.describe_user_pool_domain(Domain=host).get("DomainDescription") or {}
+        custom = domain.get("CustomDomainConfig") or {}
+        policy = custom.get("SecurityPolicy")
+        problems = []
+        if not domain:
+            problems.append("Cognito has no domain of that name")
+        else:
+            if domain.get("UserPoolId") != pool_id:
+                problems.append("the domain is not the stack's pool's")
+            if domain.get("Status") != "ACTIVE":
+                problems.append(f"its status is {domain.get('Status')}")
+            if custom.get("CertificateArn") != certificate:
+                problems.append("it is not under the stack's sign-in certificate")
+            if domain.get("ManagedLoginVersion") != MANAGED_LOGIN_VERSION:
+                problems.append(f"managed login version {domain.get('ManagedLoginVersion')}")
+            if policy not in ACCEPTED_TLS:
+                problems.append(
+                    f"its minimum TLS reads {policy or 'nothing'}, not TLS_V1_2_2021 or stricter"
+                )
+        if not resolve(host):
+            problems.append("the name does not resolve")
+        if problems:
+            passed = False
+            lines.append(f"  FAILED  {kind} pool, {host}: {'; '.join(problems)}.")
+        else:
+            lines.append(
+                f"  ok      {kind} pool, {host}: active, the stack's pool and certificate, "
+                f"managed login version {MANAGED_LOGIN_VERSION}, minimum TLS {policy}, resolves."
+            )
+    return passed, lines
+
+
 # --- Which resources belong to the stack ----------------------------------------------------
 
 
@@ -1457,6 +1540,9 @@ def main() -> int:
     )
     print("\n" + "\n".join(lines), flush=True)
 
+    sign_in_ok, lines = sign_in_report(client("cognito-idp"), outputs)
+    print("\n" + "\n".join(lines), flush=True)
+
     tags = json.loads(pulumi("config", "get", "aws:defaultTags", stack=args.stack))["tags"]
     account_id = client("sts").get_caller_identity()["Account"]
     arns = tagged_resources(client("resourcegroupstaggingapi"), tags)
@@ -1473,9 +1559,14 @@ def main() -> int:
         print("\nFAILED: what the database's own log may hold (above).")
     if not ai_ok:
         print("\nFAILED: the AI services check (at the top).")
+    if not sign_in_ok:
+        print("\nFAILED: our own sign-in addresses (above).")
     if not check_bucket_ok:
         # A return of its own: the line below is as it was (a test pins its text).
         print("\nFAILED: the S3 Vectors endpoint-check bucket (above).")
+        return 1
+    if not sign_in_ok:
+        # The same: a return of its own.
         return 1
     return 0 if passed and reservations_ok and logging_ok and ai_ok else 1
 

@@ -72,6 +72,19 @@ reached from the VPC.
      temporary-password days.
    Not shown by any check: that the email Cognito then sends is this text. The replica's
    users are created with no message; only a real invitation shows it.
+8. **Our own sign-in addresses** (owner, 2026-12-18: each pool's sign-in pages at a name of
+   ours, a Cognito custom domain, beside the prefix domain). Reads only, for each deployed
+   pool:
+   - its sign-in address is the stack's: the pool itself names it, the domain is this
+     pool's, active, under the stack's sign-in certificate, at managed login version 2;
+   - **its minimum TLS reads `TLS_V1_2_2021` or stricter.** The program cannot set it (the
+     locked provider has no argument for it), so this check is what holds it: AWS refuses
+     less for a version 2 domain, and here that is read from the domain itself;
+   - the addresses the pool publishes for signing in and for tokens (its OpenID
+     configuration, a public page) are on its sign-in address. The portal follows that page,
+     so this is where a browser is really sent.
+   Not shown by any check: what an authenticator app names its entry after a set-up on
+   Cognito's page at that address. Only a real set-up shows it.
 """
 
 from __future__ import annotations
@@ -85,6 +98,7 @@ import re
 import secrets
 import struct
 import time
+import urllib.request
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -985,6 +999,125 @@ def deployed_invitations(
     return found
 
 
+# --- Our own sign-in addresses (owner, 2026-12-18) --------------------------------------------
+
+# What a custom domain's security policy must read (`assay_infra.signin.ACCEPTED_TLS`; a unit
+# test holds the two alike). Cognito's third value, TLS_V1, permits TLS 1.0.
+ACCEPTED_TLS = ("TLS_V1_3_2025", "TLS_V1_2_2021")
+MANAGED_LOGIN_VERSION = 2
+AS_THE_STACK_SAYS = "as_the_stack_says"
+TLS_ACCEPTED = "TLS_V1_2_2021_or_stricter"
+ON_ITS_SIGN_IN_ADDRESS = "on_its_sign_in_address"
+# The addresses a browser is sent to must each be published, and on the sign-in address.
+PUBLISHED = ("authorization_endpoint", "token_endpoint")
+PUBLISHED_TIMEOUT_SECONDS = 20
+
+
+# A pool's published OpenID configuration, by Region and pool ID.
+Published = Callable[[str, str], dict[str, Any]]
+
+
+def published_configuration(region: str, pool_id: str) -> dict[str, Any]:
+    """The pool's OpenID configuration as anyone can read it: the page the portal follows to
+    learn where to send a browser. A public page: no credentials are sent."""
+    url = f"https://cognito-idp.{region}.amazonaws.com/{pool_id}/.well-known/openid-configuration"
+    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=PUBLISHED_TIMEOUT_SECONDS) as response:  # noqa: S310  # nosec B310
+        found: dict[str, Any] = json.loads(response.read())
+    return found
+
+
+def _domain_as_the_stack_says(
+    pool: dict[str, Any], domain: dict[str, Any], *, pool_id: str, host: str, certificate: str
+) -> str:
+    """What differs between a pool's sign-in address in AWS and the stack's, or that nothing
+    does. `domain` is empty when Cognito knows no domain of that name."""
+    differing = []
+    if pool.get("CustomDomain") != host:
+        differing.append(f"the pool names {pool.get('CustomDomain') or 'no custom domain'}")
+    if not domain:
+        differing.append("no such domain")
+    else:
+        if domain.get("UserPoolId") != pool_id:
+            differing.append("the domain is another pool's")
+        if domain.get("Status") != "ACTIVE":
+            differing.append(f"status {domain.get('Status')}")
+        if (domain.get("CustomDomainConfig") or {}).get("CertificateArn") != certificate:
+            differing.append("another certificate")
+        if domain.get("ManagedLoginVersion") != MANAGED_LOGIN_VERSION:
+            differing.append(f"managed login version {domain.get('ManagedLoginVersion')}")
+    return "; ".join(differing) or AS_THE_STACK_SAYS
+
+
+def _published_on(configuration: dict[str, Any], host: str) -> str:
+    """Whether every sign-in and token address the pool publishes is on its sign-in
+    address. The issuer and the key set are the pool's own (not `_endpoint` keys) and stay
+    where they are."""
+    elsewhere = []
+    for key in PUBLISHED:
+        if not isinstance(configuration.get(key), str):
+            elsewhere.append(f"{key} is not published")
+    for key, value in sorted(configuration.items()):
+        if key.endswith("_endpoint") and isinstance(value, str):
+            parts = urlsplit(value)
+            if parts.scheme != "https" or parts.hostname != host:
+                elsewhere.append(f"{key} is on {parts.hostname or 'no host'}")
+    return "; ".join(elsewhere) or ON_ITS_SIGN_IN_ADDRESS
+
+
+def deployed_sign_in(
+    cognito: Any,
+    pools: dict[str, tuple[str, str]],
+    *,
+    certificate: str,
+    region: str,
+    published: Published = published_configuration,
+) -> list[Check]:
+    """Each deployed pool's own sign-in address (`pools`: kind to pool ID and sign-in host,
+    from the stack's outputs; `certificate`: the stack's sign-in certificate). Reads only:
+    two descriptions and one public page a pool.
+
+    Nothing is waited for here: the provider itself waits, during the update, until Cognito
+    reports a new custom domain as active. A domain that is still being made when this runs
+    fails its check by name ("status CREATING"), and the run is made again later."""
+    found: list[Check] = []
+    for kind, (pool_id, host) in sorted(pools.items()):
+        pool = cognito.describe_user_pool(UserPoolId=pool_id)["UserPool"]
+        domain = cognito.describe_user_pool_domain(Domain=host).get("DomainDescription") or {}
+        found.append(
+            Check(
+                f"{kind} pool: its sign-in address is the stack's, active, under the stack's "
+                "certificate, at managed login version 2",
+                AS_THE_STACK_SAYS,
+                _domain_as_the_stack_says(
+                    pool, domain, pool_id=pool_id, host=host, certificate=certificate
+                ),
+            )
+        )
+        policy = (domain.get("CustomDomainConfig") or {}).get("SecurityPolicy")
+        found.append(
+            Check(
+                f"{kind} pool: its sign-in address has a minimum TLS of TLS_V1_2_2021 or stricter",
+                TLS_ACCEPTED,
+                TLS_ACCEPTED if policy in ACCEPTED_TLS else f"reads:{policy or 'nothing'}",
+                note=f"it reads {policy}" if policy in ACCEPTED_TLS else "",
+            )
+        )
+        try:
+            outcome = _published_on(published(region, pool_id), host)
+        except (OSError, ValueError) as exc:
+            outcome = f"could not be read: {type(exc).__name__}"
+        found.append(
+            Check(
+                f"{kind} pool: the sign-in and token addresses it publishes are on its "
+                "sign-in address",
+                ON_ITS_SIGN_IN_ADDRESS,
+                outcome,
+            )
+        )
+    return found
+
+
 def invitation_rehearsal(cognito: Any, *, pool_id: str, invitation: dict[str, str]) -> list[Check]:
     """The deploy's change to a pool, rehearsed on the replica, which sends email as the
     deployed pools do (Cognito's built-in sender): the invitation is set in place, on a pool
@@ -1193,6 +1326,9 @@ def run(
     tenant_mfa_required: bool = False,
     pre_token_function: str | None = None,
     invitation: Invitation | None = None,
+    sign_in: dict[str, str] | None = None,
+    sign_in_certificate: str | None = None,
+    published: Published = published_configuration,
 ) -> list[Check]:
     """`rotated`: which of the two clients the stack means to have refresh-token rotation on
     (stack outputs `tenant_refresh_token_rotation` and `platform_refresh_token_rotation`).
@@ -1200,7 +1336,10 @@ def run(
     output `tenant_mfa_required`). `pre_token_function`: the deployed pre-token trigger's
     name (stack output `pre_token_function_name`); it is asked directly when given.
     `invitation`: the program's invitation text for an address and a number of days
-    (`assay_infra.invitation`); the invitation checks run when it is given."""
+    (`assay_infra.invitation`); the invitation checks run when it is given.
+    `sign_in`: each pool's own sign-in host (stack outputs `tenant_sign_in_host` and
+    `platform_sign_in_host`), and `sign_in_certificate` the certificate both are under (stack
+    output `sign_in_certificate_arn`); the sign-in address checks run when both are given."""
     cognito = session.client("cognito-idp")
     as_anyone = session.client("cognito-idp", config=Config(signature_version=UNSIGNED))
     checks = deployed_clients(cognito, as_anyone, {"tenant": tenant, "platform": platform}, rotated)
@@ -1218,6 +1357,17 @@ def run(
     if invitation is not None:
         checks += deployed_invitations(
             cognito, {"tenant": tenant, "platform": platform}, invitation
+        )
+    if sign_in is not None and sign_in_certificate:
+        checks += deployed_sign_in(
+            cognito,
+            {
+                "tenant": (tenant[0], sign_in["tenant"]),
+                "platform": (platform[0], sign_in["platform"]),
+            },
+            certificate=sign_in_certificate,
+            region=str(session.region_name),
+            published=published,
         )
     checks += replica_attempt(
         session,

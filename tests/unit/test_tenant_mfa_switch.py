@@ -21,6 +21,7 @@ from tests.unit.conftest import (
     ACCOUNT_ID,
     CREATED,
     REGION,
+    SIGN_IN_ARGS,
     after_settled,
     registered,
 )
@@ -46,6 +47,7 @@ def _auth(prefix: str, *, required: bool) -> Auth:
             tenant_mfa_required=required,
         ),
         dns=DNS,
+        **SIGN_IN_ARGS,
         region=REGION,
         account_id=ACCOUNT_ID,
         repo_root=REPO_ROOT,

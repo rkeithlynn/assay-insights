@@ -16,7 +16,7 @@ import pytest
 
 from assay_infra import auth, invitation
 from assay_infra.config import AuthConfig, build_dns
-from tests.unit.conftest import ACCOUNT_ID, REGION, after_settled, registered
+from tests.unit.conftest import ACCOUNT_ID, REGION, SIGN_IN_ARGS, after_settled, registered
 
 URL = "https://portal.example.test/"
 ADMIN_URL = "https://admin.example.test/"
@@ -213,6 +213,7 @@ def test_each_pool_invites_to_its_own_portal_with_its_own_days() -> Any:
         "invite-auth",
         cfg=AuthConfig(tenant_domain_prefix="t-login", platform_domain_prefix="p-login"),
         dns=dns,
+        **SIGN_IN_ARGS,
         region=REGION,
         account_id=ACCOUNT_ID,
         repo_root=Path(__file__).resolve().parents[2],

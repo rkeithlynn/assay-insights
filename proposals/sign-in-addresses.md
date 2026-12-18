@@ -1,7 +1,9 @@
 # Proposal: our own addresses for sign-in (2026-12-18)
 
-**Decided by the owner on 2026-12-18 (below). Nothing of it is built: the build stopped on
-the minimum TLS setting, which waits for the owner.** Written for the owner's decision
+**Decided by the owner on 2026-12-18 (below), and the switch is built (way B for the minimum
+TLS): committed on `build-step-7`, not deployed. CLAUDE.md, "Start here", has what was
+built. Still to come, each its own head: the prefix addresses going with the invitation's
+sentence (deploy C), and the web ACL's host rule.** Written for the owner's decision
 after the fresh-invite test of 2026-12-18, where the authenticator entry was named after the
 pool's `amazoncognito.com` sign-in address.
 
@@ -57,6 +59,22 @@ Also decided:
   Claude's view: B. AWS refuses anything weaker for a version 2 domain, the check proves
   what each domain really has on every wake, and nothing is set outside the provider. C only
   if the owner wants the value sent by us and not left to Cognito.
+
+**The owner's decision (2026-12-18): way B. Built the same day.**
+
+Where what was built differs from the proposal below:
+
+- **The alias records are made with each pool** (in the auth component), not with the
+  portal's own records.
+- **The portal's config and the content security policy follow the domains themselves**, not
+  the config keys: an update that fails at a domain leaves the portal on the address that
+  works.
+- **A stack that is new can fail its first `pulumi up` at a sign-in domain** (the portal's
+  address records are made after it), and the second finds the parent. Dev's parent
+  record has existed since November.
+- The checks wait for nothing: the provider itself waits, during the update, until Cognito
+  reports a new domain as active (up to 60 minutes).
+- The certificate says outright that it cannot be exported.
 
 ## The proposal, as it was written
 

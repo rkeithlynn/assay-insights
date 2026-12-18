@@ -50,8 +50,9 @@ import pulumi_aws as aws
 
 from assay_infra import invitation
 from assay_infra.branding import branding_assets, branding_settings
-from assay_infra.config import AuthConfig, DnsConfig
+from assay_infra.config import AuthConfig, DnsConfig, SignInConfig
 from assay_infra.images import ContainerImage
+from assay_infra.signin import MANAGED_LOGIN_VERSION
 
 TENANT_GROUPS = ("tenant-admin", "tenant-user")  # assay_api.claims.TENANT_GROUPS
 PLATFORM_GROUPS = ("master-admin", "master-user")  # assay_api.claims.PLATFORM_GROUPS
@@ -225,13 +226,15 @@ class PoolSpec:
     mfa: str  # "OPTIONAL" or "ON"
     host: str
     domain_prefix: str
+    # Our own address for this pool's sign-in pages (a Cognito custom domain).
+    sign_in_host: str
     tenant_attribute: bool
     # See AuthConfig: True, False (explicitly off) or None (never set).
     refresh_rotation: bool | None = None
 
 
 class UserPool(pulumi.ComponentResource):
-    """One user pool with its groups, managed login domain, app client and branding."""
+    """One user pool with its groups, managed login domains, app client and branding."""
 
     def __init__(
         self,
@@ -240,6 +243,10 @@ class UserPool(pulumi.ComponentResource):
         spec: PoolSpec,
         repo_root: Path,
         auth_event_lambda_arn: pulumi.Input[str],
+        # The hosted zone the sign-in host is in, and the issued sign-in certificate
+        # (assay_infra.signin).
+        zone_id: pulumi.Input[str],
+        sign_in_certificate_arn: pulumi.Input[str],
         pre_token_lambda_arn: pulumi.Input[str] | None = None,
         opts: pulumi.ResourceOptions | None = None,
     ) -> None:
@@ -335,9 +342,46 @@ class UserPool(pulumi.ComponentResource):
             f"{name}-domain",
             domain=spec.domain_prefix,
             user_pool_id=self.pool.id,
-            managed_login_version=2,
+            managed_login_version=MANAGED_LOGIN_VERSION,
             opts=child,
         )
+        # Our own address for the same pages (owner, 2026-12-18): a custom domain beside the
+        # prefix domain, which stays until the owner has verified the switch. Cognito serves
+        # it from a CloudFront distribution that AWS manages, under the sign-in certificate.
+        # - Its parent (a portal host) must already have an address record, or Cognito
+        #   refuses it. In a stack that is new, the portal's records are made after this:
+        #   the first `pulumi up` can fail here, and the second finds the parent.
+        # - No minimum TLS is sent: the locked provider has no argument for it. AWS refuses
+        #   less than TLS_V1_2_2021 for a version 2 domain, and the deployment check and the
+        #   isolation run read what each domain has (assay_infra.signin.ACCEPTED_TLS).
+        self.sign_in_host = spec.sign_in_host
+        self.sign_in_domain = aws.cognito.UserPoolDomain(
+            f"{name}-sign-in-domain",
+            domain=spec.sign_in_host,
+            certificate_arn=sign_in_certificate_arn,
+            user_pool_id=self.pool.id,
+            managed_login_version=MANAGED_LOGIN_VERSION,
+            opts=child,
+        )
+        # The name itself: alias records to Cognito's distribution, A and AAAA as the portal
+        # has.
+        self.sign_in_records = [
+            aws.route53.Record(
+                f"{name}-sign-in-{record_type.lower()}",
+                zone_id=zone_id,
+                name=self.sign_in_domain.domain,
+                type=record_type,
+                aliases=[
+                    aws.route53.RecordAliasArgs(
+                        name=self.sign_in_domain.cloudfront_distribution,
+                        zone_id=self.sign_in_domain.cloudfront_distribution_zone_id,
+                        evaluate_target_health=False,
+                    )
+                ],
+                opts=child,
+            )
+            for record_type in ("A", "AAAA")
+        ]
 
         read_attributes = ["email", "email_verified", "name"]
         if spec.tenant_attribute:
@@ -383,7 +427,12 @@ class UserPool(pulumi.ComponentResource):
         )
 
         self.register_outputs(
-            {"pool_id": self.pool.id, "client_id": self.client.id, "domain": self.domain.domain}
+            {
+                "pool_id": self.pool.id,
+                "client_id": self.client.id,
+                "domain": self.domain.domain,
+                "sign_in_host": self.sign_in_domain.domain,
+            }
         )
 
 
@@ -490,6 +539,11 @@ class Auth(pulumi.ComponentResource):
         *,
         cfg: AuthConfig,
         dns: DnsConfig,
+        # Our own sign-in addresses: the two hosts, the hosted zone they are in, and the
+        # issued certificate that lists them (assay_infra.signin).
+        sign_in: SignInConfig,
+        zone_id: pulumi.Input[str],
+        sign_in_certificate_arn: pulumi.Input[str],
         region: str,
         account_id: pulumi.Input[str],
         repo_root: Path,
@@ -520,11 +574,14 @@ class Auth(pulumi.ComponentResource):
                 mfa="ON" if cfg.tenant_mfa_required else "OPTIONAL",
                 host=dns.tenant_host,
                 domain_prefix=cfg.tenant_domain_prefix,
+                sign_in_host=sign_in.tenant_host,
                 tenant_attribute=True,
                 refresh_rotation=cfg.tenant_refresh_rotation,
             ),
             repo_root=repo_root,
             auth_event_lambda_arn=auth_event_lambda_arn,
+            zone_id=zone_id,
+            sign_in_certificate_arn=sign_in_certificate_arn,
             pre_token_lambda_arn=self.pre_token.function.arn,
             opts=child,
         )
@@ -537,11 +594,14 @@ class Auth(pulumi.ComponentResource):
                 mfa="ON",
                 host=dns.admin_host,
                 domain_prefix=cfg.platform_domain_prefix,
+                sign_in_host=sign_in.platform_host,
                 tenant_attribute=False,
                 refresh_rotation=cfg.platform_refresh_rotation,
             ),
             repo_root=repo_root,
             auth_event_lambda_arn=auth_event_lambda_arn,
+            zone_id=zone_id,
+            sign_in_certificate_arn=sign_in_certificate_arn,
             opts=child,
         )
 

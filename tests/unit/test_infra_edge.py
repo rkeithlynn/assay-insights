@@ -26,6 +26,8 @@ from tests.unit.conftest import (
     CLOUDFRONT_VPC_ORIGIN_SG,
     ELB_ACCOUNT_ID,
     REGION,
+    SIGN_IN,
+    SIGN_IN_ARGS,
     after_settled,
     registered,
 )
@@ -47,6 +49,7 @@ def _edge(prefix: str) -> Edge:
         f"{prefix}-auth",
         cfg=AUTH,
         dns=DNS,
+        **SIGN_IN_ARGS,
         region=REGION,
         account_id=ACCOUNT_ID,
         repo_root=REPO_ROOT,
@@ -225,7 +228,10 @@ def test_portal_bucket_is_private_and_read_only_by_the_distribution() -> Any:
         )
         assert config["hosts"] == {"tenant": DNS.tenant_host, "admin": DNS.admin_host}
         assert set(config["pools"]) == {"tenant", "platform"}
-        assert config["pools"]["tenant"]["loginUrl"].startswith("https://t-login.auth.")
+        # Each pool's own sign-in address (owner, 2026-12-18), no longer the prefix address.
+        assert config["pools"]["tenant"]["loginUrl"] == f"https://{SIGN_IN.tenant_host}"
+        assert config["pools"]["platform"]["loginUrl"] == f"https://{SIGN_IN.platform_host}"
+        assert "amazoncognito" not in json.dumps(config)
         assert "secret" not in json.dumps(config).lower()
 
         records = sorted(
@@ -247,15 +253,19 @@ def test_portal_bucket_is_private_and_read_only_by_the_distribution() -> Any:
 
 
 def test_csp_allows_scripts_only_from_the_portal() -> None:
-    csp = content_security_policy(region="us-east-1", login_domains=["b", "a"])
+    csp = content_security_policy(
+        region="us-east-1", sign_in_hosts=["signin.b.example.test", "signin.a.example.test"]
+    )
     directives = dict(d.split(" ", 1) for d in csp.split("; "))
     assert directives["script-src"] == "'self'"
     assert directives["object-src"] == "'none'"
     # Build step 6: presigned upload (and, from step 7, view) links to tenant buckets, by
     # their regional virtual-hosted names (owner decision 11).
+    # The pools' own sign-in addresses, in place of the two prefix addresses (owner,
+    # 2026-12-18).
     assert directives["connect-src"] == (
         "'self' https://cognito-idp.us-east-1.amazonaws.com "
-        "https://a.auth.us-east-1.amazoncognito.com https://b.auth.us-east-1.amazoncognito.com "
+        "https://signin.a.example.test https://signin.b.example.test "
         "https://*.s3.us-east-1.amazonaws.com"
     )
 
@@ -268,10 +278,10 @@ def test_portal_config_lists_both_pools() -> None:
             admin_host="admin.t.example.test",
             tenant_pool="p1",
             tenant_client="c1",
-            tenant_domain="d1",
+            tenant_sign_in="signin.t.example.test",
             platform_pool="p2",
             platform_client="c2",
-            platform_domain="d2",
+            platform_sign_in="admin-signin.t.example.test",
             idle_timeout_minutes=30,
         )
     )
@@ -279,7 +289,7 @@ def test_portal_config_lists_both_pools() -> None:
     assert config["pools"]["platform"] == {
         "userPoolId": "p2",
         "clientId": "c2",
-        "loginUrl": "https://d2.auth.us-east-1.amazoncognito.com",
+        "loginUrl": "https://admin-signin.t.example.test",
     }
 
 

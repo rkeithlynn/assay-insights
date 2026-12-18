@@ -22,6 +22,8 @@ from typing import Any
 import pulumi
 import pytest
 
+from assay_infra.config import SignInConfig
+
 # Python 3.14+ no longer creates a default event loop; Pulumi's mock runtime needs one.
 asyncio.set_event_loop(asyncio.new_event_loop())
 
@@ -152,6 +154,18 @@ def _mock_registrations_of_this_test() -> Iterator[None]:
     yield
 
 
+# A test stack's own sign-in addresses (assay_infra.signin; owner, 2026-12-18): the two hosts,
+# the hosted zone they are in and the issued sign-in certificate, as the Auth component takes
+# them.
+SIGN_IN = SignInConfig(tenant_host="signin.example.test", platform_host="admin-signin.example.test")
+SIGN_IN_CERTIFICATE = f"arn:aws:acm:{REGION}:{ACCOUNT_ID}:certificate/sign-in"
+SIGN_IN_ARGS: dict[str, Any] = {
+    "sign_in": SIGN_IN,
+    "zone_id": "Z123",
+    "sign_in_certificate_arn": SIGN_IN_CERTIFICATE,
+}
+
+
 class Mocks(pulumi.runtime.Mocks):
     def new_resource(self, args: pulumi.runtime.MockResourceArgs) -> tuple[str, dict[str, Any]]:
         REGISTERED.append((args.typ, args.name, dict(args.inputs)))
@@ -173,6 +187,10 @@ class Mocks(pulumi.runtime.Mocks):
                     }
                     for n in names
                 ]
+            case "aws:cognito/userPoolDomain:UserPoolDomain" if args.inputs.get("certificateArn"):
+                # A custom domain: Cognito answers with the distribution it made for it.
+                outputs["cloudfrontDistribution"] = f"{args.name}.cloudfront.test"
+                outputs["cloudfrontDistributionZoneId"] = "Z2FDTNDATAQYW2"
             case "aws:ec2/subnet:Subnet":
                 outputs["availabilityZone"] = f"zone-of-{args.inputs['availabilityZoneId']}"
             case "aws:ec2/vpcEndpoint:VpcEndpoint":

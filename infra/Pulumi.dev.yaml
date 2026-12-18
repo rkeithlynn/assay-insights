@@ -20,7 +20,13 @@ config:
   assay-platform:dbMinAcu: "0"
   assay-platform:dbMaxAcu: "4"
   assay-platform:dbAutoPauseSeconds: "300"
-  # Cognito managed login prefix domains (<prefix>.auth.us-east-1.amazoncognito.com).
+  # Our own addresses for the two pools' sign-in pages (owner, 2026-12-18): Cognito custom
+  # domains under the sign-in certificate, each one label under a portal host. The portal is
+  # sent to these.
+  assay-platform:tenantSignInHost: signin.dev.assayinsights.ai
+  assay-platform:platformSignInHost: admin-signin.dev.assayinsights.ai
+  # Cognito managed login prefix domains (<prefix>.auth.us-east-1.amazoncognito.com). They
+  # stay beside the sign-in hosts until the owner has verified the switch, then go.
   assay-platform:tenantAuthDomainPrefix: assay-dev-tenant
   assay-platform:platformAuthDomainPrefix: assay-dev-admin
   # Refresh-token rotation, per app client (owner, 2026-11-25 and 2026-11-27): "true" is
