@@ -34,7 +34,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type Api, ApiError, apiClient, call, type Me } from "./api/client";
 import { App } from "./App";
-import { accessToken, CALLBACK_PATH, logoutUrl, redirectTo, userManager } from "./auth";
+import {
+  accessToken,
+  CALLBACK_PATH,
+  logoutUrl,
+  markSignIn,
+  redirectTo,
+  takeSignInMark,
+  userManager,
+} from "./auth";
 import { type ActivePool, loadConfig, poolFor } from "./config";
 import { messageFor, SIGN_IN_AGAIN } from "./errors";
 import { formatCountdown, inOneTab, type IdleWatch, watchIdle } from "./idle";
@@ -67,6 +75,8 @@ export const SIGNED_OUT_ELSEWHERE = "You signed out in another tab.";
 // was revoked, or was rotated out by another tab that shares it (a duplicated or restored
 // tab; refresh-token rotation). The tab cannot tell which, so the message does not guess.
 export const SESSION_ENDED = "Your session has ended. Sign in again to continue.";
+// A sign-in that came back from Cognito with no token to show for it.
+export const SIGN_IN_NOT_COMPLETED = "Sign-in could not be completed. Try again.";
 
 /** Whether Cognito answered the refresh and refused it, as opposed to a request that got no
  * answer (offline, a timeout). Only a refusal means the stored tokens are dead. */
@@ -100,7 +110,9 @@ export async function reportSessionStart(client: Api): Promise<void> {
 // client reads its access token on every request (the token renews in the background).
 let currentUser: User | null = null;
 const token = (): string | null => accessToken(currentUser);
-const api = apiClient(token);
+// What ends the session when the API calls it too old; set once the portal has started.
+let sessionExpired: (() => void) | null = null;
+const api = apiClient(token, () => sessionExpired?.());
 
 interface Started {
   pool: ActivePool;
@@ -173,6 +185,16 @@ export function Root() {
         manager.events.addSilentRenewError((error) => {
           if (refusedByCognito(error)) void endSession(error);
         });
+        // The API refused a request because the sign-in is older than a session may last
+        // (owner, 2026-12-13): the same screen, from whichever page asked. The stored
+        // tokens are of no further use to the API, so they are removed.
+        sessionExpired = () => {
+          void (async () => {
+            await manager.removeUser().catch(() => undefined);
+            currentUser = null;
+            if (!cancelled()) setPhase({ kind: "signed-out", note: SESSION_ENDED });
+          })();
+        };
         // The access token ran out and nothing renewed it: one more try, then the sign-in
         // screen.
         manager.events.addAccessTokenExpired(() => {
@@ -185,8 +207,18 @@ export function Root() {
         let user: User | null;
         let ended = false;
         const justSignedIn = window.location.pathname === CALLBACK_PATH;
+        // Back from Cognito's logout endpoint on the way to a sign-in (below).
+        const signingIn = takeSignInMark();
         if (justSignedIn) {
-          user = await manager.signinRedirectCallback();
+          try {
+            user = await manager.signinRedirectCallback();
+          } catch {
+            // Cognito issued no token for this sign-in (its pre-token trigger could not
+            // read what it needs, for one): the sign-in screen, and the user tries again.
+            window.history.replaceState(null, "", "/");
+            if (!cancelled()) setPhase({ kind: "signed-out", note: SIGN_IN_NOT_COMPLETED });
+            return;
+          }
           window.history.replaceState(null, "", "/");
         } else {
           user = await manager.getUser();
@@ -208,6 +240,12 @@ export function Root() {
         }
         if (cancelled()) return;
         if (!user || user.expired) {
+          if (signingIn && !justSignedIn) {
+            // Managed login's own session has just been ended: it asks for the password
+            // and MFA.
+            await manager.signinRedirect();
+            return;
+          }
           const idle = takeIdleNote();
           const note = idle ? signedOutIdle(idle) : ended ? SESSION_ENDED : undefined;
           setPhase(note ? { kind: "signed-out", note } : { kind: "signed-out" });
@@ -224,8 +262,15 @@ export function Root() {
     };
   }, [loadMe]);
 
+  // Sign-in always goes through Cognito's logout endpoint first (owner, 2026-12-13), so a
+  // fresh sign-in always asks for the password and MFA: managed login's own session cookie
+  // can otherwise let a user back in with neither. The browser comes back to the portal's
+  // root, where the mark starts the sign-in. If the mark cannot be stored, the tokens could
+  // not be either: the sign-in is started directly, never a dead button.
   const signIn = useCallback(() => {
-    void started?.manager.signinRedirect();
+    if (!started) return;
+    if (markSignIn()) redirectTo(logoutUrl(started.pool));
+    else void started.manager.signinRedirect();
   }, [started]);
 
   const signOutFor = useCallback(

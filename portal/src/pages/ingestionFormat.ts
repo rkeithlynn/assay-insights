@@ -542,6 +542,8 @@ const REVIEW_TEXT: Record<string, string> = {
     "A value was read beside an empty blank; it may be the blank's printed words, not a filled value",
   role_term_differs:
     "A party is named in the document as another role than the label it is stored under",
+  // A reason for review (owner, 2026-12-07): a field the document's type requires was not found.
+  required_field_missing: "A field this document's type requires was not found",
 };
 
 /** The pipeline's last step (stage 4b): it writes the search index and sets the final status. */

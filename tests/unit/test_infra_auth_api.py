@@ -12,6 +12,7 @@ import pulumi_aws as aws
 import pytest
 
 from assay_infra import auth as auth_module
+from assay_infra import invitation
 from assay_infra.api import (
     TASK_VARIABLES,
     ApiService,
@@ -26,7 +27,15 @@ from assay_infra.branding import Asset, asset_problems
 from assay_infra.config import AuthConfig, build_dns, validate_auth
 from assay_infra.database import Database
 from assay_infra.network import Network
-from tests.unit.conftest import ACCOUNT_ID, REGION, after_settled, registered
+from tests.unit.conftest import (
+    ACCOUNT_ID,
+    REGION,
+    SIGN_IN,
+    SIGN_IN_ARGS,
+    SIGN_IN_CERTIFICATE,
+    after_settled,
+    registered,
+)
 from tests.unit.test_infra_data import DB, NET
 
 AUTH_EVENT_TRIGGER = f"arn:aws:lambda:{REGION}:{ACCOUNT_ID}:function:auth-event-trigger"
@@ -61,6 +70,7 @@ def _stack(
         f"{prefix}-auth",
         cfg=AUTH,
         dns=DNS,
+        **SIGN_IN_ARGS,
         region=REGION,
         account_id=ACCOUNT_ID,
         repo_root=REPO_ROOT,
@@ -134,7 +144,7 @@ def test_tenant_pool() -> Any:
         assert pool["usernameAttributes"] == ["email"]
         assert pool["adminCreateUserConfig"]["allowAdminCreateUserOnly"] is True
         assert pool["passwordPolicy"]["temporaryPasswordValidityDays"] == 7
-        _assert_no_custom_templates(pool)
+        _assert_only_the_invitation(pool, DNS.tenant_host)
         assert pool["accountRecoverySetting"] == {
             "recoveryMechanisms": [{"name": "verified_email", "priority": 1}]
         }
@@ -166,7 +176,7 @@ def test_platform_pool_requires_mfa_and_has_no_tenant_attribute() -> Any:
         assert pool["softwareTokenMfaConfiguration"] == {"enabled": True}
         assert pool["adminCreateUserConfig"]["allowAdminCreateUserOnly"] is True
         assert pool["emailConfiguration"] == {"emailSendingAccount": "COGNITO_DEFAULT"}
-        _assert_no_custom_templates(pool)
+        _assert_only_the_invitation(pool, DNS.admin_host)
         assert not pool.get("schemas")
         # No pre-token trigger: only the audit triggers both pools share.
         assert "preTokenGenerationConfig" not in pool["lambdaConfig"]
@@ -183,6 +193,7 @@ def _auth_only(prefix: str, cfg: AuthConfig) -> Auth:
         f"{prefix}-auth",
         cfg=cfg,
         dns=DNS,
+        **SIGN_IN_ARGS,
         region=REGION,
         account_id=ACCOUNT_ID,
         repo_root=REPO_ROOT,
@@ -322,6 +333,24 @@ def test_managed_login_domains_and_branding() -> Any:
             domain = _one("aws:cognito/userPoolDomain:UserPoolDomain", f"c4-auth-{kind}-domain")
             assert domain["domain"] == prefix
             assert domain["managedLoginVersion"] == 2
+            # Beside it, the pool's own sign-in address (owner, 2026-12-18): a custom domain
+            # under the sign-in certificate, at the same managed login version. Two domains
+            # a pool until the prefix domains go.
+            own = _one(
+                "aws:cognito/userPoolDomain:UserPoolDomain", f"c4-auth-{kind}-sign-in-domain"
+            )
+            host = SIGN_IN.tenant_host if kind == "tenant" else SIGN_IN.platform_host
+            assert own["domain"] == host
+            assert own["certificateArn"] == SIGN_IN_CERTIFICATE
+            assert own["managedLoginVersion"] == 2
+            assert own["userPoolId"] == domain["userPoolId"]
+            assert "certificateArn" not in domain
+            both = [
+                n
+                for n, _ in registered("aws:cognito/userPoolDomain:UserPoolDomain")
+                if n.startswith(f"c4-auth-{kind}-")
+            ]
+            assert sorted(both) == [f"c4-auth-{kind}-domain", f"c4-auth-{kind}-sign-in-domain"]
             branding = _one(
                 "aws:cognito/managedLoginBranding:ManagedLoginBranding", f"c4-auth-{kind}-branding"
             )
@@ -638,9 +667,8 @@ def test_task_role_policy_sorts_resources() -> None:
 
 # --- Helpers ------------------------------------------------------------------------------
 
-# Pool inputs that hold message text. Cognito validates them only at deploy time, and the
-# provider sends every invitation template field, set or not ("" fails: the failed first
-# `pulumi up` of step 3). With Cognito's default sender none of them may be set.
+# Pool inputs that hold message text, the invitation apart. Cognito validates them only at
+# deploy time. None of them may be set: verification and reset codes keep Cognito's text.
 MESSAGE_INPUTS = (
     "emailVerificationMessage",
     "emailVerificationSubject",
@@ -650,13 +678,25 @@ MESSAGE_INPUTS = (
 )
 
 
-def _assert_no_custom_templates(pool: dict[str, Any]) -> None:
+def _assert_only_the_invitation(pool: dict[str, Any], host: str) -> None:
+    """The invitation is the pool's one custom message (owner, 2026-12-14): the owner's text,
+    with this pool's own portal address and its own temporary-password days, and all three
+    fields given (the provider sends each, set or not, and "" fails: the failed first
+    `pulumi up` of step 3). Until 2026-12-14 this helper required that there was none."""
     assert pool["emailConfiguration"]["emailSendingAccount"] == "COGNITO_DEFAULT"
-    assert "inviteMessageTemplate" not in pool["adminCreateUserConfig"]
-    assert pool["adminCreateUserConfig"] == {"allowAdminCreateUserOnly": True}
+    written = invitation.write(f"https://{host}/", 7)
+    assert pool["adminCreateUserConfig"] == {
+        "allowAdminCreateUserOnly": True,
+        "inviteMessageTemplate": {
+            "emailMessage": written.email_message,
+            "emailSubject": written.email_subject,
+            "smsMessage": written.sms_message,
+        },
+    }
+    assert f'<a href="https://{host}/">https://{host}/</a>' in written.email_message
     for name in MESSAGE_INPUTS:
         assert name not in pool, name
-    # Without an SMS configuration no SMS can be sent, so no SMS text is needed either.
+    # Without an SMS configuration no SMS can be sent: the SMS text is stored and never used.
     assert "smsConfiguration" not in pool
 
 

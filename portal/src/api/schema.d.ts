@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Billing */
+        get: operations["billing_api_admin_billing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/ingestion": {
         parameters: {
             query?: never;
@@ -139,6 +156,44 @@ export interface paths {
         get: operations["tenant_models_api_admin_tenants__tenant_id__models_get"];
         /** Set Tenant Models */
         put: operations["set_tenant_models_api_admin_tenants__tenant_id__models_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tenants/{tenant_id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Legal Name
+         * @description The tenant's legal name: a master admin's to change, never the tenant's own. The
+         *     display name is the tenant's, and is not touched.
+         */
+        put: operations["set_legal_name_api_admin_tenants__tenant_id__name_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tenants/{tenant_id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tenant Profile */
+        get: operations["tenant_profile_api_admin_tenants__tenant_id__profile_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -377,6 +432,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/document-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Types */
+        get: operations["list_types_api_document_types_get"];
+        put?: never;
+        /** Create Type */
+        post: operations["create_type_api_document_types_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/document-types/{type_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change Type */
+        put: operations["change_type_api_document_types__type_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/document-types/{type_id}/ignored-reasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Ignored Reasons */
+        put: operations["set_ignored_reasons_api_document_types__type_id__ignored_reasons_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents": {
         parameters: {
             query?: never;
@@ -533,6 +640,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/{document_id}/type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Document Type */
+        get: operations["document_type_api_documents__document_id__type_get"];
+        /** Assign Type */
+        put: operations["assign_type_api_documents__document_id__type_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/type/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Type */
+        post: operations["apply_type_api_documents__document_id__type_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me": {
         parameters: {
             query?: never;
@@ -579,6 +721,24 @@ export interface paths {
         get: operations["settings_models_api_settings_models_get"];
         /** Select Models */
         put: operations["select_models_api_settings_models_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Settings Profile */
+        get: operations["settings_profile_api_settings_profile_get"];
+        /** Set Profile */
+        put: operations["set_profile_api_settings_profile_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -750,6 +910,35 @@ export interface components {
             id: string;
             /** Question */
             question: string;
+            usage?: components["schemas"]["AnswerUsage"] | null;
+        };
+        /**
+         * AnswerUsage
+         * @description What one question cost, from its `ai_usage` rows (each priced at the catalog's prices
+         *     when it was asked). Tenant admins only (owner, 2026-12-07).
+         */
+        AnswerUsage: {
+            /** Answer Tokens In */
+            answer_tokens_in: number;
+            /** Answer Tokens Out */
+            answer_tokens_out: number;
+            /** Cost */
+            cost: string;
+            /** Embedding Tokens In */
+            embedding_tokens_in: number;
+            /** Embedding Tokens Out */
+            embedding_tokens_out: number;
+            /** Model */
+            model: string | null;
+        };
+        /** AppliedOut */
+        AppliedOut: {
+            /** Ignored */
+            ignored: string[];
+            /** Remaining */
+            remaining: string[];
+            /** Status */
+            status: string;
         };
         /** AuditEvent */
         AuditEvent: {
@@ -920,6 +1109,55 @@ export interface components {
              */
             status: "open" | "closed" | "discarded";
         };
+        /** BillingOut */
+        BillingOut: {
+            /**
+             * First Day
+             * Format: date
+             */
+            first_day: string;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Rows */
+            rows: components["schemas"]["BillingRow"][];
+            totals: components["schemas"]["BillingTotals"];
+        };
+        /** BillingRow */
+        BillingRow: {
+            /** Calls */
+            calls: number;
+            /** Cost */
+            cost: string;
+            /** Job */
+            job: string;
+            /** Model */
+            model: string;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Tenant Name */
+            tenant_name: string;
+            /** Tokens In */
+            tokens_in: number;
+            /** Tokens Out */
+            tokens_out: number;
+        };
+        /** BillingTotals */
+        BillingTotals: {
+            /** Calls */
+            calls: number;
+            /** Cost */
+            cost: string;
+            /** Tokens In */
+            tokens_in: number;
+            /** Tokens Out */
+            tokens_out: number;
+        };
         /** CeilingIn */
         CeilingIn: {
             /** Max Pages Ceiling */
@@ -1065,6 +1303,133 @@ export interface components {
             notice: string;
             /** Version */
             version: number;
+        };
+        /** DocTypeAssignIn */
+        DocTypeAssignIn: {
+            /** Type Id */
+            type_id: string | null;
+        };
+        /** DocTypeChange */
+        DocTypeChange: {
+            /** Fields */
+            fields?: components["schemas"]["DocTypeFieldIn"][];
+            /**
+             * Status
+             * @default active
+             */
+            status: string;
+            /** Title */
+            title: string;
+            /** Title Hints */
+            title_hints?: string[];
+        };
+        /** DocTypeExpectedField */
+        DocTypeExpectedField: {
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Present */
+            present: boolean;
+            /** Required */
+            required: boolean;
+        };
+        /** DocTypeFieldIn */
+        DocTypeFieldIn: {
+            /** Hint */
+            hint?: string | null;
+            /**
+             * Kind
+             * @default text
+             */
+            kind: string;
+            /** Name */
+            name: string;
+            /**
+             * Required
+             * @default false
+             */
+            required: boolean;
+        };
+        /** DocTypeFieldOut */
+        DocTypeFieldOut: {
+            /** Hint */
+            hint: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Required */
+            required: boolean;
+        };
+        /** DocTypeIn */
+        DocTypeIn: {
+            /** Code */
+            code: string;
+            /** Fields */
+            fields?: components["schemas"]["DocTypeFieldIn"][];
+            /**
+             * Status
+             * @default active
+             */
+            status: string;
+            /** Title */
+            title: string;
+            /** Title Hints */
+            title_hints?: string[];
+        };
+        /** DocTypeList */
+        DocTypeList: {
+            /** Ignorable */
+            ignorable: string[];
+            /** Never Ignored */
+            never_ignored: string[];
+            /** Types */
+            types: components["schemas"]["DocTypeOut"][];
+        };
+        /** DocTypeOut */
+        DocTypeOut: {
+            /** Code */
+            code: string;
+            /** Fields */
+            fields: components["schemas"]["DocTypeFieldOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Ignored Reasons */
+            ignored_reasons: string[];
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Title Hints */
+            title_hints: string[];
+        };
+        /** DocTypeReasonsIn */
+        DocTypeReasonsIn: {
+            /** Reasons */
+            reasons: string[];
+        };
+        /** DocTypeSuggestion */
+        DocTypeSuggestion: {
+            /** Code */
+            code: string;
+            /** Score */
+            score: number;
+            /** Title */
+            title: string;
+            /**
+             * Type Id
+             * Format: uuid
+             */
+            type_id: string;
         };
         /** DocumentDetail */
         DocumentDetail: {
@@ -1253,6 +1618,29 @@ export interface components {
             status: "uploaded" | "scanning" | "processing" | "ready" | "needs_review" | "quarantined" | "on_hold" | "failed" | "duplicate" | "discarded";
             /** Uploaded By */
             uploaded_by: string;
+        };
+        /** DocumentTypeView */
+        DocumentTypeView: {
+            /** Applied */
+            applied: boolean;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Expected */
+            expected: components["schemas"]["DocTypeExpectedField"][];
+            /** Ignorable */
+            ignorable: string[];
+            /** Ignored */
+            ignored: string[];
+            /** Never Ignored */
+            never_ignored: string[];
+            /** Review */
+            review: string[];
+            /** Suggestions */
+            suggestions: components["schemas"]["DocTypeSuggestion"][];
+            type: components["schemas"]["DocTypeOut"] | null;
         };
         /**
          * FieldEvidence
@@ -1579,6 +1967,11 @@ export interface components {
             /** Step */
             step: string;
         };
+        /** NameIn */
+        NameIn: {
+            /** Name */
+            name: string;
+        };
         /**
          * PageSplitEvidence
          * @description How one page came to be in its part. Numbers and codes only.
@@ -1631,6 +2024,104 @@ export interface components {
             expires_at: string;
             /** Url */
             url: string;
+        };
+        /**
+         * ProfileForAdmins
+         * @description A tenant's profile, as master roles see it: no EIN, its last four digits only.
+         */
+        ProfileForAdmins: {
+            /** Address Line1 */
+            address_line1: string | null;
+            /** Address Line2 */
+            address_line2: string | null;
+            /** Alerts Email */
+            alerts_email: string | null;
+            /** Billing Email */
+            billing_email: string | null;
+            /** City */
+            city: string | null;
+            /** Country */
+            country: string;
+            /** Display Name */
+            display_name: string;
+            /** Ein Last4 */
+            ein_last4: string | null;
+            /** Legal Name */
+            legal_name: string;
+            /** Phone */
+            phone: string | null;
+            /** Primary Email */
+            primary_email: string | null;
+            /** State */
+            state: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Zip */
+            zip: string | null;
+        };
+        /**
+         * ProfileIn
+         * @description Every value the page shows, as the admin left it. An empty value clears the field.
+         */
+        ProfileIn: {
+            /** Address Line1 */
+            address_line1?: string | null;
+            /** Address Line2 */
+            address_line2?: string | null;
+            /** Alerts Email */
+            alerts_email?: string | null;
+            /** Billing Email */
+            billing_email?: string | null;
+            /** City */
+            city?: string | null;
+            /** Display Name */
+            display_name: string;
+            /** Ein */
+            ein?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Primary Email */
+            primary_email?: string | null;
+            /** State */
+            state?: string | null;
+            /** Zip */
+            zip?: string | null;
+        };
+        /**
+         * ProfileOut
+         * @description A tenant's profile, as its own admins see it.
+         */
+        ProfileOut: {
+            /** Address Line1 */
+            address_line1: string | null;
+            /** Address Line2 */
+            address_line2: string | null;
+            /** Alerts Email */
+            alerts_email: string | null;
+            /** Billing Email */
+            billing_email: string | null;
+            /** City */
+            city: string | null;
+            /** Country */
+            country: string;
+            /** Display Name */
+            display_name: string;
+            /** Ein */
+            ein: string | null;
+            /** Ein Last4 */
+            ein_last4: string | null;
+            /** Legal Name */
+            legal_name: string;
+            /** Phone */
+            phone: string | null;
+            /** Primary Email */
+            primary_email: string | null;
+            /** State */
+            state: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Zip */
+            zip: string | null;
         };
         /** QuestionIn */
         QuestionIn: {
@@ -2170,6 +2661,41 @@ export interface operations {
             };
         };
     };
+    billing_api_admin_billing_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                tenant_id?: string | null;
+                format?: "json" | "csv";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingOut"];
+                    "text/csv": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     ingestion_history_api_admin_ingestion_get: {
         parameters: {
             query?: {
@@ -2479,6 +3005,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TenantModels"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_legal_name_api_admin_tenants__tenant_id__name_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileForAdmins"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tenant_profile_api_admin_tenants__tenant_id__profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileForAdmins"];
                 };
             };
             /** @description Validation Error */
@@ -2971,6 +3563,129 @@ export interface operations {
             };
         };
     };
+    list_types_api_document_types_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocTypeList"];
+                };
+            };
+        };
+    };
+    create_type_api_document_types_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocTypeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_type_api_document_types__type_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocTypeChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_ignored_reasons_api_document_types__type_id__ignored_reasons_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocTypeReasonsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocTypeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_documents_api_documents_get: {
         parameters: {
             query?: {
@@ -3232,6 +3947,103 @@ export interface operations {
             };
         };
     };
+    document_type_api_documents__document_id__type_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentTypeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_type_api_documents__document_id__type_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocTypeAssignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentTypeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_type_api_documents__document_id__type_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppliedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     me_api_me_get: {
         parameters: {
             query?: never;
@@ -3345,6 +4157,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsModels"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    settings_profile_api_settings_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileOut"];
+                };
+            };
+        };
+    };
+    set_profile_api_settings_profile_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileOut"];
                 };
             };
             /** @description Validation Error */

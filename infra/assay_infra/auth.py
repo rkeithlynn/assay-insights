@@ -16,12 +16,19 @@ BUILD_SPEC.md section 4, item 4.
   refresh token 8 hours.
 - Email goes through Cognito's built-in sender. That choice lives in `email_configuration()`
   only, so a later switch to SES is a change there and in stack config.
-- No custom message templates. Invitations, verification and password-reset codes use
-  Cognito's built-in text. The API reference allows a custom email message and subject
-  only with SES (`DEVELOPER`), and the provider sends all three invitation fields (email
-  message, subject and SMS message) whenever an invitation template is set, so an unset
-  SMS message goes out as "" and Cognito rejects the pool. Add a template with SES, and
-  then give every field a valid value (see `email_configuration()`).
+- One custom message: the invitation (owner, 2026-12-14; `assay_infra.invitation` has the
+  text and its rules). Each pool's invitation links to its own portal and names the pool's
+  own number of days. Verification and password-reset codes keep Cognito's built-in text.
+  - The provider sends all three invitation fields (email message, subject and SMS message)
+    whenever a template is set, and Cognito refuses an empty one (the failed first
+    `pulumi up` of step 3), so all three are always given.
+  - **AWS's API reference says a custom email message and subject are "allowed only if
+    EmailSendingAccount is DEVELOPER" (SES); the developer guide's invitation section states
+    no such limit.** The pools use Cognito's built-in sender. The isolation run rehearses on
+    its replica pool, with that sender, that Cognito accepts the template in place and
+    stores it as written (`uv run scripts/run_isolation.py --replica-only` runs that part
+    alone, before a deploy). What only a real invitation shows: that the email sent is this
+    text.
 
 Neither pool can be reached through the cognito-idp interface endpoint: AWS documents that a
 user pool with a domain is incompatible with PrivateLink, and managed login needs a domain.
@@ -41,9 +48,11 @@ from typing import Any
 import pulumi
 import pulumi_aws as aws
 
+from assay_infra import invitation
 from assay_infra.branding import branding_assets, branding_settings
-from assay_infra.config import AuthConfig, DnsConfig
+from assay_infra.config import AuthConfig, DnsConfig, SignInConfig
 from assay_infra.images import ContainerImage
+from assay_infra.signin import MANAGED_LOGIN_VERSION
 
 TENANT_GROUPS = ("tenant-admin", "tenant-user")  # assay_api.claims.TENANT_GROUPS
 PLATFORM_GROUPS = ("master-admin", "master-user")  # assay_api.claims.PLATFORM_GROUPS
@@ -82,12 +91,30 @@ LOG_RETENTION_DAYS = 30
 def email_configuration() -> aws.cognito.UserPoolEmailConfigurationArgs:
     """The one place that picks how Cognito sends email (section 4: no SES yet).
 
-    Switching to SES (`DEVELOPER`) is also the point at which custom invitation and
-    verification templates become possible. Every invitation template field, the SMS
-    message included, must then be valid: 6 to 140 characters with `{username}` and
-    `{####}` for SMS, and `{username}` and `{####}` in the email message.
+    The invitation is the one custom message (`invite_template`). Switching to SES
+    (`DEVELOPER`) would let the emails come from our own domain; it changes no text.
     """
     return aws.cognito.UserPoolEmailConfigurationArgs(email_sending_account="COGNITO_DEFAULT")
+
+
+def sign_in_url(host: str) -> str:
+    """The portal's sign-in page: its root, which shows the Sign in button to a visitor who
+    is not signed in."""
+    return f"https://{host}{SIGNED_OUT_PATH}"
+
+
+def invite_template(
+    host: str,
+) -> aws.cognito.UserPoolAdminCreateUserConfigInviteMessageTemplateArgs:
+    """A pool's invitation: the owner's text (`assay_infra.invitation`), with this portal's
+    sign-in address and the pool's own temporary-password days. All three fields, always:
+    the provider sends each, and Cognito refuses an empty one."""
+    written = invitation.write(sign_in_url(host), TEMPORARY_PASSWORD_DAYS)
+    return aws.cognito.UserPoolAdminCreateUserConfigInviteMessageTemplateArgs(
+        email_message=written.email_message,
+        email_subject=written.email_subject,
+        sms_message=written.sms_message,
+    )
 
 
 def canonical_jwks(document: Mapping[str, Any]) -> str:
@@ -137,6 +164,15 @@ def trigger_role_policy(*, log_group: str, user_pool: str) -> str:
                     "Sid": "ReadMfaSettings",
                     "Effect": "Allow",
                     "Action": "cognito-idp:AdminGetUser",
+                    "Resource": user_pool,
+                },
+                # Whether the pool itself requires MFA (2026-12-14): a user who set up an
+                # authenticator app on Cognito's own page is not listed as having one, so
+                # the user's settings alone cannot show that a session passed MFA.
+                {
+                    "Sid": "ReadPoolMfaRequirement",
+                    "Effect": "Allow",
+                    "Action": "cognito-idp:GetUserPoolMfaConfig",
                     "Resource": user_pool,
                 },
             ],
@@ -190,13 +226,15 @@ class PoolSpec:
     mfa: str  # "OPTIONAL" or "ON"
     host: str
     domain_prefix: str
+    # Our own address for this pool's sign-in pages (a Cognito custom domain).
+    sign_in_host: str
     tenant_attribute: bool
     # See AuthConfig: True, False (explicitly off) or None (never set).
     refresh_rotation: bool | None = None
 
 
 class UserPool(pulumi.ComponentResource):
-    """One user pool with its groups, managed login domain, app client and branding."""
+    """One user pool with its groups, managed login domains, app client and branding."""
 
     def __init__(
         self,
@@ -205,6 +243,10 @@ class UserPool(pulumi.ComponentResource):
         spec: PoolSpec,
         repo_root: Path,
         auth_event_lambda_arn: pulumi.Input[str],
+        # The hosted zone the sign-in host is in, and the issued sign-in certificate
+        # (assay_infra.signin).
+        zone_id: pulumi.Input[str],
+        sign_in_certificate_arn: pulumi.Input[str],
         pre_token_lambda_arn: pulumi.Input[str] | None = None,
         opts: pulumi.ResourceOptions | None = None,
     ) -> None:
@@ -252,9 +294,10 @@ class UserPool(pulumi.ComponentResource):
             user_attribute_update_settings=aws.cognito.UserPoolUserAttributeUpdateSettingsArgs(
                 attributes_require_verification_before_updates=["email"]
             ),
-            # No invite_message_template: see the module docstring.
             admin_create_user_config=aws.cognito.UserPoolAdminCreateUserConfigArgs(
                 allow_admin_create_user_only=True,
+                # The one custom message (owner, 2026-12-14): see the module docstring.
+                invite_message_template=invite_template(spec.host),
             ),
             password_policy=aws.cognito.UserPoolPasswordPolicyArgs(
                 minimum_length=PASSWORD_MIN_LENGTH,
@@ -299,9 +342,46 @@ class UserPool(pulumi.ComponentResource):
             f"{name}-domain",
             domain=spec.domain_prefix,
             user_pool_id=self.pool.id,
-            managed_login_version=2,
+            managed_login_version=MANAGED_LOGIN_VERSION,
             opts=child,
         )
+        # Our own address for the same pages (owner, 2026-12-18): a custom domain beside the
+        # prefix domain, which stays until the owner has verified the switch. Cognito serves
+        # it from a CloudFront distribution that AWS manages, under the sign-in certificate.
+        # - Its parent (a portal host) must already have an address record, or Cognito
+        #   refuses it. In a stack that is new, the portal's records are made after this:
+        #   the first `pulumi up` can fail here, and the second finds the parent.
+        # - No minimum TLS is sent: the locked provider has no argument for it. AWS refuses
+        #   less than TLS_V1_2_2021 for a version 2 domain, and the deployment check and the
+        #   isolation run read what each domain has (assay_infra.signin.ACCEPTED_TLS).
+        self.sign_in_host = spec.sign_in_host
+        self.sign_in_domain = aws.cognito.UserPoolDomain(
+            f"{name}-sign-in-domain",
+            domain=spec.sign_in_host,
+            certificate_arn=sign_in_certificate_arn,
+            user_pool_id=self.pool.id,
+            managed_login_version=MANAGED_LOGIN_VERSION,
+            opts=child,
+        )
+        # The name itself: alias records to Cognito's distribution, A and AAAA as the portal
+        # has.
+        self.sign_in_records = [
+            aws.route53.Record(
+                f"{name}-sign-in-{record_type.lower()}",
+                zone_id=zone_id,
+                name=self.sign_in_domain.domain,
+                type=record_type,
+                aliases=[
+                    aws.route53.RecordAliasArgs(
+                        name=self.sign_in_domain.cloudfront_distribution,
+                        zone_id=self.sign_in_domain.cloudfront_distribution_zone_id,
+                        evaluate_target_health=False,
+                    )
+                ],
+                opts=child,
+            )
+            for record_type in ("A", "AAAA")
+        ]
 
         read_attributes = ["email", "email_verified", "name"]
         if spec.tenant_attribute:
@@ -347,7 +427,12 @@ class UserPool(pulumi.ComponentResource):
         )
 
         self.register_outputs(
-            {"pool_id": self.pool.id, "client_id": self.client.id, "domain": self.domain.domain}
+            {
+                "pool_id": self.pool.id,
+                "client_id": self.client.id,
+                "domain": self.domain.domain,
+                "sign_in_host": self.sign_in_domain.domain,
+            }
         )
 
 
@@ -454,6 +539,11 @@ class Auth(pulumi.ComponentResource):
         *,
         cfg: AuthConfig,
         dns: DnsConfig,
+        # Our own sign-in addresses: the two hosts, the hosted zone they are in, and the
+        # issued certificate that lists them (assay_infra.signin).
+        sign_in: SignInConfig,
+        zone_id: pulumi.Input[str],
+        sign_in_certificate_arn: pulumi.Input[str],
         region: str,
         account_id: pulumi.Input[str],
         repo_root: Path,
@@ -479,14 +569,19 @@ class Auth(pulumi.ComponentResource):
             spec=PoolSpec(
                 kind="tenant",
                 groups=TENANT_GROUPS,
-                mfa="OPTIONAL",
+                # Required of every tenant user once the stack says so (owner,
+                # 2026-12-13); optional as the pool was made, until then.
+                mfa="ON" if cfg.tenant_mfa_required else "OPTIONAL",
                 host=dns.tenant_host,
                 domain_prefix=cfg.tenant_domain_prefix,
+                sign_in_host=sign_in.tenant_host,
                 tenant_attribute=True,
                 refresh_rotation=cfg.tenant_refresh_rotation,
             ),
             repo_root=repo_root,
             auth_event_lambda_arn=auth_event_lambda_arn,
+            zone_id=zone_id,
+            sign_in_certificate_arn=sign_in_certificate_arn,
             pre_token_lambda_arn=self.pre_token.function.arn,
             opts=child,
         )
@@ -499,11 +594,14 @@ class Auth(pulumi.ComponentResource):
                 mfa="ON",
                 host=dns.admin_host,
                 domain_prefix=cfg.platform_domain_prefix,
+                sign_in_host=sign_in.platform_host,
                 tenant_attribute=False,
                 refresh_rotation=cfg.platform_refresh_rotation,
             ),
             repo_root=repo_root,
             auth_event_lambda_arn=auth_event_lambda_arn,
+            zone_id=zone_id,
+            sign_in_certificate_arn=sign_in_certificate_arn,
             opts=child,
         )
 

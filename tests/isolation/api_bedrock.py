@@ -7,6 +7,11 @@ What must hold: `InvokeModel` on each query profile and on the embedding model, 
 Bedrock endpoint, is allowed; the streaming call, any other catalog model, and a call that
 did not come through the endpoint are refused. The endpoint's own policy is a second line,
 which the isolation Lambda's Bedrock test shows refusing anyone else.
+
+Since 2026-12-13 the API may call every catalog model with the `query` job (owner): three
+checks a query profile and one for the embedding model. In a stack whose catalog models
+all have the `query` job there is no "other catalog model" left to refuse; a catalog
+model without the job still gets that check.
 """
 
 from __future__ import annotations

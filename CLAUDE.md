@@ -133,6 +133,54 @@ change. Where this file and the spec differ, the spec wins.
   since 2026-12-03), which no public database carries: an advisory there that covers the
   locked version fails the audit with no exception path, and so does a list that cannot be
   read.
+- **The two-week age rule is followed by hand; no tooling enforces it** (owner,
+  2026-12-12). A new release of a dependency is taken once it is two weeks old. What holds
+  that is the check made when a dependency is added or bumped, and the upper bounds in the
+  `pyproject.toml` files: neither uv, npm, CI nor either audit refuses a release for its age.
+- **A base image is pinned to the newest published digest of its tag** (owner, 2026-12-06
+  and 2026-12-12). `python:3.14-slim` and `lambda/python:3.14` are pinned by digest in every
+  Dockerfile, and **no Dockerfile has an upgrade step** (`apt-get upgrade`, `dnf upgrade`).
+  **The two-week rule does not apply to a vendor's base digest**: the newest is taken. A
+  base move is one head for both bases; it rebuilds all eleven images, and it changes the
+  two digests in `tests/unit/test_image_layers.py` and what
+  `tests/unit/image_packages.json` records (`uv run scripts/image_packages.py --write`),
+  each shown to the owner first.
+- **A finding of the image scan is accepted only by its exact ID and package, with a
+  written reason and a date** (owner, 2026-12-12). Entries of `image-scan-acceptances.toml`:
+  one finding ID, in one package, at one installed version. **Never by severity and never
+  by package alone, so a new finding still fails the scan the day it appears. Nothing a
+  published base digest fixes is accepted.** `uv run scripts/scan_images.py` (the scheduled
+  Advisories workflow) fails on a high finding with a fix that no entry covers, **on a
+  critical finding with or without a fix that no entry covers** (owner, 2026-12-13; a new
+  high finding with no fix is listed and does not fail),
+  on an entry past its expiry, on an entry that covers nothing any more, and on a finding
+  accepted as having no fix once the scanner names one. **The periods:** findings Debian
+  has no fix for, in `python:3.14-slim`: until 2027-01-11; findings of the Lambda base whose
+  fix is in no AWS base yet: until 2027-01-11 (2026-12-26 at first: **one extension, by the
+  owner on 2026-12-18, and no further one without asking**); compress in the Pulumi AWS
+  provider plugin: until 2026-12-22 (`pulumi-aws` 7.56.0 is its own head on 2026-12-21).
+  **Accepted by the owner on 2026-12-18 with a fix that no published base or release
+  carries yet, each by exact ID, until 2027-01-11:** CVE-2026-150246 (`passwd`,
+  `login.defs`), and GO-2026-7037, 7038, 7051 and 7052 in the provisioning image's two
+  Pulumi binaries. **Two critical
+  findings are accepted, as the owner's exception of 2026-12-18 for these two IDs only**:
+  CVE-2026-151128 and CVE-2026-151129 in `perl-base` (the Perl module Module::Load, which no
+  image holds, and nothing in any image runs Perl), until 2027-01-11. **Every image is
+  searched for that module**, in the scan and in `tests/unit/test_perl_module_absent.py`:
+  an image that holds it fails both, whatever the acceptances say. **Before a finding
+  is accepted, whether the code can reach it is checked inside the built images; the worker
+  opens documents from outside, so anything reachable there stops for the owner.** Held by
+  `tests/unit/test_image_scan_acceptances.py`.
+- **Each pool's sign-in pages are at a name of ours, and their minimum TLS is held by
+  checks, not by the program** (owner, 2026-12-18, "way B"). The names are stack config
+  (`tenantSignInHost`, `platformSignInHost`), each a Cognito custom domain under the
+  sign-in certificate, which lists exactly those two names. **The locked `pulumi-aws` has
+  no argument for a domain's security policy.** AWS refuses less than `TLS_V1_2_2021` for a
+  managed login (version 2) domain, and `check_deployment.py` and the isolation run each
+  fail unless every domain reads `TLS_V1_2_2021` or `TLS_V1_3_2025`. When the provider
+  gains the argument, a test fails and says to set it
+  (`tests/unit/test_sign_in_addresses.py`). **The prefix domains stay until the owner has
+  verified the switch; they go, with the invitation's sentence, in a later head.**
 - **Dev holds four real documents, all the owner's own** (owner, 2026-12-01 and
   2026-12-03; Infinity Loans): a five-page and a six-page document, and two seven-page
   samples signed through the Crypton Mobile e-signature service. (A fifth document ID in
@@ -171,12 +219,1307 @@ change. Where this file and the spec differ, the spec wins.
 | 6. Batches and upload, malware scan routing, pipeline steps 4 to 10, ingestion history | **First half complete** (2026-11-24). **Second half, stage 1 complete and verified in dev** (2026-11-27): the worker task, attempts and "Process again", step 9, companion attach and replace, the quarantine notice, "Mark as reviewed", refresh-token rotation on both portal clients. **Stage 2 (step 5, text, Textract) complete and verified in dev** (2026-11-27). After it, the upload screen's fixes and the scan role's limit to `inbox/`, deployed and verified in dev (2026-11-27). Then the worker's companion-read narrowing and the probe's usage price, deployed and verified in dev (2026-11-27). Then, all deployed together as stack update 44 on 2026-11-29: "Process again" straight after a companion replacement, light sleep, the tenant page limit (`0013`), and **stage 3a (the Bedrock plumbing, migration `0014`), verified in dev** (2026-11-29). The first three were checked in a browser by the owner the same day, and the first sleep ran: the database paused. **Stage 3b deployed and verified in dev** (owner, 2026-11-29: 15 updated, 12 replaced, migration `0015`, isolation 77, 28, 158 and 28): the three steps, the panel, the cost cap, text reuse and the test files; everything but the signature check's sandbox job, which waits for `pyHanko` on or after 2026-12-03. **The change after its first run** (audit-trail flags, the stored form of a value, the tighter split rules, notes in a list of their own, the Activity table, the test files) is **deployed and verified in dev** (owner, 2026-11-30, wake at 7672247: 9 updated, 6 replaced; isolation 77, 28, 158 and 28). **Stage 3 is verified on Isolation Test A** (owner, 2026-11-30); still open in it: a short repeat on Infinity Loans, and the signature check with the envelope-stamp capture. **Stage 3b is confirmed on a second tenant, Infinity Loans** (owner, 2026-12-01). **Stage 4: the plan is approved (owner, 2026-11-30), in two deploys. 4a (the plumbing: the embedding model's permission, the endpoint policies, migration `0016`, the catalog entry, the isolation checks) is deployed and verified in dev (owner, 2026-12-01: isolation 87, 28, 186 and 28). 4b (the `embed` step, the final statuses, the companion step before the claim, the portal) is built, committed and pushed (2026-12-01), with the owner's decisions of that day, **and is deployed and verified in dev (owner, 2026-12-01: 15 updated, 12 replaced, 341 unchanged, no migration; isolation 87, 28, 187 and 28).** After it, **deployed and verified in dev** (owner, 2026-12-01, a8ad481): the Signing section's words for a document with no audit-trail page. Then, **deployed and verified in dev together** (owner, 2026-12-01, night: 15 updated, 12 replaced, 341 unchanged; migrations `0017` and `0018`; isolation 87, 28, 187 and 28): four fixes after the owner's two real documents, the Activity row for "Marked as reviewed", window disagreements, and text reuse under the rules that choose OCR pages. **Zero data retention is set by the owner in both Regions (2026-12-01) and checked by `check_deployment.py --ai-services`.** The dependency audit has one dated exception, until 2026-12-10. **Step 6 and pull request #5 stay open until the signature check, the envelope-stamp capture and the page stamps, on or after 2026-12-03** (owner, 2026-12-01). **Deployed and verified since (owner, 2026-12-02): everything through c00b0c7** (the extraction wording, a field's page, a number in brackets, a name given twice, the issuing authority's note, the home pages' backdrop). **Deployed and verified in dev (owner, 2026-12-02: 15 updated, 12 replaced, 341 unchanged; migration `0019`; isolation 88, 28, 192 and 28): the signature stamps on the pages and the envelope stamp (deploy 1, ae9fcff), and a percentage in brackets (c6382b5).** Committed and not deployed (2026-12-03): an audit trail's answer with a signer and no event is asked once more (01c005b); a row's mark wraps between words (0ddd41b); **the signature check (deploy 2, 1bb9626; no migration)**. **Deploy 2 is deployed and verified in dev (owner, 2026-12-03: isolation 88, 28, 197 and 28; the owner's five-page document "not modified since signing").** Committed since and not deployed: the diagnostic download, a confirmation that stays with its document, test file 36. Committed and not deployed: the signature check's one tolerance (4add2d4). Committed and not deployed: a specific form type needs evidence that is on the page as a title (6e8458d; measured twice first). **All of it is deployed and verified in dev (owner, 2026-12-03, evening: isolation 88, 28, 197 and 28), and the tolerance holds on a real file.** **Committed and pushed since, not deployed (2026-12-03, night; no migration):** test files 37 and 38, `scripts/page_numbers.py`, a page's own title starts a new form (339b38b), a quote compared by its words (eaa64c5). **Deploy 1 of that night is deployed and verified on the owner's real documents (owner, 2026-12-04). Deploy 2 (migration `0020`: the older signature method with the gap closed, the reason codes, marking many reviewed, the audit-trail sentence; f7c57d3 to d201dd5) is deployed and verified on the owner's documents (owner, 2026-12-04).** **The next deploy and deploy 3 (migration `0021`) are deployed and verified in dev (owner, 2026-12-04), with two things to look at: two parts merged, and a stamp name cut short.** **Deployed by the owner's wake of 2026-12-04, late night (stack update 71; awake and verified at `0022`; the seed run done): the stamp fix (1d0030a; the rules' version 4) and the catalog deploy (37138a7; the two new models, migration `0022`).** **Deployed and verified in dev by the owner's second wake of that night (5 updated, 3 replaced, 367 unchanged; the revision stays `0022`; isolation 88, 28, 199 and 28): the title rule (fa035b3).** The merged parts were not a regression of `0021`: the split's title rule refused a title in sentence case. **Deployed (stack update 73 at d41a73d, 2026-12-05: 12 updated, 351 unchanged; the evidence is in the owner's diagnostic files): the title rule's condition (7b4f49f: a sentence-case title only among a page's first three lines shown) and the evidence build (09ec128; migration `0023`).** **No call has reached Claude Haiku 5.5 yet: it was never selected for the tenant.** **2026-12-06: the five builds and file 45 deployed and verified (owner's wake of aea5b69: 9 updated, 6 replaced; isolation 88, 28, 199 and 28). The header-table check, the label guard, the model's name (migration `0024`), Q13 and the pane on `build-step-6`, **deployed and verified in dev** (owner's wake of b774f3b, 2026-12-06, about 19:20 UTC: 12 replaced, 12 updated, 351 unchanged, as worked out; migration `0024`; isolation 88, 28, 199 and 28; the deployment check passed with the new retention lines).** See "Start here" below |
 | 7–9 | Not started |
 
-## Start here: step 6 merged to `main`; head 1 of the demo (the query, the Ask page) on `build-step-8`; head 2 (document types) next on `build-step-7`; demo on Tuesday evening (state on 2026-12-07)
+## Start here: step 6 merged to `main`; head 1 of the demo (the query, the Ask page) on `build-step-8`, waking; head 2 (document types) built on `build-step-7`; demo on Tuesday evening (state on 2026-12-07)
 
 A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and section 14.
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-18, night: Head 2, our own sign-in addresses (way B), built on `build-step-7`
+
+Where the section below says Head 2 stopped or is not built, or a section gives the Cognito
+checks as 54, this is the present state. **Committed on `build-step-7` and not deployed:
+the owner wakes on this head, which also carries everything since `d784426`. The stack is
+asleep.**
+
+- **The owner's decision** (2026-12-18): way B for the minimum TLS. The other decisions on
+  the proposal are in [proposals/sign-in-addresses.md](proposals/sign-in-addresses.md): one
+  head and one deploy, a second certificate, no rehearsal, AAAA records as the portal has,
+  the prefix addresses and the invitation's sentence later (deploy C), the web ACL's host
+  rule later.
+- **As built.**
+
+  | Where | What |
+  | --- | --- |
+  | Stack config | `tenantSignInHost` (`signin.` under the zone's name) and `platformSignInHost` (`admin-signin.`), both required. `config.build_sign_in`: each one label under a portal host (Cognito needs the parent to have an address record), at the same level, different, no portal host |
+  | `infra/assay_infra/signin.py` | `SignInCertificate`: a second ACM certificate that lists exactly the two names, DNS-validated in the zone, not exportable, with a waiter |
+  | `infra/assay_infra/auth.py` | Each pool: a custom domain at managed login version 2 under the issued certificate, **beside the prefix domain**, and A and AAAA alias records to the distribution Cognito makes |
+  | `infra/assay_infra/edge.py` | The portal's `loginUrl` and the policy's `connect-src` are each pool's sign-in address, in place of the two prefix addresses. **Both are built from the domains themselves**, and `config.json` also waits for the alias records |
+  | Stack outputs | `tenant_sign_in_host`, `platform_sign_in_host`, `sign_in_certificate_arn`. The prefix outputs stay |
+  | `tests/isolation/cognito_clients.py` | Six checks, three a pool (below) |
+  | `scripts/check_deployment.py` | Part 5, "Our own sign-in addresses" (below) |
+
+- **Not in this head, as decided:** the invitation's sentence, the prefix domains' removal,
+  the web ACL's host rule. No pool's own settings change: neither pool is on the preview.
+- **The minimum TLS, way B.** The program sends none: `aws.cognito.UserPoolDomain` has no
+  argument for it in 7.55.0, 7.56.0 or 7.58.0. What holds it:
+  - AWS: "Custom domains that use managed login (branding version 2) require a minimum TLS
+    version of `TLS_V1_2_2021` or higher. A request that sets `TLS_V1` for a managed login
+    domain returns an `InvalidInputException` error."
+  - A check in the isolation run and a line of the deployment check, each of which **fails
+    unless the domain reads `TLS_V1_2_2021` or `TLS_V1_3_2025`**; a domain that does not
+    say fails too.
+  - **Not known until the wake: what Cognito applies when no policy is sent.** If a domain
+    reads anything else, both checks fail by name: stop and tell Claude.
+  - A test fails the day the provider gains the argument, and says to set it.
+- **The six Cognito checks** (reads only: two descriptions and one public page a pool).
+  1. "its sign-in address is the stack's, active, under the stack's certificate, at
+     managed login version 2": the pool itself names the address; the domain is this
+     pool's.
+  2. "its sign-in address has a minimum TLS of TLS_V1_2_2021 or stricter". The policy it
+     reads is printed beside it.
+  3. "the sign-in and token addresses it publishes are on its sign-in address": the pool's
+     OpenID configuration, a public page read with no credentials. The portal follows that
+     page, so this is where a browser is really sent.
+  - **Nothing is waited for in the checks.** The provider itself waits during the update
+    until Cognito reports a new custom domain as active, for up to 60 minutes (read from the
+    upstream provider's source, not seen). A domain that is still being made when a check
+    runs fails it by name ("status CREATING"): run the checks again later.
+  - A wait of the checks' own was built first and taken out again: it would have changed an
+    existing assertion that is not on the owner's list (`test_cognito_setting_waits.py`:
+    the Cognito checks have exactly two waiting loops), and the provider's wait makes it
+    unnecessary.
+- **The deployment check's part 5**, for each pool: the domain exists, is the stack's
+  pool's, `ACTIVE`, under the stack's certificate, at version 2, **its minimum TLS as
+  above**, and the name resolves. It fails on a stack that has no such outputs yet.
+- **Counts to expect at the wake: 113, 28, 201, 60 and 16.**
+  - **Cognito: 60** (54 at the wake of `d784426`, and the six). `--replica-only` stays 31:
+    no deployed address is read there.
+  - 113 (collected from `tests/isolation`) and 201 (`CHECKS`) were read from the code
+    again. The provisioning probe (28) and the API role's checks (16) are as that wake
+    printed them: nothing that makes either changed.
+- **The existing assertions it changed**, all from the owner's list (section 13 of the
+  proposal: 1, 2, 3, 4 in its deploy B form, 10):
+
+  | # | Where (`tests/unit/`) | Was | Is |
+  | --- | --- | --- | --- |
+  | 1 | `test_infra_edge.py`, `test_csp_allows_scripts_only_from_the_portal` | `connect-src` holds the two `...auth.us-east-1.amazoncognito.com` addresses | It holds the two sign-in hosts in their place |
+  | 2 | The same file, `test_portal_bucket_is_private_and_read_only_by_the_distribution` | `loginUrl` starts `https://t-login.auth.` | Each pool's `loginUrl` is `https://<its sign-in host>`, and no `amazoncognito` is in the config |
+  | 3 | The same file, `test_portal_config_lists_both_pools` | `"loginUrl": "https://d2.auth.us-east-1.amazoncognito.com"` | `"https://admin-signin.t.example.test"`, the host it is given |
+  | 4 | `test_infra_auth_api.py`, `test_managed_login_domains_and_branding` | One domain a pool: the prefix, version 2 | The same, **and** the pool's sign-in domain (its host, the sign-in certificate, version 2, the same pool); exactly those two |
+  | 10 | The Cognito checks' count | 54 | 60. No test pins it: the run prints it |
+
+  - **No other existing assertion changed.** `test_portal_bucket_...`'s list of the edge's
+    own DNS records is as it was: the sign-in records are made with each pool.
+  - Test setup extended, no assertion: the stand-in stacks' sign-in addresses
+    (`conftest.SIGN_IN_ARGS`, seven calls of the auth component); the mocks answer a custom
+    domain with a distribution; the two functions' argument names in tests 1 and 3.
+- **Permissions, each for the owner's decision** (none widens a deployed role).
+
+  | # | What | Who |
+  | --- | --- | --- |
+  | 1 | `cognito-idp:CreateUserPoolDomain`, the ACM request and its reads, Route 53 changes in the zone, **and `cloudfront:UpdateDistribution`**, which AWS documents for a custom domain ("Amazon Cognito initially uses your IAM permissions to configure the CloudFront distribution") | The deploying identity. It holds them today: a new use |
+  | 2 | The sign-in certificate's private key is used by two distributions AWS manages for Cognito | AWS |
+  | 3 | Two new public names, published in Certificate Transparency logs with the certificate | Public |
+  | 4 | Read-only, new: `cognito-idp:DescribeUserPoolDomain` (the deployment check and the isolation run), one unauthenticated GET of each pool's OpenID configuration page (the isolation run), a DNS lookup of each name (the deployment check) | The owner's credentials |
+  | 5 | The content security policy admits two hosts of ours and no longer the two prefix addresses | Browsers |
+
+  No task, function, endpoint, bucket, key, queue, grant or migration is touched, and no
+  tenant stack.
+- **Known limits and what is not known.**
+  - **Sign-in on dev can fail for up to an hour after the wake** (accepted by the owner):
+    once a pool has its address the portal is sent to it, and AWS allows an hour for the
+    certificate to reach it.
+  - **Not known: whether Cognito accepts a parent whose address record is an alias to
+    CloudFront.** AWS's own steps say "Alias: Don't enable" for that record and "the value
+    of the record doesn't matter". If it refuses, the update fails at a sign-in domain
+    **and nothing a user sees has changed** (the certificate and its two validation records
+    exist; the policy and the portal's config were not touched). Tell Claude the message.
+  - A stack that is new can fail its first `pulumi up` at a sign-in domain (the portal's
+    records are made after it); the second finds the parent.
+  - **The update can take long, and that is expected.** It waits at the certificate until
+    ACM has issued it (minutes), and then at each sign-in domain until Cognito reports it
+    active (the provider allows 60 minutes; AWS says a domain "is online within five
+    minutes"). On 2026-11-23 the portal's certificate failed once with `CAA_ERROR`; the way
+    out is in "Notes from the build".
+  - **What an authenticator app names its entry: not documented, and no check reads it.**
+    The owner's invite test is the proof.
+  - A tab opened before the wake keeps refreshing at the prefix address, which still
+    exists.
+  - Not known: whether the distributions Cognito makes answer over IPv6. AWS's steps name
+    the A record only; the AAAA records are the owner's decision ("as the portal has"). An
+    AAAA alias to a distribution without IPv6 answers with no address, which a browser
+    treats as none and uses the A record.
+- **The way back:** revert this head and wake. The two domains, their records and the
+  certificate are deleted, and the portal and the policy go back to the prefix addresses,
+  which were never removed.
+- **The read-only preview against the sleeping stack** (2026-12-18, everything since
+  `d784426`): **11 to create, 15 to update, 9 to replace, 352 unchanged.** **On a wake,
+  also the two schedules, the `api-5xx` alarm's actions and the API service: 11 to create,
+  19 to update, 9 to replace, 348 unchanged.**
+
+  | Operation | Resources |
+  | --- | --- |
+  | Create (11) | `sign-in` (the component), `sign-in-cert`, two `sign-in-validation-...` records, `sign-in-cert-validation`; `assay-dev-auth-tenant-sign-in-domain` and `assay-dev-auth-platform-sign-in-domain`; four `...-sign-in-a` and `...-sign-in-aaaa` records |
+  | Update (15, and 4 on a wake) | `assay-dev-edge-headers` (`~securityHeadersConfig`), `assay-dev-edge-portal-config` (`~content`), the thirteen functions on the Lambda base |
+  | Replace (9) | The eight image builds on the Lambda base, and the portal build (Vite) |
+
+  - Three new outputs: `tenant_sign_in_host`, `platform_sign_in_host`,
+    `sign_in_certificate_arn`.
+  - **Stop on any of these:** a `aws:cognito:UserPool` line; `assay-dev-auth-tenant-domain`
+    or `assay-dev-auth-platform-domain` (the prefix domains) on any line; `replace` or
+    `delete` on a user pool domain, a certificate or a record; `edge-cert`,
+    `assay-dev-edge-cdn` or the load balancer's listener; any delete at all; a migration.
+- **Tested** (2026-12-18, the final tree): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,885 passed, 0 failed** (5,833 before; 52 new tests, `tests/unit/test_sign_in_addresses.py`). An earlier whole run had 5,888 passed and 1 failed: the existing loop-count assertion named above, met by the wait that was then taken out with its tests. Ruff, the format check, mypy (446 files) and line endings pass. The portal's code is not touched (its build is replaced for Head 1's Vite). Read-only in AWS: two previews. **No billed call.**
+- **The invite test after the wake** (the owner's; it is the proof of the entry's name).
+  1. If the wake ends "NOT verified" on a sign-in check that reads "status CREATING", a
+     page not yet on its address, or a name that does not resolve, wait and run
+     `uv run scripts/run_isolation.py`, then `uv run scripts/check_deployment.py`, again.
+     If the sign-in page itself shows a certificate error or does not load, wait: up to an
+     hour is expected.
+  2. Tenant portal, as a tenant admin: invite a new user with an address not used before.
+     The email is as it was on 2026-12-18 (no new sentence yet), with the portal's link.
+  3. Follow the link and choose Sign in. **The address bar must show the tenant sign-in
+     host, and `amazoncognito.com` at no point.**
+  4. The temporary password, a new password, then Cognito's set-up page with its QR code.
+     Scan it. **Read exactly what the app names the new entry, and tell Claude**: the
+     invitation's sentence is written from it. Expected, and not documented: the tenant
+     sign-in host.
+  5. Enter the code: the portal opens, signed in, with one set-up. Users shows the user
+     Active.
+  6. Sign out and in again: a password and a code at the same address.
+  7. A user who set up before the wake signs in with the app they have: no set-up, and
+     their entry keeps its old name.
+  8. The admin portal: sign out and in. The address bar shows the platform sign-in host.
+  9. To report: what the entry reads; anything that showed `amazoncognito.com`; how long
+     after the wake sign-in first worked.
+
+### 2026-12-18, later: Head 1 (scan acceptances, Vite 8.4.1, the Module::Load check); Head 2 (sign-in addresses) stopped
+
+Where the section below says nothing is accepted for `passwd` or the four Go findings, that
+the Lambda acceptances end on 2026-12-26, that the scan stays red, or that the Module::Load
+check is not built, this is the present state. **Committed on `build-step-7` and not
+deployed. The stack is asleep.**
+
+- **Before it** (owner, 2026-12-18): pull request #12 is merged.
+- **Head 2, our own sign-in addresses, is not built: it stopped where the owner said to
+  stop.** The locked `pulumi-aws` (7.55.0) cannot set a custom domain's minimum TLS, and
+  neither can 7.56.0 or 7.58.0, the newest. The owner's decisions on the proposal, AWS's
+  rule for a version 2 domain and the ways on are in
+  [proposals/sign-in-addresses.md](proposals/sign-in-addresses.md).
+
+**Head 1, as the owner decided it** (2026-12-18).
+
+| # | Decision | As built |
+| --- | --- | --- |
+| 1a | CVE-2026-150246: accept by exact ID until 2027-01-11, if nothing in a running container calls the account tools and no root process passes an outside string to them | **Holds; accepted.** Two entries (`login.defs`, `passwd`) |
+| 1b | The four Go findings: accept each by exact ID until 2027-01-11, if it is a resource-exhaustion flaw and the provisioning task's two binaries listen to nothing outside the task and connect only to fixed endpoints with nothing tenant-supplied | **Both hold for all four; accepted.** Five entries (GO-2026-7051 is in two packages) |
+| 1c | The 14 Lambda acceptances move from 2026-12-26 to 2027-01-11: one extension | Done; each reason says the base built 2026-12-18 was read and fixed none, and that no further extension is made without asking |
+| 1d | Vite: the newest release that fixes GHSA-p4f5-76q4-ffq7 and is two weeks old | **8.4.1** (2026-12-02), from 8.3.6 |
+| 1e | The first Module::Load check, wherever the images are built or scanned | In the scan and in CI's `python` job (below) |
+
+- **1a, what was checked** (inside the API, provisioning and worker images, 2026-12-18).
+  - Our code starts one kind of program, the sandbox's Python child, with a fixed command.
+  - No Python package and neither Pulumi binary names an account tool as a program.
+  - The API and provisioning tasks do not run as root. The worker's main process does, and
+    passes no outside string to any program but that child.
+  - `groupadd` and `useradd` run only while an image is built, with fixed arguments.
+- **1b, what was checked.**
+  - Each is resource exhaustion, in Go's own words:
+
+    | Finding | Go's summary |
+    | --- | --- |
+    | GO-2026-7037 | "Excessive allocations in media type parsing in net/http, net/http/httputil, and mime/multipart" |
+    | GO-2026-7038 | "Excessive memory consumption from unused JSON errors in decoding in encoding/json" |
+    | GO-2026-7051 | "Excessive CPU consumption in IDNA processing in net/http" (and in `golang.org/x/net/idna`) |
+    | GO-2026-7052 | "Excessive CPU usage in ReverseProxy when forwarding many trailers in net/http/httputil" |
+
+  - **Nothing outside the task can reach either binary.** The workload security group has
+    no inbound rule at all. The binaries carry the loopback address for their own servers
+    and no all-interfaces address (read from the binaries, not seen running; the Python
+    SDK's own server says `127.0.0.1:0`).
+  - **They connect only to AWS's own endpoints**, through the VPC's endpoints. The task has
+    no route to the internet or to Pulumi's services; the update check and plugin downloads
+    are switched off; state is in the state bucket.
+  - **No host name and no body comes from a tenant.** The tenant program's inputs are the
+    tenant's ID, which the platform makes, and stack settings. A new tenant's name and its
+    admin's name and email go to the database and to Cognito through Python, never into the
+    Pulumi program.
+- **1d.** Resolved in the pinned Node container with `--before` two weeks back. The lock
+  also moves what Vite itself needs: `rolldown` and its platform bindings 1.2.16 to 1.3.4,
+  `@oxc-project/types`, `postcss` 8.5.32 to 8.5.34, `source-map-js`, and two packages new
+  with them. No rule, test or source file of the portal changed.
+  - **Why CI's audit did not fail on it while Dependabot shows it:** CI's failing audit
+    covers what ships (`npm audit --omit=dev`), Vite is a development dependency, and the
+    audit of every dependency is a report that never fails; Dependabot alerts on every
+    dependency of the manifest.
+  - Left: one low finding, development only (`minimatch` 11.0.9, GHSA-3924-r96c-gp9w).
+- **1e. The search** (`perl_module` in `scripts/scan_images.py`).
+  - An image's files are read from a container that is created and never started (`docker
+    export`), so it needs no program inside the image. It fails on a file `Module/Load.pm`
+    under any directory, and on a `.pm` file that declares `package Module::Load;`. Where
+    the image has a perl, perl is also asked to load the module, with no network.
+  - **Where it runs:**
+
+    | Where | When | Which images |
+    | --- | --- | --- |
+    | CI's `python` job (`tests/unit/test_perl_module_absent.py`; the Docker tests cannot be skipped there) | Every push | All eleven built images |
+    | The scheduled Advisories workflow (`scripts/scan_images.py`) | Daily, and by hand | The three pinned bases and all eleven built images |
+    | The owner's machine | `uv run pytest`, `uv run scripts/scan_images.py` | The same |
+
+  - An image that holds the module fails the scan whatever the acceptances say, with the
+    path named.
+  - **The search is shown to fail:** a test adds the module to the pinned base and requires
+    both the file and perl's own answer to be reported.
+  - Wider than proposed, on purpose: every image, not only those built from
+    `python:3.14-slim`. It costs 5 to 10 seconds an image.
+  - **Not built, as decided:** the second test (that the acceptances cannot outlive the
+    check). One small test notes that both IDs are still accepted.
+- **The existing assertion it changed** (shown to the owner first; approved 2026-12-18):
+  `test_the_file_is_whole_and_every_entry_is_in_one_of_the_three_classes_the_owner_set`
+  (`tests/unit/test_image_scan_acceptances.py`), renamed `..._five_classes_...`.
+
+  | Was | Is |
+  | --- | --- |
+  | `LAMBDA_UNTIL` is 2026-12-26 | 2027-01-11 |
+  | Every entry that is not compress and not `ALAS2023-`: a `CVE-` ID, no fix, by 2027-01-11 | The same, after two new classes: an ID among the four `GO-` ones (package `stdlib` or `golang.org/x/net`, with a fix, by 2027-01-11), and CVE-2026-150246 (package `passwd` or `login.defs`, with a fix, by 2027-01-11) |
+
+  Test setup extended, no assertion changed: the scan's run helper in that file stands in
+  for the search, as it does for Docker.
+- **82 acceptances** (75 before): 60 Debian findings with no fix, 2 for the account tools,
+  14 Lambda, 5 Go, compress.
+- **The scan, run locally on this head** (2026-12-18; `uv run scripts/scan_images.py`, the three bases and all eleven images): **it passes.** Every line `ok`, all 82 entries used, no image holds the Perl module, exit 0: "No image has a critical vulnerability, or a high one with a fix available, that no acceptance covers." Still listed and not failing: `libsqlite3-0` (CVE-2026-119586, high, no fix). **The first run of it stopped part-way, and it was the new test, not the scan:** the test built its images under the scan's own local tag names and removed one while both ran at once. The test now uses tag names of its own.
+- **Tested** (2026-12-18): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,833 passed, 0 failed** (5,795 before; 38 new tests, `tests/unit/test_perl_module_absent.py`). The eleven image tests of that file were given their own tag names after that run, and the file was run again whole: 38 of 38. Ruff, the format check, mypy (444 files), and line endings pass. Portal on Vite 8.4.1, in its pinned Node container: type check, lint, **410 of 410** unit tests, the build; the rendered check **184 passed, 4 skipped**.
+- **The read-only preview against the sleeping stack** (2026-12-18, everything since `d784426`): **13 to update, 9 to replace, 354 unchanged.** Replace: the eight image builds on the Lambda base, and the portal build (Vite). Update: the thirteen functions on those images. **On a wake, also the two schedules, the `api-5xx` alarm's actions and the API service: 17 to update, 9 to replace, 350 unchanged.** No pool, policy, task definition or migration: anything else, stop.
+- **Checks to expect at that wake: 113, 28, 201, 54 and 16**, as the wake of `d784426` printed. Nothing that makes a check changed since: 113 (collected from `tests/isolation`) and 201 (`CHECKS`) were read from the code again.
+- **Billed calls: none.** Read-only in AWS: one preview.
+- **For the head of 2026-12-21** (it replaces the list in the section below):
+  1. `pulumi-aws` 7.56.0 after 18:40 UTC, with the compress acceptance removed.
+  2. **Its plugin has `golang.org/x/net` 0.63.0, where 7.55.0 has 0.62.0.** The CLI keeps
+     0.62.0. So the scan will then report GO-2026-7051 for a second version, which no entry
+     covers, and the five Go reasons name plugin 7.55.0. Both are shown to the owner with
+     that head.
+  3. Both bases read again. A `python:3.14-slim` that carries the `passwd` fix makes the
+     two account-tool entries stale: they are removed with the re-pin.
+
+### 2026-12-18: the base-image head (the Lambda base re-pinned; two Perl findings accepted; the scan stays red)
+
+Where a section below gives the Lambda base's digest, 73 acceptances, or says no image has a
+critical finding, this is the present state. **Committed on `build-step-7` and not
+deployed: the owner does not wake for this head. One wake after the head of 2026-12-21
+covers both.**
+
+- **Why:** the scheduled image scan failed on 2026-12-17 and 2026-12-18 in four images:
+  `python:3.14-slim` itself and the API, provisioning and worker images built from it.
+- **The bases, read on 2026-12-18** (each tag's newest published digest):
+
+  | Base | Pinned | Newest published | Done |
+  | --- | --- | --- | --- |
+  | `python:3.14-slim` | `03d49e06…a2ae2e`, built 2026-12-08 22:08 UTC | **the same**: no newer digest exists, on ECR Public or Docker Hub | Nothing to move |
+  | `lambda/python:3.14` | `e96ab9df…7290a8`, built 2026-12-11 | `ac973338…0437f7`, built 2026-12-18 06:52 UTC | **Re-pinned** in the eight Lambda Dockerfiles and in `PINNED` of `test_image_layers.py` |
+
+  - No Dockerfile has an upgrade step, as before.
+  - **The new Lambda base has the same operating-system packages and the same Python
+    packages as the old one** (the two package lists compared line for line: no
+    difference; Python 3.14.11 in both, built again on 2026-12-14). So
+    `tests/unit/image_packages.json` does not change.
+- **Lambda findings: none of the 14 acceptances is stale, and all 14 remain** (glibc and its
+  three sister packages under two advisories each, gpgme, krb5-libs, libyaml, rpm, rpm-libs,
+  sqlite-libs). Amazon Linux has published each fix; no AWS base carries one yet. **No date
+  was extended: they end on 2026-12-26**, and the scan fails on them from 2026-12-27.
+- **The two critical Perl findings** (CVE-2026-151128, CVE-2026-151129; `perl-base`
+  5.40.1-6+deb13u1; published 2026-12-14). Both are in the Perl module Module::Load, fixed
+  upstream in 0.40; Debian has no fixed version for trixie.
+  - **Checked inside all four images** (the pinned base and the three built from it,
+    2026-12-18): no `Load.pm` anywhere, no path with `Module/Load`, no file that declares
+    the package, and `perl` cannot load it from any of its nine `@INC` directories.
+    `perl-base` does not ship the module.
+  - **Nothing runs Perl.** Our code starts one kind of program, the sandbox's Python child.
+    No Python package in the images and neither Pulumi binary starts `perl` or one of the
+    base's 22 Perl scripts (the word is in the Pulumi CLI only inside syntax-highlighting
+    word lists). The Dockerfiles' own `groupadd`, `useradd` and `install` are compiled
+    programs, and were run with `perl` replaced by a marker, which stayed unwritten.
+  - **Accepted, as the owner's exception to the rule of 2026-12-13 for these two IDs
+    only**: two entries, `fix = "none"`, until 2027-01-11, with that evidence as the reason.
+    The scan already let an entry cover a critical finding with no fix; nothing in it
+    changed.
+  - **Known limit of the evidence:** it is a search of the images and of what starts
+    programs, and one run of the build's commands. No task was run end to end with `perl`
+    taken away.
+  - **A check for the file, proposed and not built:** a Docker test beside the image-layer
+    tests that, for the pinned `python:3.14-slim` and each image built from it, runs the
+    image with no network and fails if any file is named `Load.pm` under a `Module`
+    directory, if any `.pm` file declares `package Module::Load`, or if
+    `perl -e 'require Module::Load'` succeeds; and a second test that fails while the
+    acceptances file holds either ID and the first test does not cover every image that
+    reports it. Then a base or a dependency that brings the module in fails the suite the
+    day it arrives, and the acceptances cannot outlive their evidence.
+- **CVE-2026-150246** (`passwd` and `login.defs` 1:4.17.4-2). Debian's fix is
+  1:4.17.5-0+deb13u1 (DSA-6714-1, 2026-12-15), in trixie-security only. **The pinned digest
+  is the newest and does not carry it**: it was built on 2026-12-08, from a Debian base of
+  2026-11-23. **Nothing is accepted. The scan stays red on it in all four images** until a
+  `python:3.14-slim` digest built after the DSA is published; Debian's base image has been
+  rebuilt every 7 to 19 days of late, and no date is announced.
+- **The four Go findings in the provisioning image: nothing changed, nothing accepted.**
+  Each is in **both** binaries, the Pulumi CLI 3.277.0 and the AWS provider plugin 7.55.0,
+  each built with Go 1.27.4 and `golang.org/x/net` 0.62.0 (read from the binaries).
+
+  | Finding | What | Fixed in | That release |
+  | --- | --- | --- | --- |
+  | GO-2026-7037 | Go's standard library (form and media-type parsing) | Go 1.27.5 (and 1.26.12) | 2026-12-08 |
+  | GO-2026-7038 | The standard library (JSON decoding) | Go 1.27.5 | 2026-12-08 |
+  | GO-2026-7051 | The standard library and `golang.org/x/net` (IDNA) | Go 1.27.5; `x/net` 0.64.0 | 2026-12-08 both |
+  | GO-2026-7052 | The standard library (reverse proxy trailers) | Go 1.27.5 | 2026-12-08 |
+
+  - **Which Pulumi release carries a fix** (each binary downloaded and read): the CLI
+    3.281.0 (2026-12-16) is the first built with Go 1.27.5, and still has `x/net` 0.62.0.
+    **No provider release is built with Go 1.27.5**: 7.56.0 (2026-12-07) and 7.58.0
+    (2026-12-14) are built with 1.27.4 and have `x/net` 0.63.0.
+  - **`pulumi-aws` 7.56.0 clears none of the four.** Every fix is younger than two weeks on
+    2026-12-21: Go 1.27.5 itself is 13 days old that day, and the CLI 3.281.0 is two weeks
+    old on 2026-12-30. The standard-library findings go only when both binaries are built
+    with a fixed Go, and the `x/net` one when both carry 0.64.0: no release of either does.
+- **`pulumi-aws` 7.56.0 does clear the compress finding**: its plugin is built with
+  `klauspost/compress` 1.20.2 (read from the binary; 7.55.0 has 1.18.7). It is two weeks
+  old on 2026-12-21 at 18:40 UTC; the acceptance ends on 2026-12-22.
+- **`libsqlite3-0`** (CVE-2026-119586, high, no fix, listed and not failing): no code of
+  ours opens a SQLite file at all. Every database engine is PostgreSQL. The flaw is in the
+  `sqlite3` command-line shell's `.recover`; no image has that program, only the library.
+- **The scan after this head** (each image built and scanned on 2026-12-18 with the
+  project's own functions; all 75 entries used, none stale):
+
+  | Image | Before | After |
+  | --- | --- | --- |
+  | `python:3.14-slim`, the API image, the worker image | 2 critical, 61 high, 65 medium, 13 low, 54 negligible; failing on 4 lines | The same counts. Failing on 2 lines: CVE-2026-150246 twice. The 2 critical are accepted |
+  | The provisioning image | 2 critical, 72 high, 69 medium, 15 low, 54 negligible; failing on 9 lines | The same counts. Failing on 7 lines: CVE-2026-150246 twice, and the four Go findings on five |
+  | `lambda/python:3.14` and the eight images built from it | 14 high, 9 medium, 2 low, 1 negligible; all 14 accepted | The same |
+
+- **Existing assertions changed:** the Lambda digest in `PINNED`
+  (`tests/unit/test_image_layers.py`), as expected for a base move. No other.
+  `image_packages.json` is unchanged, and the two new entries fit the acceptance file's own
+  test as it stands (a `CVE-` entry with no fix, ending by 2027-01-11).
+- **The read-only preview against the sleeping stack** (2026-12-18): **13 to update, 8 to
+  replace, 355 unchanged.** Replace: the eight image builds on the Lambda base
+  (`db-migrate`, `ops`, `auth-events-trigger`, `cognito-admin`, `tss`, `pipeline`,
+  `isolation-tests`, `auth-pre-token`). Update: the thirteen functions on them. No task
+  definition, state machine, pool, policy or migration. **On a wake, also the two
+  schedules, the `api-5xx` alarm's actions and the API service: 17 to update, 8 to replace,
+  351 unchanged.**
+- **Found on the way, nothing changed:** the same scheduled run reports a critical advisory
+  in the portal's development dependency Vite 8.3.6 (GHSA-p4f5-76q4-ffq7, published
+  2026-12-16: the development server, when it is exposed to the network, runs code a
+  request sends). The project never exposes it: `npm run dev` is run by hand and listens on
+  this machine only, the build runs `vite build`, and the rendered check runs
+  `vite preview` on 127.0.0.1. What ships is clean. The fix, 8.3.7, is from 2026-11-09.
+- **For the head of 2026-12-21:**
+  1. `pulumi-aws` 7.56.0, after 18:40 UTC: the lock, the plugin's version and checksum in
+     `tss/provision.Dockerfile`, the provisioning image's line in `image_packages.json`
+     (shown first), and the compress acceptance removed (it fails the scan as stale
+     otherwise). Its own head; any difference in its preview beyond the provider and the
+     image that carries its plugin stops for the owner (2026-12-06).
+  2. Both bases read again. A `python:3.14-slim` digest with `passwd` 1:4.17.5-0+deb13u1
+     is taken the day it exists.
+  3. The Lambda acceptances end on 2026-12-26: a base that carries the fixes, or the owner
+     decides again.
+  4. The four Go findings stay, failing the scan, unless the owner decides otherwise.
+- **Tested** (2026-12-18): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,795 passed, 0 failed** (the same count as before: no test was added). Ruff, the format check, mypy (443 files) and line endings pass. The portal is not touched. The scan itself: all three bases and all eleven images, as in the table above.
+- **Billed calls: none.** Read-only in AWS: one preview.
+
+### 2026-12-18: the wake of d784426, verified; a fresh invitation tried by hand
+
+Where the sections below say the heads of 2026-12-14, night, and of 2026-12-15 are committed
+and not deployed, or that the rehearsal's result was not seen, this is the present state.
+
+- **The wake** (owner; run on 2026-12-15 at about 16:35 UTC, from awake, at `d784426`).
+  - Preview: 5 to update, 5 to replace, 366 unchanged. **Result: 5 updated, 5 replaced, 366
+    unchanged, in 56 seconds**, as previewed.
+  - The five replaced: `assay-dev-api-image`, `assay-dev-api-task`,
+    `assay-dev-isolation-tests-image`, `assay-dev-auth-pre-token-image`,
+    `assay-dev-edge-portal-build`.
+  - **Both pools updated in place** (`~adminCreateUserConfig`), and both deployed-invitation
+    checks read `as_written`. So Cognito accepts a custom invitation with the built-in sender
+    (`COGNITO_DEFAULT`) on the deployed pools too.
+  - The migration stayed at `0029`.
+  - **Isolation 113, the provisioning probe 28, the worker probe 201, Cognito 54, the API
+    role 16: all passed.** The log-marker search passed.
+  - The replica's wait check: waited 5 seconds, refused 0 times.
+  - `check_deployment.py`: ok, with the same not-tested list as before (`us-west-2`; the five
+    catalog models the models endpoint does not list).
+  - Final line: "Awake and verified".
+- **Deployed with it:** the trigger's remembered pool answer and "a failed lookup issues no
+  token" (3a), the invitation email on both pools, a tenant user's first session making them
+  Active (3b), the replica's wait check, and the portal's "Sign-in could not be completed.
+  Try again."
+- **A fresh invitation, tried by hand** (owner, 2026-12-18): passed. A new email in the new
+  wording, **one** authenticator set-up, and the user was signed in.
+  - **Found: the authenticator entry is named after the pool's `amazoncognito.com` sign-in
+    address**, because Cognito's own page now does the set-up. The owner wants that gone: a
+    proposal for our own sign-in addresses is in
+    [proposals/sign-in-addresses.md](proposals/sign-in-addresses.md). **A proposal only:
+    nothing of it is built.**
+- **The stack is asleep since 2026-12-18** (owner). The `sleep` line of
+  `infra/Pulumi.dev.yaml` reads `"true"` in the working tree: never commit that.
+- **Still not seen:** what Cognito's page shows when the trigger refuses (the section below
+  has how to see it).
+
+### 2026-12-15: the trigger remembers its pool's answer, and a failed lookup issues no token (3a applied)
+
+Where the sections below say the pre-token trigger reads the pool at each token, that a pool
+which cannot be read leaves it to the user's setting, or that 3a is a proposal, this is the
+present state. **Committed on `build-step-7` and not deployed: the owner wakes once, on this
+head, which also carries the heads of 2026-12-14, night.**
+
+- **Before it** (owner, 2026-12-15): `d3dc2a4` is not deployed. **The replica rehearsal
+  passed: 31 passed, and "replica: Cognito accepts the invitation in place with that sender"
+  passed**, so the invitation stays in what is deployed. 3b without a migration is right as
+  built. **The stack is awake** (owner; and `dev_sleep.py status`, 15:58 UTC).
+  - **The rehearsal's result is the owner's word; Claude did not see it.** CloudTrail, read
+    three times up to 16:13 UTC on 2026-12-15, has no `CreateUserPool`, `UpdateUserPool` or
+    `DeleteUserPool` in this account and Region since 2026-12-14 21:00 UTC, and the
+    rehearsal makes all three. It costs nothing to run again before the wake.
+- **As applied** (`api/assay_api/cognito_pre_token.py`; the patch of the proposal, unchanged):
+  - The pool's answer is remembered in the running function for 5 minutes
+    (`POOL_ANSWER_SECONDS`), so the pool is not asked at every token.
+  - **A lookup that fails decides nothing.** With an answer remembered, however old, that
+    answer is used. With none, **no token is issued** (`TryAgain`), so `mfa: false` can never
+    come from a failed lookup, and the portal's set-up screen, which would replace the
+    user's authenticator app, cannot follow from one.
+  - The same for the user's own setting, which is read only where a pool leaves MFA
+    optional; "no such user" is an answer (`false`), not a failure.
+  - A caller that brings its own client (the isolation run, which asks a replica pool it
+    has just changed) is always answered by the pool itself, and nothing is remembered.
+  - **It replaces the decision of step 3** ("if `AdminGetUser` fails, `mfa` is false and the
+    sign-in still goes ahead").
+- **The portal** (`portal/src/Root.tsx`): a sign-in that comes back from Cognito with no
+  token shows the sign-in screen with "Sign-in could not be completed. Try again." and the
+  Sign in button (before: "The portal could not start. Reload the page."). The callback's
+  address leaves the address bar; nothing is asked of the API.
+- **What the user sees on Cognito's own page when the trigger refuses: not seen, and it
+  cannot be seen without a real sign-in in which the trigger refuses.** AWS's pages (read
+  2026-12-15):
+  - "Managed login returns errors that Lambda triggers generate as error text above the
+    sign-in prompt." and "As a best practice, only generate errors in your Lambda functions
+    that you want your users to see."
+  - "The Amazon Cognito user pools API returns trigger errors in the format
+    `[trigger] failed with error [error text from response]`." No page gives the words as
+    shown, or an example.
+  - So the likely text, above the sign-in prompt, is "PreTokenGeneration failed with error
+    Sign-in could not be completed just now. Please try again." **Inferred from those two
+    sentences, not seen.**
+  - **The token endpoint's answer** when the trigger refuses at the code exchange or at a
+    refresh is not documented. The portal does not depend on it: any failed callback shows
+    the sentence above; any refused refresh ends on "Your session has ended. Sign in again
+    to continue."
+  - **How to see it after the wake** (the owner's, if wanted; not tried). The trigger has one
+    refusal that can be made on purpose: a user with no tenant ID. Create one in the tenant
+    pool with the owner's credentials, sign in at the tenant portal through the new password
+    and the authenticator set-up, and read the page; then delete the user. The words around
+    the trigger's message are Cognito's own and the same for both refusals; the message
+    itself would be "user has no valid tenant ID".
+    - **Its side effect:** the audit trigger queues that sign-in for a user the database
+      does not know. The message fails five times, lands in the auth-events dead-letter
+      queue and raises its alarm, once. The message stays there until it is removed.
+    - `aws cognito-idp admin-create-user --user-pool-id (pulumi stack output tenant_user_pool_id --cwd infra --stack pilartech/assay-platform/dev) --username trigger-check@example.invalid --message-action SUPPRESS --temporary-password "<a password of your choosing>" --user-attributes Name=email,Value=trigger-check@example.invalid Name=email_verified,Value=true --profile pilar-dev --region us-east-1`
+    - `aws cognito-idp admin-delete-user --user-pool-id (pulumi stack output tenant_user_pool_id --cwd infra --stack pilartech/assay-platform/dev) --username trigger-check@example.invalid --profile pilar-dev --region us-east-1`
+- **Known limits.**
+  - For up to 5 minutes after a pool's setting is changed, a function that was already
+    running answers by the setting as it was. From required to optional that is `mfa: true`
+    for a user who entered no code; from optional to required it is the second set-up of
+    2026-12-14 for a user who enrols on Cognito's page in those minutes. Only at a change of
+    the pool's setting, which is a deploy.
+  - A lookup that fails in a function that has just started now fails the sign-in, or the
+    refresh, where it used to go ahead with `mfa: false`. Never seen failing.
+- **The two existing assertions it changed** (owner's approval, 2026-12-15, exactly as
+  listed; `tests/unit/test_pre_token.py`):
+
+  | Test | Was | Is |
+  | --- | --- | --- |
+  | `test_cognito_failure_fails_closed_without_blocking_sign_in` (2 cases; since step 3) | every Cognito call fails: `claims == {"tenant_id": ..., "mfa": False}` | `pytest.raises(trigger.TryAgain)`; renamed `test_cognito_failure_issues_no_token` |
+  | `test_a_pool_that_cannot_be_read_never_makes_mfa_true_by_itself` (4 cases; since `fa104bd`) | the pool's read fails: the user's setting decides (`mfa` true or false), the user is read once | `pytest.raises(trigger.TryAgain)`, and the user is not read |
+
+  Test setup only: each test starts with nothing remembered (`test_pre_token.py`,
+  `test_cognito_invited_user_checks.py`). New: `tests/unit/test_pre_token_remembered.py`,
+  and four tests in `portal/src/Root.test.tsx`, two of which fail with the portal's change
+  undone.
+- **Grants, permissions, read paths: none new.** The trigger makes the same two calls.
+- **Isolation: the counts of 2026-12-14, night.** **Expect 113, 28, 201, 54 and 16.** The
+  deployed trigger's check invokes the function, which answers `mfa:true` for the tenant pool
+  as before.
+- **The user invited on 2026-12-14 at 21:28 UTC** (the owner's message left what happened
+  blank): by CloudTrail, read 2026-12-15, one secret was asked for at 21:31:27 and no code
+  was verified afterwards.
+- **The preview, read-only, from awake** (2026-12-15, with everything since `fa104bd`):
+  **5 to update, 5 to replace, 366 unchanged.**
+  - `~ aws:cognito/userPool:UserPool: (update)` for `assay-dev-auth-tenant-pool` and for
+    `assay-dev-auth-platform-pool`, each with `~ adminCreateUserConfig` and
+    `+ inviteMessageTemplate` (the three fields) and nothing else.
+  - Update: also the pre-token function, the isolation function, the API service.
+  - Replace: the API image, the pre-token trigger's image, the isolation-tests image, the
+    API task definition, the portal build.
+  - No output, no migration, no policy. **From asleep: 8 to update, 5 to replace, 363
+    unchanged** (the two schedules and the `api-5xx` alarm's actions as well).
+  - **Neither pool line can say `replace`:** a pool is replaced only when a setting that is
+    fixed at creation changes (its name, its sign-in attributes, a schema attribute taken
+    away), and none does: the invitation is changed in place by `UpdateUserPool`, as the
+    replica showed. Both pools are protected, so a replacement would stop the update before
+    anything was done.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,795 passed, 0 failed** (5,778 before; 17 new tests). A first run stopped part-way with errors: the local test PostgreSQL container was not running; it was started again and the suite run whole. Ruff, the format check, mypy (443 files), Bandit and line endings pass. Portal, in its pinned Node container: type check, lint, **410 of 410** unit tests (406 before), the build; the rendered check **184 passed, 4 skipped**. Read-only in AWS: CloudTrail, `dev_sleep.py status` and one preview. No billed call, and nothing in AWS created or changed.
+
+### 2026-12-14, night: the intermittent replica check, the invitation email, a first sign-in makes a user Active
+
+Where the sections below say a new tenant user stays Invited after the first sign-in, that
+the pools have no custom message, or give the Cognito checks as 48, this is the present state.
+**Committed on `build-step-7` and not deployed: the owner wakes.** The pre-token trigger's
+remembered answer (3a) was a proposal then; it is applied since 2026-12-15 (the section above).
+
+- **Before it** (owner, 2026-12-14): `fa104bd` is deployed from awake (4 updated, 5 replaced,
+  367 unchanged). The wake ended "awake, and NOT verified" on one Cognito check; a second
+  `run_isolation.py` passed everything: 113, 28, 201, 48 and 16.
+- **The stack read awake** when this was built (about 21:40 UTC: `dev_sleep.py status`; the
+  API service running, both schedules enabled, the database not paused), though the owner's
+  message says asleep.
+
+**1. The check that failed once** (`replica: the invited user sets it up once and is signed
+in`, `refused:SoftwareTokenMFANotFoundException`).
+
+- **The cause, from CloudTrail, both runs** (UTC, 2026-12-14):
+
+  | | The run that failed | The run that passed |
+  | --- | --- | --- |
+  | The replica is created (MFA off, no authenticator-app setting) | 20:31:12 | 20:48:45 |
+  | `SetUserPoolMfaConfig` first makes the setting (OPTIONAL) | 20:31:30 | 20:49:03 |
+  | Then ON, OPTIONAL, ON | 20:31:32, :34, :34 | 20:49:04, :06, :07 |
+  | The invited user's `AssociateSoftwareToken` | 20:31:36: **`SoftwareTokenMFANotFoundException`, "Software Token MFA has not been enabled by the userPool."** | 20:49:09: answered |
+
+  - **What was not ready: the pool's authenticator-app setting, for the part of Cognito that
+    answered that one call**, six seconds after the setting was first made and with four
+    changes of the mode in those six seconds. The call before it in the same sign-in
+    (`AdminRespondToAuthChallenge`, answered `MFA_SETUP`) and the first rehearsal's own
+    `AssociateSoftwareToken` four seconds earlier had the setting. The two runs made the same
+    calls in the same order at the same offsets.
+  - AWS's pages give that exception to the pool's setting, never to a user ("thrown when
+    the software token ... MFA isn't activated for the user pool"), and say nothing of a
+    delay after the setting is made.
+- **As built** (`tests/isolation/cognito_clients.py`):
+  - The replica has the setting from its first second (MFA optional, as the tenant pool was
+    made), so the rehearsals use a setting that is some seventeen seconds old.
+  - **A new check waits by name** before the rehearsals (`setting_in_effect`): the very call
+    that was refused, for a signed-in user of the replica, answered 5 times in a row, within
+    60 seconds. Only the pool's "not enabled" answer is waited out; any other refusal ends
+    the wait at once and fails by name. At the limit it says: "never: AssociateSoftwareToken
+    was not answered 5 times in a row within 60 seconds; Cognito still answered
+    SoftwareTokenMFANotFoundException". Beside the line the run prints how long it waited
+    and how many early refusals it met.
+  - Each move of the MFA mode is read back until it holds: 3 reads in a row within 30
+    seconds, or "reads:OPTIONAL (the pool did not read ON 3 times in a row within 30 seconds
+    of the move)". A refused move is reported at once.
+  - **Inside a rehearsal every call is made once.** A refused set-up names its call
+    ("refused:SoftwareTokenMFANotFoundException at AssociateSoftwareToken").
+  - **The trigger-rule check is judged only for a completed sign-in.** It had passed that
+    evening with no sign-in made: in a pool that requires MFA the rule says "passed" of
+    anyone. Otherwise: "not_judged: the set-up did not end in a sign-in (...)".
+  - **Known limit:** five answers in a row are evidence, not proof, that every part of
+    Cognito has the setting. If a rehearsal is refused all the same, its check fails and
+    names the call.
+- **Could a real invited user meet it?** Not as things are. The refusal is about a pool
+  whose setting was made seconds before; both deployed pools have had theirs since
+  2026-11-23, and the switch of 2026-12-14 changed the mode, not that setting. It could
+  happen in the first seconds of a new pool (a new stack).
+  - **How we would know:** CloudTrail records the refused call. None on either deployed
+    pool since the switch (read 2026-12-14):
+    `aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=AssociateSoftwareToken --start-time (Get-Date).ToUniversalTime().AddDays(-7).ToString("yyyy-MM-ddTHH:mm:ssZ") --profile pilar-dev --region us-east-1 --query "Events[?contains(CloudTrailEvent, 'SoftwareTokenMFANotFoundException')].EventTime" --output text`
+    (it prints nothing when there is none). The user would see Cognito's set-up page fail to
+    show a code to scan.
+- **The user invited after the deploy** (the owner's message left what happened blank). The
+  logs, read at about 22:15 UTC: invited 21:28:32; temporary password accepted 21:31:13;
+  Cognito's page asked for a secret 21:31:27 (`AssociateSoftwareToken`, with the sign-in's
+  session); **nothing after it**: no code verified, no token made, no second secret asked
+  for. So one set-up was begun and, by the logs, not finished. The one token made after
+  the deploy (21:23:55, an existing user) reads `mfa: true`, `mfa_basis: pool_requires_mfa`.
+
+**2. The invitation email** (the owner's text, 2026-12-14; `infra/assay_infra/invitation.py`).
+
+- Both pools get it: subject "Your Assay Insights account is ready"; a link to the pool's
+  own portal (`https://<tenantHost>/`, `https://<adminHost>/`: the root shows the Sign in
+  button); "Email: {username}" and "Temporary password: {####}" each ending its line; the
+  three numbered steps; the pool's own days (7, `TEMPORARY_PASSWORD_DAYS`).
+- **Nothing follows either placeholder on its line**, in the source and as read with the
+  tags taken out: `invitation.problems()`, and the program refuses to build a pool with an
+  invitation that breaks it. Cognito's own sentence fails the same rule eight times.
+- **Cognito has one email body, which may hold HTML; there is no separate text version.**
+  The SMS message is there because the provider sends all three fields and Cognito refuses
+  an empty one; no SMS is ever sent (no SMS configuration). It follows the same rule.
+- Verification and password-reset codes keep Cognito's text.
+- **AWS's API reference says a custom email message and subject are "allowed only if
+  EmailSendingAccount is DEVELOPER" (SES); the developer guide's invitation section states no
+  such limit. The pools use `COGNITO_DEFAULT`.** Not tried in AWS by Claude. So:
+  - **Before waking: `uv run scripts/run_isolation.py --replica-only`** (new; a replica pool
+    is made, used and deleted; nothing deployed is changed; no billed call; it uses the
+    working tree's code). It must print PASS for "replica: Cognito accepts the invitation in
+    place with that sender" and "replica: Cognito stores the invitation as it was written",
+    31 passed in all. **If the first reads `refused:`, do not wake: tell Claude.** The other
+    way is SES.
+  - If it were refused at `pulumi up` all the same, the pool's update fails and the pool is
+    as it was.
+  - **What no check shows: that the email Cognito sends is this text.** Invite a test user
+    after the wake and read the email.
+- **The isolation run, after the deploy:** each deployed pool's stored invitation must be
+  the program's, built from the pool's own client's callback host and its own days.
+- **The existing assertion it changed** (`tests/unit/test_infra_auth_api.py`, both pool
+  tests; the helper is renamed):
+
+  | Was (`_assert_no_custom_templates`) | Is (`_assert_only_the_invitation(pool, host)`) |
+  | --- | --- |
+  | `"inviteMessageTemplate" not in pool["adminCreateUserConfig"]` and `pool["adminCreateUserConfig"] == {"allowAdminCreateUserOnly": True}` | `pool["adminCreateUserConfig"] == {"allowAdminCreateUserOnly": True, "inviteMessageTemplate": {the program's three fields for that host and 7 days}}` |
+  | sender `COGNITO_DEFAULT`; none of the five other message inputs; no `smsConfiguration` | unchanged |
+
+- **2d, read only, nothing built.**
+  - **The wording on Cognito's own set-up page cannot be changed.** AWS: "You can't modify or
+    localize text in the branding editor. Instead, add a `lang` query parameter ...". Styles,
+    colours, logos and images only; twelve languages by `lang`.
+  - **Our own sender address** takes Amazon SES: a verified domain identity (with its DNS
+    records), the account moved out of the SES sandbox in that Region, and each pool's
+    `EmailConfiguration` set to `DEVELOPER` with `SourceArn` and `From` (a domain address
+    only by API, which Pulumi uses). Cognito creates its own service-linked role then, which
+    the deploying session must be allowed to create. It also lifts the built-in sender's
+    daily limit (50 by the quota table, as summarised; not read word for word).
+    `email_configuration()` is the one place.
+
+**3b. A new tenant user is Active after the first sign-in** (`api/assay_api/routes/auth_events.py`).
+
+- **No migration: the approved one was not used.** It would have let
+  `temporary_password_accepted` count in the tenant pool, which brings back what the owner
+  ended on 2026-11-24 (migration `0007`): a user who abandons the new-password form shown as
+  Active, offered a reset Cognito refuses, and no resent invitation.
+- **As built:** `POST /auth/session-started`, which the portal sends once after every
+  sign-in, completes the first one. A tenant user who is still `invited` and holds a valid
+  token becomes `active`, with `last_sign_in_at` the token's `auth_time`, and an audit row
+  **`first_sign_in_completed`** (category `auth`; before and after the status;
+  `reported_by: portal`; the IP address and browser). A valid token is the proof: Cognito
+  issues none before the new password is set and, where the pool requires MFA, an
+  authenticator app is set up.
+  - Not tied to the session row's five minutes (a new app to install can take longer): the
+    answer is then still 409 `session_not_new`, and the completion is committed.
+  - A user who abandons the new-password form gets no token and stays Invited.
+  - Platform users are not touched (`temporary_password_accepted` completes theirs).
+  - **Grants: none new.** `app_tenant` could already update its own tenant's users.
+- **Known limit:** if the portal's report does not arrive (the network), the user shows
+  Invited until the next sign-in, whose `sign_in` event completes it as before.
+- **Existing assertions changed: none.** New audit action: a row in BUILD_SPEC.md section 7a.
+
+**3a. The trigger's pool lookup: applied on 2026-12-15** (owner's approval; "2026-12-15: the
+trigger remembers its pool's answer", above, is the present state). As it was proposed:
+
+- **Remembered:** the pool's answer, in the running function, for 5 minutes
+  (`POOL_ANSWER_SECONDS`); a caller with its own client (the isolation run) is always
+  answered by the pool itself.
+- **A lookup that fails decides nothing.** With an answer remembered, however old: that
+  answer. With none: **no token** (`TryAgain`, "Sign-in could not be completed just now.
+  Please try again."), so no set-up screen can follow. The same for the user's own setting
+  (asked only where a pool leaves MFA optional), "no such user" apart.
+- **The price:** for up to 5 minutes after a pool's setting is changed, a function that was
+  already running answers by the setting as it was.
+
+- **The Cognito checks go from 48 to 54**, read from the code: 1 (the wait), 2 (each
+  deployed pool's invitation) and 3 (the replica's sender, acceptance and stored text).
+  **Expect 113, 28, 201, 54 and 16.** `--replica-only` runs 31.
+- **The other existing assertions changed**, each by what the owner asked in Part 1:
+
+  | Where (`tests/unit/`) | Was | Is |
+  | --- | --- | --- |
+  | `test_cognito_invited_user_checks.py`, a pool that lets the invited user in with no app | two failures listed | and a third: the rule's check, "not_judged: the set-up did not end in a sign-in (not_offered)" |
+  | `test_cognito_mfa_checks.py`, a move the pool ignores | "... was reads:OPTIONAL" | "... was reads:OPTIONAL (the pool did not read ON 3 times in a row within 30 seconds of the move)" |
+
+- **Expected preview from awake, worked out from the triggers and not previewed** (the AWS
+  sign-in Pulumi uses expired while it ran): **4 to update, 3 to replace, 369 unchanged.**
+  - Update: **`assay-dev-auth-tenant-pool` and `assay-dev-auth-platform-pool`** (each
+    `[diff: ~adminCreateUserConfig]`, the invitation added), the isolation function, the API
+    service.
+  - Replace: the API image, the isolation-tests image, the API task definition.
+  - **The word `replace` on a user pool's line: stop.** Both are protected.
+  - No output, no migration, no portal build. From asleep: 7 to update, 366 unchanged.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,778 passed, 0 failed** (5,664 before; 114 new tests). A first whole run had 5,777 passed and 1 failed: the expectation of `test_cognito_mfa_checks.py` listed above, in a file that had not been run before it. Ruff, the format check, mypy (442 files), Bandit and line endings pass. The portal is not touched by what is committed; the 3a patch's portal part is not tested. Read-only in AWS: CloudTrail, two log groups, `describe-user-pool`, `dev_sleep.py status`, and two previews that stopped at the expired sign-in. No billed call, and nothing in AWS created or changed.
+
+### 2026-12-14, later: a new tenant user was asked to set up MFA twice; the pre-token trigger now asks the pool
+
+Where the section below says a tenant user "sets one up in managed login, and no longer on
+the portal's own MFA screen", that was the expectation. What happened, and the fix, are here.
+**The fix is committed on `build-step-7` and not deployed: the owner wakes.**
+
+- **Before it** (owner, 2026-12-14): `dbb92cc` is deployed and verified. The tenant pool
+  updated in place and reads MFA `ON`; isolation 113, 28, 201, 39 and 16.
+- **What the owner saw:** a newly invited tenant user set up an authenticator app on
+  Cognito's page at the first sign-in, and was then shown the portal's "Set up multi-factor
+  authentication" and set up a second one. The app held two entries for one user.
+- **The cause: the pre-token trigger read the user as having no MFA.** Read-only, from
+  CloudTrail, the trigger's own log and `AdminGetUser` (times UTC, 2026-12-14; no name):
+
+  | Time | What |
+  | --- | --- |
+  | 18:45:51 | The temporary password is accepted |
+  | 18:45:59 | Cognito's page asks for an authenticator secret (`AssociateSoftwareToken`, with the sign-in's session) |
+  | 18:47:16 | Its code is verified (`VerifySoftwareToken`: `SUCCESS`). **No `SetUserMFAPreference` follows** |
+  | 18:47:18 | The token is made. The trigger's `AdminGetUser` finds no MFA setting listed: **`mfa: false`** |
+  | 18:47:31 | The portal's screen asks for a second secret (`AssociateSoftwareToken`, with the access token) |
+  | 18:48:53 | A code is refused (`EnableSoftwareTokenMFAException`); which code was typed is not recorded |
+  | 18:49:10 | A code is verified, and the portal's `SetUserMFAPreference` turns the setting on |
+  | 19:02:26 | The next sign-in: the trigger says `mfa: true` |
+
+  - **`UserMFASettingList` lists an authenticator app only after `SetUserMFAPreference`,
+    and Cognito's own page never calls it.** The platform pool's master admin, who set up on
+    Cognito's page on 2026-11-23 and has signed in with a code ever since, reads no MFA
+    setting at all. Not a delay: a fact of that page. AWS's pages do not state it.
+  - The trigger's rule was "the user's list has TOTP". It was right while the pool left MFA
+    optional and every set-up was the portal's own.
+  - **Four more confirmed tenant users had no authenticator app listed** on 2026-12-14:
+    each would have been asked twice at their next sign-in.
+- **The second set-up replaced the first** (AWS's API reference for `AssociateSoftwareToken`,
+  word for word: "Amazon Cognito disassociates an existing software token when you verify
+  the new token in a VerifySoftwareToken API request."; the TOTP page says the same). So
+  from 18:49:10 UTC the entry named for the login domain gives codes Cognito refuses, and
+  the entry "Assay Insights: ..." is the user's authenticator. **From AWS's pages; not
+  tested** (the owner can: a code from the first entry is refused at sign-in).
+- **The fix** (`api/assay_api/cognito_pre_token.py`, `passed_mfa`): the trigger asks the
+  pool first (`GetUserPoolMfaConfig`).
+  - **A pool that requires MFA: `mfa: true`**, and the user is not read. Cognito issues no
+    token of such a pool until a code was entered, or an authenticator app was set up and
+    its first code entered, in that sign-in.
+  - **Any other pool setting: the user's own setting decides, as before.** So with
+    `tenantMfaRequired` back at `"false"` everything is as it was before 2026-12-14.
+  - **A call that fails never makes `mfa` true**: a pool that cannot be read leaves it to
+    the user's setting; a user that cannot be read is `false`.
+  - The pool is read at each token, never from stack config and never cached: a pool put
+    back to optional is followed at the next token.
+  - The log line gains `mfa_basis` (`pool_requires_mfa` or `user_setting`): a code.
+  - **The API's refusal of a tenant token without MFA is unchanged**, and so is the portal:
+    it shows its set-up screen only when `GET /me` says `mfa_required`.
+- **One widening, for the owner's decision before the wake** (not approved in advance):
+  the trigger's role may call **`cognito-idp:GetUserPoolMfaConfig` on the tenant pool**
+  (statement `ReadPoolMfaRequirement`, beside `ReadMfaSettings`). Read-only, one pool.
+  IAM's policy simulator on the policy as built: that action and `AdminGetUser` allowed on
+  the tenant pool; `SetUserPoolMfaConfig`, `DescribeUserPool`, `AdminSetUserMFAPreference`,
+  `ListUsers` and `AdminDeleteUser` not; nothing on the platform pool.
+  - **If the owner refuses it, the other ways** (none built): the trigger told by stack
+    config (no permission; wrong for as long as the pool and the config differ, and for
+    some seconds at a switch); or the portal turning the user's setting on after Cognito's
+    set-up (no permission; the first token is still wrong, and it rests on Cognito
+    accepting that call, which is not shown).
+- **Known limit.** A session begun without MFA while a pool was optional gets `mfa: true` at
+  its next refresh once the pool requires MFA, for the rest of its 8 hours. In dev there is
+  none: every token made in the 36 hours before this was built had `mfa: true` but the invited
+  user's own (the trigger's log).
+- **Isolation: the Cognito checks go from 39 to 48.** The other counts stay (113, 28, 201
+  and 16).
+  - **Eight on the replica** (`invited_user_rehearsal`): the pool requires MFA; a newly
+    invited user is asked for a new password, then to set up an authenticator app, sets it
+    up once and is signed in; **"the pre-token trigger's rule says that user's session
+    passed MFA"**; the pool is optional again; the rule says a user without an authenticator
+    app did not pass MFA; and that user cannot make it say otherwise by turning the setting
+    on for themselves.
+  - **One on the deployed trigger** (`deployed_trigger`): the function is invoked with an
+    event of Cognito's shape for a user that does not exist (no sign-in, no token), and its
+    answer must be `mfa:true` for a tenant pool that requires MFA. It tries the deployed
+    image, the role's new permission and the pool's setting together.
+  - **Not known until the run:** Cognito's answer when a user with no authenticator app
+    turns the setting on for themselves. The trust in a user's listed setting, which is as
+    old as the trigger, rests on a refusal. If that check fails, stop: it is a finding.
+  - **If the deployed check reads `mfa:false` on the first run after the wake**, the role's
+    new permission may not be in effect yet: the trigger's log then has "GetUserPoolMfaConfig
+    failed". Run the isolation suite again.
+- **What covers the pool and the portal together, for a newly invited user.** No one test
+  drives Cognito's page and the portal; the chain is held link by link:
+
+  | Link | Held by |
+  | --- | --- |
+  | The pool has an invited user set up an authenticator app, and what Cognito then reports | The replica checks, against Cognito |
+  | The trigger's verdict on that very pool and user | The same checks: they call the trigger's own function. **This check fails on the trigger as it was** (`test_with_the_triggers_rule_as_it_was_the_check_fails_by_name`) |
+  | What is deployed says the same | The deployed-trigger check |
+  | A token with `mfa: true` gives `mfa_required: false` | `test_me_for_a_tenant_user` (`test_api_routes.py`) |
+  | `mfa_required: false` shows Home and asks Cognito for no new secret; `true` still shows the screen | `portal/e2e/mfa.e2e.ts`, both tenant roles, both widths |
+
+- **The name in the authenticator app** (the owner's question; nothing changed). Cognito's
+  page named its entry for the login domain. AWS's pages say nothing of an issuer or a label
+  for that page, and name no setting for one. **Nothing documented sets it to "Assay
+  Insights".** The nearest: a custom domain for the tenant pool's sign-in pages (a certificate,
+  a DNS record, the pool's domain replaced), after which the entry would presumably carry
+  that host name; not shown. The exact words need the set-up to be the portal's own, which
+  a pool that requires MFA does not leave to the portal: Cognito's page comes first.
+- **Existing assertions changed: none.** Test setup extended: the stand-in for Cognito in
+  `tests/unit/test_pre_token.py` also answers the pool's MFA setting (optional unless a test
+  says so), so every assertion there holds as written. The role's `ReadMfaSettings`
+  statement is as it was, so `test_pre_token_trigger_outside_the_vpc_reads_only_its_pool`
+  holds; the new statement has its own test.
+- **Seen on the way, nothing changed.**
+  1. **A new tenant user stays Invited after the first sign-in** (the "not known" of the
+     section below; now seen). The sign-in audit trigger sent `temporary_password_accepted`
+     at 18:45:51 and nothing after the set-up; the first `sign_in` came with the second
+     sign-in, at 19:02:24. The user works at once and shows Invited, with "Resend
+     invitation", until then. The fix is the owner's decision (a migration).
+  2. **The stack read awake** when this was built (2026-12-14, about 19:25 UTC:
+     `dev_sleep.py status` and the stack's own output; the API service running), though
+     the owner's message says asleep.
+- **The preview, read-only, from awake** (2026-12-14): **4 to update, 5 to replace, 367
+  unchanged.** Replace: the API image, the pre-token trigger's image, the isolation-tests
+  image, the API task definition, the portal build. Update: the pre-token function (its
+  image), **its role's policy (`assay-dev-auth-pre-token-tenant-policy`)**, the isolation
+  function, the API service. No user pool, no output, no migration. From asleep, also the
+  three every wake changes: 7 to update, 364 unchanged.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,664 passed, 0 failed** (5,605 before; 59 new tests). Ruff, the format check, mypy (437 files), Bandit and line endings pass. Portal: type check, lint, **406 of 406** unit tests, the build; the rendered check **184 passed, 4 skipped** (176 before: the four MFA checks at both widths). Nothing ran in AWS but reads: CloudTrail, two log groups, `AdminGetUser`, the policy simulator, `dev_sleep.py status` and one preview. No billed call.
+
+### 2026-12-14: the tenant pool's MFA switch, its own head on `build-step-7`
+
+Where the sections below say nothing of head C, D or E is deployed, or that
+`tenantMfaRequired` is not set, this is the present state. **The switch is committed and not
+deployed: the owner wakes.**
+
+- **Before it** (owner, 2026-12-14): `fee8b9f` is deployed and verified. Migration `0029`;
+  isolation 113, 28, 201, 39 and 16; the seed ran. **All seven replica MFA checks passed**,
+  the move from optional to required in place and the way back among them.
+- **The head, and nothing else in it:** `assay-platform:tenantMfaRequired: "true"` in
+  `infra/Pulumi.dev.yaml` (the key was a comment), and
+  `tests/unit/test_tenant_mfa_switch.py` (4 tests). No program code, no migration, no grant,
+  no permission, no portal change.
+- **The preview from awake, run read-only on 2026-12-14** (three times: with `--diff`, and plain
+  before and after the records were written):
+  **1 to update, 375 unchanged.**
+  - The line: `~  aws:cognito:UserPool assay-dev-auth-tenant-pool update [diff: ~mfaConfiguration]`.
+    With the diff: `~ mfaConfiguration: "OPTIONAL" => "ON"`, on pool `us-east-1_qPZSlzN6i`.
+  - One output: `tenant_mfa_required: false => true`.
+  - No image, task definition, function, policy or portal build: no file an image or the
+    portal is built from changed.
+  - **The word `replace` on that line, a second resource, or the platform pool: stop.** The
+    pool is protected, so Pulumi would refuse a replacement in any case.
+- **Isolation after it: the counts as they were** (113, 28, 201, 39 and 16). One Cognito
+  check's expectation follows the stack's output: "tenant pool: MFA is as the stack says"
+  then expects `ON`. The replica pool is made with no MFA of its own, whatever the deployed
+  pool says, so the seven rehearsal checks run as before.
+- **Existing assertions changed: none.** `test_tenant_pool` (`test_infra_auth_api.py`) still
+  asserts `OPTIONAL`: it builds its own stand-in config, where the switch is off.
+- **The way back:** `"false"`, or the key left out, and a wake: the same one in-place update
+  the other way (the rehearsal's seventh check). A user who set up an authenticator app
+  keeps it.
+- **Effects to expect, none seen yet; for the owner to look at after the wake.**
+  1. **A tenant user with no authenticator app sets one up in managed login**, at the next
+     sign-in, and no longer on the portal's own MFA screen (as platform users always have).
+  2. **That enrolment writes no `mfa_enabled` audit row**: the row is written by the
+     portal's MFA screen, and no Cognito trigger runs for an enrolment in managed login (the
+     known limit recorded for the platform pool, now the tenant pool's too).
+  3. **Not known: whether a new tenant user's first sign-in still makes them Active.** In
+     the tenant pool only a `sign_in` event sets `last_sign_in_at` and moves Invited to
+     Active (migration `0007`). On the platform pool, where MFA is required, the one first
+     sign-in seen sent `temporary_password_accepted` and nothing after the MFA setup. If the
+     tenant pool now does the same, a new user works at once and still shows Invited, with
+     "Resend invitation" offered, until their second sign-in. **The check:** invite a test
+     user, sign in once, and read the Users screen and Audit history. If so, the fix is the
+     owner's decision (a migration that lets `temporary_password_accepted` count in the
+     tenant pool as it does in the platform pool, with that pool's known limit).
+- **The worker probe's count, corrected** (owner, 2026-12-14). The report for heads A to E
+  gave it as 200 before and after. **It is 201, and has been since head 3**:
+
+  | Count | Since | The check added |
+  | --- | --- | --- |
+  | 199 | `f7c57d3` (2026-12-03) | - |
+  | 200 | `6d247a4` (2026-12-07, head 1) | "/resolve refuses the worker (chat)" |
+  | 201 | `6a380da` (2026-12-08, head 3) | "database: a bound session cannot read the usage totals view" |
+
+  - **No check was removed.** From the 199-check version to today the probe's source has
+    two commits: head 3 added the one check, and head C changed what one existing check
+    reads (`worker_model()`'s eight columns, where it read six), with its name and the count
+    as they were. Head 1 (`384c093`) added `chat` to the storage accesses the probe walks.
+  - The records of 200 for the wakes of head 1 and head 2 (`97c41b9`) are right for their
+    time. No record gave 201 after head 3 until this one; the wakes printed it.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,605 passed, 0 failed** (5,601 before; 4 new tests). Ruff, the format check, mypy (436 files), Bandit and line endings pass. The portal is not touched. A first run had 5,604 passed and 1 failed: the new test file itself, which combined its waits in a helper the mock-settling guard does not know; the new file was changed, not the guard.
+
+### 2026-12-14: head E (tenant profile, migration `0029`) on `build-step-7`
+
+**Nothing of head E is deployed.** The owner's decisions (2026-12-13): the EIN in the
+database, returned in full only to that tenant's admins; the legal name changed by a master
+admin only, the display name by the tenant admin; master roles see everything but the full
+EIN; the three email addresses stored only, with nothing sent and the page saying so.
+
+- **Migration `0029`** (its docstring is the authority): one table, `tenant_profile`, one row
+  a business tenant, keyed by `tenant_id`, under forced row-level security. `display_name`,
+  `ein` (`NN-NNNNNNN`; a Social Security number's form does not fit), `ein_last4`
+  (generated), a United States address, `phone` (`+1` and ten digits), three email
+  addresses, `updated_at`, `updated_by`. **`tenants` and every grant on it are untouched.**
+  Each business tenant there is gets a row under its legal name; the revision gives
+  `migrator` two policies for that one statement and drops both (as `0013` and `0028` did).
+- **Routes** (`routes/profile.py`):
+
+  | Route | Who | What |
+  | --- | --- | --- |
+  | `GET`, `PUT /settings/profile` | Tenant admin | The tenant's own profile, the EIN in full. The legal name is read-only |
+  | `GET /admin/tenants/{id}/profile` | Both master roles | The profile from `platform.tenant_profiles_v`: the EIN's last four digits and no EIN |
+  | `PUT /admin/tenants/{id}/name` | Master admin | The legal name (`tenants.name`) |
+  | `GET /me` | Everyone | `tenant.name` is the display name for a tenant-pool user; the legal name for a platform user |
+
+- **Audit** (category `tenant`): `profile_changed` (the names of what changed, and their
+  values before and after; **the EIN only as `ein_last4`**) and `renamed` (the legal name
+  before and after). A save that changes nothing writes no row. The keys are `zip` and
+  `country`: Audit history redacts a key that ends in "code".
+- **Portal.** Settings begins with "Organization profile" (tenant admins): the legal name as
+  words, the fields, "United States" as words, and above the three addresses "Nothing is
+  sent to these addresses yet. They are kept for later use." A tenant's page in the admin
+  portal has a read-only "Profile" panel under Admins, with the same sentence, the EIN as
+  `••-•••4567`, and "Change legal name" for the master admin.
+- **Decisions made while building, for the owner to correct.**
+  1. **`GET /settings/profile` is for tenant admins only.** The proposal let tenant users
+     read the profile with the EIN's last four digits; no screen of theirs shows it, so
+     they get the display name through `GET /me` and nothing else. Narrower than proposed.
+  2. **Changing the legal name does not change the display name**, also where the tenant
+     never chose one of its own: `platform_writer` can neither read nor change a profile.
+     After a corrected legal name the tenant's users see the old display name until its
+     admin changes it on Settings.
+  3. **`platform_writer`'s INSERT is by column** (`tenant_id`, `display_name`): narrower than
+     the "INSERT on the table" stated.
+  4. **A phone number is stored one way** (`+1` and ten digits) and shown as
+     `(404) 555-0100`. States: the 50, DC, five territories and the three military codes.
+  5. **A request's own 422** (a missing field, an unknown key, a value over 400 characters)
+     is FastAPI's, which repeats what was sent to the caller who sent it. The route's own
+     refusals are codes and repeat nothing.
+- **Grants and read paths as built** (the widenings the owner approved):
+  - `app_tenant`: SELECT on `tenant_profile`; UPDATE of thirteen columns (the eleven it
+    edits, `updated_at`, `updated_by`), its own row only. No INSERT, no DELETE, nothing new
+    on `tenants`.
+  - `platform_writer`: INSERT of `tenant_id` and `display_name`. It cannot read or change a
+    profile. (`tenants.name` it could already update.)
+  - `platform_view_owner`: SELECT on every column **but `ein`**, with a read policy;
+    `platform_reader`: SELECT on `platform.tenant_profiles_v`.
+  - New for tenant admins: the EIN in full on `GET /settings/profile`. New for both master
+    roles: a tenant's address, phone and three email addresses, its display name and the
+    EIN's last four digits, on the new route and in audit rows. New for tenant users:
+    nothing but the display name.
+  - No IAM, endpoint, bucket, key, queue or tenant stack change. No new environment
+    variable.
+- **Isolation.** The isolation Lambda gains 15 tests in `tests/isolation/test_rows.py`:
+  a tenant reads and changes its own profile and not the other's; it adds and removes none,
+  and never changes its key, its country or its legal name (5); no role but the tenant's
+  own has the `ein` column or the table, read from the deployed database's grants (8
+  roles); what master roles read has `ein_last4` and no `ein`. **Expect 113 in the
+  Lambda** (98 before, by collection; the last count recorded from a run was 97, before head 3 added
+  one test). `tests/unit/test_isolation_profile_rows.py` runs the same checks
+  against the test PostgreSQL and shows each failing when what it guards is broken.
+- **The existing assertions it changed**, each by the approved migration:
+
+  | Where (`tests/unit/`) | Was | Is |
+  | --- | --- | --- |
+  | `pgtest.py` | `HEAD_REVISION = "0028"` | `"0029"` |
+  | `test_db_security.py`, the forced-RLS test | `len(TENANT_TABLES) == 31` | `== 32` |
+  | `test_db_security.py`, the privilege matrix | - | `tenant_profile` leaves the tables `app_tenant` reads and writes at table level, and is `{SELECT}`: its UPDATE is by column |
+
+  Lists extended for the new routes, no assertion changed: the role matrix of
+  `test_api_audit_models.py` (two tenant-admin routes, one for both master roles, one for
+  the master admin). Generated: `portal/src/api/openapi.json`, `schema.d.ts`.
+- **Known limits.**
+  - **Until `0029` is in, `GET /me` fails for every tenant user** (it reads the new table),
+    so the tenant portal does not load, and adding a tenant fails. Wake runs the migration
+    straight after the update.
+  - A tenant made before its profile row exists cannot happen after `0029`; a tenant with no
+    row shows under its legal name and cannot save a profile (`profile_not_found`).
+  - The email addresses are checked for their form only. Nothing confirms that one exists.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,601 passed, 0 failed** (5,466 before; 135 new tests). Ruff, the format check, mypy (435 files), Bandit and line endings pass. Portal: type check, lint, **406 of 406** unit tests, the build; the rendered check **176 passed, 4 skipped** (168 before: the profile's four checks at both widths).
+- **Expected preview, worked out from the triggers and not previewed** (the AWS sign-in had
+  expired on 2026-12-14): on top of 662ee9f, with heads A, C, D and E and the two small
+  heads before them, from asleep. Replace: the eight image builds (the lock and
+  `db/assay_db` changed), the API, worker and provisioning task definitions, the portal
+  build: **12**. Update: the nine functions on those images, the API service, the two
+  state machines, the API task's query policy and the Bedrock endpoint's policy (head C),
+  and the three every wake changes: **17**. **347 unchanged.** No resource created or
+  deleted; one new output (`tenant_mfa_required`). Migrations `0028` and `0029`.
+
+### 2026-12-13 and 2026-12-14: head D (sign-in) on `build-step-7`
+
+Where a section below says a tenant user needs no MFA, that sign-in goes straight to managed
+login, or that the server checks no session age, this is the present state. **Nothing of head
+D is deployed.** No migration. The owner's three decisions (2026-12-13), and nothing else: the
+refresh lifetime (8 hours), the idle timeout and the access token's 60 minutes are unchanged.
+
+- **Sign-in always goes through Cognito's logout endpoint first**, on both portals. The Sign
+  in button leaves a mark in sessionStorage (`auth.SIGN_IN_MARK_KEY`, good for two minutes)
+  and goes to the logout endpoint; back at the portal's root, the mark starts the sign-in
+  (`Root.tsx`). So managed login's own session cookie can no longer let a user in with no
+  password and no MFA. Two redirects where there was one. If the mark cannot be stored the
+  sign-in starts directly.
+- **The API refuses a tenant token whose `auth_time` is older than the refresh lifetime**
+  (`security._refuse_an_old_session`): 401 `session_expired`, with the verifier's 30 seconds
+  of leeway, before the role, MFA and account checks. **One setting drives both:**
+  `auth.REFRESH_TOKEN_HOURS` (8) is the app clients' refresh token lifetime and, times 3,600,
+  the API task's `SESSION_MAX_AGE_SECONDS`, which the API does not start without. Platform
+  tokens are not judged by it. The portal ends the session on its sign-in screen whichever
+  page asked (`apiClient`'s `onSessionExpired`).
+- **MFA is required of every tenant user**, in two layers.
+  1. **The API** (built, deployed with the wake): a tenant token without the `mfa` claim is
+     refused on every route but `GET /me` and the sign-in reports (`mfa_required`), for
+     tenant users as for tenant admins; `GET /me` says `mfa_required`, and the portal shows
+     its setup screen ("You need an authenticator app ...").
+  2. **The pool** (`tenantMfaRequired`, **set for dev on 2026-12-14 after the rehearsal
+     passed: the section on the switch, above**; as written before that:) `"true"` makes
+     the tenant pool's MFA
+     `ON`. **The rehearsal on the replica pool could not be run by Claude: the AWS sign-in
+     had expired** (2026-12-14), and Claude does not sign in. It is now part of the
+     isolation run, which the wake runs: seven checks on the replica (the move accepted in
+     place; a user without an authenticator app asked to set one up, doing so and signed in;
+     the code asked for at the next sign-in; the way back). **The owner sets the key only
+     after those pass, then wakes again** (one in-place update of the pool; the preview must
+     show the pool updated, never replaced: it is protected).
+  - **AWS's pages, read 2026-12-14:** no sentence says MFA can be required only at creation;
+    "Managed login prompts users to set up MFA when you set MFA to be required"; and a
+    warning that a user who "has only an email address" that is also the recovery method
+    "can't complete sign-in with MFA required and Amazon Cognito returns an error", which
+    the pages do not reconcile with the `MFA_SETUP` challenge for the authenticator app. The
+    platform pool is the same shape and its users do set up MFA in managed login. The
+    rehearsal's fourth check is what settles it for the tenant pool.
+  - **If the replica refuses the move, or locks the user out: stop.** The options then: stay
+    with the API's rule alone (it already requires MFA of every tenant user); or a new
+    tenant pool made with MFA required, and every user moved (a pool cannot be replaced in
+    place: it holds the users).
+- **The isolation run's Cognito checks: 39** (28 before): four on the deployed pools (each
+  one's MFA setting is what the stack says, and the authenticator app is its one factor) and
+  the seven of the rehearsal. New stack output `tenant_mfa_required`.
+- **Known effects.**
+  - A tenant user without MFA (every tenant user who never set it up) meets the setup
+    screen at the next sign-in after the wake, then signs in again.
+  - A session older than 8 hours could not be refreshed before either; now its last access
+    token is refused too.
+  - The pre-token trigger's `mfa` claim is false when its `AdminGetUser` fails: such a
+    sign-in now meets the setup screen for a tenant user too, as it always did for an admin.
+- **The existing assertions it changed:**
+
+  | Where | Was | Is |
+  | --- | --- | --- |
+  | `tests/unit/test_api_routes.py`, `test_me_for_a_tenant_user` | a tenant user's token without MFA; `mfa_required` is false | the token has MFA; `mfa_required` is false. Without MFA it is true and every other route is refused: the new `test_tenant_user_without_mfa_gets_me_but_nothing_else` |
+  | `portal/src/Root.test.tsx`, "signs in again from that screen with one click" | the click calls `signinRedirect` once | renamed "..., through Cognito's logout first": the click goes to the logout endpoint and leaves the mark; `signinRedirect` is not called until the browser is back (new tests) |
+
+  Test setup extended, no assertion changed: `SESSION_MAX_AGE_SECONDS` in the two tests'
+  API environments; the root test's stand-in API client keeps the hook it is given.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,466 passed, 0 failed** (5,446 before; 20 new tests). Ruff, the format check, mypy (430 files), Bandit and line endings pass. Portal: type check, lint, **385 of 385** unit tests, the build; the rendered check **168 passed, 4 skipped**.
+
+### 2026-12-13: head A (lxml 6.2.1) and head C (model selection, migration `0028`) on `build-step-7`
+
+Where the sections below say the `lxml` cap is not lifted, that `apiQueryModels` names what
+the API may call, that new tenants start on Claude Haiku 4.5 and Claude Sonnet 4.6, or that a
+filter bar's Apply is not a primary button, this is the present state. **Nothing of head C is
+deployed.**
+
+- **Before it** (owner, 2026-12-13): pull request #10 is merged; the stack is asleep.
+- **Head A, `lxml` 6.2.1** (5c12c0b; pull request #11 for `main`, only this): the `<6.2` cap is
+  lifted; the three assertions were approved exactly as shown (the lock at exactly 6.2.1 and
+  no manifest bound; the worker extra's list without `lxml<6.2`; `lxml==6.2.1` in the worker's
+  entry of `tests/unit/image_packages.json`). A lock change: every image rebuilds.
+- **Head C, as the owner decided it** (2026-12-13):
+
+  | Decision | As built |
+  | --- | --- |
+  | Retire by config and seed; no button, no new write grant | An `aiModels` entry says `retired: true`; `seed_models` gives the status. `scripts/seed.py` first asks the seed Lambda (`models_in_use`, as `platform_writer`) which tenants select such a model and stops naming each (tenant ID, name, job). The catalog load stops when an active chat model has no entry |
+  | Store the long-context prices; the byte ceiling on Ask; cost over the threshold at them in both paths | `ai_models.long_price_in`, `long_price_out` (`longPromptPriceIn`, `longPromptPriceOut`: 0.55 and 2.75 for Claude Haiku 5.5). `query.fitted` cuts the data so a request is within `query.ceiling_bytes`; `model.cost` (worker) and `query.call_cost` (API) use the long prices for a call reported above the threshold |
+  | A cap per question, stack config, default $1.00 | `questionCostCap` (`QUESTION_COST_CAP` on the API task). Refused before any model call with `question_over_cost_cap` when one call at the model's ceiling could cost more; a second try only if it fits |
+  | New tenants default to Haiku 5.5 for both | `defaultIngestModel`, `defaultQueryModel`. Existing tenants are not touched |
+  | The API may call the four other catalog models | The API's query profiles are the catalog's `query` models; `apiQueryModels` is gone, and a stack that still has it stops the preview |
+  | Simulator checks 8 to 16 | Three a query profile (five) and one for the embedding model. No "another catalog model" is left in dev; a catalog model without the `query` job would still get that check |
+  | Migration `0028` | Below |
+  | Apply is a primary button on all four pages | `FilterBar` (both ingestion histories, Billing) and Audit history's own form |
+
+- **Migration `0028`** (its docstring is the authority): `ck_ai_models_status` (`active`,
+  `retired`); `ai_models.selectable_id` (generated: the model's ID while active) with a
+  unique constraint, and two foreign keys from `tenants.extraction_model` and
+  `tenants.answer_model` to it; `long_price_in`, `long_price_out` with `ck_ai_models_long_prices`;
+  `pipeline.worker_model()` answers the two prices (dropped and made again with the usage
+  policy, word for word, as `0022` did).
+  - **Foreign keys where the proposal said two triggers.** A referential check sees every
+    tenant's row past row-level security with no grant to anyone, and takes the row locks
+    that make "select" and "retire" wait for each other. A trigger on `ai_models` would have
+    needed a definer function and a new column grant (`tenants.answer_model`).
+  - **Found on the way: PostgreSQL checks a NEW foreign key against the rows there are as
+    the table's owner, under forced row-level security**, so `migrator`, which sees no
+    tenant's row, would have passed over every row (shown in a scratch database: a tenant
+    selecting a retired model, and the key added and marked valid). The revision gives
+    `migrator` a SELECT policy on `tenants` for the time it adds the two keys and drops it
+    before it ends (as `0013` did for its own work). The checks made afterwards, on every
+    write, are made past row-level security: tested as `migrator`, `app_tenant` and
+    `platform_writer`. **A later migration that adds a foreign key from a tenant table must
+    do the same.**
+- **Grants and read paths as built.** `pipeline_lookup`: SELECT on the two price columns of
+  `ai_models` (for the function). `app_worker` learns the two prices of its tenant's model
+  through `worker_model()`. `app_tenant` and `platform_writer` read the three new columns of
+  `ai_models` by their table grant of `0001` (the API reads the prices as `app_tenant`). The
+  seed Lambda's `models_in_use` answers tenant IDs, names and jobs to the operator. No master
+  view shows the long prices. No new role, policy, function or table.
+- **IAM as built** (the widening the owner approved): the API task's query policy and the
+  Bedrock endpoint's `ApiTaskCallsQueryModels` statement gain Claude Haiku 4.5, Claude
+  Sonnet 4.6, Claude Opus 4.6 and Claude Sonnet 5.5: each one's US inference profile, and
+  its model in the three Regions the profile lists. `bedrock:InvokeModel` only, only with
+  `aws:SourceVpce`, no streaming action.
+- **The cap in numbers** (the catalog's prices; one call at the ceiling, worst case):
+  Claude Opus 4.6 $0.7716, Claude Sonnet 4.6 $0.4629, Claude Sonnet 5.5 $0.3086, Claude Haiku
+  4.5 $0.1543, Claude Haiku 5.5 $0.0110. So the default cap refuses no model of today's
+  catalog; on Claude Opus 4.6 a second try is made only when the first call was cheap enough.
+- **Known limits.**
+  - The seed's refusal comes after `pulumi up`: an active entry removed from `aiModels`
+    without retiring it first loses its permission and alarm at the update, and the seed then
+    stops and says to put the entry back.
+  - A tenant whose selected model is retired cannot exist; a tenant may still have a
+    retired model in its available list (`tenant_models`), where every list leaves it out.
+  - The cap's worst case counts a token a byte: a question is refused outright only for a
+    model whose one call at the ceiling passes the cap, never for its real size.
+- **The existing assertions it changed** (each by what the owner's decisions say):
+
+  | Where (`tests/unit/`) | Was | Is |
+  | --- | --- | --- |
+  | `pgtest.py` | `HEAD_REVISION = "0027"` | `"0028"` |
+  | `test_db_migration_0022.py`, the lookup role's columns of `ai_models` | six and the two of `0022` | and `long_price_in`, `long_price_out` |
+  | `test_db_step6.py`, the lookup owner's columns of `ai_models` | eight | and the same two |
+  | `test_db_worker_stage3.py`, the case `not_active` | a tenant selects a retired model, and the worker has no model | the selection itself is refused (`fk_tenants_extraction_model_selectable`); the worker has no model |
+  | `test_infra_catalog_deploy.py`, `test_no_default_and_no_other_setting_of_the_stack_changed` | defaults are the catalog's first entry (ingest) and second (query) | renamed `test_new_tenants_start_on_the_fourth_entry_for_both_and_no_other_setting_changed`: both are the fourth |
+  | `test_query_permissions.py`, `..._must_be_catalog_query_models_named_once` | `query_profiles_setting(None) == ()`; a string is refused | the catalog's query profiles are the API's; `apiQueryModels` given is refused ("no longer a setting") |
+  | The same file, `test_the_dev_stack_lets_the_api_call_one_catalog_query_model` | `apiQueryModels` has one entry, a catalog query model | renamed `..._every_catalog_query_model`: the key is absent; five query models; the cap is "1.00" |
+  | The isolation run's API-role checks (`tests/isolation/api_bedrock.py`, no code change) | 8: 3 for Claude Haiku 5.5, 1 embedding, 4 "another catalog model: denied" | 16: each of those four models now has "through the endpoint: allowed", "the streaming call: denied", "not through the endpoint: denied" |
+
+  Test setup extended, no assertion changed: the probe test's stand-in `worker_model()`
+  answers eight columns; the seed fixture's entry with a threshold gives its two long-prompt
+  prices.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,446 passed, 0 failed** (5,361 before; 85 new tests). Ruff, the format check, mypy (428 files), Bandit and line endings pass. Portal: type check, lint, **372 of 372** unit tests, the build; the rendered check **168 passed, 4 skipped** (160 before: the Apply button on four pages, at both widths).
+- **Deploy order when the owner wakes:** the update, migration `0028`, then
+  `uv run scripts/seed.py` (it loads the two long-prompt prices; **billed:** five chat test
+  calls and one embedding call, about a cent). **Until `0028` is in, the worker's split step
+  and the Ask page fail** (both name the new columns); upload nothing in between.
+
+### 2026-12-13: the dependency head (ESLint, the scan's rule for a critical finding)
+
+Where the section below says a finding with no fix never fails the scan, or lists the ESLint
+bump as open, this is the present state.
+
+- **Before it** (owner, 2026-12-13): 662ee9f is deployed and verified, pull request #9 is
+  merged, and the stack is asleep.
+- **ESLint 10.14.0 to 10.15.0 and `typescript-eslint` 8.72.1 to 8.74.0** (development only),
+  resolved in the pinned Node container with `--before` two weeks back. No rule was turned
+  off or loosened, and lint needed no change to any source file. The nine moderate
+  `minimatch` findings are gone. **One low finding remains, development only**
+  (GHSA-3924-r96c-gp9w, `minimatch` 11.0.9): its fix, 11.0.10, is two weeks old on
+  2026-12-14 at 19:39 UTC. The audit of what ships is clean, as before.
+- **The image scan: a critical finding fails a run with or without a fix**, unless an entry
+  of `image-scan-acceptances.toml` covers it (`fix = "none"`). A high finding with no fix is
+  listed and does not fail, as before. No image has a critical finding today.
+- **Two tests changed their names and nothing else**:
+  `test_only_a_high_or_critical_finding_with_a_fix_fails` is
+  `test_a_high_finding_fails_only_with_a_fix_and_nothing_below_high_fails`
+  (`test_advisories.py`), and
+  `test_a_finding_with_no_fix_and_no_entry_is_listed_and_does_not_fail` is
+  `test_a_high_finding_with_no_fix_and_no_entry_is_listed_and_does_not_fail`
+  (`test_image_scan_acceptances.py`).
+- **The `lxml` cap is not lifted in this head.** 6.2.1 is two weeks old (uploaded
+  2026-11-29 18:01 UTC). Lifting the cap changes two existing assertions beyond the one the
+  owner named: the `worker` extra's exact list in
+  `test_everything_it_brought_in_is_locked_and_reaches_only_the_worker_extra`, and
+  `lxml==6.1.3` in the worker's entry of `tests/unit/image_packages.json`. Both are shown to
+  the owner first.
+- **The two-week rule can be held by tooling** (not built): uv's `exclude-newer` takes a
+  duration ("14 days"), and npm 11's `min-release-age` takes days.
+
+### 2026-12-13: the small portal head on `build-step-7`
+
+After the dependency head (2b7796f), on `build-step-7` only: `main` has none of these pages'
+later versions.
+
+- **The cleared-range check is back** (`portal/e2e/range.e2e.ts`; head 4 had dropped it):
+  on Ingestion history, the admin ingestion history and Billing, with the range cleared
+  (the picker's own clear button), Apply shows "Choose a time range.", shows no row, leaves
+  Export CSV unavailable and sends no request; choosing a range and Apply then asks.
+- **Billing: a row's cost has four decimal places and the total's two** (`rowCost`,
+  `totalCost` in `Billing.tsx`; they replace `dollars`, which gave a small amount up to six).
+- **Theme, one small step** (Home only): the welcome heading stands on a navy band (the
+  banner's gradient and gold line, the heading white on it, 12.5:1 or more), and a home
+  button lifts three pixels with a soft shadow under the pointer; for a viewer who asked for
+  less motion it changes colour and stays where it is. **Primary buttons already used the
+  gold** (head 3's theme tokens): a rendered check now holds it (gold background, navy
+  words). **Known:** a filter bar's Apply is not a primary button and is not gold.
+- **The Bedrock endpoint isolation tests say what they test** (`tests/isolation/
+  test_bedrock.py`): the endpoint admits two roles, the worker task and the API task, and
+  the runner's role is neither. Names only, and the docstring; no assertion changed:
+  `test_the_bedrock_endpoint_refuses_every_role_but_the_worker_task` is
+  `test_the_bedrock_endpoint_refuses_a_role_that_is_not_the_worker_task_or_the_api_task`,
+  and `test_the_bedrock_endpoint_refuses_the_embedding_model_to_every_role_but_the_worker_task`
+  is `test_the_bedrock_endpoint_refuses_the_embedding_model_to_a_role_it_does_not_admit`.
+- **The existing assertions it changed** (`portal/src/pages/billingFormat.test.ts`; each
+  expected value is as it was, and names the function that now gives it):
+  `dollars("1.305926")`, `dollars("0")` and `dollars("1234.5")` are `totalCost(...)`
+  (`"$1.31"`, `"$0.00"`, `"$1,234.50"`); `dollars("0.000500")` is `rowCost("0.000500")`
+  (`"$0.0005"`). No rendered-check expectation changed.
+- **Tested:** the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,361 passed, 0 failed**. Portal: type check, lint, **371 of 371** unit tests, the build; the rendered check **160 passed, 4 skipped**.
+- **Expected preview on top of 662ee9f (deployed), with the dependency head:** the portal
+  build (its sources and its lockfile) and the isolation-tests image (its test file):
+  **2 to replace**; the isolation function: **1 to update**. No migration; isolation counts
+  as they were (the two renamed tests are the same two).
+
+### 2026-12-12: the base-image head (both bases moved; image-scan acceptances by ID)
+
+Where a section below gives a base digest, the table "Accepted until a fixed base image is
+published" of 2026-12-06, or "Dated: the `semver` bump", this is the present state.
+
+- **Before it** (owner, 2026-12-12): f71e819 is deployed from `build-step-7`, and pull request
+  #8 (the same commit for `main`) is merged: `semver` 3.1.3, `pyhanko-certvalidator` 0.33.1,
+  the expired exception removed. `audit-exceptions.toml` has no entry.
+- **Both bases moved to the newest published digest of their tag** (checked again when the
+  head was built: no newer one existed). Python is 3.14.11 and pip 26.3 in both.
+
+  | Base | Was | Is | Built |
+  | --- | --- | --- | --- |
+  | `python:3.14-slim` (API, provisioning, worker) | `f57c4c23…f0a604` | `03d49e06…a2ae2e` | 2026-12-08 |
+  | `lambda/python:3.14` (five Lambda images, three trigger images) | `696a3702…f312a6` | `e96ab9df…7290a8` | 2026-12-11 |
+
+- **High findings, as the pinned scanner counts them** (2026-12-12; "with a fix" is what can
+  fail the scan):
+
+  | Image | Before: high (with a fix) | After: high (with a fix) |
+  | --- | --- | --- |
+  | `python:3.14-slim`, and the API and worker images | 90 (32) | 58 (0) |
+  | The provisioning image | 91 (33) | 59 (1: compress) |
+  | `lambda/python:3.14`, the five Lambda images and the three trigger images | 16 (16) | 14 (14) |
+
+  Removed by the new digests: OpenSSL (27), glibc (4) and Python (1) in slim; Python and
+  sqlite in the Lambda base.
+- **The image scan has dated acceptances** (`image-scan-acceptances.toml`,
+  `scripts/scan_images.py`; working rules). 73 entries, each one finding ID in one package at
+  one version: 58 Debian findings with no fix (17 IDs; until 2027-01-11), 14 Amazon Linux
+  findings whose fix is in no AWS base yet (7 advisories; until 2026-12-26), and compress
+  v1.18.7 in the Pulumi AWS provider plugin (`GHSA-fpmh-frq8-7rj8`; until 2026-12-22).
+  Nothing the new digests fix is accepted.
+  - **What fails a run is as it was** (owner, 2026-12-06): a high or critical finding with a
+    fix. **A new high finding with no fix is listed under its image ("not accepted, no fix")
+    and does not fail the run**; `test_advisories.py` is unchanged.
+  - **The scan now covers all eleven built images** (`built_images()`): the three trigger
+    images were not scanned before.
+  - **Not judged by the scan:** 14 Go findings of unknown severity in the Pulumi CLI and the
+    provider plugin (the Go standard library and `golang.org/x/net`): only high and critical
+    findings can fail it.
+- **Checked inside the built images before anything was accepted** (2026-12-12; file names
+  and symbol names only).
+  - **psycopg's libpq does not load the system Kerberos library.** The `psycopg-binary` wheel
+    carries its own libpq and its own Kerberos client libraries; the process maps those and
+    never `/usr/lib64/libkrb5.so.3`, also after a connection attempt. The advisory's flaws
+    are in server programs (the KDC, kadmind, the GSS-RPC library), which no function runs.
+    **Known:** the wheel's own copies are in no scan.
+  - **No native library makes the affected libstdc++ calls.** In the worker image `greenlet`
+    and `frozenlist` link the system libstdc++ (in the provisioning image also gRPC, protobuf
+    and debugpy). Of 791, 774 and 781 ELF files (worker, API, provisioning), none imports an
+    aligned operator new and none names the pb_ds containers. **PDFium, which opens uploaded
+    PDFs, carries its own C++ library and does not link it.**
+  - No module of the project loads sqlite, curses, readline or (in a Lambda image) a YAML
+    parser; the system libyaml, gpgme, rpm and sqlite libraries of the Lambda base are loaded
+    only by its package tools.
+- **Python that CI tests.** `.python-version` says `3.14` and nothing pins a patch release:
+  CI's `uv python install` already installed 3.14.11 on 2026-12-12, the Python the images
+  now ship. Nothing was moved. **Known:** CI takes the newest 3.14 patch release its uv
+  offers, so it can run ahead of the images until the bases move again. The development
+  machine's uv-managed Python is 3.14.10: its uv (0.13.14) does not offer 3.14.11 yet, so
+  the local suite runs on 3.14.10 and the image tests on 3.14.11.
+- **The existing assertions it changed** (approved in advance, for this head only): the two
+  digests of `PINNED` in `tests/unit/test_image_layers.py` (above), and `pip==26.2.2` to
+  `pip==26.3` in all eight entries of `tests/unit/image_packages.json`; the record changed in
+  nothing else.
+- **Also in it:** the comment on `WHY_SIGNATURE_DOES_NOT_HOLD` in `sandbox/jobs.py` ("Its
+  mathematics fails, or it names an algorithm its certificate's key cannot make.").
+- **Expected preview** (worked out from the triggers, and the same in a read-only preview):
+  every image's tag holds its Dockerfile, so all eleven images rebuild, with the API, worker
+  and provisioning task definitions: **14 to replace**; the thirteen functions on those
+  images, the API service and the two state machines: **16 to update**; **346 unchanged**.
+  On a wake from asleep also the two schedules and the `api-5xx` alarm's actions: 19 to
+  update, 343 unchanged. No migration, and no isolation check added or removed.
+- **Tested** (2026-12-12, on `build-step-7`): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,356 passed, 0 failed** (5,325 before; 31 new tests, `tests/unit/test_image_scan_acceptances.py`). Ruff, the format check, mypy (422 files), Bandit and line endings pass. `uv run scripts/scan_images.py` on the three bases and all eleven images: every line `ok`, all 73 entries used, exit 0. No billed call.
+- **Dated, from here:** 2026-12-14, the `lxml` cap; 2026-12-21, `pulumi-aws` 7.56.0 as its
+  own head (the compress acceptance ends 2026-12-22); 2026-12-26, the Lambda acceptances
+  (a newer AWS base, or decide again); 2027-01-11, the Debian acceptances. ESLint and the
+  undated caps wait for the owner's schedule.
 
 ### Where the build stands
 
@@ -283,6 +1626,153 @@ section is the record: read the part a task touches.
   (deploy 2).
 - **Dated:** the `semver` bump on or after 2026-12-10 (CI fails from 2026-12-11); the `lxml`
   cap can be lifted on 2026-12-14.
+
+### 2026-12-07, night: the wake of 97c41b9; head 3 built on `build-step-7`
+
+Where the sections below say head 2 waits for a wake, this is the present state.
+
+- **The wake of 97c41b9** (owner): awake and verified; 12 replaced, 12 updated, 352
+  unchanged; migration `0025` to `0026`, the four new tables under row-level security;
+  isolation 97, 28, 200 and 28, and 8 for the API role, all passed. The stack sleeps.
+- **Recorded** (owner): the narrowing to UPDATE by column is accepted because it only
+  narrows; **when the owner says stop, stop and ask**. **Diagnostic files are read only
+  from `.test-files\diagnostics`, never from the owner's Downloads folder.** The demo flow
+  works: LOANPKT made, Lindqvist Ready by "Ignore review reasons for this type" with no model
+  call, questions 3 and 9 right, bullets right, the five document_type_* audit rows.
+- **Head 3** (items 3a to 3f and 4): the form's checks and its close rule; audit targets;
+  the histories' blank range; what each answer cost (tenant admins); Billing (migration
+  `0027`); a bolder theme, first step. Rules, columns and assertions: BUILD_SPEC.md
+  section 14, "Demo head 3", and the report of 2026-12-07, night.
+- **The demo tenant's data** (item 4): the files name "Cobalt Harbor Lending, LLC
+  (fictional)" as the lender already. Lindqvist's packet (07) is the one meant to need
+  review: its signature page last, after the payment authorization, with no title or loan
+  number (`UNCERTAIN_PACKET`). Measured on Claude Haiku 5.5, the split step's own request:
+  below 0.7 in about half of the runs (6 of 10 in its final form); the other forms tried
+  were no better. The batch is to be named "November 2026 loan closings".
+- **Billed this round: about $0.0195** (36 split calls on the made-up Lindqvist packet). In
+  all since the morning: about $0.022 of the $2.00.
+- **Tested** (head 3 whole): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,324 passed, 0 failed**. Ruff, the format check, mypy (420 files), Bandit and line endings pass. Portal: type check, lint, **370 of 370** unit tests; the rendered check **139 passed, 3 skipped**.
+
+### 2026-12-07, late night: the fix on `build-step-8`; head 2 approved, with two changes
+
+- **Approved** (owner): the isolation fix d25495a; head 2 with M1, M2, M4, M5 and H as
+  listed; the loaded demo set stays as it is.
+- **M3, checked before the push, and narrowed.** As built, the tenant role had table-level
+  UPDATE on `document_type_fields`, `document_type_reasons` and
+  `document_type_assignments`, so a field's name or kind, an ignored reason's code, or an
+  assignment's document could be changed in place. **Now UPDATE is by column on all four
+  tables** (migration `0026`): `document_types` (title, title_hints, status, updated_at),
+  `document_type_fields` (retired_at), `document_type_reasons` (retired_at),
+  `document_type_assignments` (type_id, assigned_by, assigned_at); SELECT and INSERT on each;
+  no DELETE. The routes use no other column. The matrix holds `{SEL, INS}` for each
+  (`test_db_security.py`), and `test_the_tenant_role_updates_only_these_columns_and_never_a_code`
+  holds the columns.
+- **Home**: "You can already invite and manage your organization's users." is gone (owner);
+  no test held it, and the Home e2e test now requires it absent.
+- **The demo type** (offline: the generator's printed labels for all 14 documents, and
+  Lindqvist's stored fields from the owner's diagnostic file of attempt 1): code `LOANPKT`,
+  title "Loan packet", hints "Promissory note" and "Loan disclosure statement"; required
+  Borrower, Lender, Loan number; optional Principal amount, Annual percentage rate, Date of
+  note, Maturity date, Monthly payment; ignores `low_split_confidence`. Suggested for files
+  01 to 08 only. Assigning a type never changes a status; applying works only on a document
+  that needs review.
+
+### 2026-12-07, night: the isolation fix; the demo set loaded; head 2's items 2 and 3
+
+Where the section below says head 2 is document types alone, this is the present state.
+**Nothing of it is deployed or pushed.**
+
+- **The owner's message with the isolation-test fix did not reach this session.** The
+  isolation Lambda's log of the wake on 6d247a4 (17:30 UTC) shows the one failure:
+  `test_chat_access_writes_under_chat_only` built its fixture key with `chat_key`, which
+  refuses the reserved document ID (`ReservedId`); 89 of 90 passed. **The fix**:
+  `keys.isolation_fixture_chat_key()` (`chat/{reserved}/{reserved}.json`), as every other
+  isolation fixture has, and a unit test that no isolation test hands the reserved ID to a
+  key builder that checks it (`tests/unit/test_isolation_chat_fixture.py`). No existing
+  assertion changed. Tested on 6d247a4's tree: the whole Python suite, nothing skipped: **5,249 passed, 0 failed**.
+- **Recorded** (owner): the demo set is loaded in MagaSpeed Bank, 13 of 14 ready; file 07
+  (Lindqvist) needs review for `low_split_confidence` (its last page joined the payment
+  authorization at 0.6) and stays the demo's document in review. Of the ten questions, eight
+  answered as predicted, with citations; questions 3 and 9 left Lindqvist out, as designed.
+- **2a. A reviewed document in answers.** The spec: only `ready` documents are retrieved;
+  "Mark as reviewed" makes `needs_review` `ready`. So a reviewed document is in answers, and
+  the code does that today. **The type path, built:** `POST /documents/{id}/type/apply`
+  (tenant admins) applies the type to a document that needs review at once, with no model
+  call: its latest attempt's recorded reasons, less those its type ignores, and a missing
+  required field read from its stored fields. When none is left the document is `ready`,
+  with a `review` event naming the admin and an audit row `document_type_applied`. The
+  pane's "Ignore review reasons for this type" saves the reasons and applies them.
+- **2b, 2c.** Answers show as paragraphs and lists, all text (`answerText.ts`); the
+  "do not answer" sentence is said once.
+- **2d. The Carter file was inconsistent**: its note says the borrowers "sign this note
+  below", and the in-person signature page stood after the payment authorization, so it
+  read as that form's signatures. In-person packets now have the signature page straight
+  after the note (`make_demo_files.py`). The loaded set is unchanged until it is made again.
+- **3a.** The Received filter: Last 30 minutes, Last hour, Last 24 hours, Last 7 days
+  (default), This month and Year to date, the last two from local midnight on the first;
+  both histories and their exports. **3b, 3c.** Home: the later-release sentence is gone;
+  four large buttons (Ask, Upload, Ingestion history, Users), each for the roles whose
+  navigation has the screen, with four original SVG illustrations in `assets/`
+  (`home-ask.svg`, `home-upload.svg`, `home-ingestion.svg`, `home-users.svg`).
+- **The pre-approved existing assertion it changed** (owner: the Home page's text and
+  layout): `portal/e2e/home.e2e.ts`, "the tenant home page says only that asking questions
+  is still to come" (the sentence visible; Upload and Ingestion history in the navigation)
+  became, for each tenant role, "no word of a later release, and a button for each of the
+  role's screens", and a narrow-window check of the buttons. No assertion of the filter's
+  options existed.
+- **Tested** (head 2 whole): as in the section below.
+
+### 2026-12-07, evening: the demo tenant; head 2 (document types) built on `build-step-7`
+
+Where the section below says head 2 is next, this is the present state. **Nothing of head 2
+is deployed or pushed.**
+
+- **Recorded** (owner): the demo tenant is active, MagaSpeed Bank
+  (`9ed6bcfb-deef-42a4-b8f2-de20a18901ba`), on Claude Haiku 5.5 for ingest and AI query;
+  provisioning went through first time under the S3 Vectors endpoint policy. The demo set
+  keeps Cobalt Harbor Lending as its fictional lender. The answer on the Bedrock endpoint
+  tests is accepted; the two test names and the docstring are reworded after the demo. The
+  owner wakes on 6d247a4 from the main folder; until the wake result arrives, nothing is
+  committed, pushed or checked out there or on `build-step-8`.
+- **Head 2, as built** (in the worktree `wt-t`, branch `build-step-7` cut from 6d247a4):
+  - `assay_schemas.doctypes`: the lists (`IGNORABLE`, `NEVER_IGNORED`,
+    `REQUIRED_FIELD_MISSING`), the limits, and the matching in code.
+  - Migration `0026` and four models (`document_types`, `document_type_fields`,
+    `document_type_reasons`, `document_type_assignments`): forced row-level security;
+    `app_tenant` SELECT, INSERT, UPDATE and no DELETE; `code` and `tenant_id` not in its
+    UPDATE on `document_types`; the reasons' check is the ceiling's database half.
+    `pipeline.worker_document_type()` (owner `pipeline_lookup`, EXECUTE for `app_worker`):
+    its bound document's active type, required fields and ignored reasons.
+  - The worker (`embed.by_type`): `required_field_missing`, and ignored reasons recorded as
+    `ignored`, with `document_type`, `required_fields` and `required_missing` in the event;
+    a document with no type has none of these keys. `extract` hands on the stored fields'
+    names and labels in memory.
+  - Routes (`routes/doctypes.py`): `GET /document-types` (members), `POST /document-types`,
+    `PUT /document-types/{id}`, `PUT /document-types/{id}/ignored-reasons` (admins),
+    `GET /documents/{id}/type` (members), `PUT /documents/{id}/type` (admins). Audit
+    rows (category `document`): `document_type_created`, `document_type_changed`,
+    `document_type_reasons_changed`, `document_type_assigned`; codes and IDs only.
+  - Portal: Document types on Settings (tenant admins); a Document type section in the
+    pane (assign, suggestion, expected fields found or not, the reasons ignored, and on a
+    document that needs review "Ignore review reasons for this type"). `required_field_missing`
+    has its words.
+  - Isolation Lambda (`tests/isolation/test_rows.py`): 7 more (each table shows no other
+    tenant's rows, 4; no type made for another tenant; a code never changes and nothing is
+    deleted; a never-ignored reason refused by the database).
+- **The pre-approved existing assertions, as applied** (owner, 2026-12-07: only adding what
+  was approved): M1 `pgtest.HEAD_REVISION` `"0025"` to `"0026"`; M2 `len(TENANT_TABLES) ==
+  27` to `== 31`; M3 the privilege matrix gains `"document_types": {SEL, INS}` for
+  `app_tenant` (its UPDATE is by column, so no table-level privilege); M4 the lookup
+  functions gain `"worker_document_type": "app_worker"`; M5 the lookup owner's columns gain
+  the four tables' columns the function reads. No other existing assertion changed.
+- **Tested:** the whole Python suite, nothing skipped, with the test PostgreSQL and the image tests required: **5,308 passed, 0 failed** (5,247 at 6d247a4; the isolation fix's 2 and head 2's 59 new tests). Ruff, the format check, mypy (416 files) and line endings pass. Portal: the type check, lint and **361 of 361** unit tests (350 before); the rendered check **123 passed, 3 skipped** (119 before).
+- **Expected preview from awake, on top of 6d247a4, worked out from the triggers:**
+  `db/assay_db` changes, so all eight images that hash it rebuild, with the API, worker and
+  provisioning task definitions and the portal build: **12 to replace**; the nine functions
+  on those images, the two state machines and the API service: **12 to update**; **352
+  unchanged**. Migration `0025` to `0026`. **Isolation: 97, 28, 200 and 28, and 8 for the API
+  role.**
+- **Billed for head 2:** none.
 
 ### 2026-12-07, afternoon: PR #5 merged; A1 to A3 applied; head 1 on `build-step-8`
 

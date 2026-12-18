@@ -207,13 +207,14 @@ def test_the_development_stack_has_five_models_and_each_says_its_mark() -> None:
     assert all(str(m["profileId"]).startswith("us.") for m in models.values())
 
 
-def test_no_default_and_no_other_setting_of_the_stack_changed() -> None:
-    """Both new models are in the catalog and nothing moves to them: the defaults are the two
-    they were, and are entries of before."""
+def test_new_tenants_start_on_the_fourth_entry_for_both_and_no_other_setting_changed() -> None:
+    """New tenants default to the catalog's fourth entry for both jobs (owner, 2026-12-13;
+    before that the first for ingest and the second for query). A tenant that exists
+    keeps its selection: the defaults are given only to a tenant that has none."""
     config = stack_config()
     profiles = [m["profileId"] for m in config["assay-platform:aiModels"]]
-    assert config["assay-platform:defaultIngestModel"] == profiles[0]
-    assert config["assay-platform:defaultQueryModel"] == profiles[1]
+    assert config["assay-platform:defaultIngestModel"] == profiles[3]
+    assert config["assay-platform:defaultQueryModel"] == profiles[3]
     assert config["assay-platform:bedrockDailySpendAlarm"] == "20"
     # Awake as committed: the sleep line is the sleep script's to change, never a commit's.
     # In the working tree it reads "true" while the stack is asleep (owner, 2026-12-04).

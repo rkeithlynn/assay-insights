@@ -3,7 +3,7 @@
 # context. It needs only boto3, which the digest-pinned Lambda base image provides, so
 # nothing is installed: the image is the base plus three source files.
 
-FROM public.ecr.aws/lambda/python:3.14@sha256:696a370244496a9da31a2c3348392e1c5547947b3d681fb3cee3dbf8b0f312a6
+FROM public.ecr.aws/lambda/python:3.14@sha256:ac9733382b5be786342d4b61733b9ffac44c1d8868158137052ac542b20437f7
 # Lambda runs code as a non-root user. The directory is created first: COPY --chmod would
 # otherwise give the directory it creates the files' mode, leaving it untraversable.
 RUN install -d -m 0755 ${LAMBDA_TASK_ROOT}/assay_api

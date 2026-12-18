@@ -12,6 +12,9 @@
  * - the two portals' drawings are different files;
  * - the page does not scroll sideways, and the backdrop never makes a short page scroll;
  * - no other screen has a backdrop.
+ * - the welcome heading stands on a navy band, a button lifts slightly under the pointer (and
+ *   stays put for a viewer who asked for less motion), and a primary button is gold with navy
+ *   words (owner, 2026-12-13).
  *
  * Each home page is saved as a screenshot (`screens/` in the output directory), at each width.
  */
@@ -159,13 +162,187 @@ for (const home of HOMES) {
   });
 }
 
-test("the tenant home page says only that asking questions is still to come", async ({ page, context }) => {
+// Owner, 2026-12-07: the sentence about a later release is gone, and a row of large buttons
+// opens the main screens, each only for the roles that see it in the navigation.
+const BUTTONS: Record<string, string[]> = {
+  "tenant-admin": ["Ask", "Upload", "Ingestion history", "Users"],
+  "tenant-user": ["Ask", "Ingestion history"],
+};
+
+for (const home of [HOMES[0], HOMES[1]] as HomePage[]) {
+  test(`${home.id}: no word of a later release, and a button for each of the role's screens`, async ({ page, context }) => {
+    await show(page, context, home);
+    await expect(page.getByText(/arrives in a later release/)).toHaveCount(0);
+    await expect(page.getByText(/uploads and ingestion history arrive/)).toHaveCount(0);
+    // Owner, 2026-12-07: the sentence beside the Users button is gone too.
+    await expect(page.getByText(/invite and manage your organization/)).toHaveCount(0);
+    const row = page.getByTestId("home-buttons");
+    const names = await row.getByRole("button").evaluateAll((buttons) =>
+      buttons.map((b) => b.querySelector(".home-button-title")?.textContent ?? ""),
+    );
+    expect(names).toEqual(BUTTONS[home.persona]);
+    const width = page.viewportSize()?.width ?? 0;
+    for (const name of BUTTONS[home.persona] ?? []) {
+      // Its accessible name holds its screen's name; its picture is hidden from assistive
+      // technology and is the portal's own file.
+      const button = row.getByRole("button", { name: new RegExp(`^${name}`) });
+      await expect(button).toBeVisible();
+      const box = await button.boundingBox();
+      expect(box && box.x + box.width, `${name} fits the window`).toBeLessThanOrEqual(width);
+      const art = button.locator("img");
+      await expect(art).toHaveAttribute("aria-hidden", "true");
+      const src = (await art.getAttribute("src")) ?? "";
+      expect(src.startsWith("data:") || src.startsWith("/"), `${name}: ${src.slice(0, 30)}`).toBe(true);
+    }
+    // From the keyboard: Enter on the first button opens its screen.
+    await row.getByRole("button").first().focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/ask$/);
+  });
+}
+
+// --- The bolder look, second step (owner, 2026-12-13) ---------------------------------------
+
+const WHITE = "rgb(255, 255, 255)";
+const NAVY = "rgb(20, 33, 61)";
+const GOLD = "rgb(242, 182, 50)";
+
+for (const home of [HOMES[0], HOMES[1]] as HomePage[]) {
+  test(`${home.id}: the welcome heading stands on a navy band`, async ({ page, context }) => {
+    await show(page, context, home);
+    const band = page.getByTestId("home-welcome");
+    const heading = band.getByRole("heading", { level: 1, name: "Welcome, Ada Lovelace" });
+    await expect(heading).toBeVisible();
+    // White words on the banner's navy: the colour behind the gradient is navy too, so the
+    // words read even where a gradient is not drawn.
+    const look = await band.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const title = element.querySelector("h1") as HTMLElement;
+      const other = document.querySelector("h2") as HTMLElement;
+      return {
+        colour: style.backgroundColor,
+        image: style.backgroundImage,
+        words: getComputedStyle(title).color,
+        font: getComputedStyle(title).fontFamily,
+        otherFont: getComputedStyle(other).fontFamily,
+        size: getComputedStyle(title).fontSize,
+      };
+    });
+    expect(look.colour, "the band is navy").toBe(NAVY);
+    expect(look.image, "the band has the banner's gradient").toMatch(/^linear-gradient\(/);
+    expect(look.words, "the heading is white").toBe(WHITE);
+    expect(look.font, "the heading is in the portal's own font").toBe(look.otherFont);
+    expect(look.size).toBe("24px");
+    // The band is behind the heading, across the content, above the buttons, inside the window.
+    const bandBox = await band.boundingBox();
+    const headingBox = await heading.boundingBox();
+    const buttons = await page.getByTestId("home-buttons").boundingBox();
+    const width = page.viewportSize()?.width ?? 0;
+    if (!bandBox || !headingBox || !buttons) throw new Error("the band, its heading or the buttons are not drawn");
+    expect(headingBox.x).toBeGreaterThan(bandBox.x);
+    expect(headingBox.y).toBeGreaterThan(bandBox.y);
+    expect(headingBox.x + headingBox.width).toBeLessThanOrEqual(bandBox.x + bandBox.width);
+    expect(headingBox.y + headingBox.height).toBeLessThan(bandBox.y + bandBox.height);
+    expect(bandBox.y + bandBox.height, "the band is above the buttons").toBeLessThanOrEqual(buttons.y);
+    expect(bandBox.x + bandBox.width, "the band is inside the window").toBeLessThanOrEqual(width);
+    expect(Math.abs(bandBox.width - buttons.width), "the band is as wide as the content").toBeLessThan(60);
+  });
+}
+
+test("the welcome band fits a narrow window, with a long name on it", async ({ page, context }, info) => {
+  test.skip(info.project.name !== "1280", "the narrow check runs once");
+  await page.setViewportSize(NARROW);
   await show(page, context, HOMES[0] as HomePage);
-  await expect(page.getByText("Asking questions about your documents arrives in a later release.")).toBeVisible();
-  // Upload and Ingestion history exist: the page no longer says they are to come.
-  await expect(page.getByText(/uploads and ingestion history arrive/)).toHaveCount(0);
-  await expect(page.getByRole("navigation").getByRole("link", { name: "Upload" })).toBeVisible();
-  await expect(page.getByRole("navigation").getByRole("link", { name: "Ingestion history" })).toBeVisible();
+  const band = await page.getByTestId("home-welcome").boundingBox();
+  const heading = await page.getByRole("heading", { level: 1 }).boundingBox();
+  if (!band || !heading) throw new Error("the band or its heading is not drawn");
+  expect(band.x + band.width).toBeLessThanOrEqual(NARROW.width);
+  expect(heading.x + heading.width).toBeLessThanOrEqual(band.x + band.width);
+  const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(pageWidth, "the page does not scroll sideways").toBeLessThanOrEqual(NARROW.width);
+});
+
+test("a home button lifts slightly under the pointer, and no other button moves", async ({ page, context }, info) => {
+  await show(page, context, HOMES[0] as HomePage);
+  const buttons = page.getByTestId("home-buttons").getByRole("button");
+  const first = buttons.nth(0);
+  const second = buttons.nth(1);
+  const at = (target: typeof first) =>
+    target.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { transform: style.transform, shadow: style.boxShadow, top: element.getBoundingClientRect().top };
+    });
+  const before = await at(first);
+  expect(before.transform, "at rest a button is where it is laid out").toBe("none");
+  expect(before.shadow).toBe("none");
+  await first.hover();
+  // The lift takes 120 ms: wait until it has ended.
+  await expect.poll(async () => (await at(first)).transform).toBe("matrix(1, 0, 0, 1, 0, -3)");
+  const lifted = await at(first);
+  expect(lifted.shadow, "a lifted button has a soft shadow").not.toBe("none");
+  expect(before.top - lifted.top, "three pixels, no more").toBeCloseTo(3, 1);
+  expect((await at(second)).transform, "the button beside it stays").toBe("none");
+  // The lift moves nothing else: the page does not scroll and its width is as it was.
+  const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(pageWidth).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+  await page.screenshot({ path: shot(info, `${info.project.name}-home-tenant-admin-hover.png`) });
+  // Still a button from the keyboard and to the pointer: a click opens its screen.
+  await first.click();
+  await expect(page).toHaveURL(/\/ask$/);
+});
+
+test("for a viewer who asked for less motion, a home button changes colour and stays where it is", async ({ page, context }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await show(page, context, HOMES[0] as HomePage);
+  const first = page.getByTestId("home-buttons").getByRole("button").first();
+  const border = () => first.evaluate((element) => getComputedStyle(element).borderTopColor);
+  const resting = await border();
+  await first.hover();
+  await expect.poll(border).not.toBe(resting);
+  const style = await first.evaluate((element) => {
+    const computed = getComputedStyle(element);
+    return { transform: computed.transform, transition: computed.transitionDuration };
+  });
+  expect(style.transform, "it does not move").toBe("none");
+  expect(style.transition, "and nothing is animated").toBe("0s");
+});
+
+const PRIMARY: { persona: Persona; path: string; button: string }[] = [
+  { persona: "tenant-admin", path: "/users", button: "Invite user" },
+  { persona: "master-admin", path: "/tenants", button: "Add tenant" },
+  // A filter bar's Apply is a primary button on all four pages that have one (owner, 2026-12-13).
+  { persona: "tenant-admin", path: "/ingestion", button: "Apply" },
+  { persona: "master-admin", path: "/ingestion", button: "Apply" },
+  { persona: "master-admin", path: "/audit", button: "Apply" },
+  { persona: "master-admin", path: "/billing", button: "Apply" },
+];
+
+for (const primary of PRIMARY) {
+  test(`a primary button is gold with navy words: ${primary.button} (${primary.persona} ${primary.path})`, async ({ page, context }) => {
+    await signIn(context, primary.persona);
+    await open(page, primary.persona, primary.path);
+    const button = page.getByRole("button", { name: primary.button, exact: true });
+    await expect(button).toBeVisible();
+    // Opening a history or Billing selects Apply, which leaves the pointer on it: the button
+    // is read at rest, with the pointer away.
+    await page.mouse.move(0, 0);
+    const look = () =>
+      button.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { background: style.backgroundColor, words: style.color };
+      });
+    await expect.poll(async () => (await look()).background, { message: "the theme's gold" }).toBe(GOLD);
+    expect((await look()).words, "navy on gold: 8.8 to 1").toBe(NAVY);
+  });
+}
+
+test("the home page's buttons fit a narrow window", async ({ page, context }) => {
+  await page.setViewportSize(NARROW);
+  await show(page, context, HOMES[0] as HomePage);
+  for (const button of await page.getByTestId("home-buttons").getByRole("button").all()) {
+    const box = await button.boundingBox();
+    expect(box && box.x + box.width).toBeLessThanOrEqual(NARROW.width);
+  }
 });
 
 test("the two portals' drawings are different", async ({ browser }) => {

@@ -16,7 +16,9 @@ from assay_api.routes import (
     audit,
     auth_events,
     batches,
+    billing,
     chat,
+    doctypes,
     document_actions,
     documents,
     health,
@@ -24,6 +26,7 @@ from assay_api.routes import (
     limits,
     me,
     models,
+    profile,
     users,
 )
 from assay_api.routes.chat import Answering
@@ -58,6 +61,9 @@ def create_app(
     # The query (owner, 2026-12-07). Left out by tests that never ask a question, and when
     # the stack gives the API no query profile: asking then answers 503.
     answering: Answering | None = None,
+    # The longest a tenant session may last, from its sign-in (owner, 2026-12-13): the
+    # refresh lifetime. Left out by tests that do not look at a session's age.
+    session_max_age_seconds: int | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -80,6 +86,7 @@ def create_app(
     app.state.storage = storage
     app.state.ingest = ingest
     app.state.text_max_pages = text_max_pages
+    app.state.session_max_age_seconds = session_max_age_seconds
     app.state.review_many_max = review_many_max
     app.state.answering = answering
     for router in (
@@ -91,11 +98,14 @@ def create_app(
         audit.router,
         models.router,
         limits.router,
+        profile.router,
         batches.router,
         documents.router,
         document_actions.router,
         ingestion.router,
         chat.router,
+        doctypes.router,
+        billing.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
     return app
@@ -113,12 +123,14 @@ def app_from_env() -> FastAPI:
         ingest=SqsIngestQueue(settings.ingest_queue_url, region=region),
         text_max_pages=settings.text_max_pages,
         review_many_max=settings.review_many_max,
+        session_max_age_seconds=settings.session_max_age_seconds,
         answering=(
             Answering(
                 bedrock=BotoBedrock(region=region),
                 index=S3VectorIndex(),
                 profiles=frozenset(settings.query_profiles),
                 dimensions=settings.vector_dimensions,
+                question_cost_cap=settings.question_cost_cap,
             )
             if settings.query_profiles and settings.vector_dimensions
             else None

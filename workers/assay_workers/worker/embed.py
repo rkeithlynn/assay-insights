@@ -73,6 +73,7 @@ from typing import Any
 from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import text as sql
 
+from assay_schemas import doctypes
 from assay_workers.worker import ask, chunking, embedding
 from assay_workers.worker.billed import billed_call
 from assay_workers.worker.budget import ATTEMPT_COST_CAP, CostCapReached, worst_case
@@ -162,6 +163,55 @@ def embed_model(deps: Deps) -> EmbedModel:
         bedrock_model_id=row.bedrock_model_id,
         price_in=Decimal(row.price_in),
     )
+
+
+@dataclass(frozen=True)
+class DocumentType:
+    """The document's type as its tenant's admin assigned it: its required fields' names and
+    the reasons it ignores (owner, 2026-12-07). The names are the tenant's wording: matched
+    in code, never logged or put in an event."""
+
+    type_id: Any
+    required: tuple[str, ...]
+    ignore: tuple[str, ...]
+
+
+def document_type(deps: Deps) -> DocumentType | None:
+    """The bound document's active type, from `pipeline.worker_document_type()`, or none."""
+    with deps.engine.begin() as conn:
+        row = conn.execute(
+            sql(
+                "SELECT type_id, required_fields, ignored_reasons "
+                "FROM pipeline.worker_document_type()"
+            )
+        ).one_or_none()
+    if row is None:
+        return None
+    return DocumentType(
+        type_id=row.type_id,
+        required=tuple(str(n) for n in row.required_fields or ()),
+        ignore=tuple(str(r) for r in row.ignored_reasons or ()),
+    )
+
+
+def by_type(review: set[str], kind: DocumentType | None, stored: frozenset[str]) -> dict[str, Any]:
+    """What a document type changes in the final status, in place on `review`, and what the
+    step's event says of it: the number of required fields missing (a reason of its own) and
+    the reasons the type ignored (recorded, never sending the document to review). Nothing
+    for a document with no type, so the event of such a document is as it was."""
+    if kind is None:
+        return {}
+    absent = doctypes.missing(kind.required, stored)
+    if absent:
+        review.add(doctypes.REQUIRED_FIELD_MISSING)
+    gone = doctypes.ignored(review, kind.ignore)
+    review -= gone
+    return {
+        "document_type": str(kind.type_id),
+        "required_fields": len(kind.required),
+        "required_missing": len(absent),
+        "ignored": sorted(gone),
+    }
 
 
 def digest(text: str) -> str:
@@ -381,6 +431,8 @@ def embed(doc: Document, deps: Deps, source: Source) -> str:
     if not chunks:
         # Nothing was indexed: the document is never called `ready`.
         review.add(NO_TEXT)
+    # The document's type, if its admin assigned one (owner, 2026-12-07).
+    typed = by_type(review, document_type(deps), source.field_names)
     status = final_status(review)
     detail = {
         "chunks": len(chunks),
@@ -392,6 +444,7 @@ def embed(doc: Document, deps: Deps, source: Source) -> str:
         # Every reason for review of the attempt, as codes: what made the status.
         "review": sorted(review),
         "final_status": status,
+        **typed,
     }
     rows = [
         {

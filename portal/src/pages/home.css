@@ -1,0 +1,90 @@
+/* The band behind the welcome heading (owner, 2026-12-13): the banner's own navy gradient
+   and gold line, across the page's content, with the heading in white on it. */
+.home-welcome {
+  padding: 22px 24px;
+  border-radius: 12px;
+  border-block-end: 3px solid #f2b632;
+  background-color: #14213d;
+  background-image: linear-gradient(90deg, #0b1630 0%, #14213d 60%, #1e3260 100%);
+}
+
+/* The heading is the portal's own element, so it names the portal's font itself. */
+.home-welcome-title {
+  margin: 0;
+  color: #ffffff;
+  font-family: "Open Sans", "Helvetica Neue", Roboto, Arial, sans-serif;
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* The Home page's row of large buttons (owner, 2026-12-07). Four across where there is room,
+   fewer on a narrow window: never wider than the page. */
+.home-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 16px;
+}
+
+.home-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 12px;
+  border: 2px solid #c6cbd6;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #14213d;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  min-height: 190px;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+/* A button lifts slightly under the pointer (owner, 2026-12-13): three pixels and a soft
+   shadow. Nothing else on the page moves. */
+.home-button:hover {
+  border-color: #b07d12;
+  background: #fdf8ec;
+  transform: translateY(-3px);
+  box-shadow: 0 6px 14px rgba(20, 33, 61, 0.18);
+}
+
+/* For a viewer who asked for less motion, the button changes colour and stays where it is. */
+@media (prefers-reduced-motion: reduce) {
+  .home-button {
+    transition: none;
+  }
+
+  .home-button:hover {
+    transform: none;
+  }
+}
+
+.home-button:focus-visible {
+  outline: 3px solid #b07d12;
+  outline-offset: 2px;
+}
+
+.home-button-art {
+  width: 120px;
+  height: 80px;
+}
+
+.home-button-title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.home-button-line {
+  font-size: 14px;
+  line-height: 20px;
+  color: #414d5c;
+}

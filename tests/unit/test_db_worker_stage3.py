@@ -220,7 +220,16 @@ def test_there_is_no_model_unless_it_is_selected_available_active_and_for_ingest
     elif case == "available_for_query_only":
         choose(db, s.tenant_a, world.model_a, available=("query",))
     elif case == "not_active":
-        choose(db, s.tenant_a, add_model(db, PROFILE, status="retired"))
+        # Since migration 0028 (owner, 2026-12-13) the database refuses the selection
+        # itself: a tenant's row cannot name a model that is not active, so the worker
+        # can never be asked about one.
+        retired = add_model(db, PROFILE, status="retired")
+        with pytest.raises(
+            errors.ForeignKeyViolation, match="fk_tenants_extraction_model_selectable"
+        ):
+            choose(db, s.tenant_a, retired)
+        # `choose` cleared the tenant's available models before it was refused, and the
+        # selection is as it was: selected, and not available.
     else:
         choose(db, s.tenant_a, add_model(db, PROFILE, jobs=("query",)))
     with worker(db) as conn:

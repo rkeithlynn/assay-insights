@@ -112,12 +112,23 @@ def finding(
         (finding("Negligible"), False),
     ],
 )
-def test_only_a_high_or_critical_finding_with_a_fix_fails(
+def test_a_high_finding_fails_only_with_a_fix_and_nothing_below_high_fails(
     scan: ModuleType, match: dict[str, Any], fails: bool
 ) -> None:
     counts, failing = scan.summary({"matches": [match]})
     assert sum(counts.values()) == 1
     assert bool(failing) is fails
+
+
+@pytest.mark.parametrize("state", ["not-fixed", "wont-fix", "unknown"])
+def test_a_critical_finding_fails_even_when_it_has_no_fix(scan: ModuleType, state: str) -> None:
+    """Owner, 2026-12-13: a new critical finding is never only listed. A high finding with
+    no fix still is (the test above)."""
+    counts, failing = scan.summary({"matches": [finding("Critical", state, ())]})
+    assert counts == {"Critical": 1}
+    assert failing == ["CVE-0000-Critical Critical: libexample 1.2.3 (no fix)"]
+    _, high = scan.summary({"matches": [finding("High", state, ())]})
+    assert high == []
 
 
 def test_the_summary_counts_by_severity_and_names_each_failing_finding(scan: ModuleType) -> None:

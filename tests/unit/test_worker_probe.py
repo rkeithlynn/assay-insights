@@ -598,7 +598,7 @@ STAGE_3_TABLES = (
     "signature_check",
 )
 # How many checks a run of the probe makes: what `scripts/run_isolation.py` reports.
-CHECKS = 200  # and 1: /resolve refuses the worker (chat), 2026-12-07
+CHECKS = 201  # and 1: /resolve refuses the worker (chat); and 1: the usage totals view, 2026-12-07
 
 
 def failed(checks: list[worker_probe.Check]) -> list[str]:
@@ -1683,19 +1683,22 @@ def test_a_tenant_with_no_usable_model_fails_the_positive_controls(world: World)
         # A function that answers whoever asks, grant or no grant.
         (
             "SELECT m.id, m.profile_id, m.price_in, m.price_out, m.strict_tools, "
-            "m.long_prompt_tokens FROM assay.ai_models m LIMIT 1",
+            "m.long_prompt_tokens, m.long_price_in, m.long_price_out "
+            "FROM assay.ai_models m LIMIT 1",
             "database: an unbound session gets no model: expected none, was a model",
         ),
         # A function that never answers: the positive control fails.
         (
             "SELECT m.id, m.profile_id, m.price_in, m.price_out, m.strict_tools, "
-            "m.long_prompt_tokens FROM assay.ai_models m WHERE false",
+            "m.long_prompt_tokens, m.long_price_in, m.long_price_out "
+            "FROM assay.ai_models m WHERE false",
             "database: a bound session gets its tenant's ingest model: expected a model, was none",
         ),
         # A model that is no `us.` inference profile.
         (
             "SELECT m.id, 'global.example', m.price_in, m.price_out, m.strict_tools, "
-            "m.long_prompt_tokens FROM assay.ai_models m LIMIT 1",
+            "m.long_prompt_tokens, m.long_price_in, m.long_price_out "
+            "FROM assay.ai_models m LIMIT 1",
             "database: a bound session gets its tenant's ingest model: "
             "expected a model, was unexpected:not_a_model",
         ),
@@ -1709,7 +1712,8 @@ def test_a_model_lookup_that_is_not_bound_to_the_grant_fails_its_checks(
         world,
         "ALTER FUNCTION pipeline.worker_model() RENAME TO worker_model_as_migrated",
         "CREATE FUNCTION pipeline.worker_model() RETURNS TABLE (model_id uuid, profile_id text, "
-        "price_in numeric, price_out numeric, strict_tools boolean, long_prompt_tokens integer) "
+        "price_in numeric, price_out numeric, strict_tools boolean, long_prompt_tokens integer, "
+        "long_price_in numeric, long_price_out numeric) "
         "LANGUAGE sql STABLE SECURITY DEFINER "
         f"AS $$ {body} $$",
         "GRANT EXECUTE ON FUNCTION pipeline.worker_model() TO app_worker",

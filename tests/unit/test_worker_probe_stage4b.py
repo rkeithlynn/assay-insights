@@ -33,7 +33,7 @@ def test_a_worker_session_is_refused_when_it_lists_its_tenants_vectors(world: Wo
     # isolation run reports.
     # And five of the signature check, and two of the older method's: 199.
     assert (
-        len(checks) == CHECKS == CHECKS_SINCE_STAGE_4A + 1 + 5 + 5 + 2 + 1 == 200
+        len(checks) == CHECKS == CHECKS_SINCE_STAGE_4A + 1 + 5 + 5 + 2 + 1 + 1 == 201
     )  # and 1: /resolve refuses the worker (chat), 2026-12-07
 
 

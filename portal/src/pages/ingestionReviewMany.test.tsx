@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DocumentRow } from "../api/client";
 import { type Session, SessionContext } from "../session";
 import { Ingestion } from "./Ingestion";
+import { applyRange } from "./testRange";
 import {
   humanise,
   REASON_OPTIONS,
@@ -200,6 +201,7 @@ function renderPage(role: "tenant-admin" | "tenant-user", answer?: () => Promise
       </MemoryRouter>
     </SessionContext.Provider>,
   );
+  applyRange();
   return { get, post };
 }
 

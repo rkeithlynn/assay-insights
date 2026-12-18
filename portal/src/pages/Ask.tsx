@@ -21,6 +21,7 @@ import { type Answer, call, type Conversation } from "../api/client";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
+import { answerBlocks, answerWords } from "./answerText";
 
 export const MAX_QUESTION_CHARS = 2000;
 
@@ -39,6 +40,54 @@ export function conversationLabel(c: Conversation): string {
 export function citationLabel(c: Answer["citations"][number]): string {
   return `${c.file_name}, page ${c.page}`;
 }
+
+/** A cost in dollars: cents and as many places as a small amount needs, up to six. */
+export function costText(cost: string | number): string {
+  const value = Number(cost);
+  return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: value < 0.01 ? 6 : 4 })}`;
+}
+
+/** What a question cost (tenant admins only; owner, 2026-12-07): the answer model, the
+ * tokens of the answer and of the question's embedding, and the cost of both. */
+export function usageText(u: NonNullable<Answer["usage"]>): string {
+  const n = (v: number) => v.toLocaleString("en-US");
+  return [
+    u.model ?? "Answer model not recorded",
+    `answer ${n(u.answer_tokens_in)} tokens in, ${n(u.answer_tokens_out)} out`,
+    `question embedding ${n(u.embedding_tokens_in)} tokens in, ${n(u.embedding_tokens_out)} out`,
+    `cost ${costText(u.cost)}`,
+  ].join(" · ");
+}
+
+/** An answer as paragraphs and lists, all of it text (never HTML, a link or an image). */
+function AnswerText({ answered, answer }: { answered: boolean; answer: string }) {
+  return (
+    <div data-testid="answer">
+      {answerBlocks(answerWords(answered, answer)).map((block, i) =>
+        block.kind === "p" ? (
+          <p key={i} style={ANSWER_PARAGRAPH}>
+            {block.text}
+          </p>
+        ) : block.kind === "ul" ? (
+          <ul key={i} style={ANSWER_LIST}>
+            {block.items.map((item, j) => (
+              <li key={j}>{item}</li>
+            ))}
+          </ul>
+        ) : (
+          <ol key={i} style={ANSWER_LIST}>
+            {block.items.map((item, j) => (
+              <li key={j}>{item}</li>
+            ))}
+          </ol>
+        ),
+      )}
+    </div>
+  );
+}
+
+const ANSWER_PARAGRAPH = { margin: "0 0 8px 0" } as const;
+const ANSWER_LIST = { margin: "0 0 8px 0", paddingInlineStart: "24px" } as const;
 
 export function Ask() {
   const { api } = useSession();
@@ -169,10 +218,12 @@ export function Ask() {
             {messages.map((m) => (
               <SpaceBetween size="xs" key={m.id}>
                 <Box variant="strong">{m.question}</Box>
-                <Box>
-                  {m.answer}
-                  {!m.answered && " (The documents do not answer this question.)"}
-                </Box>
+                <AnswerText answered={m.answered} answer={m.answer} />
+                {m.usage && (
+                  <Box variant="small" color="text-body-secondary" data-testid="answer-usage">
+                    {usageText(m.usage)}
+                  </Box>
+                )}
                 {m.citations.length > 0 && (
                   <SpaceBetween size="xs" direction="horizontal">
                     {m.citations.map((c) => (

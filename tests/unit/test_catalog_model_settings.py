@@ -188,6 +188,9 @@ CONFIG = [
         "priceOut": "0.55",
         "strictTools": False,
         "longPromptTokens": 100_000,
+        # An entry with a threshold gives its two long-prompt prices (owner, 2026-12-13).
+        "longPromptPriceIn": "0.55",
+        "longPromptPriceOut": "2.75",
     },
 ]
 
