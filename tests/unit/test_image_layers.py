@@ -45,7 +45,7 @@ PINNED = {
     "public.ecr.aws/docker/library/python:3.14-slim"
     "@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e",
     "public.ecr.aws/lambda/python:3.14"
-    "@sha256:e96ab9df3d4b686a3d39301c4e558f83cf0c48d9a2d92144394a3126077290a8",
+    "@sha256:ac9733382b5be786342d4b61733b9ffac44c1d8868158137052ac542b20437f7",
 }
 # Images with no dependencies of their own: the Lambda base image and a few source files.
 CODE_ONLY = (

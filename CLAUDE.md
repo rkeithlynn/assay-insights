@@ -157,7 +157,10 @@ change. Where this file and the spec differ, the spec wins.
   accepted as having no fix once the scanner names one. **The periods:** findings Debian
   has no fix for, in `python:3.14-slim`: until 2027-01-11; findings of the Lambda base whose
   fix is in no AWS base yet: until 2026-12-26; compress in the Pulumi AWS provider plugin:
-  until 2026-12-22 (`pulumi-aws` 7.56.0 is its own head on 2026-12-21). **Before a finding
+  until 2026-12-22 (`pulumi-aws` 7.56.0 is its own head on 2026-12-21). **Two critical
+  findings are accepted, as the owner's exception of 2026-12-18 for these two IDs only**:
+  CVE-2026-151128 and CVE-2026-151129 in `perl-base` (the Perl module Module::Load, which no
+  image holds, and nothing in any image runs Perl), until 2027-01-11. **Before a finding
   is accepted, whether the code can reach it is checked inside the built images; the worker
   opens documents from outside, so anything reachable there stops for the owner.** Held by
   `tests/unit/test_image_scan_acceptances.py`.
@@ -205,6 +208,129 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-18: the base-image head (the Lambda base re-pinned; two Perl findings accepted; the scan stays red)
+
+Where a section below gives the Lambda base's digest, 73 acceptances, or says no image has a
+critical finding, this is the present state. **Committed on `build-step-7` and not
+deployed: the owner does not wake for this head. One wake after the head of 2026-12-21
+covers both.**
+
+- **Why:** the scheduled image scan failed on 2026-12-17 and 2026-12-18 in four images:
+  `python:3.14-slim` itself and the API, provisioning and worker images built from it.
+- **The bases, read on 2026-12-18** (each tag's newest published digest):
+
+  | Base | Pinned | Newest published | Done |
+  | --- | --- | --- | --- |
+  | `python:3.14-slim` | `03d49e06…a2ae2e`, built 2026-12-08 22:08 UTC | **the same**: no newer digest exists, on ECR Public or Docker Hub | Nothing to move |
+  | `lambda/python:3.14` | `e96ab9df…7290a8`, built 2026-12-11 | `ac973338…0437f7`, built 2026-12-18 06:52 UTC | **Re-pinned** in the eight Lambda Dockerfiles and in `PINNED` of `test_image_layers.py` |
+
+  - No Dockerfile has an upgrade step, as before.
+  - **The new Lambda base has the same operating-system packages and the same Python
+    packages as the old one** (the two package lists compared line for line: no
+    difference; Python 3.14.11 in both, built again on 2026-12-14). So
+    `tests/unit/image_packages.json` does not change.
+- **Lambda findings: none of the 14 acceptances is stale, and all 14 remain** (glibc and its
+  three sister packages under two advisories each, gpgme, krb5-libs, libyaml, rpm, rpm-libs,
+  sqlite-libs). Amazon Linux has published each fix; no AWS base carries one yet. **No date
+  was extended: they end on 2026-12-26**, and the scan fails on them from 2026-12-27.
+- **The two critical Perl findings** (CVE-2026-151128, CVE-2026-151129; `perl-base`
+  5.40.1-6+deb13u1; published 2026-12-14). Both are in the Perl module Module::Load, fixed
+  upstream in 0.40; Debian has no fixed version for trixie.
+  - **Checked inside all four images** (the pinned base and the three built from it,
+    2026-12-18): no `Load.pm` anywhere, no path with `Module/Load`, no file that declares
+    the package, and `perl` cannot load it from any of its nine `@INC` directories.
+    `perl-base` does not ship the module.
+  - **Nothing runs Perl.** Our code starts one kind of program, the sandbox's Python child.
+    No Python package in the images and neither Pulumi binary starts `perl` or one of the
+    base's 22 Perl scripts (the word is in the Pulumi CLI only inside syntax-highlighting
+    word lists). The Dockerfiles' own `groupadd`, `useradd` and `install` are compiled
+    programs, and were run with `perl` replaced by a marker, which stayed unwritten.
+  - **Accepted, as the owner's exception to the rule of 2026-12-13 for these two IDs
+    only**: two entries, `fix = "none"`, until 2027-01-11, with that evidence as the reason.
+    The scan already let an entry cover a critical finding with no fix; nothing in it
+    changed.
+  - **Known limit of the evidence:** it is a search of the images and of what starts
+    programs, and one run of the build's commands. No task was run end to end with `perl`
+    taken away.
+  - **A check for the file, proposed and not built:** a Docker test beside the image-layer
+    tests that, for the pinned `python:3.14-slim` and each image built from it, runs the
+    image with no network and fails if any file is named `Load.pm` under a `Module`
+    directory, if any `.pm` file declares `package Module::Load`, or if
+    `perl -e 'require Module::Load'` succeeds; and a second test that fails while the
+    acceptances file holds either ID and the first test does not cover every image that
+    reports it. Then a base or a dependency that brings the module in fails the suite the
+    day it arrives, and the acceptances cannot outlive their evidence.
+- **CVE-2026-150246** (`passwd` and `login.defs` 1:4.17.4-2). Debian's fix is
+  1:4.17.5-0+deb13u1 (DSA-6714-1, 2026-12-15), in trixie-security only. **The pinned digest
+  is the newest and does not carry it**: it was built on 2026-12-08, from a Debian base of
+  2026-11-23. **Nothing is accepted. The scan stays red on it in all four images** until a
+  `python:3.14-slim` digest built after the DSA is published; Debian's base image has been
+  rebuilt every 7 to 19 days of late, and no date is announced.
+- **The four Go findings in the provisioning image: nothing changed, nothing accepted.**
+  Each is in **both** binaries, the Pulumi CLI 3.277.0 and the AWS provider plugin 7.55.0,
+  each built with Go 1.27.4 and `golang.org/x/net` 0.62.0 (read from the binaries).
+
+  | Finding | What | Fixed in | That release |
+  | --- | --- | --- | --- |
+  | GO-2026-7037 | Go's standard library (form and media-type parsing) | Go 1.27.5 (and 1.26.12) | 2026-12-08 |
+  | GO-2026-7038 | The standard library (JSON decoding) | Go 1.27.5 | 2026-12-08 |
+  | GO-2026-7051 | The standard library and `golang.org/x/net` (IDNA) | Go 1.27.5; `x/net` 0.64.0 | 2026-12-08 both |
+  | GO-2026-7052 | The standard library (reverse proxy trailers) | Go 1.27.5 | 2026-12-08 |
+
+  - **Which Pulumi release carries a fix** (each binary downloaded and read): the CLI
+    3.281.0 (2026-12-16) is the first built with Go 1.27.5, and still has `x/net` 0.62.0.
+    **No provider release is built with Go 1.27.5**: 7.56.0 (2026-12-07) and 7.58.0
+    (2026-12-14) are built with 1.27.4 and have `x/net` 0.63.0.
+  - **`pulumi-aws` 7.56.0 clears none of the four.** Every fix is younger than two weeks on
+    2026-12-21: Go 1.27.5 itself is 13 days old that day, and the CLI 3.281.0 is two weeks
+    old on 2026-12-30. The standard-library findings go only when both binaries are built
+    with a fixed Go, and the `x/net` one when both carry 0.64.0: no release of either does.
+- **`pulumi-aws` 7.56.0 does clear the compress finding**: its plugin is built with
+  `klauspost/compress` 1.20.2 (read from the binary; 7.55.0 has 1.18.7). It is two weeks
+  old on 2026-12-21 at 18:40 UTC; the acceptance ends on 2026-12-22.
+- **`libsqlite3-0`** (CVE-2026-119586, high, no fix, listed and not failing): no code of
+  ours opens a SQLite file at all. Every database engine is PostgreSQL. The flaw is in the
+  `sqlite3` command-line shell's `.recover`; no image has that program, only the library.
+- **The scan after this head** (each image built and scanned on 2026-12-18 with the
+  project's own functions; all 75 entries used, none stale):
+
+  | Image | Before | After |
+  | --- | --- | --- |
+  | `python:3.14-slim`, the API image, the worker image | 2 critical, 61 high, 65 medium, 13 low, 54 negligible; failing on 4 lines | The same counts. Failing on 2 lines: CVE-2026-150246 twice. The 2 critical are accepted |
+  | The provisioning image | 2 critical, 72 high, 69 medium, 15 low, 54 negligible; failing on 9 lines | The same counts. Failing on 7 lines: CVE-2026-150246 twice, and the four Go findings on five |
+  | `lambda/python:3.14` and the eight images built from it | 14 high, 9 medium, 2 low, 1 negligible; all 14 accepted | The same |
+
+- **Existing assertions changed:** the Lambda digest in `PINNED`
+  (`tests/unit/test_image_layers.py`), as expected for a base move. No other.
+  `image_packages.json` is unchanged, and the two new entries fit the acceptance file's own
+  test as it stands (a `CVE-` entry with no fix, ending by 2027-01-11).
+- **The read-only preview against the sleeping stack** (2026-12-18): **13 to update, 8 to
+  replace, 355 unchanged.** Replace: the eight image builds on the Lambda base
+  (`db-migrate`, `ops`, `auth-events-trigger`, `cognito-admin`, `tss`, `pipeline`,
+  `isolation-tests`, `auth-pre-token`). Update: the thirteen functions on them. No task
+  definition, state machine, pool, policy or migration. **On a wake, also the two
+  schedules, the `api-5xx` alarm's actions and the API service: 17 to update, 8 to replace,
+  351 unchanged.**
+- **Found on the way, nothing changed:** the same scheduled run reports a critical advisory
+  in the portal's development dependency Vite 8.3.6 (GHSA-p4f5-76q4-ffq7, published
+  2026-12-16: the development server, when it is exposed to the network, runs code a
+  request sends). The project never exposes it: `npm run dev` is run by hand and listens on
+  this machine only, the build runs `vite build`, and the rendered check runs
+  `vite preview` on 127.0.0.1. What ships is clean. The fix, 8.3.7, is from 2026-11-09.
+- **For the head of 2026-12-21:**
+  1. `pulumi-aws` 7.56.0, after 18:40 UTC: the lock, the plugin's version and checksum in
+     `tss/provision.Dockerfile`, the provisioning image's line in `image_packages.json`
+     (shown first), and the compress acceptance removed (it fails the scan as stale
+     otherwise). Its own head; any difference in its preview beyond the provider and the
+     image that carries its plugin stops for the owner (2026-12-06).
+  2. Both bases read again. A `python:3.14-slim` digest with `passwd` 1:4.17.5-0+deb13u1
+     is taken the day it exists.
+  3. The Lambda acceptances end on 2026-12-26: a base that carries the fixes, or the owner
+     decides again.
+  4. The four Go findings stay, failing the scan, unless the owner decides otherwise.
+- **Tested** (2026-12-18): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,795 passed, 0 failed** (the same count as before: no test was added). Ruff, the format check, mypy (443 files) and line endings pass. The portal is not touched. The scan itself: all three bases and all eleven images, as in the table above.
+- **Billed calls: none.** Read-only in AWS: one preview.
 
 ### 2026-12-15: the trigger remembers its pool's answer, and a failed lookup issues no token (3a applied)
 
