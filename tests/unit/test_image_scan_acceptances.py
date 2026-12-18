@@ -324,6 +324,9 @@ def run_with(
 
     monkeypatch.setattr(scan, "save", save)
     monkeypatch.setattr(scan, "scan", lambda archive: reports[archive.read_text(encoding="utf-8")])
+    # The search for the Perl module (tests/unit/test_perl_module_absent.py) reads an image's
+    # files through Docker: stood in for here, like Docker itself. No image holds it.
+    monkeypatch.setattr(scan, "perl_module", lambda tag: [])
     code = scan.main(arguments, today=today)
     return code, capsys.readouterr().out
 
@@ -400,14 +403,23 @@ def test_every_image_the_project_builds_is_scanned(scan: ModuleType) -> None:
 
 # --- The file as it is ---------------------------------------------------------------------------
 
-# The periods the owner set on 2026-12-12, by the class of finding.
+# The periods the owner set, by the class of finding: on 2026-12-12, and on 2026-12-18 (the
+# Lambda period extended once, from 2026-12-26, and two classes added, each accepted with a
+# fix that no published base or release carries yet).
 NO_FIX_UNTIL = dt.date(2027, 1, 11)  # Debian findings with no fix, in python:3.14-slim
-LAMBDA_UNTIL = dt.date(2026, 12, 26)  # Amazon Linux findings whose fix is in no AWS base yet
+LAMBDA_UNTIL = dt.date(2027, 1, 11)  # Amazon Linux findings whose fix is in no AWS base yet
 COMPRESS_UNTIL = dt.date(2026, 12, 22)  # compress, in the Pulumi AWS provider plugin
 COMPRESS = "github.com/klauspost/compress"
+WITH_A_FIX_UNTIL = dt.date(2027, 1, 11)  # the two classes of 2026-12-18
+# Go's standard library and golang.org/x/net, in the provisioning image's two Pulumi binaries.
+GO_IDS = {"GO-2026-7037", "GO-2026-7038", "GO-2026-7051", "GO-2026-7052"}
+GO_PACKAGES = {"stdlib", "golang.org/x/net"}
+# shadow's account tools: Debian's fix is in no published python:3.14-slim yet.
+ACCOUNT_TOOLS_ID = "CVE-2026-150246"
+ACCOUNT_TOOLS_PACKAGES = {"passwd", "login.defs"}
 
 
-def test_the_file_is_whole_and_every_entry_is_in_one_of_the_three_classes_the_owner_set(
+def test_the_file_is_whole_and_every_entry_is_in_one_of_the_five_classes_the_owner_set(
     scan: ModuleType,
 ) -> None:
     """No entry outlasts the period its class was given, and nothing else is in the file."""
@@ -421,6 +433,14 @@ def test_the_file_is_whole_and_every_entry_is_in_one_of_the_three_classes_the_ow
         elif acceptance.id.startswith("ALAS2023-"):
             assert acceptance.fix != scan.NO_FIX, acceptance.label()
             assert acceptance.expires <= LAMBDA_UNTIL, acceptance.label()
+        elif acceptance.id in GO_IDS:
+            assert acceptance.package in GO_PACKAGES, acceptance.label()
+            assert acceptance.fix != scan.NO_FIX, acceptance.label()
+            assert acceptance.expires <= WITH_A_FIX_UNTIL, acceptance.label()
+        elif acceptance.id == ACCOUNT_TOOLS_ID:
+            assert acceptance.package in ACCOUNT_TOOLS_PACKAGES, acceptance.label()
+            assert acceptance.fix != scan.NO_FIX, acceptance.label()
+            assert acceptance.expires <= WITH_A_FIX_UNTIL, acceptance.label()
         else:
             assert acceptance.id.startswith("CVE-"), acceptance.label()
             assert acceptance.fix == scan.NO_FIX, acceptance.label()
