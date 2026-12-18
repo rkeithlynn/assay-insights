@@ -17,11 +17,15 @@
 #   - the Lambda base, findings whose fix is in no AWS base yet:     until 2026-12-26
 #   - compress, in the Pulumi AWS provider plugin:                   until 2026-12-22
 #
+# Two critical findings are accepted, by the owner's exception of 2026-12-18 to the rule of
+# 2026-12-13, for these two IDs only: CVE-2026-151128 and CVE-2026-151129 (the Perl module
+# Module::Load, which no image holds, and nothing in any image runs Perl), until 2027-01-11.
+#
 # The base digest rule: both bases are pinned to the newest published digest of their tag,
 # with no upgrade step in a Dockerfile. When a base moves, the entries it fixed fail the scan
 # until they are removed.
 
-# --- python:3.14-slim (the API, provisioning and worker images): no fix from Debian (58) ---
+# --- python:3.14-slim (the API, provisioning and worker images): no fix from Debian (60) ---
 
 [[accepted]]
 id = "CVE-2026-76642"
@@ -841,6 +845,50 @@ The worker's sandbox child runs with no_new_privs and cannot exec, so the set-us
 program is out of its reach. The scanner lists it against every package built from the same \
 source; this is one. Debian has published no fixed version for trixie, so no digest of \
 python:3.14-slim can carry one yet."""
+
+# The owner's exception of 2026-12-18 to the rule of 2026-12-13, for these two finding IDs only.
+
+[[accepted]]
+id = "CVE-2026-151128"
+package = "perl-base"
+version = "5.40.1-6+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the Perl module Module::Load before 0.40: load_remote and autoload_remote \
+build a statement from the package, module and import names and run it with a string eval. \
+Checked on 2026-12-18 inside python:3.14-slim at the pinned digest and inside the API, \
+provisioning and worker images built from it: no image has Module/Load.pm (no file of \
+that name, no file that declares the package, and perl cannot load it from any @INC \
+directory: perl-base does not ship the module). Nothing runs Perl: our code starts only \
+the sandbox's Python child, no Python package or Pulumi binary in the images starts perl \
+or one of the 22 Perl scripts of the base, and the Dockerfiles' own groupadd, useradd and \
+install were run with perl replaced by a marker, which stayed unwritten. The scanner lists \
+the finding against perl-base because it is built from the perl source. Debian has \
+published no fixed version for trixie, so no digest of python:3.14-slim can carry one yet. \
+Accepted by the owner on 2026-12-18 as an exception, for this ID only, to the rule that a \
+critical finding fails the scan."""
+
+[[accepted]]
+id = "CVE-2026-151129"
+package = "perl-base"
+version = "5.40.1-6+deb13u1"
+fix = "none"
+expires = 2027-01-11
+reason = """
+The flaw is in the Perl module Module::Load from 0.22 to before 0.40: a module name with \
+repeated leading separators makes load and autoload read a file from outside @INC. \
+Checked on 2026-12-18 inside python:3.14-slim at the pinned digest and inside the API, \
+provisioning and worker images built from it: no image has Module/Load.pm (no file of \
+that name, no file that declares the package, and perl cannot load it from any @INC \
+directory: perl-base does not ship the module). Nothing runs Perl: our code starts only \
+the sandbox's Python child, no Python package or Pulumi binary in the images starts perl \
+or one of the 22 Perl scripts of the base, and the Dockerfiles' own groupadd, useradd and \
+install were run with perl replaced by a marker, which stayed unwritten. The scanner lists \
+the finding against perl-base because it is built from the perl source. Debian has \
+published no fixed version for trixie, so no digest of python:3.14-slim can carry one yet. \
+Accepted by the owner on 2026-12-18 as an exception, for this ID only, to the rule that a \
+critical finding fails the scan."""
 
 # --- public.ecr.aws/lambda/python:3.14 (the eight Lambda images): fixed by Amazon Linux, in no AWS base yet (14) ---
 
