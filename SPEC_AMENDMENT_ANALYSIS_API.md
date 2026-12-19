@@ -1068,7 +1068,7 @@ Face comparison stays with IDs (slice 2), behind the stack's face switch (8b.11)
 | 4 | 2 | IDs: fields, expiry, MRZ, barcode, ID against envelope, readability; face behind its switch. **Repeat applicants (8b.16) only if the owner approves them after the legal review** | numbered when built | none more | $0.025 an ID page; $0.003 a face comparison; about $0.002 for the envelope's fields |
 | 5 | 3 | Stipulations and tamper signals | none expected | none more | about $0.0035 a stipulation page; $0.0015 a page compared |
 | 6 | 4 | Webhooks | numbered when built | none more (a Lambda, billed by the call) | fractions of a cent a notice |
-| later | **The pre-funding package check** (owner, 2026-12-19): planned, not designed. A case's envelope checked against the tenant's envelope type before funding: the expected forms, the required fields, the signatures. It needs envelope types, so it comes after them | - | - | - |
+| later | **The pre-funding package check** | Owner, 2026-12-19: planned, not designed. A case's envelope checked against the tenant's envelope type before funding: the expected forms, the required fields, the signatures. It needs envelope types, so it comes after them | - | - | - |
 
 - **Migration numbers:** `0029` is the last applied (the tenant profile). `0030` is the
   next free number on 2026-12-19 and is slice 1a's unless another head takes it first (a
