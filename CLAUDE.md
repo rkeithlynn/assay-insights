@@ -133,10 +133,31 @@ change. Where this file and the spec differ, the spec wins.
   since 2026-12-03), which no public database carries: an advisory there that covers the
   locked version fails the audit with no exception path, and so does a list that cannot be
   read.
-- **The two-week age rule is followed by hand; no tooling enforces it** (owner,
-  2026-12-12). A new release of a dependency is taken once it is two weeks old. What holds
-  that is the check made when a dependency is added or bumped, and the upper bounds in the
-  `pyproject.toml` files: neither uv, npm, CI nor either audit refuses a release for its age.
+- **The two-week age rule: npm holds it itself; for Python it is still followed by hand**
+  (owner, 2026-12-12 and 2026-12-19). A new release of a dependency is taken once it is two
+  weeks old.
+  - **npm:** `portal/.npmrc` sets `min-release-age=14`, so `npm install` and `npm update`
+    pass over a release younger than 14 days for the newest that is old enough. `npm ci`
+    installs the lock as it is. **The one way past it is the dependency rule's own** (an
+    advisory that untrusted input can reach is fixed at once): one command typed by hand,
+    with the owner's word, `npm install <package>@<version> --min-release-age=0`. No
+    workflow, Dockerfile or script may carry that flag
+    (`tests/unit/test_dependency_tooling.py`).
+  - **uv: not set, and stopped there** (owner's rule: a setting that would refuse the
+    current lock stops). `exclude-newer = "14 days"` moved `pyhanko-certvalidator` from
+    0.33.1 (uploaded 2026-12-08 22:44 UTC) back to 0.33.0 when tried on 2026-12-19. That
+    release is two weeks old on 2026-12-22 at 22:44 UTC. Until the owner decides, what
+    holds the rule for Python is the check made when a dependency is added or bumped, and
+    the upper bounds in the `pyproject.toml` files.
+  - **Dependabot: alerts only, and no `dependabot.yml`** (owner, 2026-12-19). Its cooldown
+    holds only version-update pull requests, which are off. **The day they are switched
+    on, every entry carries `cooldown` with `default-days: 14`.**
+- **Development dependencies are audited too: a critical finding fails, a high finding is
+  listed** (owner, 2026-12-19). The portal: `npm audit --audit-level=critical` over every
+  dependency, in CI and in the daily Advisories run (it prints every finding); the audit
+  of what ships still fails on anything. Python: the audit's export has always held the
+  `dev` group, and any advisory with no dated exception fails. Held by
+  `tests/unit/test_advisories.py` and `tests/unit/test_dependency_tooling.py`.
 - **A base image is pinned to the newest published digest of its tag** (owner, 2026-12-06
   and 2026-12-12). `python:3.14-slim` and `lambda/python:3.14` are pinned by digest in every
   Dockerfile, and **no Dockerfile has an upgrade step** (`apt-get upgrade`, `dnf upgrade`).
@@ -182,8 +203,10 @@ change. Where this file and the spec differ, the spec wins.
   (`tests/unit/test_sign_in_addresses.py`). **A pool has no other sign-in address: the two
   Cognito prefix domains went on 2026-12-19** (owner, after the invite test), a stack that
   still sets `tenantAuthDomainPrefix` or `platformAuthDomainPrefix` is refused, and
-  `check_deployment.py` fails while a pool still has a prefix domain. The invitation's
-  sentence waits for the owner's decision on `proposals/authenticator-name.md`.
+  `check_deployment.py` fails while a pool still has a prefix domain. **The authenticator
+  entry's name: option 1, for both pools** (owner, 2026-12-19): step 2 of both invitations
+  says the app will list the pool's sign-in host followed by a long ID, and that most apps
+  let it be renamed. The pools and the set-up page are as they are.
 - **The isolation run's parts are sections: passed, failed, did not finish, or not run**
   (owner, 2026-12-19). Its last lines list them all. A section that raises never stops the
   next and is never a traceback. **A probe's results count only when its own last line
@@ -235,6 +258,165 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-19, later: the wake of `c0c7b98`; Head 4 on `build-step-7`; the road to main; the analysis API draft revised; bulk work and model cost
+
+Where the section below says Head 3 is not deployed or the stack is awake, this is the
+present state. **Head 4 is committed on `build-step-7` and not deployed. The stack is
+asleep** (`dev_sleep.py status`, 2026-12-19, about 22:45 UTC: 0 tasks wanted, both
+schedules disabled, the database paused). The head was built in the scratch worktree
+again.
+
+**1. The wake of `c0c7b98`** (owner; 2026-12-19, about 19:48 UTC, from awake).
+
+- Preview and result: 1 updated, 1 replaced, 2 deleted (the two prefix domains), 383
+  unchanged, in 39 seconds. Migration `0029`.
+- Isolation 113, 28, 201, 60 and 16; all eight sections passed; both sign-in lines of the
+  deployment check end "and the pool has no prefix domain."; "Awake and verified".
+- **So a pool with a custom domain alone passes the prefix check** (what such a pool
+  reports under `Domain` was not known before the wake).
+- **One sign-in failed once, about seven minutes after the deletion**: Cognito's page
+  showed "Something went wrong ... TypeError: Failed to fetch". A refresh cleared it, and
+  two more sign-ins were clean. The address bar was not noted. **A one-off unless it
+  recurs.**
+
+**2. Head 4.** No migration.
+
+- **2a. The authenticator name: option 1, both pools** (owner).
+  - Step 2 of both invitations ends: `Your app will list it as "<that pool's sign-in
+    host>" followed by a long ID. Most apps let you rename it to Assay Insights.`
+  - The host is stack config (`tenantSignInHost`, `platformSignInHost`), handed to
+    `invitation.write(sign_in_url, days, sign_in_host)`: a host name and nothing else, so
+    it can bring neither placeholder nor markup. The module still holds no address.
+  - **Nothing follows either placeholder**: the sentence is in step 2 and holds neither.
+  - The isolation run builds each pool's expected invitation with the sign-in host **the
+    pool itself reports** (`CustomDomain`). A pool that reports none fails by name ("the
+    pool reports no sign-in address"), and the replica then rehearses nothing and fails
+    by name too. The count of Cognito checks does not change.
+  - Emails already sent do not have the sentence.
+- **2b. Development dependencies are audited** (working rules).
+  - npm had the gap: every portal dependency was a report that never failed. Both
+    workflows now run `npm audit --audit-level=critical` over every dependency.
+  - **Python had no such gap**: the export the audit reads holds the `dev` group (126
+    locked packages audited, 50 of them development only), and any advisory with no dated
+    exception fails, whatever its severity. Stricter than the rule; left as it is.
+  - **Today** (the pinned Node container, 2026-12-19): one low finding, development only
+    (`minimatch` 11.0.9, GHSA-3924-r96c-gp9w). Nothing critical and nothing high: nothing
+    fails, and no version changed.
+- **2c. The age rule in tooling** (working rules).
+  - **npm: set.** Tried in the pinned Node container (npm 11.19.1): `npm ci` installs the
+    lock as it is; `npm install --package-lock-only` leaves the lock unchanged; asked for
+    `vite@latest` (8.4.4, of 2026-12-15) it kept 8.4.1; with `--min-release-age=0` it took
+    8.4.4. An exact version younger than 14 days, asked for without the override, made no
+    progress in over six minutes and was stopped: what npm says in that case was not seen.
+  - **uv: stopped on that setting.** `exclude-newer = "14 days"` refuses the current lock
+    (`uv lock --check` asks for an update) and `uv lock` then moves `pyhanko-certvalidator`
+    0.33.1 back to 0.33.0. Nothing was changed. **To know for when it is set:** the lock
+    gains an `[options]` block (`exclude-newer-span = "P14D"`), which is a lock change, so
+    all eight images rebuild; and every Dockerfile's uv must be new enough to read it.
+  - **Dependabot: no file** (owner's answer in the session).
+- **2d. Why the worker's main process runs as root:** it must start each sandbox child as
+  another user and be able to stop it, which takes SETUID, SETGID and KILL, and Fargate can
+  only drop capabilities, never give one to a user that is not root; so it is root with
+  the other 34 dropped by name. Recorded in `workers/worker.Dockerfile` (its header, and
+  the line above `USER`), `assay_workers/sandbox/runner.py`, `infra/assay_infra/pipeline.py`
+  and "The sandbox (owner decisions B3, B4)" in this file. BUILD_SPEC.md does not say it.
+- **The existing assertions it changed.** Named by the owner: 5, 7, 8 and 9 of section 13
+  of the sign-in proposal. **Three more, shown in a dialog and approved (2026-12-19):**
+
+  | # | Where (`tests/unit/`) | Was | Is |
+  | --- | --- | --- | --- |
+  | 5 | `test_infra_auth_api.py`, `_assert_only_the_invitation` | `invitation.write(f"https://{host}/", 7)` | and the pool's sign-in host; the email names it |
+  | 7 | `test_invitation.py`, `test_the_words_are_the_owners` | Step 2 ends "... shows a QR code to scan." | and the owner's sentence, with `signin.example.test` |
+  | 8 | The same file, and every call of `write(sign_in_url, days)` | Two arguments | Three |
+  | 9 | `test_cognito_invitation_checks.py`, `_pools_invitation(...) == write("https://portal.example.test/", 5)` | - | with the sign-in host the pool reports |
+  | new 1 | The same file, `test_the_script_hands_the_programs_text_over_and_can_run_the_replica_alone` | `"    return invitation.write(sign_in_url, days).as_cognito()\n" in script` | `... write(sign_in_url, days, sign_in_host).as_cognito()\n" in script` |
+  | new 2 | `test_advisories.py`, `test_the_audits_are_ci_s_own_and_every_portal_dependency_is_a_report` | The step "... (every portal dependency, report only)" ends `\|\| true` | Renamed `..._and_a_critical_finding_in_any_portal_dependency_fails`: the step "... (every portal dependency; a critical finding fails)" runs `npm audit --audit-level=critical` |
+  | new 3 | The same file, `test_ci_reports_every_portal_dependency_without_failing_the_build` | The step runs `npm audit --audit-level=low \|\| true` | Renamed `test_ci_fails_on_a_critical_finding_in_any_portal_dependency`: `npm audit --audit-level=critical` |
+
+  Test setup, no assertion: the stand-in pools of the invitation checks report a sign-in
+  host. The check's name ("... with its portal's address and its own days") is unchanged.
+- **Permissions: none widens.** `cognito-idp:UpdateUserPool` on both pools by the
+  deploying identity, as on 2026-12-15. The isolation run reads `CustomDomain` from a
+  description it already makes.
+- **The preview** (2026-12-19, read-only, the stack asleep; worked out from two previews
+  made in scratch folders, this head and `c0c7b98`; 35 lines are the same in both, the
+  folder's own noise and the four every wake changes):
+
+  | Operation | Resources |
+  | --- | --- |
+  | Update (3) | `assay-dev-auth-tenant-pool` and `assay-dev-auth-platform-pool` (each `~adminCreateUserConfig`, the email message's step 2 and nothing else), `assay-dev-isolation-tests-fn` |
+  | Replace (2) | `assay-dev-isolation-tests-image` (the Cognito checks are in its sources), `assay-dev-edge-portal-build` (`portal/.npmrc` is in the portal's hash) |
+
+  - **From asleep, expect 7 to update** (those three, the two schedules, the `api-5xx`
+    alarm's actions and the API service), **2 to replace, 376 unchanged.** From awake: 3,
+    2 and 380. No migration, nothing created, nothing deleted.
+  - **Stop on any of these:** `replace` on a user pool (both are protected); a sign-in
+    domain, its records or a certificate on any line; anything created or deleted; a
+    migration.
+- **Before the wake, if wanted:** `uv run scripts/run_isolation.py --replica-only` from the
+  folder that holds this head. It must print PASS for "replica: Cognito accepts the
+  invitation in place with that sender" and "replica: Cognito stores the invitation as it
+  was written". No billed call. **Not run by Claude**: it makes and deletes a pool.
+- **Checks to expect at the wake: 113, 28, 201, 60 and 16**, each section `passed`. Then
+  invite a test user and read step 2 of the email.
+
+**3. Question step timings: proposed as their own head, with migration `0030`. Not built.**
+
+- Nothing times a question today: no column, and no log line with a duration.
+- **To keep the numbers with the records they belong to, a migration is needed:**
+  `chat_audit` gains `db_wait_ms` (until the first database statement answers: the
+  database resuming), `search_ms` (the embedding call and the vector query) and
+  `total_ms`; `ai_usage` gains `duration_ms` for each model call. Numbers only.
+  - The same column answers the pilot item "how long each AI call took" for the worker,
+    if `app_worker` may insert it: one column grant, for the owner's decision.
+  - Read paths, each for decision: tenant admins beside what each answer cost; master
+    roles as averages in the usage totals.
+- **Without a migration** the same numbers could only be one INFO line a question in the
+  API's log: readable in CloudWatch alone, and joined to no cost. Not proposed.
+
+**4. The road to main** (report only; nothing merged).
+
+- Pull request #7 (`build-step-7` into `build-step-8`) and #6 (`build-step-8` into
+  `main`) are both mergeable with green checks today. `build-step-8` is an ancestor of
+  `build-step-7`, and `main` has six commits the branch also has as its own (pull requests
+  #8 to #13).
+- **Once #7 is merged, #6 conflicts with `main` in one file: CLAUDE.md** (five places).
+  Every other file merges to exactly `build-step-7`'s content, and `main`'s side of each
+  conflict is a line the branch's own record replaces. So the resolution is the branch's
+  CLAUDE.md whole.
+- The order: merge `main` into `build-step-7` keeping the branch's CLAUDE.md (the merge
+  changes no file of the branch), push, let CI pass, merge #7, then #6.
+
+**5. The analysis API draft is revised on its branch** (`spec-analysis-api`, commits `d28cc43` and
+`f0f6d53`; BUILD_SPEC.md untouched; **slice 1a waits for the owner's approval**). Its
+section 7 lists what changed, and its section 5 what is needed from the owner: Claude Opus
+5.5's access (the account's agreement for it reads `NOT_AVAILABLE`), the two public names
+(`api`, `api-auth`), and the three reviews (the consent statement, the summary's wording and
+disclaimer, repeat applicants).
+
+**6. Bulk work and model cost** (report only; nothing built; AWS's pages, the Price List,
+Service Quotas and this stack's metrics, read 2026-12-19; no billed call).
+
+- The owner's five facts are confirmed. **Wider than stated: Flex and Priority are offered
+  for no Claude model in the catalog.**
+- **Batch costs more than today, not less**: it is offered for Claude Haiku 4.5, Claude
+  Sonnet 4.6 and Claude Opus 4.6 only, and Claude Haiku 4.5 at the batch price ($0.55 and
+  $2.75) is five times Claude Haiku 5.5 on demand ($0.11 and $0.55).
+- Batch also: needs 100 records a job at least (not adjustable); refuses tools in a
+  Converse-type job; writes each record's input into its output file; and needs a role
+  Bedrock assumes, which no tenant bucket or key admits today.
+- **No model call uses prompt caching.** A document gets 3 to 5 model calls, all within
+  about 5 to 20 seconds. Each step's fixed part (instructions and tool) is about 900 to
+  1,150 tokens before Bedrock's own tool overhead: over Claude Haiku 5.5's 512-token
+  minimum, under Claude Haiku 4.5's 4,096.
+- **The largest input on one call: 32,451 tokens** (Claude Haiku 4.5; 31,402 on Claude
+  Haiku 5.5). **No call has exceeded 100,000**, and CloudWatch has no long-context metric
+  for any model. The byte ceiling of 2026-12-04 is what keeps a call under it.
+- The catalog and the Billing page cannot price cached tokens today: no cache price in
+  `ai_models`, no cache token count in `ai_usage`.
+
+**Tested** (2026-12-19, the final tree, in the scratch worktree): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,941 passed, 0 failed** (5,929 before; 12 new tests: `tests/unit/test_dependency_tooling.py`, and additions to `test_invitation.py` and `test_cognito_invitation_checks.py`). A first whole run had 5,938 passed and 3 failed: the three assertions shown to the owner and then changed. Ruff, the format check, mypy (448 files), Bandit and line endings pass. The portal's code is not touched; `npm ci` with the new `.npmrc` was run in the pinned Node container. Read-only in AWS: `dev_sleep.py status`, two previews, CloudWatch's Bedrock metrics, two log searches, Service Quotas, the Price List and Bedrock's own listings. **No billed call.**
 
 ### 2026-12-19: Head 3 (the two script faults; the prefix domains go) on `build-step-7`; a proposal on the authenticator name
 

@@ -13,7 +13,11 @@ The text below is the owner's. Its rules:
   mark, bracket or tag). `problems()` holds it, and the program refuses to build a pool with
   an invitation that breaks it;
 - the days are the pool's own setting, and the address is the portal's own host: both are
-  handed in, and neither is written here.
+  handed in, and neither is written here;
+- step 2 says what an authenticator app will name its new entry (owner, 2026-12-19, after
+  the invite test): the pool's own sign-in host, followed by a long ID. Cognito's set-up
+  page writes that name and nothing documented changes it, so the email says it beforehand.
+  The host is handed in too.
 
 Cognito has one email body for an invitation, and it may hold HTML; there is no separate
 plain-text version to write. The SMS message exists because the provider sends all three
@@ -40,6 +44,8 @@ SUBJECT = "Your Assay Insights account is ready"
 EMAIL_MAX, SUBJECT_MAX, SMS_MAX, MESSAGE_MIN = 20_000, 140, 140, 6
 # A sign-in address is https, a host name and the root path: nothing that could carry markup.
 SIGN_IN_URL = re.compile(r"https://[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?/")
+# A pool's sign-in host, as an authenticator app shows it: a host name and nothing else.
+SIGN_IN_HOST = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?")
 TAG = re.compile(r"<[^<>]{1,200}>")
 
 
@@ -58,11 +64,17 @@ class Invitation:
         }
 
 
-def email_message(sign_in_url: str, days: int) -> str:
+def email_message(sign_in_url: str, days: int, sign_in_host: str) -> str:
     """The invitation's body. Each placeholder is the last thing on its line of the source,
-    and the tag that ends its line for the reader begins the next source line."""
+    and the tag that ends its line for the reader begins the next source line.
+
+    `sign_in_url` is the portal's own page, where the reader starts. `sign_in_host` is the
+    pool's sign-in host, where Cognito's pages are: an authenticator app names its entry
+    after it."""
     if not SIGN_IN_URL.fullmatch(sign_in_url):
         raise ValueError("the invitation's sign-in address must be https://<host>/")
+    if not SIGN_IN_HOST.fullmatch(sign_in_host):
+        raise ValueError("the invitation's sign-in host must be a host name and nothing else")
     if days < 1:
         raise ValueError("the invitation's temporary password must last at least a day")
     lasts = "1 day" if days == 1 else f"{days} days"
@@ -80,7 +92,8 @@ def email_message(sign_in_url: str, days: int) -> str:
             f"expires in {lasts}.</li>",
             "<li>You set up an authenticator app on your phone (for example Microsoft "
             "Authenticator, Google Authenticator or 1Password). The page shows a QR code to "
-            "scan.</li>",
+            f'scan. Your app will list it as "{sign_in_host}" followed by a long ID. Most apps '
+            "let you rename it to Assay Insights.</li>",
             "<li>You type the 6-digit code from that app. That code is not in this email.</li>",
             "</ol>",
             "<p>After that, each sign-in asks for your password and a 6-digit code from the "
@@ -139,11 +152,12 @@ def problems(invitation: Invitation) -> list[str]:
     return found
 
 
-def write(sign_in_url: str, days: int) -> Invitation:
+def write(sign_in_url: str, days: int, sign_in_host: str) -> Invitation:
     """The invitation for a portal at this address, in a pool whose temporary passwords last
-    this many days. Raises if it would break a rule."""
+    this many days and whose sign-in pages are at this host. Raises if it would break a
+    rule."""
     invitation = Invitation(
-        email_message=email_message(sign_in_url, days),
+        email_message=email_message(sign_in_url, days, sign_in_host),
         email_subject=SUBJECT,
         sms_message=sms_message(),
     )

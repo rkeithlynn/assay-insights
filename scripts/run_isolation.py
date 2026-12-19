@@ -842,9 +842,10 @@ def run_cognito_clients(session: boto3.Session, stack: str) -> bool:
     return report_cognito(checks)
 
 
-def written_invitation(sign_in_url: str, days: int) -> dict[str, str]:
-    """The program's invitation for a portal at this address and this many days."""
-    return invitation.write(sign_in_url, days).as_cognito()
+def written_invitation(sign_in_url: str, days: int, sign_in_host: str) -> dict[str, str]:
+    """The program's invitation for a portal at this address, this many days, and a pool
+    whose sign-in pages are at this host."""
+    return invitation.write(sign_in_url, days, sign_in_host).as_cognito()
 
 
 def run_replica_only(session: boto3.Session, stack: str) -> bool:

@@ -1,6 +1,9 @@
 # Proposal: the authenticator entry's name (2026-12-19)
 
-**A proposal only. Nothing of it is built, and nothing is decided.** Written for the owner's
+**Decided by the owner on 2026-12-19: option 1, for both pools.** Step 2 of both
+invitations says what the app will list (the pool's sign-in host, followed by a long ID) and
+that most apps let it be renamed; built the same day (CLAUDE.md, "Start here"). Option 2 is
+not built. What follows is the proposal as it was written for the owner's
 decision after the invite test of 2026-12-19, where the entry read
 `signin.dev.assayinsights.ai: <the user's pool username, a UUID>`. The owner wants
 "Assay Insights: <email>", as the portal's own set-up screen writes it.

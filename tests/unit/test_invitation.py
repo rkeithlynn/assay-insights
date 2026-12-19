@@ -20,10 +20,14 @@ from tests.unit.conftest import ACCOUNT_ID, REGION, SIGN_IN_ARGS, after_settled,
 
 URL = "https://portal.example.test/"
 ADMIN_URL = "https://admin.example.test/"
+# Each pool's own sign-in host: where Cognito's pages are, and what an authenticator app
+# names its entry after (owner, 2026-12-19).
+HOST = "signin.example.test"
+ADMIN_HOST = "admin-signin.example.test"
 
 
-def written(url: str = URL, days: int = 7) -> invitation.Invitation:
-    return invitation.write(url, days)
+def written(url: str = URL, days: int = 7, host: str = HOST) -> invitation.Invitation:
+    return invitation.write(url, days, host)
 
 
 def test_the_words_are_the_owners() -> None:
@@ -40,7 +44,9 @@ def test_the_words_are_the_owners() -> None:
         "",
         "You choose a new password. The temporary password above works once and expires in 7 days.",
         "You set up an authenticator app on your phone (for example Microsoft Authenticator, "
-        "Google Authenticator or 1Password). The page shows a QR code to scan.",
+        "Google Authenticator or 1Password). The page shows a QR code to scan. Your app will "
+        'list it as "signin.example.test" followed by a long ID. Most apps let you rename it '
+        "to Assay Insights.",
         "You type the 6-digit code from that app. That code is not in this email.",
         "",
         "After that, each sign-in asks for your password and a 6-digit code from the app.",
@@ -157,7 +163,7 @@ def test_the_days_and_the_address_are_handed_in_and_checked() -> None:
     assert "expires in 3 days.</li>" in written(days=3).email_message
     assert "expires in 1 day.</li>" in written(days=1).email_message
     with pytest.raises(ValueError, match="at least a day"):
-        invitation.write(URL, 0)
+        invitation.write(URL, 0, HOST)
     for bad in (
         "http://portal.example.test/",
         "https://portal.example.test",
@@ -169,7 +175,7 @@ def test_the_days_and_the_address_are_handed_in_and_checked() -> None:
         "",
     ):
         with pytest.raises(ValueError, match="sign-in address"):
-            invitation.write(bad, 7)
+            invitation.write(bad, 7, HOST)
 
 
 def test_no_address_and_no_number_of_days_is_written_in_the_module() -> None:
@@ -194,6 +200,52 @@ def test_the_api_names_of_the_three_fields() -> None:
         "EmailSubject": made.email_subject,
         "SMSMessage": made.sms_message,
     }
+
+
+# --- What the authenticator app will name its entry (owner, 2026-12-19) -------------------------
+
+
+def test_step_two_says_what_the_app_will_list_and_names_the_pools_own_host() -> None:
+    """The owner's sentence, with the host handed in: once, in step 2, and in no other step."""
+    for host in (HOST, ADMIN_HOST):
+        message = written(host=host).email_message
+        sentence = (
+            f'Your app will list it as "{host}" followed by a long ID. Most apps let you '
+            "rename it to Assay Insights."
+        )
+        steps = [line for line in invitation.as_read(message).splitlines() if sentence in line]
+        assert len(steps) == 1 and steps[0].startswith("You set up an authenticator app")
+        assert steps[0].endswith(sentence)
+        assert message.count(host) == 1
+    # The sentence holds neither placeholder, and the placeholders' lines are as they were.
+    read = invitation.as_read(written().email_message).splitlines()
+    assert "Email: {username}" in read and "Temporary password: {####}" in read
+    assert invitation.problems(written()) == []
+
+
+def test_the_sign_in_host_is_handed_in_and_must_be_a_host_name_and_nothing_else() -> None:
+    assert invitation.SIGN_IN_HOST.fullmatch(HOST) and invitation.SIGN_IN_HOST.fullmatch(ADMIN_HOST)
+    for bad in (
+        "",
+        "https://signin.example.test",
+        "signin.example.test/",
+        "Signin.Example.Test",
+        "signin.example.test ",
+        'signin.example.test"><script>',
+        "signin example test",
+        "{username}",
+        "{####}",
+        ".signin.example.test",
+    ):
+        with pytest.raises(ValueError, match="sign-in host"):
+            invitation.write(URL, 7, bad)
+
+
+def test_a_sign_in_host_can_never_put_a_placeholder_into_the_email() -> None:
+    """A brace is no character of a host name, so the host cannot bring a second
+    `{username}` or `{####}` in, or anything after one."""
+    for character in '{}#<>"\n /':
+        assert not invitation.SIGN_IN_HOST.fullmatch(f"signin{character}example.test")
 
 
 # --- The two pools -----------------------------------------------------------------------------
@@ -222,13 +274,13 @@ def test_each_pool_invites_to_its_own_portal_with_its_own_days() -> Any:
     )
 
     def check(_: list[Any]) -> None:
-        for kind, url in (("tenant", URL), ("platform", ADMIN_URL)):
+        for kind, url, host in (("tenant", URL, HOST), ("platform", ADMIN_URL, ADMIN_HOST)):
             pool = _pool(kind, "invite-auth")
             # (The mocks hand a number back as a float.)
             assert pool["passwordPolicy"]["temporaryPasswordValidityDays"] == 7
             days = auth.TEMPORARY_PASSWORD_DAYS
             assert days == 7
-            expected = invitation.write(url, days)
+            expected = invitation.write(url, days, host)
             template = pool["adminCreateUserConfig"]["inviteMessageTemplate"]
             assert template == {
                 "emailMessage": expected.email_message,
@@ -238,6 +290,10 @@ def test_each_pool_invites_to_its_own_portal_with_its_own_days() -> Any:
             assert f"expires in {days} days." in template["emailMessage"]
             other = ADMIN_URL if url == URL else URL
             assert url in template["emailMessage"] and other not in template["emailMessage"]
+            # Step 2 names this pool's own sign-in host, in quotes, and not the other pool's.
+            other_host = ADMIN_HOST if host == HOST else HOST
+            assert f'"{host}"' in template["emailMessage"]
+            assert f'"{other_host}"' not in template["emailMessage"]
             # Still protected: an invitation is an update of the pool, never a new pool.
             assert pool["deletionProtection"] == "ACTIVE"
 

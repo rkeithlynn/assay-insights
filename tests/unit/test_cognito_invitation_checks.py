@@ -21,19 +21,29 @@ from tests.unit.test_cognito_invited_user_checks import failing, refused
 ROOT = Path(checks.__file__).resolve().parents[2]
 
 
-def write(sign_in_url: str, days: int) -> dict[str, str]:
-    return invitation.write(sign_in_url, days).as_cognito()
+# Each pool's own sign-in host, as the pool reports it (`CustomDomain`).
+SIGN_IN = "signin.example.test"
+ADMIN_SIGN_IN = "admin-signin.example.test"
 
 
-def pool_of(days: int = 7, stored: dict[str, str] | None = None) -> dict[str, Any]:
+def write(sign_in_url: str, days: int, sign_in_host: str = SIGN_IN) -> dict[str, str]:
+    return invitation.write(sign_in_url, days, sign_in_host).as_cognito()
+
+
+def pool_of(
+    days: int = 7, stored: dict[str, str] | None = None, sign_in: str | None = SIGN_IN
+) -> dict[str, Any]:
     admin: dict[str, Any] = {"AllowAdminCreateUserOnly": True, "UnusedAccountValidityDays": days}
     if stored is not None:
         admin["InviteMessageTemplate"] = stored
-    return {
+    pool: dict[str, Any] = {
         "AdminCreateUserConfig": admin,
         "EmailConfiguration": {"EmailSendingAccount": "COGNITO_DEFAULT"},
         "Policies": {"PasswordPolicy": {"TemporaryPasswordValidityDays": days}},
     }
+    if sign_in is not None:
+        pool["CustomDomain"] = sign_in
+    return pool
 
 
 class Deployed:
@@ -63,7 +73,9 @@ def test_each_deployed_pools_invitation_is_built_from_its_own_address_and_days()
     cognito = Deployed(
         {
             "t-pool": pool_of(7, write("https://portal.example.test/", 7)),
-            "p-pool": pool_of(3, write("https://admin.example.test/", 3)),
+            "p-pool": pool_of(
+                3, write("https://admin.example.test/", 3, ADMIN_SIGN_IN), ADMIN_SIGN_IN
+            ),
         },
         HOSTS,
     )
@@ -219,7 +231,8 @@ def test_the_replicas_invitation_is_the_tenant_pools_own_and_is_set_before_anyth
 def test_the_script_hands_the_programs_text_over_and_can_run_the_replica_alone() -> None:
     script = (ROOT / "scripts" / "run_isolation.py").read_text(encoding="utf-8")
     assert "from assay_infra import invitation\n" in script
-    assert "    return invitation.write(sign_in_url, days).as_cognito()\n" in script
+    # Three arguments since 2026-12-19: the pool's sign-in host, which step 2 names.
+    assert "    return invitation.write(sign_in_url, days, sign_in_host).as_cognito()\n" in script
     assert script.count("invitation=written_invitation,") == 2
     assert '"--replica-only",' in script
     # The replica alone: decided before anything deployed is asked or anything billed runs.
@@ -232,9 +245,78 @@ def test_the_script_hands_the_programs_text_over_and_can_run_the_replica_alone()
 
 
 def test_the_address_is_the_clients_own_callback_host_and_the_days_the_pools_own() -> None:
-    pool = pool_of(5)
+    pool = pool_of(5, sign_in="other-signin.example.test")
     client = {"CallbackURLs": ["https://portal.example.test/auth/callback"]}
-    assert checks._pools_invitation(pool, client, write) == write("https://portal.example.test/", 5)
+    # And (owner, 2026-12-19) the sign-in host is the one the pool itself reports.
+    assert checks._pools_invitation(pool, client, write) == write(
+        "https://portal.example.test/", 5, "other-signin.example.test"
+    )
     # A client with no callback address cannot be written an invitation: it raises, loudly.
     with pytest.raises(ValueError, match="sign-in address"):
         checks._pools_invitation(pool, {"CallbackURLs": []}, write)
+
+
+# --- The sign-in host the invitation names (owner, 2026-12-19) --------------------------------
+
+
+def test_another_pools_sign_in_host_in_the_invitation_fails_by_the_field() -> None:
+    """Step 2 names the host an authenticator app will show: each pool's own."""
+    cognito = Deployed(
+        {
+            # The admin pool's sign-in host in the tenant pool's invitation.
+            "t-pool": pool_of(7, write("https://portal.example.test/", 7, ADMIN_SIGN_IN)),
+            "p-pool": pool_of(
+                7, write("https://admin.example.test/", 7, ADMIN_SIGN_IN), ADMIN_SIGN_IN
+            ),
+        },
+        HOSTS,
+    )
+    assert failing(checks.deployed_invitations(cognito, CLIENTS, write)) == [
+        f"{TENANT}: expected as_written, was differs in EmailMessage",
+    ]
+
+
+def test_an_invitation_from_before_the_sentence_fails_by_the_field() -> None:
+    """Both pools before the deploy that carries the sentence: the stored email is the one
+    without it."""
+    sentence = (
+        f' Your app will list it as "{SIGN_IN}" followed by a long ID. Most apps let you '
+        "rename it to Assay Insights."
+    )
+    now = write("https://portal.example.test/", 7)
+    assert now["EmailMessage"].count(sentence) == 1
+    before = now | {"EmailMessage": now["EmailMessage"].replace(sentence, "")}
+    cognito = Deployed({"t-pool": pool_of(7, before), "p-pool": pool_of(7, before)}, HOSTS)
+    assert failing(checks.deployed_invitations(cognito, CLIENTS, write)) == [
+        f"{PLATFORM}: expected as_written, was differs in EmailMessage",
+        f"{TENANT}: expected as_written, was differs in EmailMessage",
+    ]
+
+
+def test_a_pool_that_reports_no_sign_in_address_fails_by_name_and_nothing_is_raised() -> None:
+    stored = write("https://portal.example.test/", 7)
+    cognito = Deployed(
+        {"t-pool": pool_of(7, stored, sign_in=None), "p-pool": pool_of(7, stored, sign_in=None)},
+        HOSTS,
+    )
+    assert failing(checks.deployed_invitations(cognito, CLIENTS, write)) == [
+        f"{PLATFORM}: expected as_written, was the pool reports no sign-in address",
+        f"{TENANT}: expected as_written, was the pool reports no sign-in address",
+    ]
+    # Asked directly, with no host to name, the program's writer refuses.
+    with pytest.raises(ValueError, match="sign-in host"):
+        checks._pools_invitation(
+            pool_of(7, sign_in=None),
+            {"CallbackURLs": ["https://portal.example.test/auth/callback"]},
+            write,
+        )
+
+
+def test_the_replica_rehearses_nothing_for_a_tenant_pool_with_no_sign_in_address() -> None:
+    """Read from the source: `replica_attempt` needs Cognito itself."""
+    source = Path(checks.__file__).read_text(encoding="utf-8")
+    body = source[source.index("def replica_attempt(") : source.index("\ndef run(")]
+    refused = body.index('if invitation is not None and not real_pool.get("CustomDomain"):')
+    rehearsed = body.index("elif invitation is not None:")
+    assert refused < body.index("NO_SIGN_IN_ADDRESS") < rehearsed
+    assert rehearsed < body.index("checks += invitation_rehearsal(")

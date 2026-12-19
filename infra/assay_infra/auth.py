@@ -108,11 +108,13 @@ def sign_in_url(host: str) -> str:
 
 def invite_template(
     host: str,
+    sign_in_host: str,
 ) -> aws.cognito.UserPoolAdminCreateUserConfigInviteMessageTemplateArgs:
     """A pool's invitation: the owner's text (`assay_infra.invitation`), with this portal's
-    sign-in address and the pool's own temporary-password days. All three fields, always:
-    the provider sends each, and Cognito refuses an empty one."""
-    written = invitation.write(sign_in_url(host), TEMPORARY_PASSWORD_DAYS)
+    sign-in address, the pool's own temporary-password days, and the pool's own sign-in host
+    (the name an authenticator app gives its entry). All three fields, always: the provider
+    sends each, and Cognito refuses an empty one."""
+    written = invitation.write(sign_in_url(host), TEMPORARY_PASSWORD_DAYS, sign_in_host)
     return aws.cognito.UserPoolAdminCreateUserConfigInviteMessageTemplateArgs(
         email_message=written.email_message,
         email_subject=written.email_subject,
@@ -300,7 +302,7 @@ class UserPool(pulumi.ComponentResource):
             admin_create_user_config=aws.cognito.UserPoolAdminCreateUserConfigArgs(
                 allow_admin_create_user_only=True,
                 # The one custom message (owner, 2026-12-14): see the module docstring.
-                invite_message_template=invite_template(spec.host),
+                invite_message_template=invite_template(spec.host, spec.sign_in_host),
             ),
             password_policy=aws.cognito.UserPoolPasswordPolicyArgs(
                 minimum_length=PASSWORD_MIN_LENGTH,

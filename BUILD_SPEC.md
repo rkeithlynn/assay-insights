@@ -1147,6 +1147,19 @@ owner accepted.
   replica, with the built-in sender, that Cognito accepts it in place and stores it as
   written (`run_isolation.py --replica-only`, before a deploy). Verification and reset
   codes keep Cognito's text. The wording of managed login's own pages cannot be changed.
+  - **Step 2 says what an authenticator app will name its entry** (owner, 2026-12-19): the
+    pool's own sign-in host, followed by a long ID, and that most apps let it be renamed to
+    Assay Insights. Cognito's set-up page writes that name, and nothing documented changes
+    it. The host comes from stack config; the isolation run requires each deployed pool's
+    stored invitation to name the sign-in host that pool itself reports.
+- **Development dependencies are audited too** (owner, 2026-12-19): a critical finding
+  fails; a high finding is listed. The portal's every dependency is audited with
+  `npm audit --audit-level=critical`, in CI and in the daily run; what ships in the portal
+  still fails on any finding. The Python audit has always covered the `dev` group, and
+  fails on any advisory no dated exception covers.
+- **npm holds the two-week age rule itself** (owner, 2026-12-19): `portal/.npmrc` sets
+  `min-release-age=14`. uv's `exclude-newer` is not set yet: on 2026-12-19 it would have
+  moved one locked package back a release.
 - **A tenant user's first sign-in is complete when the portal reports its session**
   (2026-12-14): `POST /auth/session-started` makes an invited user who holds a valid token
   `active`, with an audit row `first_sign_in_completed`. In a pool that requires MFA the

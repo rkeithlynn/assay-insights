@@ -144,7 +144,7 @@ def test_tenant_pool() -> Any:
         assert pool["usernameAttributes"] == ["email"]
         assert pool["adminCreateUserConfig"]["allowAdminCreateUserOnly"] is True
         assert pool["passwordPolicy"]["temporaryPasswordValidityDays"] == 7
-        _assert_only_the_invitation(pool, DNS.tenant_host)
+        _assert_only_the_invitation(pool, DNS.tenant_host, SIGN_IN.tenant_host)
         assert pool["accountRecoverySetting"] == {
             "recoveryMechanisms": [{"name": "verified_email", "priority": 1}]
         }
@@ -176,7 +176,7 @@ def test_platform_pool_requires_mfa_and_has_no_tenant_attribute() -> Any:
         assert pool["softwareTokenMfaConfiguration"] == {"enabled": True}
         assert pool["adminCreateUserConfig"]["allowAdminCreateUserOnly"] is True
         assert pool["emailConfiguration"] == {"emailSendingAccount": "COGNITO_DEFAULT"}
-        _assert_only_the_invitation(pool, DNS.admin_host)
+        _assert_only_the_invitation(pool, DNS.admin_host, SIGN_IN.platform_host)
         assert not pool.get("schemas")
         # No pre-token trigger: only the audit triggers both pools share.
         assert "preTokenGenerationConfig" not in pool["lambdaConfig"]
@@ -673,13 +673,14 @@ MESSAGE_INPUTS = (
 )
 
 
-def _assert_only_the_invitation(pool: dict[str, Any], host: str) -> None:
+def _assert_only_the_invitation(pool: dict[str, Any], host: str, sign_in_host: str) -> None:
     """The invitation is the pool's one custom message (owner, 2026-12-14): the owner's text,
-    with this pool's own portal address and its own temporary-password days, and all three
-    fields given (the provider sends each, set or not, and "" fails: the failed first
-    `pulumi up` of step 3). Until 2026-12-14 this helper required that there was none."""
+    with this pool's own portal address, its own temporary-password days and (owner,
+    2026-12-19) its own sign-in host, and all three fields given (the provider sends each,
+    set or not, and "" fails: the failed first `pulumi up` of step 3). Until 2026-12-14 this
+    helper required that there was none."""
     assert pool["emailConfiguration"]["emailSendingAccount"] == "COGNITO_DEFAULT"
-    written = invitation.write(f"https://{host}/", 7)
+    written = invitation.write(f"https://{host}/", 7, sign_in_host)
     assert pool["adminCreateUserConfig"] == {
         "allowAdminCreateUserOnly": True,
         "inviteMessageTemplate": {
@@ -689,6 +690,7 @@ def _assert_only_the_invitation(pool: dict[str, Any], host: str) -> None:
         },
     }
     assert f'<a href="https://{host}/">https://{host}/</a>' in written.email_message
+    assert f'Your app will list it as "{sign_in_host}" followed' in written.email_message
     for name in MESSAGE_INPUTS:
         assert name not in pool, name
     # Without an SMS configuration no SMS can be sent: the SMS text is stored and never used.

@@ -3,7 +3,10 @@
     uv run scripts/audit_dependencies.py
 
 It audits the locked Python dependencies with `pip-audit`, as CI's "Dependency audit" step
-always has, and then judges what the audit reports against `audit-exceptions.toml`:
+always has, and then judges what the audit reports against `audit-exceptions.toml`.
+**Development dependencies are among them** (checked 2026-12-19): the export it audits holds
+the `dev` group (pytest, ruff, mypy, Bandit, pip-audit itself and what they bring in) beside
+everything an image ships, and an advisory against any of them is judged alike:
 
 - An advisory the audit reports is a failure, unless an exception covers it: the same
   advisory (by its ID or one of its other names), the same package and the same version.

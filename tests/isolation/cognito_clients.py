@@ -68,8 +68,10 @@ reached from the VPC.
      stores it as it was written.** `scripts/run_isolation.py --replica-only` runs the
      replica's checks alone, so this can be seen before a deploy changes a real pool;
    - each deployed pool's stored invitation is the program's, built here from the pool's
-     own facts: its client's callback host as the sign-in address, and its own
-     temporary-password days.
+     own facts: its client's callback host as the sign-in address, its own
+     temporary-password days, and (owner, 2026-12-19) the sign-in host it reports as its
+     own, which step 2 of the email names as the authenticator entry. A pool that reports
+     no sign-in host fails by name.
    Not shown by any check: that the email Cognito then sends is this text. The replica's
    users are created with no message; only a real invitation shows it.
 8. **Our own sign-in addresses** (owner, 2026-12-18: each pool's sign-in pages at a name of
@@ -948,10 +950,14 @@ def deployed_trigger(
 # --- The invitation email ---------------------------------------------------------------------
 
 # The invitation for a portal at this address, in a pool whose temporary passwords last this
-# many days, as Cognito's API names its three fields (`assay_infra.invitation`, handed in by
-# the run: this module is also in the isolation Lambda's image, which has no infra code).
-Invitation = Callable[[str, int], dict[str, str]]
+# many days and whose sign-in pages are at this host, as Cognito's API names its three fields
+# (`assay_infra.invitation`, handed in by the run: this module is also in the isolation
+# Lambda's image, which has no infra code).
+Invitation = Callable[[str, int, str], dict[str, str]]
 AS_WRITTEN = "as_written"
+# The invitation names the pool's sign-in host (owner, 2026-12-19): a pool that reports none
+# cannot be written one.
+NO_SIGN_IN_ADDRESS = "the pool reports no sign-in address"
 
 
 def _stored_invitation(pool: dict[str, Any]) -> dict[str, str]:
@@ -962,10 +968,11 @@ def _pools_invitation(
     pool: dict[str, Any], client: dict[str, Any], write: Invitation
 ) -> dict[str, str]:
     """What the program writes for this pool, from the pool's own facts: the host its portal
-    client calls back to, and its own temporary-password days."""
+    client calls back to, its own temporary-password days, and the sign-in host it reports
+    as its own (`CustomDomain`)."""
     host = urlsplit((client.get("CallbackURLs") or [""])[0]).netloc
     days = int(pool["Policies"]["PasswordPolicy"]["TemporaryPasswordValidityDays"])
-    return write(f"https://{host}/", days)
+    return write(f"https://{host}/", days, str(pool.get("CustomDomain") or ""))
 
 
 def _compared(stored: dict[str, str], wanted: dict[str, str]) -> str:
@@ -993,7 +1000,9 @@ def deployed_invitations(
                 f"{kind} pool: the invitation is the program's, with its portal's address "
                 "and its own days",
                 AS_WRITTEN,
-                _compared(_stored_invitation(pool), _pools_invitation(pool, client, write)),
+                _compared(_stored_invitation(pool), _pools_invitation(pool, client, write))
+                if pool.get("CustomDomain")
+                else NO_SIGN_IN_ADDRESS,
             )
         )
     return found
@@ -1199,7 +1208,17 @@ def replica_attempt(
     pool_id = replica["Id"]
     checks: list[Check] = []
     try:
-        if invitation is not None:
+        if invitation is not None and not real_pool.get("CustomDomain"):
+            # The invitation names the pool's sign-in host: with none there is nothing to
+            # rehearse, and that fails by name.
+            checks.append(
+                Check(
+                    "replica: the tenant pool's invitation can be written",
+                    AS_WRITTEN,
+                    NO_SIGN_IN_ADDRESS,
+                )
+            )
+        elif invitation is not None:
             # First of all, while the replica has no setting of its own: the tenant pool's
             # invitation, as the program writes it for that pool.
             checks += invitation_rehearsal(
