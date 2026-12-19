@@ -89,7 +89,7 @@ event and no object, only whether one exists.
    if one is there, or if the stack has no such output yet.
 
 5. Our own sign-in addresses (a failure; owner, 2026-12-18). Each user pool's sign-in pages
-   are also served at a name of ours, a Cognito custom domain (stack outputs
+   are served at a name of ours, a Cognito custom domain (stack outputs
    `tenant_sign_in_host` and `platform_sign_in_host`, under `sign_in_certificate_arn`). For
    each pool the script reads the domain from Cognito and the name from DNS:
    - the domain exists, belongs to the stack's pool, is `ACTIVE`, uses the stack's sign-in
@@ -97,7 +97,9 @@ event and no object, only whether one exists.
    - **its minimum TLS reads `TLS_V1_2_2021` or `TLS_V1_3_2025`.** The program does not set
      it (the locked provider cannot); AWS refuses less for a version 2 domain, and this is
      where that is read. Anything else fails, and so does a domain that does not say;
-   - the name resolves to an address.
+   - the name resolves to an address;
+   - **the pool has no prefix domain left** (owner, 2026-12-19): its sign-in pages are at
+     that one name and at no `amazoncognito.com` address.
    It fails if the stack has no such outputs yet.
 
 Run it after the stack has been used (the isolation run starts every task and calls the
@@ -1102,15 +1104,43 @@ def sign_in_report(
                 )
         if not resolve(host):
             problems.append("the name does not resolve")
+        # The pool's only sign-in address (owner, 2026-12-19): no prefix domain is left.
+        try:
+            left = prefix_domain_left(cognito, pool_id)
+        except ClientError as error:
+            code = error.response.get("Error", {}).get("Code", "unknown")
+            problems.append(f"the pool could not be read ({code})")
+        else:
+            if left:
+                problems.append(f"the pool still has the prefix domain {left}")
         if problems:
             passed = False
             lines.append(f"  FAILED  {kind} pool, {host}: {'; '.join(problems)}.")
         else:
             lines.append(
                 f"  ok      {kind} pool, {host}: active, the stack's pool and certificate, "
-                f"managed login version {MANAGED_LOGIN_VERSION}, minimum TLS {policy}, resolves."
+                f"managed login version {MANAGED_LOGIN_VERSION}, minimum TLS {policy}, "
+                "resolves, and the pool has no prefix domain."
             )
     return passed, lines
+
+
+def prefix_domain_left(cognito: Any, pool_id: str) -> str | None:
+    """The pool's Cognito prefix domain (`<prefix>.auth.<region>.amazoncognito.com`), if it
+    still has one. The two went on 2026-12-19 (owner): a pool's sign-in pages are at its own
+    sign-in host and nowhere else.
+
+    The pool names its prefix under `Domain`. What it names there is judged by its own
+    description: a domain of this pool with no certificate of ours is a prefix domain.
+    Anything else the pool may put there (it is not known what a pool with a custom domain
+    alone reports) is none."""
+    name = (cognito.describe_user_pool(UserPoolId=pool_id).get("UserPool") or {}).get("Domain")
+    if not name:
+        return None
+    described = cognito.describe_user_pool_domain(Domain=name).get("DomainDescription") or {}
+    if described.get("UserPoolId") == pool_id and not described.get("CustomDomainConfig"):
+        return str(name)
+    return None
 
 
 # --- Which resources belong to the stack ----------------------------------------------------

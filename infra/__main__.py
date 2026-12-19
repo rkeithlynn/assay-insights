@@ -521,7 +521,6 @@ pulumi.export("platform_refresh_token_rotation", bool(config.auth.platform_refre
 # Whether the tenant pool is meant to require MFA (the isolation run compares it with the
 # deployed pool).
 pulumi.export("tenant_mfa_required", config.auth.tenant_mfa_required)
-pulumi.export("tenant_login_domain", auth.tenant.domain.domain)
 # Each pool's own sign-in address and the certificate both are under (the deployment check
 # and the isolation run compare the deployed domains with these).
 pulumi.export("tenant_sign_in_host", auth.tenant.sign_in_domain.domain)
@@ -529,7 +528,6 @@ pulumi.export("platform_sign_in_host", auth.platform.sign_in_domain.domain)
 pulumi.export("sign_in_certificate_arn", sign_in_certificate.certificate.arn)
 pulumi.export("platform_user_pool_id", auth.platform.pool.id)
 pulumi.export("platform_app_client_id", auth.platform.client.id)
-pulumi.export("platform_login_domain", auth.platform.domain.domain)
 pulumi.export("pre_token_function_name", auth.pre_token.function.name)
 pulumi.export("auth_events_queue_url", auth_events.queue.url)
 pulumi.export("auth_events_dlq_url", auth_events.dead_letter_queue.url)

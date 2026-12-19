@@ -24,7 +24,7 @@ from assay_infra.api import (
 )
 from assay_infra.auth import CLIENT_WRITE_ATTRIBUTES, Auth, canonical_jwks, jwks_url
 from assay_infra.branding import Asset, asset_problems
-from assay_infra.config import AuthConfig, build_dns, validate_auth
+from assay_infra.config import AuthConfig, build_dns, no_prefix_domains
 from assay_infra.database import Database
 from assay_infra.network import Network
 from tests.unit.conftest import (
@@ -49,7 +49,7 @@ INGEST_QUEUE_URL = f"https://sqs.{REGION}.amazonaws.com/{ACCOUNT_ID}/ingest"
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DNS = build_dns("example.test", "example.test", "admin.example.test")
-AUTH = AuthConfig(tenant_domain_prefix="t-login", platform_domain_prefix="p-login")
+AUTH = AuthConfig()
 FAKE_JWKS = json.dumps(
     {"keys": [{"alg": "RS256", "e": "AQAB", "kid": "k1", "kty": "RSA", "n": "n1", "use": "sig"}]}
 )
@@ -213,7 +213,7 @@ def test_rotation_is_switched_on_per_client_with_custom_auth_as_its_only_flow() 
     """Owner decision, 2026-11-25, step 1: the tenant client only. Rotation on means the
     refresh flow is gone (Cognito refuses both together) and ALLOW_CUSTOM_AUTH is the only
     flow: an empty list would still accept an SRP sign-in."""
-    auth = _auth_only("r1", AuthConfig("t-login", "p-login", tenant_refresh_rotation=True))
+    auth = _auth_only("r1", AuthConfig(tenant_refresh_rotation=True))
 
     def check(_: list[Any]) -> None:
         tenant = _one("aws:cognito/userPoolClient:UserPoolClient", "r1-auth-tenant-client")
@@ -236,7 +236,7 @@ def test_rotation_is_switched_on_per_client_with_custom_auth_as_its_only_flow() 
 def test_the_way_back_switches_rotation_off_explicitly_and_restores_the_refresh_flow() -> Any:
     """`tenantRefreshTokenRotation: "false"`: rotation is sent as DISABLED, not left out, so
     Cognito is never asked for the refresh flow while it still has rotation on."""
-    auth = _auth_only("r2", AuthConfig("t-login", "p-login", tenant_refresh_rotation=False))
+    auth = _auth_only("r2", AuthConfig(tenant_refresh_rotation=False))
 
     def check(_: list[Any]) -> None:
         tenant = _one("aws:cognito/userPoolClient:UserPoolClient", "r2-auth-tenant-client")
@@ -263,9 +263,7 @@ def test_no_pool_has_a_custom_auth_trigger() -> Any:
     define, create or verify auth-challenge trigger. Neither pool may ever get one."""
     auth = _auth_only(
         "r3",
-        AuthConfig(
-            "t-login", "p-login", tenant_refresh_rotation=True, platform_refresh_rotation=True
-        ),
+        AuthConfig(tenant_refresh_rotation=True, platform_refresh_rotation=True),
     )
     forbidden = {"defineAuthChallenge", "createAuthChallenge", "verifyAuthChallengeResponse"}
 
@@ -329,13 +327,10 @@ def test_managed_login_domains_and_branding() -> Any:
     auth, api, _ = _stack("c4")
 
     def check(_: list[Any]) -> None:
-        for kind, prefix in (("tenant", "t-login"), ("platform", "p-login")):
-            domain = _one("aws:cognito/userPoolDomain:UserPoolDomain", f"c4-auth-{kind}-domain")
-            assert domain["domain"] == prefix
-            assert domain["managedLoginVersion"] == 2
-            # Beside it, the pool's own sign-in address (owner, 2026-12-18): a custom domain
-            # under the sign-in certificate, at the same managed login version. Two domains
-            # a pool until the prefix domains go.
+        for kind in ("tenant", "platform"):
+            # The pool's own sign-in address (owner, 2026-12-18): a custom domain under the
+            # sign-in certificate, at managed login version 2. It is the pool's only domain:
+            # the prefix domain went on 2026-12-19 (owner).
             own = _one(
                 "aws:cognito/userPoolDomain:UserPoolDomain", f"c4-auth-{kind}-sign-in-domain"
             )
@@ -343,14 +338,14 @@ def test_managed_login_domains_and_branding() -> Any:
             assert own["domain"] == host
             assert own["certificateArn"] == SIGN_IN_CERTIFICATE
             assert own["managedLoginVersion"] == 2
-            assert own["userPoolId"] == domain["userPoolId"]
-            assert "certificateArn" not in domain
-            both = [
+            client = _one("aws:cognito/userPoolClient:UserPoolClient", f"c4-auth-{kind}-client")
+            assert own["userPoolId"] == client["userPoolId"]
+            domains = [
                 n
                 for n, _ in registered("aws:cognito/userPoolDomain:UserPoolDomain")
                 if n.startswith(f"c4-auth-{kind}-")
             ]
-            assert sorted(both) == [f"c4-auth-{kind}-domain", f"c4-auth-{kind}-sign-in-domain"]
+            assert domains == [f"c4-auth-{kind}-sign-in-domain"]
             branding = _one(
                 "aws:cognito/managedLoginBranding:ManagedLoginBranding", f"c4-auth-{kind}-branding"
             )
@@ -729,15 +724,13 @@ def test_jwks_url() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("tenant", "platform", "message"),
-    [
-        ("same", "same", "must differ"),
-        ("Upper", "ok", "lower-case"),
-        ("my-cognito", "ok", "aws/amazon/cognito"),
-        ("-dash", "ok", "lower-case"),
-    ],
-)
-def test_auth_config_rejects(tenant: str, platform: str, message: str) -> None:
-    with pytest.raises(ValueError, match=message):
-        validate_auth(AuthConfig(tenant, platform))
+@pytest.mark.parametrize("key", ["tenantAuthDomainPrefix", "platformAuthDomainPrefix"])
+def test_a_stack_that_still_names_a_prefix_domain_is_refused(key: str) -> None:
+    """The two prefix domains went on 2026-12-19 (owner), and their rules with them: a
+    leftover key stops the preview, so nobody takes it for an address that exists."""
+    with pytest.raises(ValueError, match=f"{key} is no longer a setting"):
+        no_prefix_domains({key: "assay-test"})
+    with pytest.raises(ValueError, match="no longer a setting"):
+        no_prefix_domains({key: ""})
+    no_prefix_domains({})
+    no_prefix_domains({"tenantAuthDomainPrefix": None, "platformAuthDomainPrefix": None})

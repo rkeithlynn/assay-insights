@@ -211,7 +211,7 @@ def test_each_pool_invites_to_its_own_portal_with_its_own_days() -> Any:
     dns = build_dns("example.test", "portal.example.test", "admin.example.test")
     made = auth.Auth(
         "invite-auth",
-        cfg=AuthConfig(tenant_domain_prefix="t-login", platform_domain_prefix="p-login"),
+        cfg=AuthConfig(),
         dns=dns,
         **SIGN_IN_ARGS,
         region=REGION,

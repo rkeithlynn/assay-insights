@@ -57,9 +57,7 @@ def test_the_access_token_and_the_idle_timeout_are_as_they_were() -> None:
 
 
 def test_the_tenant_pool_requires_mfa_only_when_the_stack_says_so() -> None:
-    assert AuthConfig(tenant_domain_prefix="t", platform_domain_prefix="p").tenant_mfa_required is (
-        False
-    )
+    assert AuthConfig().tenant_mfa_required is False
     source = read("infra/assay_infra/auth.py")
     assert 'mfa="ON" if cfg.tenant_mfa_required else "OPTIONAL"' in source
     # The platform pool requires it whatever the stack says.

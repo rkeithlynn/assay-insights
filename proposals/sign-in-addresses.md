@@ -1,9 +1,11 @@
 # Proposal: our own addresses for sign-in (2026-12-18)
 
-**Decided by the owner on 2026-12-18 (below), and the switch is built (way B for the minimum
-TLS): committed on `build-step-7`, not deployed. CLAUDE.md, "Start here", has what was
-built. Still to come, each its own head: the prefix addresses going with the invitation's
-sentence (deploy C), and the web ACL's host rule.** Written for the owner's decision
+**Decided by the owner on 2026-12-18 (below). The switch is built (way B for the minimum
+TLS), deployed on 2026-12-18 and verified by the owner's invite test on 2026-12-19. The
+prefix addresses are removed in the head of 2026-12-19 (deploy C, without the invitation's
+sentence). CLAUDE.md, "Start here", has each. Still to come: the web ACL's host rule, and
+the owner's decision on the authenticator entry's name
+(`proposals/authenticator-name.md`).** Written for the owner's decision
 after the fresh-invite test of 2026-12-18, where the authenticator entry was named after the
 pool's `amazoncognito.com` sign-in address.
 

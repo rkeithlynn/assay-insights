@@ -12,18 +12,41 @@ Since 2026-12-13 the API may call every catalog model with the `query` job (owne
 checks a query profile and one for the embedding model. In a stack whose catalog models
 all have the `query` job there is no "other catalog model" left to refuse; a catalog
 model without the job still gets that check.
+
+**Throttling is waited out; a decision never is** (owner, 2026-12-19, after IAM throttled the
+simulator at the last of sixteen decisions and the run ended in a traceback).
+
+- A call IAM throttles is made again after a pause that doubles (2, 4, 8, 16 and 30
+  seconds), six tries in all for one decision: a minute at most.
+- Only throttling is tried again. A decision IAM gave is taken as it is, the first time, and
+  any other error is raised as it is.
+- A decision that is still throttled after the last try raises `Throttled`, with the checks
+  made so far: the section did not finish. It is never read as "denied".
+- **An answer with no decision in it is no decision** (`no_decision`), and fails whatever was
+  expected. Before, it read as "denied", which a check that expects a refusal would have
+  passed.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
+
+from botocore.exceptions import ClientError
 
 INVOKE = "bedrock:InvokeModel"
 STREAM = "bedrock:InvokeModelWithResponseStream"
 # An endpoint that is not the Bedrock endpoint: what a call from anywhere else looks like.
 ELSEWHERE = "vpce-00000000000000000"
+# IAM's words for a refusal, and ours for an answer that holds no decision.
+DENIALS = frozenset({"implicitDeny", "explicitDeny"})
+NO_DECISION = "no_decision"
+# The error codes that mean "asked too fast", and nothing about the role's permission.
+THROTTLING = frozenset({"Throttling", "ThrottlingException", "TooManyRequestsException"})
+# The pause before each further try of a throttled call: six tries, a minute at most.
+THROTTLE_PAUSES = (2.0, 4.0, 8.0, 16.0, 30.0)
 
 
 @dataclass(frozen=True)
@@ -37,22 +60,70 @@ class Check:
         return self.expected == self.outcome
 
 
-def _decision(iam: Any, role_arn: str, action: str, resource: str, endpoint: str) -> str:
-    found = iam.simulate_principal_policy(
-        PolicySourceArn=role_arn,
-        ActionNames=[action],
-        ResourceArns=[resource],
-        ContextEntries=[
-            {
-                "ContextKeyName": "aws:SourceVpce",
-                "ContextKeyValues": [endpoint],
-                "ContextKeyType": "string",
-            }
-        ],
-    )
+class Throttled(Exception):
+    """IAM throttled one decision at every try. `checks` are the decisions made before it."""
+
+    def __init__(self, at: str, tries: int, seconds: float) -> None:
+        super().__init__(f"the policy simulator was throttled {tries} times at {at}")
+        self.at, self.tries, self.seconds = at, tries, seconds
+        self.checks: list[Check] = []
+
+
+def throttled(error: ClientError) -> bool:
+    return str(error.response.get("Error", {}).get("Code")) in THROTTLING
+
+
+def read(found: dict[str, Any]) -> str:
+    """IAM's decision in the checks' words. Nothing but IAM's own "allowed" is allowed, and
+    nothing but its own two refusals is denied."""
     results = found.get("EvaluationResults") or []
     decision = results[0].get("EvalDecision") if results else None
-    return "allowed" if decision == "allowed" else "denied"
+    if decision == "allowed":
+        return "allowed"
+    return "denied" if decision in DENIALS else NO_DECISION
+
+
+@dataclass(frozen=True)
+class Simulator:
+    """IAM's policy simulator for one role, asked one decision at a time."""
+
+    iam: Any
+    role_arn: str
+    pause: Callable[[float], None] = time.sleep
+
+    def decision(self, name: str, action: str, resource: str, endpoint: str) -> str:
+        waited = 0.0
+        for tries, pause in enumerate((*THROTTLE_PAUSES, None), start=1):
+            try:
+                found = self.iam.simulate_principal_policy(
+                    PolicySourceArn=self.role_arn,
+                    ActionNames=[action],
+                    ResourceArns=[resource],
+                    ContextEntries=[
+                        {
+                            "ContextKeyName": "aws:SourceVpce",
+                            "ContextKeyValues": [endpoint],
+                            "ContextKeyType": "string",
+                        }
+                    ],
+                )
+            except ClientError as error:
+                # Throttling only. Any other error says something, and is raised as it is.
+                if not throttled(error):
+                    raise
+                if pause is None:
+                    raise Throttled(name, tries, waited) from None
+                self.pause(pause)
+                waited += pause
+                continue
+            # A decision is taken the first time it is given, whatever it is.
+            return read(found)
+        raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _decision(iam: Any, role_arn: str, action: str, resource: str, endpoint: str) -> str:
+    """One decision, with the simulator's own handling of throttling."""
+    return Simulator(iam, role_arn).decision("a decision", action, resource, endpoint)
 
 
 def run(
@@ -63,48 +134,54 @@ def run(
     query_profiles: Sequence[str],
     other_profiles: Sequence[str],
     embedding_model: str,
+    pause: Callable[[float], None] = time.sleep,
 ) -> list[Check]:
     checks: list[Check] = []
     if not query_profiles:
         return [Check("the API has a query profile to judge", "yes", "no")]
+    simulator = Simulator(iam, role_arn, pause)
+
+    def judge(name: str, expected: str, action: str, resource: str, through: str) -> None:
+        try:
+            checks.append(
+                Check(name, expected, simulator.decision(name, action, resource, through))
+            )
+        except Throttled as stopped:
+            stopped.checks = list(checks)
+            raise
+
     for arn in query_profiles:
         name = arn.rsplit("/", 1)[-1]
-        checks.append(
-            Check(
-                f"api role: a question to its query model ({name}) through the endpoint",
-                "allowed",
-                _decision(iam, role_arn, INVOKE, arn, endpoint),
-            )
-        )
-        checks.append(
-            Check(
-                f"api role: the streaming call to {name}",
-                "denied",
-                _decision(iam, role_arn, STREAM, arn, endpoint),
-            )
-        )
-        checks.append(
-            Check(
-                f"api role: a call to {name} not through the endpoint",
-                "denied",
-                _decision(iam, role_arn, INVOKE, arn, ELSEWHERE),
-            )
-        )
-    checks.append(
-        Check(
-            "api role: the embedding model through the endpoint",
+        judge(
+            f"api role: a question to its query model ({name}) through the endpoint",
             "allowed",
-            _decision(iam, role_arn, INVOKE, embedding_model, endpoint),
+            INVOKE,
+            arn,
+            endpoint,
         )
+        judge(f"api role: the streaming call to {name}", "denied", STREAM, arn, endpoint)
+        judge(
+            f"api role: a call to {name} not through the endpoint",
+            "denied",
+            INVOKE,
+            arn,
+            ELSEWHERE,
+        )
+    judge(
+        "api role: the embedding model through the endpoint",
+        "allowed",
+        INVOKE,
+        embedding_model,
+        endpoint,
     )
     for arn in other_profiles:
         if arn in query_profiles:
             continue
-        checks.append(
-            Check(
-                f"api role: another catalog model ({arn.rsplit('/', 1)[-1]})",
-                "denied",
-                _decision(iam, role_arn, INVOKE, arn, endpoint),
-            )
+        judge(
+            f"api role: another catalog model ({arn.rsplit('/', 1)[-1]})",
+            "denied",
+            INVOKE,
+            arn,
+            endpoint,
         )
     return checks

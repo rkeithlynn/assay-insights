@@ -179,8 +179,18 @@ change. Where this file and the spec differ, the spec wins.
   managed login (version 2) domain, and `check_deployment.py` and the isolation run each
   fail unless every domain reads `TLS_V1_2_2021` or `TLS_V1_3_2025`. When the provider
   gains the argument, a test fails and says to set it
-  (`tests/unit/test_sign_in_addresses.py`). **The prefix domains stay until the owner has
-  verified the switch; they go, with the invitation's sentence, in a later head.**
+  (`tests/unit/test_sign_in_addresses.py`). **A pool has no other sign-in address: the two
+  Cognito prefix domains went on 2026-12-19** (owner, after the invite test), a stack that
+  still sets `tenantAuthDomainPrefix` or `platformAuthDomainPrefix` is refused, and
+  `check_deployment.py` fails while a pool still has a prefix domain. The invitation's
+  sentence waits for the owner's decision on `proposals/authenticator-name.md`.
+- **The isolation run's parts are sections: passed, failed, did not finish, or not run**
+  (owner, 2026-12-19). Its last lines list them all. A section that raises never stops the
+  next and is never a traceback. **A probe's results count only when its own last line
+  ("probe finished") is read and counts what was read; results that are not whole are a
+  failed section, never "0 passed, 0 failed".** IAM's policy simulator is asked again only
+  when it throttles, with a bound; a decision is never asked for twice. Held by
+  `tests/unit/test_isolation_sections.py`.
 - **Dev holds four real documents, all the owner's own** (owner, 2026-12-01 and
   2026-12-03; Infinity Loans): a five-page and a six-page document, and two seven-page
   samples signed through the Crypton Mobile e-signature service. (A fifth document ID in
@@ -225,6 +235,186 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-19: Head 3 (the two script faults; the prefix domains go) on `build-step-7`; a proposal on the authenticator name
+
+Where the section below says Head 2 is not deployed, that the prefix domains stay, or that
+what Cognito applies for the minimum TLS is not known, this is the present state.
+**Committed on `build-step-7` and not deployed: the owner wakes on this head.**
+
+**The stack's state when this was written: awake.** The owner's message of 2026-12-19 says
+asleep; `dev_sleep.py status` read awake that afternoon (the API service running, both
+schedules enabled). A `sleep` command had been typed into the chat window and interrupted,
+and Claude does not run it. **The head was built in a scratch worktree for that reason**: a
+`sleep` or `wake` runs `pulumi up` on the main folder's working tree.
+
+**1. Head 2 (`6568b24`) is deployed and verified** (owner).
+
+| Wake | Result |
+| --- | --- |
+| 2026-12-18, about 22:19 to 22:26 UTC, from asleep | 11 created, 19 updated, 9 replaced, 348 unchanged, in 4 minutes 37 seconds, as previewed; no stop line. Migration stayed `0029`. Isolation 113, worker probe 201, Cognito 60, API role 16; marker search passed; `check_deployment.py` ok, both sign-in addresses ok. **The provisioning probe reported nothing** ("0 passed, 0 failed (task exit code 0)"), so it ended NOT verified. The owner slept the stack without a rerun |
+| 2026-12-19, about 16:30 UTC, from asleep | 4 updated, 383 unchanged. Isolation 113, provisioning probe 28, worker probe 201, Cognito 60. **The API role's simulator ended in a traceback** (IAM throttled `SimulatePrincipalPolicy`, "reached max retries: 2", at the embedding model's decision), and the marker search did not run. `check_deployment.py` ok. NOT verified |
+| The owner's rerun, about ten minutes later | 113, 28, 201, 60 and 16, the marker search passed: "Every isolation test passed." |
+
+- **Settled by the first wake:**
+  - Cognito accepts a parent whose address record is an alias to CloudFront.
+  - Each sign-in domain was created in about 3 minutes.
+  - **Both domains read `TLS_V1_2_2021`: that is what Cognito applies when no policy is
+    sent.**
+- **The invite test** (owner, 2026-12-19): every step worked. The address bar stayed on the
+  tenant sign-in host, with one set-up. **The authenticator names the entry
+  "<the tenant sign-in host>: <the user's pool username, a UUID>"**: the address as inferred,
+  and the account part the internal ID, not the email.
+- Claude also ran `run_isolation.py` once on 2026-12-18 at about 23:50 UTC, at the owner's
+  typed command: 113, 28, 201, 60 and 16, all passed (one Textract page, one model call and
+  one embedding call, about a quarter of a cent).
+
+**2. The two script faults** (`scripts/run_isolation.py`, `tests/isolation/api_bedrock.py`).
+
+- **2a. The probe that reported nothing. The cause: the script took an empty page of the
+  log for its end.**
+  - The log stream of that run holds all 28 results, every one passed, and the probe's own
+    last line ("probe finished", 28 checks, 0 failed). All 29 lines were written between
+    22:24:35.5 and 22:24:36.8 UTC and ingested at 22:24:40.0 (read from the stream on
+    2026-12-19, read-only).
+  - `log_messages` stopped at the first page with no events. AWS, of `GetLogEvents`: "A
+    returned page might only be partially full, or even empty", "Partially full or empty
+    pages don't necessarily mean that pagination is finished", and "If you have reached the
+    end of the stream, it returns the same token you passed in."
+  - **Not seen: which of two things happened that night**: an empty first page with the
+    events behind its token, or a read made before the events could be read. The task's
+    stop time is no longer kept, and reads of a log are not in CloudTrail. The fix covers
+    both.
+  - **As built:**
+    - A stream is read until its token repeats, never only until a page is empty (at most
+      2,000 pages).
+    - **The named condition: a probe's results are whole when its own last line is read and
+      counts exactly as many results as were read.** Until then the log is read again,
+      every 5 seconds, for at most 2 minutes after the task stopped
+      (`wait_for_probe_results`). When it had to wait, the run says for how long.
+    - Results that are not whole are a failed section, by name: "FAIL  the provisioning
+      role's probe: its results were not read whole. The task stopped (exit code 0; ...),
+      and after 2 min 0 s and 25 reads its log had 0 result lines and no "probe finished"
+      line. Nothing is known of what it found." **Never "0 passed, 0 failed".**
+    - The same for the worker's probe, which read its log the same way. A worker task that
+      has not stopped after its 30 minutes fails by name too.
+- **2b. The simulator's throttling** (`api_bedrock.Simulator`).
+  - A throttled call (`Throttling`, `ThrottlingException`, `TooManyRequestsException`) is
+    made again after 2, 4, 8, 16 and 30 seconds: six tries of one decision, a minute at
+    most. **Nothing else is tried again**: a decision is taken the first time it is given,
+    and any other error is raised as it is.
+  - Still throttled after the sixth try: the section **did not finish**, by name, with the
+    decisions IAM did give printed as they are and the rest not asked for.
+  - **Tightened on the way: an answer with no decision in it is `no_decision`**, and fails
+    whatever was expected. Before, it read as "denied", which a check that expects a refusal
+    would have passed. Only IAM's own `allowed`, `implicitDeny` and `explicitDeny` are a
+    decision.
+- **2c. Sections** (`Outcomes`). Eight, in the run's order: no vector bucket has the endpoint
+  check's name; the endpoint policies are in effect; the isolation Lambda's tests; the
+  provisioning role's probe; the worker task's probe; the Cognito checks; the API role's
+  Bedrock permission; the marker search.
+  - Each is `passed`, `FAILED`, `DID NOT FINISH` or `not run`, and the run's last lines list
+    all eight, then "Every isolation test passed." or "Isolation tests did not all pass."
+  - **A section that raises does not stop the next, and is never a traceback**: "NOT
+    FINISHED  <section>: <the kind of error>". The kind is the error's class, or a service's
+    error code and operation. **Never the error's own message**: a service's message can
+    repeat the request it refused, and a request can hold a grant's token.
+  - The first two sections still gate the rest: when one fails, the others read `not run`.
+  - The exit code is 0 only when all eight passed, as before.
+- **No existing assertion changed for Part 2.** "Isolation tests did not all pass." is now
+  printed to standard output, after the list, where it went to standard error; no test read
+  it.
+- **No permission changes**: the same calls, a log read more often and a throttled
+  simulation repeated.
+
+**3. The old sign-in addresses go** (deploy C of `proposals/sign-in-addresses.md`, without the
+invitation's sentence).
+
+| Where | What |
+| --- | --- |
+| `infra/assay_infra/auth.py` | Each pool has one domain, its sign-in host. The prefix `UserPoolDomain` is gone, and the branding waits for the sign-in domain |
+| `infra/assay_infra/config.py` | `AuthConfig` has no prefix. `no_prefix_domains`: a stack that still sets `tenantAuthDomainPrefix` or `platformAuthDomainPrefix` stops the preview ("is no longer a setting") |
+| `infra/Pulumi.dev.yaml` | The two keys removed |
+| `infra/__main__.py` | The outputs `tenant_login_domain` and `platform_login_domain` removed. Nothing read them |
+| `scripts/check_deployment.py`, part 5 | One more thing for each pool: **the pool has no prefix domain left** (`prefix_domain_left`) |
+
+- **The deployment check's new line.** It reads what the pool names under `Domain`
+  (`DescribeUserPool`) and describes that: a domain of this pool with no certificate of ours
+  is a prefix domain, and fails the pool by name. A pool that cannot be read fails by name.
+  - **Not known until the wake: what a pool with a custom domain alone reports under
+    `Domain`.** So anything there that is not a prefix domain of the pool's own counts as
+    none.
+- **The isolation run is unchanged by Part 3**: the same 60 Cognito checks.
+- **The seven existing assertions it changed** (each shown to the owner first, in two
+  dialogs; approved 2026-12-19; `tests/unit/`):
+
+  | # | Where | Was | Is |
+  | --- | --- | --- | --- |
+  | 1 | `test_infra_auth_api.py`, `test_managed_login_domains_and_branding` | Two domains a pool: the prefix (no certificate) and the sign-in domain | One: the sign-in host, under the sign-in certificate, version 2, the pool's own |
+  | 2 | The same file, `test_auth_config_rejects` (4 cases of the prefix's rules) | `validate_auth` refuses a bad prefix | Removed with `validate_auth`; `test_a_stack_that_still_names_a_prefix_domain_is_refused` |
+  | 3 | `test_sign_in_addresses.py`, `test_the_dev_stack_names_both_and_they_pass_its_own_rules` | Both prefix keys are set | Neither is in the file |
+  | 4 | The same file, `test_the_stack_says_what_the_checks_compare_with` | `tenant_login_domain` is exported | `login_domain` is not in the program |
+  | 5 | `test_session_age.py`, `test_the_tenant_pool_requires_mfa_only_when_the_stack_says_so` | `AuthConfig(tenant_domain_prefix="t", platform_domain_prefix="p").tenant_mfa_required is False` | `AuthConfig().tenant_mfa_required is False` |
+  | 6 | `test_sign_in_addresses.py`, `test_the_deployment_check_passes_on_both_domains_as_deployed` | Each ok line ends "... resolves." | "... resolves, and the pool has no prefix domain." |
+  | 7 | `test_tenant_mfa_switch.py`, `test_the_switch_changes_one_setting_of_the_tenant_pool_and_nothing_else` | The resources compared include `auth-tenant-domain` | `auth-tenant-sign-in-domain` in its place |
+
+  Test setup, no assertion: the stand-in auth configs lose their two prefix arguments (six
+  places); the sign-in tests' stand-in for Cognito can name a pool's prefix.
+- **Permissions, each for the owner's decision** (no deployed role changes).
+
+  | # | What | Who |
+  | --- | --- | --- |
+  | 1 | `cognito-idp:DeleteUserPoolDomain`, twice | The deploying identity. It holds it today: a new use |
+  | 2 | `cognito-idp:DescribeUserPool`, read-only, in `check_deployment.py` (the isolation run already makes it) | The owner's credentials |
+  | 3 | Two of AWS's public sign-in addresses stop answering for us. **Each prefix is then free for any AWS customer to take** | Public |
+
+- **Known effects and limits.**
+  - Nothing of ours names a prefix address: the portal and the policy left them on
+    2026-12-18, and an invitation links to the portal.
+  - An authenticator entry made before 2026-12-18 keeps its old name and goes on working:
+    the secret is the user's, not the address's.
+  - A session lasts 8 hours at most, so no tab still refreshes at a prefix address.
+  - **The way back is not certain:** reverting the head makes the two prefix domains again
+    only if nobody has taken the names in the meantime.
+- **The preview** (2026-12-19, read-only). **Worked out from two previews made in scratch
+  folders** (this head, and `6568b24` as deployed): a preview from another folder shows every
+  image command and what depends on it as changing, and those 32 lines are the same in
+  both. What differs is this head's own:
+
+  | Operation | Resources |
+  | --- | --- |
+  | Delete (2) | `assay-dev-auth-tenant-domain`, `assay-dev-auth-platform-domain` |
+  | Replace (1) | `assay-dev-isolation-tests-image` (the simulator's code is in that image's sources) |
+  | Update (1) | `assay-dev-isolation-tests-fn`, for its image (it is on both previews' lists, as every function is from a scratch folder; here the change is real) |
+
+  - Two outputs go: `tenant_login_domain`, `platform_login_domain`.
+  - **From awake, expect 1 to update, 1 to replace, 2 to delete, 383 unchanged. On a wake
+    from asleep, also the two schedules, the `api-5xx` alarm's actions and the API service:
+    5 to update, 1 to replace, 2 to delete, 379 unchanged.** No migration.
+  - **Stop on any of these:** a `aws:cognito:UserPool` line; a sign-in domain, its records
+    or a certificate on any line; anything created; a delete other than those two; a
+    migration.
+- **Checks to expect at that wake: 113, 28, 201, 60 and 16**, each section `passed` in the
+  run's last lines, and in `check_deployment.py` both sign-in lines ending "and the pool has
+  no prefix domain."
+
+**4. The authenticator name: a proposal only**
+([proposals/authenticator-name.md](proposals/authenticator-name.md)). Nothing of it is
+built.
+
+- Nothing AWS documents, and no user attribute, changes what Cognito's page prints. The
+  account part is the pool username, a UUID because the pools sign in by email, which is
+  fixed when a pool is made.
+- Option 1: the pool as it is, and a sentence in the invitation. Option 2: the tenant
+  pool's MFA optional again and the set-up on the portal's own screen, with the API's rule
+  enforcing MFA.
+- **Claude's recommendation: option 1, for both pools.** Under option 2 a user (or a stolen
+  access token) can switch their own MFA off at Cognito with no record of ours, which a
+  pool that requires MFA refuses.
+- Found on the way: AWS now documents `acr` and `amr` claims that say which factors a
+  session completed ("rolling out gradually"; whether our pools have them is not known).
+
+**Tested** (2026-12-19, the final tree, in the scratch worktree): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,929 passed, 0 failed** (5,885 before; 39 new tests in `tests/unit/test_isolation_sections.py`, the rest in `test_sign_in_addresses.py` and `test_infra_auth_api.py`). A first whole run had 5,921 passed and 1 failed: assertion 7 above, shown to the owner and then changed. Ruff, the format check, mypy (447 files) and line endings pass. The portal is not touched. Read-only in AWS: the probe's log stream, two pool descriptions and one domain description, `dev_sleep.py status` twice, two previews. **No billed call.**
 
 ### 2026-12-18, night: Head 2, our own sign-in addresses (way B), built on `build-step-7`
 

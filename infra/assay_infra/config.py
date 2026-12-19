@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
@@ -65,11 +66,9 @@ class DatabaseConfig:
 
 @dataclass(frozen=True)
 class AuthConfig:
-    # Cognito prefix domains (<prefix>.auth.<region>.amazoncognito.com) for managed login.
-    # Since 2026-12-18 each pool also has a custom domain (`SignInConfig`), which the portal
-    # uses; the prefix domains go in a later head, once the owner has verified the switch.
-    tenant_domain_prefix: str
-    platform_domain_prefix: str
+    # Each pool's sign-in address is `SignInConfig`'s. The two Cognito prefix domains
+    # (`tenantAuthDomainPrefix`, `platformAuthDomainPrefix`) went on 2026-12-19 (owner): a
+    # stack that still sets either is refused (`no_prefix_domains`).
     # Refresh-token rotation, per app client (stack config tenantRefreshTokenRotation and
     # platformRefreshTokenRotation; owner, 2026-11-25). True: rotation on, and the client's
     # only explicit flow is ALLOW_CUSTOM_AUTH. False: rotation explicitly off, and the
@@ -413,19 +412,20 @@ def validate_database(cfg: DatabaseConfig) -> DatabaseConfig:
     return cfg
 
 
-_DOMAIN_PREFIX = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+# The two settings that named a pool's Cognito prefix domain, until 2026-12-19.
+PREFIX_DOMAIN_KEYS = ("tenantAuthDomainPrefix", "platformAuthDomainPrefix")
 
 
-def validate_auth(cfg: AuthConfig) -> AuthConfig:
-    for prefix in (cfg.tenant_domain_prefix, cfg.platform_domain_prefix):
-        if not _DOMAIN_PREFIX.match(prefix):
-            raise ValueError(f"Cognito domain prefix {prefix!r} must be lower-case DNS label")
-        # Cognito rejects prefixes containing these words.
-        if any(word in prefix for word in ("aws", "amazon", "cognito")):
-            raise ValueError(f"Cognito domain prefix {prefix!r} may not contain aws/amazon/cognito")
-    if cfg.tenant_domain_prefix == cfg.platform_domain_prefix:
-        raise ValueError("tenantAuthDomainPrefix and platformAuthDomainPrefix must differ")
-    return cfg
+def no_prefix_domains(given: Mapping[str, str | None]) -> None:
+    """A pool's sign-in pages are at a name of ours and nowhere else (owner, 2026-12-19). A
+    stack that still names a prefix domain is refused, so that nobody takes a leftover
+    setting for an address that exists."""
+    for key in PREFIX_DOMAIN_KEYS:
+        if given.get(key) is not None:
+            raise ValueError(
+                f"{key} is no longer a setting: a pool's sign-in pages are at its sign-in "
+                "host only (tenantSignInHost, platformSignInHost). Remove the key."
+            )
 
 
 _ROLE_ARN = re.compile(r"^arn:aws:iam::\d{12}:role/[\w+=,.@/-]+$")
@@ -875,6 +875,7 @@ def load_config() -> PlatformConfig:
     conf = pulumi.Config()
     default_tags = (pulumi.Config("aws").get_object("defaultTags") or {}).get("tags") or {}
     no_api_query_models_setting(conf.get_object("apiQueryModels"))
+    no_prefix_domains({key: conf.get(key) for key in PREFIX_DOMAIN_KEYS})
     models = build_models(
         conf.require_object("aiModels"),
         conf.require("defaultIngestModel"),
@@ -912,14 +913,10 @@ def load_config() -> PlatformConfig:
                 auto_pause_seconds=conf.require_int("dbAutoPauseSeconds"),
             )
         ),
-        auth=validate_auth(
-            AuthConfig(
-                tenant_domain_prefix=conf.require("tenantAuthDomainPrefix"),
-                platform_domain_prefix=conf.require("platformAuthDomainPrefix"),
-                tenant_refresh_rotation=conf.get_bool("tenantRefreshTokenRotation"),
-                platform_refresh_rotation=conf.get_bool("platformRefreshTokenRotation"),
-                tenant_mfa_required=bool(conf.get_bool("tenantMfaRequired")),
-            )
+        auth=AuthConfig(
+            tenant_refresh_rotation=conf.get_bool("tenantRefreshTokenRotation"),
+            platform_refresh_rotation=conf.get_bool("platformRefreshTokenRotation"),
+            tenant_mfa_required=bool(conf.get_bool("tenantMfaRequired")),
         ),
         tenancy=validate_tenancy(
             TenancyConfig(

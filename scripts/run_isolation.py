@@ -56,7 +56,24 @@ VPC: `tests/isolation/cognito_clients.py` checks that neither portal app client 
 anything but `name`, and that a signed-in user's own token cannot change their
 `custom:tenant_id` or `email` (on a throwaway replica pool it creates and deletes).
 
-Exits 1 unless every test and every check passed.
+**Each part is a section with one of four outcomes** (owner, 2026-12-19): passed, failed,
+did not finish, or not run. The run's last lines list every section with its outcome.
+
+- A section that raises does not stop the sections after it, and is never a traceback: it is
+  reported as "did not finish", by name, with the kind of error. (On 2026-12-19 IAM
+  throttled the policy simulator at its last decision; the run ended in a traceback and the
+  marker search never ran.)
+- **A probe's results are read from its task's log, and they are whole only when the probe's
+  own last line ("probe finished") is read and counts as many results as were read.** Until
+  then the log is read again, every 5 seconds for at most 2 minutes after the task stopped.
+  A probe whose results are not whole by then is a failed section, by name, with the reason:
+  never "0 passed, 0 failed". (On 2026-12-18 the provisioning probe's 28 results were in its
+  log four seconds after it wrote them, and the run reported none: CloudWatch Logs may
+  return an empty page while more events are available, and the script took the first empty
+  page for the end.)
+- The first two sections gate the rest, as before: when one fails, the others are "not run".
+
+Exits 1 unless every section passed.
 """
 
 from __future__ import annotations
@@ -72,10 +89,11 @@ import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import ClientError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from assay_infra import invitation
@@ -112,6 +130,85 @@ POLICY_IN_EFFECT = "refused_by_endpoint_policy"
 POLICY_NOT_IN_EFFECT = "allowed"
 # The stack's name for a vector bucket that must not exist (assay_infra.vectors).
 ENDPOINT_CHECK_OUTPUT = "vectors_endpoint_check_bucket"
+# A probe's last log line (assay_tss.provision.__main__, assay_workers.worker.probe): it
+# counts the results the probe made.
+PROBE_FINISHED = "probe finished"
+# How long a stopped probe's results may take to be read whole from its log, and how often
+# the log is read again. Seen on 2026-12-18: the lines were ingested four seconds after the
+# probe wrote them.
+PROBE_RESULTS_LIMIT_SECONDS = 120
+PROBE_RESULTS_POLL_SECONDS = 5
+# A log stream is read page by page until its token repeats. A probe's is a few pages.
+LOG_PAGES_MAX = 2000
+
+# --- Sections and their outcomes (owner, 2026-12-19) ---------------------------------------
+
+PASSED, FAILED, NOT_FINISHED, NOT_RUN = "passed", "FAILED", "DID NOT FINISH", "not run"
+BUCKET_SECTION = "no vector bucket has the endpoint check's name"
+POLICIES_SECTION = "the endpoint policies are in effect"
+TESTS_SECTION = "the isolation Lambda's tests"
+PROVISIONING_SECTION = "the provisioning role's probe"
+WORKER_SECTION = "the worker task's probe"
+COGNITO_SECTION = "the Cognito checks"
+API_SECTION = "the API role's Bedrock permission"
+MARKER_SECTION = "the marker search"
+SECTIONS = (
+    BUCKET_SECTION,
+    POLICIES_SECTION,
+    TESTS_SECTION,
+    PROVISIONING_SECTION,
+    WORKER_SECTION,
+    COGNITO_SECTION,
+    API_SECTION,
+    MARKER_SECTION,
+)
+
+
+class NotFinished(RuntimeError):
+    """A section could not finish, for a reason that is safe to print: fixed words, a
+    service's error code and an operation's name. Never a request, which can hold a grant's
+    token."""
+
+
+def why(error: BaseException) -> str:
+    """The kind of error that stopped a section, without its message: a service's message
+    can repeat the request it refused, and a request can hold a grant's token."""
+    if isinstance(error, NotFinished):
+        return str(error)
+    if isinstance(error, ClientError):
+        code = str(error.response.get("Error", {}).get("Code", "unknown"))
+        return f"{code} from {error.operation_name}"
+    return type(error).__name__
+
+
+class Outcomes:
+    """Each section's outcome, in the run's order. A section that was never started is "not
+    run"."""
+
+    def __init__(self, say: Callable[[str], None] = print) -> None:
+        self.states = dict.fromkeys(SECTIONS, NOT_RUN)
+        self.say = say
+
+    def run(self, name: str, section: Callable[[], bool]) -> bool:
+        """Run one section. True when it passed. A section that raises did not finish: it is
+        said by name, with the kind of error and no traceback, and the run goes on."""
+        try:
+            self.states[name] = PASSED if section() else FAILED
+        except Exception as error:
+            self.states[name] = NOT_FINISHED
+            self.say(f"\nNOT FINISHED  {name}: {why(error)}")
+        return self.states[name] == PASSED
+
+    @property
+    def ok(self) -> bool:
+        return all(state == PASSED for state in self.states.values())
+
+    def report(self) -> None:
+        """The run's last lines: every section and its outcome."""
+        width = max(len(state) for state in (PASSED, FAILED, NOT_FINISHED, NOT_RUN))
+        self.say("\nSections:")
+        for name, state in self.states.items():
+            self.say(f"  {state.ljust(width)}  {name}")
 
 
 def pulumi(*args: str, stack: str, check: bool = True) -> str:
@@ -195,9 +292,15 @@ def report_probe(checks: list[dict[str, Any]], exit_code: int | None) -> bool:
 
 
 def log_messages(logs: Any, group: str, stream: str) -> list[str]:
+    """Every line of a log stream, from its head.
+
+    **An empty page is not the end.** AWS: "A returned page might only be partially full, or
+    even empty", and "If you have reached the end of the stream, it returns the same token
+    you passed in." So the stream is read until the token repeats, and never only until a
+    page comes back empty (the fault of 2026-12-18)."""
     messages: list[str] = []
     token: str | None = None
-    while True:
+    for _ in range(LOG_PAGES_MAX):
         kwargs: dict[str, Any] = {
             "logGroupName": group,
             "logStreamName": stream,
@@ -207,9 +310,111 @@ def log_messages(logs: Any, group: str, stream: str) -> list[str]:
             kwargs["nextToken"] = token
         page = logs.get_log_events(**kwargs)
         messages += [event["message"] for event in page["events"]]
-        if not page["events"] or page["nextForwardToken"] == token:
+        if page["nextForwardToken"] == token:
             return messages
         token = page["nextForwardToken"]
+    raise NotFinished(f"a log stream had more than {LOG_PAGES_MAX} pages, and was not read whole")
+
+
+class ProbeResults(NamedTuple):
+    """What was read of a stopped probe's log, and whether it is whole."""
+
+    messages: list[str]
+    # How many result lines were read, and how many the probe's last line counts (None when
+    # that line was not read).
+    read: int
+    counted: int | None
+    waited: float
+    reads: int
+
+    @property
+    def whole(self) -> bool:
+        return self.counted is not None and self.counted == self.read
+
+    @property
+    def missing(self) -> str:
+        """Why the results are not whole, in words."""
+        if self.counted is None:
+            return f'{self.read} result lines and no "{PROBE_FINISHED}" line'
+        return f"{self.read} result lines, where the probe's last line counts {self.counted}"
+
+
+def probe_count(messages: list[str]) -> tuple[int, int | None]:
+    """How many result lines a probe's log has, and how many its last line counts."""
+    read, counted = 0, None
+    for message in messages:
+        try:
+            entry = json.loads(message)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("message") == "probe" and "check" in entry:
+            read += 1
+        elif entry.get("message") == PROBE_FINISHED and isinstance(entry.get("checks"), int):
+            counted = entry["checks"]
+    return read, counted
+
+
+def wait_for_probe_results(
+    read: Callable[[], list[str]],
+    *,
+    limit: float = PROBE_RESULTS_LIMIT_SECONDS,
+    interval: float = PROBE_RESULTS_POLL_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> ProbeResults:
+    """Read a stopped probe's log until its results are whole, for at most `limit` seconds.
+
+    The named condition: the probe's own last line ("probe finished") is read, and it counts
+    exactly as many results as were read. A log that is still empty, or has some results and
+    no last line, is read again: its lines can arrive after the task has stopped. The caller
+    decides what an answer that is not whole means; here nothing is judged."""
+    started = clock()
+    reads = 0
+    while True:
+        messages = read()
+        reads += 1
+        count, counted = probe_count(messages)
+        results = ProbeResults(messages, count, counted, clock() - started, reads)
+        if results.whole or results.waited + interval > limit:
+            return results
+        sleep(interval)
+
+
+def stream_reader(logs: Any, group: str, stream: str) -> Callable[[], list[str]]:
+    """Reads one log stream whole. A stream that does not exist yet has no lines yet."""
+
+    def read() -> list[str]:
+        try:
+            return log_messages(logs, group, stream)
+        except logs.exceptions.ResourceNotFoundException:
+            return []
+
+    return read
+
+
+def say_probe_wait(who: str, results: ProbeResults, say: Callable[[str], None] = print) -> None:
+    """How long the results took to be read whole, when they were not there at once. Printed,
+    never judged."""
+    if results.whole and results.reads > 1:
+        say(
+            f"NOTE  {who}: its results were read whole after {minutes(results.waited)} "
+            f"({results.reads} reads of its log)"
+        )
+
+
+def results_not_whole(
+    section: str, results: ProbeResults, task: dict[str, Any], exit_code: int | None, where: str
+) -> str:
+    """The one line for a probe whose results could not be read whole: a failure, by name,
+    with the reason."""
+    return (
+        f"FAIL  {section}: its results were not read whole. The task stopped "
+        f"(exit code {exit_code}; {task.get('stoppedReason')}), and after "
+        f"{minutes(results.waited)} and {results.reads} reads its log had {results.missing}. "
+        f"Nothing is known of what it found. See {where}."
+    )
 
 
 def run_probe(session: boto3.Session, stack: str, tenants: tuple[uuid.UUID, uuid.UUID]) -> bool:
@@ -247,14 +452,21 @@ def run_probe(session: boto3.Session, stack: str, tenants: tuple[uuid.UUID, uuid
     task = ecs.describe_tasks(cluster=cluster, tasks=[task_arn])["tasks"][0]
     exit_code = task["containers"][0].get("exitCode")
     stream = f"{PROBE_CONTAINER}/{PROBE_CONTAINER}/{task_arn.rsplit('/', 1)[-1]}"
-    checks = probe_checks(log_messages(session.client("logs"), log_group, stream))
-    if not checks:
+    results = wait_for_probe_results(stream_reader(session.client("logs"), log_group, stream))
+    say_probe_wait("provisioning role", results)
+    if not results.whole:
+        # Never "0 passed, 0 failed": results that were not read are not results.
         print(
-            f"The probe task wrote no results (stopped: {task.get('stoppedReason')}). "
-            f"See log stream {stream} in {log_group}.",
-            file=sys.stderr,
+            results_not_whole(
+                PROVISIONING_SECTION,
+                results,
+                task,
+                exit_code,
+                f"log stream {stream} in {log_group}",
+            )
         )
-    return report_probe(checks, exit_code)
+        return False
+    return report_probe(probe_checks(results.messages), exit_code)
 
 
 # --- The worker task's probe --------------------------------------------------------------
@@ -270,7 +482,7 @@ def invoke_runner(session: boto3.Session, function: str, payload: dict[str, Any]
     result = json.loads(response["Payload"].read() or b"null")
     if "FunctionError" in response or not isinstance(result, dict):
         # The function's error, never the request: the request can hold grant tokens.
-        raise RuntimeError(f"the isolation Lambda failed on {payload.get('action')}")
+        raise NotFinished(f"the isolation Lambda failed on {payload.get('action')}")
     return result
 
 
@@ -580,17 +792,20 @@ def run_worker_probe(
                 break
             time.sleep(WORKER_POLL_SECONDS)
         exit_code = (task.get("containers") or [{}])[0].get("exitCode")
-        try:
-            entries = worker_entries(log_messages(logs, log_group, stream))
-        except logs.exceptions.ResourceNotFoundException:
-            entries = []
-        if not [e for e in entries if "check" in e]:
+        where = f"log stream {stream} in {log_group}"
+        if task.get("lastStatus") != "STOPPED":
             print(
-                f"The worker probe wrote no results (stopped: {task.get('stoppedReason')}). "
-                f"See log stream {stream} in {log_group}.",
-                file=sys.stderr,
+                f"FAIL  {WORKER_SECTION}: the task had not stopped after "
+                f"{minutes(WORKER_PROBE_TIMEOUT_SECONDS)} (it was {task.get('lastStatus')}). "
+                f"Nothing is known of what it found. See {where}."
             )
-        return report_worker_probe(entries, exit_code)
+            return False
+        results = wait_for_probe_results(stream_reader(logs, log_group, stream))
+        say_probe_wait("worker task", results)
+        if not results.whole:
+            print(results_not_whole(WORKER_SECTION, results, task, exit_code, where))
+            return False
+        return report_worker_probe(worker_entries(results.messages), exit_code)
     finally:
         invoke_runner(session, function, {"action": "worker_cleanup", **names})
 
@@ -670,16 +885,30 @@ def run_api_bedrock(session: boto3.Session, stack: str) -> bool:
     if not query_profiles:
         print("SKIP  the stack gives the API no query model")
         return True
-    checks = api_bedrock.run(
-        session.client("iam"),
-        role_arn=pulumi("stack", "output", "api_task_role_arn", stack=stack),
-        endpoint=pulumi("stack", "output", "bedrock_endpoint_id", stack=stack),
-        query_profiles=query_profiles,
-        other_profiles=json.loads(
-            pulumi("stack", "output", "ingest_profile_arns", "--json", stack=stack)
-        ),
-        embedding_model=pulumi("stack", "output", "embedding_model_arn", stack=stack),
-    )
+    try:
+        checks = api_bedrock.run(
+            session.client("iam"),
+            role_arn=pulumi("stack", "output", "api_task_role_arn", stack=stack),
+            endpoint=pulumi("stack", "output", "bedrock_endpoint_id", stack=stack),
+            query_profiles=query_profiles,
+            other_profiles=json.loads(
+                pulumi("stack", "output", "ingest_profile_arns", "--json", stack=stack)
+            ),
+            embedding_model=pulumi("stack", "output", "embedding_model_arn", stack=stack),
+        )
+    except api_bedrock.Throttled as throttled:
+        # The decisions IAM did give stand as they are; the one it never gave is not a
+        # decision, and the section did not finish.
+        report_api_bedrock(throttled.checks)
+        raise NotFinished(
+            f"IAM throttled the policy simulator {throttled.tries} times in "
+            f'{minutes(throttled.seconds)} at "{throttled.at}", and gave no decision. '
+            f"{len(throttled.checks)} decisions were made before it; the rest were not asked for"
+        ) from None
+    return report_api_bedrock(checks)
+
+
+def report_api_bedrock(checks: list[api_bedrock.Check]) -> bool:
     for check in checks:
         mark = "PASS" if check.ok else "FAIL"
         print(f"{mark}  {check.check} (expected {check.expected}, was {check.outcome})")
@@ -748,29 +977,35 @@ def main() -> int:
     region = pulumi("config", "get", "aws:region", stack=args.stack)
     session = boto3.Session(profile_name=profile, region_name=region)
 
+    outcomes = Outcomes()
     # First of all: the vector bucket the S3 Vectors endpoint is asked about must not exist.
-    if not run_endpoint_check_bucket(session, args.stack):
+    if not outcomes.run(BUCKET_SECTION, lambda: run_endpoint_check_bucket(session, args.stack)):
         print("Nothing else was run.", file=sys.stderr)
+        outcomes.report()
         return 1
     # Before anything that depends on them: an endpoint policy that was just set is not in
     # effect at once. Nothing else runs until each is seen to refuse.
-    if not run_endpoint_policies(session, args.stack):
+    if not outcomes.run(POLICIES_SECTION, lambda: run_endpoint_policies(session, args.stack)):
         print(
             "An endpoint policy is not in effect. Nothing else was run: read the policy on "
             "the endpoint, and run this again.",
             file=sys.stderr,
         )
+        outcomes.report()
         return 1
     print()
     marker, since_ms = new_marker(), int(time.time() * 1000)
-    tests_ok = run_tests(session, args.stack, tenants)
-    probe_ok = run_probe(session, args.stack, tenants)
-    worker_ok = run_worker_probe(session, args.stack, tenants, marker)
-    clients_ok = run_cognito_clients(session, args.stack)
-    api_ok = run_api_bedrock(session, args.stack)
-    marker_ok = run_marker_search(session, args.stack, marker, since_ms)
-    if not (tests_ok and probe_ok and worker_ok and clients_ok and api_ok and marker_ok):
-        print("Isolation tests did not all pass.", file=sys.stderr)
+    # Each section runs whatever became of the one before it (owner, 2026-12-19).
+    outcomes.run(TESTS_SECTION, lambda: run_tests(session, args.stack, tenants))
+    outcomes.run(PROVISIONING_SECTION, lambda: run_probe(session, args.stack, tenants))
+    outcomes.run(WORKER_SECTION, lambda: run_worker_probe(session, args.stack, tenants, marker))
+    outcomes.run(COGNITO_SECTION, lambda: run_cognito_clients(session, args.stack))
+    outcomes.run(API_SECTION, lambda: run_api_bedrock(session, args.stack))
+    outcomes.run(MARKER_SECTION, lambda: run_marker_search(session, args.stack, marker, since_ms))
+    # The run's last lines: which sections passed, failed or did not finish.
+    outcomes.report()
+    if not outcomes.ok:
+        print("Isolation tests did not all pass.")
         return 1
     print("Every isolation test passed.")
     return 0

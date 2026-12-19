@@ -113,9 +113,9 @@ def test_the_dev_stack_names_both_and_they_pass_its_own_rules() -> None:
     )
     # Each one label under the zone's own name, which the tenant portal is served at.
     assert all(host.partition(".")[2] == dns.tenant_host for host in cfg.hosts)
-    # The prefix domains stay in this head.
-    assert config["assay-platform:tenantAuthDomainPrefix"]
-    assert config["assay-platform:platformAuthDomainPrefix"]
+    # The prefix domains went on 2026-12-19 (owner), and their two keys with them.
+    assert "assay-platform:tenantAuthDomainPrefix" not in config
+    assert "assay-platform:platformAuthDomainPrefix" not in config
 
 
 def test_no_address_is_written_in_the_program() -> None:
@@ -270,8 +270,8 @@ def test_the_stack_says_what_the_checks_compare_with() -> None:
     program = (ROOT / "infra" / "__main__.py").read_text(encoding="utf-8")
     for output in ("tenant_sign_in_host", "platform_sign_in_host", "sign_in_certificate_arn"):
         assert f'pulumi.export("{output}"' in program
-    # The prefix outputs stay while the prefix domains do.
-    assert 'pulumi.export("tenant_login_domain"' in program
+    # The prefix domains went on 2026-12-19 (owner), and the two outputs that named them.
+    assert "login_domain" not in program
 
 
 # --- The isolation run's checks ------------------------------------------------------------------
@@ -293,9 +293,16 @@ def description(pool_id: str, **changes: Any) -> dict[str, Any]:
 class Cognito:
     """Stands in for Cognito's two reads. `domains`: a host's description, or none."""
 
-    def __init__(self, domains: dict[str, dict[str, Any]], custom: dict[str, str | None]) -> None:
+    def __init__(
+        self,
+        domains: dict[str, dict[str, Any]],
+        custom: dict[str, str | None],
+        prefix: dict[str, str] | None = None,
+    ) -> None:
         self.domains = domains
         self.custom = custom
+        # What each pool names under `Domain`: its prefix domain, while it has one.
+        self.prefix = prefix or {}
         self.calls: list[str] = []
 
     def describe_user_pool(self, *, UserPoolId: str) -> dict[str, Any]:
@@ -303,6 +310,8 @@ class Cognito:
         pool: dict[str, Any] = {"Id": UserPoolId}
         if self.custom.get(UserPoolId):
             pool["CustomDomain"] = self.custom[UserPoolId]
+        if self.prefix.get(UserPoolId):
+            pool["Domain"] = self.prefix[UserPoolId]
         return {"UserPool": pool}
 
     def describe_user_pool_domain(self, *, Domain: str) -> dict[str, Any]:
@@ -517,9 +526,11 @@ def test_the_deployment_check_passes_on_both_domains_as_deployed() -> None:
     assert lines == [
         "Our own sign-in addresses:",
         f"  ok      platform pool, {PLATFORM}: active, the stack's pool and certificate, "
-        "managed login version 2, minimum TLS TLS_V1_2_2021, resolves.",
+        "managed login version 2, minimum TLS TLS_V1_2_2021, resolves, and the pool has no "
+        "prefix domain.",
         f"  ok      tenant pool, {TENANT}: active, the stack's pool and certificate, "
-        "managed login version 2, minimum TLS TLS_V1_2_2021, resolves.",
+        "managed login version 2, minimum TLS TLS_V1_2_2021, resolves, and the pool has no "
+        "prefix domain.",
     ]
 
 
@@ -562,6 +573,87 @@ def test_the_deployment_check_fails_on_a_missing_domain_and_on_a_name_that_does_
     assert not passed
     assert lines[1] == f"  FAILED  platform pool, {PLATFORM}: the name does not resolve."
     assert lines[2].startswith("  ok      tenant pool")
+
+
+# --- No prefix domain is left (owner, 2026-12-19) ------------------------------------------------
+
+PREFIX = "assay-test-tenant"
+
+
+def with_prefix(described: dict[str, Any] | None) -> Cognito:
+    """Both pools as deployed, and the tenant pool naming a prefix under `Domain`, which
+    Cognito describes as given (or not at all)."""
+    domains = {TENANT: description("pool-t"), PLATFORM: description("pool-p")}
+    if described is not None:
+        domains[PREFIX] = described
+    return Cognito(domains, {"pool-t": TENANT, "pool-p": PLATFORM}, {"pool-t": PREFIX})
+
+
+def test_a_pool_that_still_has_its_prefix_domain_fails_the_deployment_check_by_name() -> None:
+    """As both pools were until 2026-12-19: the prefix domain is the pool's own, with no
+    certificate of ours."""
+    left = {"UserPoolId": "pool-t", "Status": "ACTIVE", "ManagedLoginVersion": 2}
+    passed, lines = report(with_prefix(left))
+    assert not passed
+    assert lines[2] == (
+        f"  FAILED  tenant pool, {TENANT}: the pool still has the prefix domain {PREFIX}."
+    )
+    assert lines[1].startswith("  ok      platform pool")
+    assert lines[1].endswith("resolves, and the pool has no prefix domain.")
+
+
+@pytest.mark.parametrize(
+    "described",
+    [
+        # Cognito knows no domain of that name: whatever the pool put there is no address.
+        None,
+        {},
+        # A custom domain, under a certificate: not a prefix domain.
+        description("pool-t"),
+        # Another pool's domain (a prefix someone else took after ours was deleted).
+        {"UserPoolId": "pool-of-someone-else", "Status": "ACTIVE"},
+    ],
+)
+def test_only_a_prefix_domain_of_the_pools_own_counts_as_one(
+    described: dict[str, Any] | None,
+) -> None:
+    passed, lines = report(with_prefix(described))
+    assert passed, lines
+    assert script("check_deployment").prefix_domain_left(with_prefix(described), "pool-t") is None
+
+
+def test_a_pool_that_cannot_be_read_fails_the_deployment_check_by_name() -> None:
+    from botocore.exceptions import ClientError
+
+    cognito = as_deployed()
+
+    def refused(*, UserPoolId: str) -> dict[str, Any]:
+        raise ClientError({"Error": {"Code": "ResourceNotFoundException"}}, "DescribeUserPool")
+
+    cognito.describe_user_pool = refused  # type: ignore[method-assign]
+    passed, lines = report(cognito)
+    assert not passed
+    assert lines[2] == (
+        f"  FAILED  tenant pool, {TENANT}: the pool could not be read (ResourceNotFoundException)."
+    )
+
+
+def test_the_program_refuses_a_stack_that_still_names_a_prefix_domain() -> None:
+    """Read from the source: the refusal is made where the stack's config is loaded, for
+    both keys, and the program has no prefix domain and no output that names one."""
+    from assay_infra import config as config_module
+
+    assert config_module.PREFIX_DOMAIN_KEYS == (
+        "tenantAuthDomainPrefix",
+        "platformAuthDomainPrefix",
+    )
+    load = inspect.getsource(config_module.load_config)
+    assert "no_prefix_domains({key: conf.get(key) for key in PREFIX_DOMAIN_KEYS})" in load
+    auth_source = (ROOT / "infra" / "assay_infra" / "auth.py").read_text(encoding="utf-8")
+    assert auth_source.count("aws.cognito.UserPoolDomain(") == 1
+    assert "domain_prefix" not in auth_source
+    # The branding waits for the pool's one domain.
+    assert "depends_on=[self.sign_in_domain]" in auth_source
 
 
 def test_the_deployment_check_fails_on_a_stack_that_does_not_name_the_addresses_yet() -> None:

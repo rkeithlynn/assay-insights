@@ -41,11 +41,7 @@ def test_the_dev_stack_requires_mfa_at_the_tenant_pool() -> None:
 def _auth(prefix: str, *, required: bool) -> Auth:
     return Auth(
         f"{prefix}-auth",
-        cfg=AuthConfig(
-            tenant_domain_prefix="t-login",
-            platform_domain_prefix="p-login",
-            tenant_mfa_required=required,
-        ),
+        cfg=AuthConfig(tenant_mfa_required=required),
         dns=DNS,
         **SIGN_IN_ARGS,
         region=REGION,
@@ -83,7 +79,7 @@ def test_the_switch_changes_one_setting_of_the_tenant_pool_and_nothing_else() ->
             "auth-tenant-pool",
             "auth-platform-pool",
             "auth-tenant-client",
-            "auth-tenant-domain",
+            "auth-tenant-sign-in-domain",
             "auth-tenant-branding",
             "auth-pre-token-fn",
         } <= set(before)

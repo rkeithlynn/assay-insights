@@ -10,7 +10,10 @@ BUILD_SPEC.md section 4, item 4.
 - Platform pool: groups master-admin and master-user; TOTP MFA required.
 - Both pools: post-authentication and post-confirmation triggers that queue sign-ins and
   password resets for `audit_log` (`assay_infra.auth_events`).
-- Managed login (version 2) on a Cognito prefix domain, branded with the logo
+- Managed login (version 2) at a name of ours, a Cognito custom domain under the sign-in
+  certificate (`assay_infra.signin`; owner, 2026-12-18). **A pool has no prefix domain**
+  (`<prefix>.auth.<region>.amazoncognito.com`): the two went on 2026-12-19, once the owner
+  had verified sign-in at our own addresses. Branded with the logo
   (`assay_infra.branding`, which checks every asset against Cognito's limits); public app
   clients with no secret, authorization code flow with PKCE, access token 60 minutes,
   refresh token 8 hours.
@@ -225,8 +228,8 @@ class PoolSpec:
     groups: Sequence[str]
     mfa: str  # "OPTIONAL" or "ON"
     host: str
-    domain_prefix: str
-    # Our own address for this pool's sign-in pages (a Cognito custom domain).
+    # Our own address for this pool's sign-in pages (a Cognito custom domain), and the
+    # pool's only one.
     sign_in_host: str
     tenant_attribute: bool
     # See AuthConfig: True, False (explicitly off) or None (never set).
@@ -234,7 +237,7 @@ class PoolSpec:
 
 
 class UserPool(pulumi.ComponentResource):
-    """One user pool with its groups, managed login domains, app client and branding."""
+    """One user pool with its groups, managed login domain, app client and branding."""
 
     def __init__(
         self,
@@ -338,16 +341,10 @@ class UserPool(pulumi.ComponentResource):
             for precedence, group in enumerate(spec.groups, start=1)
         ]
 
-        self.domain = aws.cognito.UserPoolDomain(
-            f"{name}-domain",
-            domain=spec.domain_prefix,
-            user_pool_id=self.pool.id,
-            managed_login_version=MANAGED_LOGIN_VERSION,
-            opts=child,
-        )
-        # Our own address for the same pages (owner, 2026-12-18): a custom domain beside the
-        # prefix domain, which stays until the owner has verified the switch. Cognito serves
-        # it from a CloudFront distribution that AWS manages, under the sign-in certificate.
+        # The pool's sign-in pages, at our own address (owner, 2026-12-18): a custom domain,
+        # and the pool's only domain since the prefix domain went (owner, 2026-12-19).
+        # Cognito serves it from a CloudFront distribution that AWS manages, under the
+        # sign-in certificate.
         # - Its parent (a portal host) must already have an address record, or Cognito
         #   refuses it. In a stack that is new, the portal's records are made after this:
         #   the first `pulumi up` can fail here, and the second finds the parent.
@@ -423,14 +420,13 @@ class UserPool(pulumi.ComponentResource):
             settings=branding_settings(),
             # Checked against Cognito's limits here, so a bad asset fails the preview.
             assets=[asset.args() for asset in branding_assets(repo_root)],
-            opts=pulumi.ResourceOptions(parent=self, depends_on=[self.domain]),
+            opts=pulumi.ResourceOptions(parent=self, depends_on=[self.sign_in_domain]),
         )
 
         self.register_outputs(
             {
                 "pool_id": self.pool.id,
                 "client_id": self.client.id,
-                "domain": self.domain.domain,
                 "sign_in_host": self.sign_in_domain.domain,
             }
         )
@@ -573,7 +569,6 @@ class Auth(pulumi.ComponentResource):
                 # 2026-12-13); optional as the pool was made, until then.
                 mfa="ON" if cfg.tenant_mfa_required else "OPTIONAL",
                 host=dns.tenant_host,
-                domain_prefix=cfg.tenant_domain_prefix,
                 sign_in_host=sign_in.tenant_host,
                 tenant_attribute=True,
                 refresh_rotation=cfg.tenant_refresh_rotation,
@@ -593,7 +588,6 @@ class Auth(pulumi.ComponentResource):
                 groups=PLATFORM_GROUPS,
                 mfa="ON",
                 host=dns.admin_host,
-                domain_prefix=cfg.platform_domain_prefix,
                 sign_in_host=sign_in.platform_host,
                 tenant_attribute=False,
                 refresh_rotation=cfg.platform_refresh_rotation,

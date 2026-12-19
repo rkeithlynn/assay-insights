@@ -1154,11 +1154,13 @@ owner accepted.
   the new-password form stays Invited (2026-11-24). No migration and no grant.
 - **A pool setting that was just made is waited for by name in the isolation run**
   (2026-12-14): never by asking a check's own call twice.
-- **Each pool's sign-in pages are also served at a name of ours** (owner, 2026-12-18, after
-  an authenticator app named its entry after the pool's `amazoncognito.com` address): a
-  Cognito custom domain a pool (stack config `tenantSignInHost`, `platformSignInHost`),
-  beside the prefix domain, which goes in a later head once the owner has verified the
-  switch.
+- **Each pool's sign-in pages are served at a name of ours, and nowhere else** (owner,
+  2026-12-18, after an authenticator app named its entry after the pool's
+  `amazoncognito.com` address): a Cognito custom domain a pool (stack config
+  `tenantSignInHost`, `platformSignInHost`). **The two Cognito prefix domains went on
+  2026-12-19**, once the owner had verified sign-in at our own addresses: a pool has one
+  domain, a stack that still sets `tenantAuthDomainPrefix` or `platformAuthDomainPrefix` is
+  refused, and `check_deployment.py` fails while a pool still has a prefix domain.
   - A second certificate lists exactly the two sign-in names; a domain is made only once
     ACM has issued it. Each name has A and AAAA alias records to the distribution Cognito
     manages for it.
@@ -1175,7 +1177,23 @@ owner accepted.
     fail its first `pulumi up` at a sign-in domain, because Cognito needs the domain's
     parent to have an address record and the portal's records are made later (the second
     `pulumi up` finds it); what an authenticator app then names its entry is not documented
-    by AWS and no check can read it.
+    by AWS and no check can read it (seen on 2026-12-19: the sign-in host, then the user's
+    pool username, a UUID).
+  - Known: a deleted prefix can be taken by any AWS customer afterwards. Nothing of ours
+    names either any more.
+- **The isolation run reports each of its parts as a section: passed, failed, did not finish
+  or not run** (owner, 2026-12-19), and its last lines list them all.
+  - A section that raises does not stop the sections after it and is never a traceback: it
+    says the kind of error, by name, and never the error's own message (a service's message
+    can repeat a request, and a request can hold a grant's token).
+  - A probe's results are whole only when the probe's own last line is read from its log
+    and counts as many results as were read. The log is read again until then, for at most
+    two minutes after the task stopped; results that are not whole are a failed section,
+    never "0 passed, 0 failed". A log stream is read until its token repeats: an empty page
+    is not its end.
+  - IAM's policy simulator is asked again only when it throttles, with growing pauses and at
+    most six tries a decision. A decision is taken the first time it is given, and an answer
+    with no decision in it fails whatever was expected.
 
 **Pipeline (section 8)**
 
