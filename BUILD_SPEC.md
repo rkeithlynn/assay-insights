@@ -404,6 +404,14 @@ and grants; section 14 says why):
   row, bound to its one document and attempt, and cannot read it; `app_tenant` reads its
   own tenant's and writes none. **`signers` is unchanged: a stamp is never a signer row.**
   The master step view gains `stamps`, a count.
+- Migration `0030` (built 2026-12-19): **how long a question's steps took**, in whole
+  milliseconds. `chat_audit.db_wait_ms` (from the request's first database statement to
+  its answer: the database resuming), `chat_audit.search_ms` (the embedding call and the
+  vector query) and `chat_audit.total_ms` (from the request's arrival to its last write);
+  `ai_usage.duration_ms` for a model call (a question's `query` row covers both tries of
+  an answer asked twice). Each is empty or zero and above. **Numbers only.** The API
+  writes them as `app_tenant`, under its table grants; no grant changed, so the worker
+  task records no duration, and no master role, lookup role or view has any of them.
 - Also: `documents.queued_at`, `users.sessions_revoked_at`, and views in schema `platform`
   for the admin routes (among them `platform_users_v`, `ai_models_v`, `tenant_models_v`
   and `ingestion_events_v`).
@@ -2418,3 +2426,19 @@ step 6**
   typed. Country: `US`. Each is checked by the API and again by the database.
 - **Not built:** which notices each address may receive, sending anything, a tenant-wide
   deletion of a profile.
+
+**Question step timings (owner, 2026-12-19; migration `0030`)**
+
+- **Every question records how long its steps took** (section 7): the wait for the
+  database, the search, the answer model's calls and the whole request. Numbers only: no
+  question text, no document content and no name is in any of them.
+- **Shown where a question's cost is shown**: to tenant admins, as a second line under an
+  answer on the Ask page ("took 3.8 s · database 0.3 s · search 0.5 s · answer model
+  3.0 s"). A tenant user gets neither line. An answer from before the migration has no
+  timing line.
+- The API's own log line for an answered question carries the same numbers, and the
+  embedding call's by itself.
+- **Master roles see none of it**: the usage totals view is unchanged.
+- **The worker's calls record no duration**: its INSERT on `ai_usage` is by column, and
+  the new column is not granted. One column grant would give the pilot item "how long
+  each AI call took" for ingest: the owner's decision.

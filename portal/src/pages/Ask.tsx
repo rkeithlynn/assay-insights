@@ -59,6 +59,26 @@ export function usageText(u: NonNullable<Answer["usage"]>): string {
   ].join(" · ");
 }
 
+/** A duration in seconds, to one decimal place: 3,800 milliseconds reads "3.8 s". */
+export function secondsText(ms: number): string {
+  return `${(ms / 1000).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
+}
+
+/** How long a question took (tenant admins only, beside its cost; owner, 2026-12-19): all
+ * of it, then the parts that were measured: the wait for the database, the search (the
+ * question's embedding and the vector query) and the answer model. Nothing for a question
+ * asked before the timings were recorded. */
+export function timingText(u: NonNullable<Answer["usage"]>): string | null {
+  if (typeof u.total_ms !== "number") return null;
+  const parts = [
+    typeof u.db_wait_ms === "number" ? `database ${secondsText(u.db_wait_ms)}` : null,
+    typeof u.search_ms === "number" ? `search ${secondsText(u.search_ms)}` : null,
+    typeof u.answer_ms === "number" ? `answer model ${secondsText(u.answer_ms)}` : null,
+  ].filter((part): part is string => part !== null);
+  const total = `took ${secondsText(u.total_ms)}`;
+  return parts.length > 0 ? `${total} · ${parts.join(" · ")}` : total;
+}
+
 /** An answer as paragraphs and lists, all of it text (never HTML, a link or an image). */
 function AnswerText({ answered, answer }: { answered: boolean; answer: string }) {
   return (
@@ -222,6 +242,11 @@ export function Ask() {
                 {m.usage && (
                   <Box variant="small" color="text-body-secondary" data-testid="answer-usage">
                     {usageText(m.usage)}
+                  </Box>
+                )}
+                {m.usage && timingText(m.usage) !== null && (
+                  <Box variant="small" color="text-body-secondary" data-testid="answer-timing">
+                    {timingText(m.usage)}
                   </Box>
                 )}
                 {m.citations.length > 0 && (

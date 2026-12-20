@@ -17,13 +17,13 @@ from __future__ import annotations
 import datetime as dt
 import time
 import uuid
+from pathlib import Path
 from typing import Any
 
 import jwt
 import psycopg
 import pytest
 
-from tests.unit import pgtest
 from tests.unit.test_api_step5 import (  # noqa: F401
     PLATFORM,
     TENANT,
@@ -35,6 +35,9 @@ from tests.unit.test_api_step5 import (  # noqa: F401
 )
 
 SESSION = "/api/auth/session-started"
+MIGRATIONS = Path(__file__).resolve().parents[2] / "db/assay_db/migrations/versions"
+# The last migration that changed `auth_events.record()`, which records a sign-in.
+LAST_SIGN_IN_MIGRATION = "0007"
 
 
 def add_user(w: World, tenant: str, role: str, status: str = "invited") -> str:
@@ -226,5 +229,17 @@ def test_the_users_screen_then_shows_active_and_no_invitation_to_resend(world: W
 
 def test_no_migration_was_needed() -> None:
     """The approved migration was not used: the tenant role could already change its own
-    tenant's users (it disables and enables them), so nothing in the database changes."""
-    assert pgtest.HEAD_REVISION == "0029"
+    tenant's users (it disables and enables them), so nothing in the database changes.
+
+    Held as what it means (owner, 2026-12-19; it used to pin the head revision, which every
+    later migration moves): migration 0007 is the last that changed the function that
+    records a sign-in, and no later migration names it."""
+    later = sorted(
+        path
+        for path in MIGRATIONS.glob("*.py")
+        if path.name[:4].isdigit() and path.name[:4] > LAST_SIGN_IN_MIGRATION
+    )
+    assert later
+    assert [path.name for path in later if "auth_events" in path.read_text("utf-8")] == []
+    earlier = [path.name for path in MIGRATIONS.glob(f"{LAST_SIGN_IN_MIGRATION}_*.py")]
+    assert len(earlier) == 1

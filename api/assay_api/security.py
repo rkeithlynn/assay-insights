@@ -30,6 +30,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import Connection
 
+from assay_api import timing
 from assay_api.accounts import Account, AccountRefused, load_account
 from assay_api.auth import LEEWAY_SECONDS, InvalidToken, Principal, TokenVerifier
 from assay_api.claims import PLATFORM_GROUPS, TENANT_GROUPS
@@ -46,10 +47,16 @@ _bearer = HTTPBearer(auto_error=False)
 
 @dataclass(frozen=True)
 class Caller:
-    """A caller that passed every check, and the open transaction the check ran in."""
+    """A caller that passed every check, and the open transaction the check ran in.
+
+    `arrived` is the clock's reading (`assay_api.timing.clock`) when the request reached
+    the check, and `db_wait_ms` how long the database then took to open the session and
+    answer the account check. Numbers, for a route that records how long its work took."""
 
     account: Account
     conn: Connection
+    arrived: float | None = None
+    db_wait_ms: int | None = None
 
     @property
     def principal(self) -> Principal:
@@ -113,6 +120,7 @@ def require(
         request: Request,
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
     ) -> Iterator[Caller]:
+        arrived = timing.clock()
         principal = _principal(request, credentials)
         _refuse_an_old_session(request, principal)
         if principal.pool not in pools:
@@ -125,6 +133,7 @@ def require(
             raise _forbidden("mfa_required")
 
         databases: Databases = request.app.state.databases
+        asked = timing.clock()
         if principal.pool == "tenant":
             if principal.tenant_id is None:  # the verifier never allows this
                 raise _forbidden("forbidden")
@@ -136,7 +145,9 @@ def require(
                 account = load_account(conn, principal)
             except AccountRefused as exc:
                 raise _forbidden(exc.reason.value) from None
-            yield Caller(account=account, conn=conn)
+            yield Caller(
+                account=account, conn=conn, arrived=arrived, db_wait_ms=timing.since(asked)
+            )
 
     setattr(dependency, ACCOUNT_CHECK_ATTRIBUTE, True)
     return dependency

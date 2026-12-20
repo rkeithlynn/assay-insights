@@ -182,6 +182,17 @@
       "AnswerUsage": {
         "description": "What one question cost, from its `ai_usage` rows (each priced at the catalog's prices\nwhen it was asked). Tenant admins only (owner, 2026-12-07).",
         "properties": {
+          "answer_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Ms"
+          },
           "answer_tokens_in": {
             "title": "Answer Tokens In",
             "type": "integer"
@@ -193,6 +204,17 @@
           "cost": {
             "title": "Cost",
             "type": "string"
+          },
+          "db_wait_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Db Wait Ms"
           },
           "embedding_tokens_in": {
             "title": "Embedding Tokens In",
@@ -212,6 +234,28 @@
               }
             ],
             "title": "Model"
+          },
+          "search_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Ms"
+          },
+          "total_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Ms"
           }
         },
         "required": [

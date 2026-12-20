@@ -23,7 +23,7 @@ from fastapi import status as http
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from assay_api import query
+from assay_api import query, timing
 from assay_api.bedrock import Bedrock, BedrockFailed
 from assay_api.requestinfo import request_info
 from assay_api.routes.batches import StorageDep
@@ -74,6 +74,16 @@ class AnswerUsage(BaseModel):
     embedding_tokens_in: int
     embedding_tokens_out: int
     cost: Decimal
+    # How long the question took, in whole milliseconds (owner, 2026-12-19; migration
+    # 0030). Nothing for a question asked before it was recorded.
+    # - total: from the request reaching the API until the answer was stored;
+    # - database: the wait for the database at the caller check;
+    # - search: the question's embedding call and the vector query;
+    # - answer: the answer model's call, or both calls when it was asked once more.
+    total_ms: int | None = None
+    db_wait_ms: int | None = None
+    search_ms: int | None = None
+    answer_ms: int | None = None
 
 
 class AnswerOut(BaseModel):
@@ -230,10 +240,12 @@ def _answer_out(message_id: uuid.UUID, asked_at: dt.datetime, stored: dict[str, 
 
 
 USAGE = (
-    "SELECT u.chat_audit_id, u.job, u.input_tokens, u.output_tokens, u.cost, m.name "
-    "FROM assay.ai_usage u LEFT JOIN assay.ai_models m ON m.id = u.model_id "
+    "SELECT u.chat_audit_id, u.job, u.input_tokens, u.output_tokens, u.cost, u.duration_ms, "
+    "m.name FROM assay.ai_usage u LEFT JOIN assay.ai_models m ON m.id = u.model_id "
     "WHERE u.chat_audit_id = ANY(:ids)"
 )
+# Each question's own timings. Numbers only.
+TIMINGS = "SELECT id, db_wait_ms, search_ms, total_ms FROM assay.chat_audit WHERE id = ANY(:ids)"
 
 
 def _usages(caller: Caller, ids: list[uuid.UUID]) -> dict[uuid.UUID, AnswerUsage]:
@@ -259,10 +271,16 @@ def _usages(caller: Caller, ids: list[uuid.UUID]) -> dict[uuid.UUID, AnswerUsage
             u.model = r.name
             u.answer_tokens_in += int(r.input_tokens or 0)
             u.answer_tokens_out += int(r.output_tokens or 0)
+            if r.duration_ms is not None:
+                u.answer_ms = (u.answer_ms or 0) + int(r.duration_ms)
         elif r.job == "embed":
             u.embedding_tokens_in += int(r.input_tokens or 0)
             u.embedding_tokens_out += int(r.output_tokens or 0)
         u.cost += Decimal(r.cost or 0)
+    # The timings are shown where the cost is: only for a question that has usage rows.
+    for t in caller.conn.execute(text(TIMINGS), {"ids": list(out)}).all() if out else ():
+        u = out[t.id]
+        u.total_ms, u.db_wait_ms, u.search_ms = t.total_ms, t.db_wait_ms, t.search_ms
     return out
 
 
@@ -278,13 +296,14 @@ def _usage(
     tokens_out: int,
     cost: Any,
     request_id: str | None,
+    duration_ms: int,
 ) -> None:
     conn.execute(
         text(
             "INSERT INTO assay.ai_usage (tenant_id, job, model_id, chat_audit_id, input_tokens, "
-            "output_tokens, cost, request_id, service, operation, model_version, step) VALUES "
-            "(:tenant, :job, :model, :chat, :tin, :tout, :cost, :rid, 'bedrock', :op, :profile, "
-            ":step)"
+            "output_tokens, cost, request_id, service, operation, model_version, step, "
+            "duration_ms) VALUES (:tenant, :job, :model, :chat, :tin, :tout, :cost, :rid, "
+            "'bedrock', :op, :profile, :step, :duration)"
         ),
         {
             "tenant": caller.account.tenant_id,
@@ -298,6 +317,7 @@ def _usage(
             "op": operation,
             "profile": profile,
             "step": job,
+            "duration": duration_ms,
         },
     )
 
@@ -457,11 +477,15 @@ def ask(
         raise HTTPException(status_code=http.HTTP_409_CONFLICT, detail="question_over_cost_cap")
 
     read = _context(store, caller, StorageAccess.READ, "chat_query")
+    # How long each step takes, in milliseconds (owner, 2026-12-19). Numbers only.
+    search_started = timing.clock()
     try:
         embedded = answering.bedrock.embed(
             model_id=embed_model.profile_id, text=question, dimensions=answering.dimensions
         )
+        embed_ms = timing.since(search_started)
         raw_hits = answering.index.query(read, embedded.vector, query.TOP_K)
+        search_ms = timing.since(search_started)
     except BedrockFailed as exc:
         log.error("a question could not be embedded", extra={"error": exc.code})
         raise HTTPException(status_code=http.HTTP_502_BAD_GATEWAY, detail="answer_failed") from None
@@ -492,6 +516,7 @@ def ask(
     call_worst = query.worst_case(model, query.request_bytes(question, data))
     embed_cost = query.cost(embedded.input_tokens, 0, embed_model.price_in, Decimal(0))
     tokens_in = tokens_out = 0
+    answer_ms = 0
     answer_cost = Decimal(0)
     reply: query.Reply | None = None
     request_ids: list[str] = []
@@ -504,6 +529,7 @@ def ask(
                 extra={"profile_id": model.profile_id, "cap": str(cap)},
             )
             break
+        call_started = timing.clock()
         try:
             reply = query.parse_reply(answering.bedrock.converse(arguments))
         except BedrockFailed as exc:
@@ -511,6 +537,8 @@ def ask(
             raise HTTPException(
                 status_code=http.HTTP_502_BAD_GATEWAY, detail="answer_failed"
             ) from None
+        # The row's duration is its calls' together: one, or two when asked once more.
+        answer_ms = min(timing.MAX_MS, answer_ms + timing.since(call_started))
         tokens_in += reply.input_tokens
         tokens_out += reply.output_tokens
         # Each call at the prices its own prompt tokens are charged at.
@@ -565,8 +593,8 @@ def ask(
     conn.execute(
         text(
             "INSERT INTO assay.chat_audit (id, tenant_id, conversation_id, user_id, asked_at, "
-            "retrieved_doc_ids, log_s3_key, model_id) VALUES (:id, :tenant, :conversation, "
-            ":user, :at, :docs, :key, :model)"
+            "retrieved_doc_ids, log_s3_key, model_id, db_wait_ms, search_ms) VALUES (:id, "
+            ":tenant, :conversation, :user, :at, :docs, :key, :model, :db_wait, :search)"
         ),
         {
             "id": message_id,
@@ -577,6 +605,8 @@ def ask(
             "docs": sorted({h.document_id for h in passages}),
             "key": key,
             "model": model.model_id,
+            "db_wait": caller.db_wait_ms,
+            "search": search_ms,
         },
     )
     _usage(
@@ -591,6 +621,7 @@ def ask(
         0,
         embed_cost,
         embedded.request_id,
+        embed_ms,
     )
     _usage(
         conn,
@@ -604,6 +635,7 @@ def ask(
         tokens_out,
         answer_cost,
         request_ids[-1] if request_ids else None,
+        answer_ms,
     )
     write = _context(store, caller, StorageAccess.CHAT, "chat_log")
     try:
@@ -611,6 +643,14 @@ def ask(
     except Exception as exc:
         log.error("the chat log could not be written", extra={"error": type(exc).__name__})
         raise HTTPException(status_code=http.HTTP_502_BAD_GATEWAY, detail="answer_failed") from None
+    # The whole of it, once the answer is stored: from the request reaching the caller check.
+    total_ms = None if caller.arrived is None else timing.since(caller.arrived)
+    conn.execute(
+        text(
+            "UPDATE assay.chat_audit SET total_ms = :total WHERE tenant_id = :tenant AND id = :id"
+        ),
+        {"total": total_ms, "tenant": caller.account.tenant_id, "id": message_id},
+    )
     # Counts and codes only.
     log.info(
         "question answered",
@@ -624,6 +664,11 @@ def ask(
             "answered": answer.answered,
             "input_tokens": tokens_in,
             "output_tokens": tokens_out,
+            "db_wait_ms": caller.db_wait_ms,
+            "search_ms": search_ms,
+            "embed_ms": embed_ms,
+            "answer_ms": answer_ms,
+            "total_ms": total_ms,
         },
     )
     out = _answer_out(message_id, asked_at, stored)

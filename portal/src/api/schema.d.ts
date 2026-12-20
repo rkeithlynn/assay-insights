@@ -918,18 +918,26 @@ export interface components {
          *     when it was asked). Tenant admins only (owner, 2026-12-07).
          */
         AnswerUsage: {
+            /** Answer Ms */
+            answer_ms?: number | null;
             /** Answer Tokens In */
             answer_tokens_in: number;
             /** Answer Tokens Out */
             answer_tokens_out: number;
             /** Cost */
             cost: string;
+            /** Db Wait Ms */
+            db_wait_ms?: number | null;
             /** Embedding Tokens In */
             embedding_tokens_in: number;
             /** Embedding Tokens Out */
             embedding_tokens_out: number;
             /** Model */
             model: string | null;
+            /** Search Ms */
+            search_ms?: number | null;
+            /** Total Ms */
+            total_ms?: number | null;
         };
         /** AppliedOut */
         AppliedOut: {

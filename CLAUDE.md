@@ -143,12 +143,13 @@ change. Where this file and the spec differ, the spec wins.
     with the owner's word, `npm install <package>@<version> --min-release-age=0`. No
     workflow, Dockerfile or script may carry that flag
     (`tests/unit/test_dependency_tooling.py`).
-  - **uv: not set, and stopped there** (owner's rule: a setting that would refuse the
-    current lock stops). `exclude-newer = "14 days"` moved `pyhanko-certvalidator` from
-    0.33.1 (uploaded 2026-12-08 22:44 UTC) back to 0.33.0 when tried on 2026-12-19. That
-    release is two weeks old on 2026-12-22 at 22:44 UTC. Until the owner decides, what
-    holds the rule for Python is the check made when a dependency is added or bumped, and
-    the upper bounds in the `pyproject.toml` files.
+  - **uv: not set yet** (owner, 2026-12-19). **`exclude-newer = "14 days"` is added with
+    the first head on or after 2026-12-22 22:44 UTC that changes the lock anyway**, and not
+    in a head of its own (it changes the lock, so all eight images rebuild). Before that
+    time it would move `pyhanko-certvalidator` 0.33.1 (uploaded 2026-12-08 22:44 UTC) back
+    to 0.33.0: **it is not moved back.** Until then what holds the rule for Python is the
+    check made when a dependency is added or bumped, and the upper bounds in the
+    `pyproject.toml` files.
   - **Dependabot: alerts only, and no `dependabot.yml`** (owner, 2026-12-19). Its cooldown
     holds only version-update pull requests, which are off. **The day they are switched
     on, every entry carries `cooldown` with `default-days: 14`.**
@@ -258,6 +259,168 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-19, night: Head 5 (question step timings, migration `0030`) on `build-step-7`; the decisions on Head 4; the analysis API spec approved with changes; model cost per document
+
+Where the section below says the timings are proposed and not built, that the uv setting
+waits for a decision, or that slice 1a waits for approval, this is the present state.
+**Heads 4 and 5 are committed on `build-step-7` and not deployed: one wake covers both**
+(owner). **The stack is asleep** (read 2026-12-19, night: stack config `sleep` true, the API
+service 0 wanted and 0 running, both schedules disabled). Head 5 was built in the scratch
+worktree; the main folder is as deployed (`c0c7b98`).
+
+**1. The owner's decisions on the Head 4 report** (2026-12-19).
+
+| What | Decision |
+| --- | --- |
+| Head 4 | Not woken on its own. One wake covers Head 4 and Head 5 |
+| The uv age rule | Not now. `exclude-newer` with the first head on or after 2026-12-22 22:44 UTC that changes the lock anyway (working rules) |
+| Prompt caching | Not built and not measured |
+| Batch inference | Not built |
+| The bulk lane | Built when a preload is first wanted |
+| The figures of the bulk-work report | Kept in [proposals/bulk-work-and-model-cost.md](proposals/bulk-work-and-model-cost.md) |
+| The catalog's `batch` and `flex` fields | Built in the head that adds Claude Opus 5.5 |
+| The road to main | Approved as written. The owner runs it after the wake verifies both heads |
+
+- **`pyhanko-certvalidator` 0.33.1 came into the lock under two weeks old.** Commit
+  `f71e819` on `build-step-7` (the same change is `7b9911c` on `main`, pull request #8),
+  2026-12-12 12:28 UTC. The release was uploaded on 2026-12-08 at 22:44 UTC: **3 days and
+  14 hours old that day.** It was taken on the owner's approval for that one package and
+  version, for GHSA-39j8-2236-p86v on `pyHanko`'s own advisory list (untrusted input can
+  reach it, so the dependency rule's "fixed at once" applied). It is two weeks old on
+  2026-12-22 at 22:44 UTC. **Not moved back.**
+- **Branches after the merge** (Claude's statement, as the owner asked; to be corrected).
+  Once #7 and #6 are merged, `main` holds everything and `build-step-7` and `build-step-8`
+  are finished.
+  - **Each head is built on a branch of its own, cut from the merged `main`**: the next is
+    `head-6` (`pulumi-aws` 7.56.0, on 2026-12-21 after 18:40 UTC). Two heads that share one
+    wake: the second is cut from the first.
+  - **How a head reaches `main`:** pushed; CI passes; the owner checks the branch out in the
+    main folder and wakes on it; once the wake verifies it, a pull request into `main`,
+    which the owner merges. The next head is cut from `main` again.
+  - The analysis API's slices follow the same way, a branch a slice. The spec itself is on
+    `spec-analysis-api` and reaches `main` by its own pull request when the owner says.
+  - **`main` needs the head of 2026-12-21 by 2026-12-23**: the compress acceptance ends on
+    2026-12-22, and the scheduled scan runs from `main`.
+
+**2. Head 5: how long a question's steps took** (owner, 2026-12-19; migration `0030`).
+
+- **What is recorded**, in whole milliseconds, numbers only:
+
+  | Column | What it measures |
+  | --- | --- |
+  | `chat_audit.db_wait_ms` | The caller check's wait for the database: the connection and the account check. A database resuming from its pause shows here |
+  | `chat_audit.search_ms` | The question's embedding call and the vector query, together |
+  | `chat_audit.total_ms` | From the request reaching the API until the answer's log object is stored |
+  | `ai_usage.duration_ms` | One model call. The question's `embed` row: its embedding call. Its `query` row: the answer model's call, or both calls together when the answer was asked once more |
+
+- **Migration `0030`** (its docstring is the authority): the four columns, each empty or
+  zero and above (`ck_chat_audit_timings`, `ck_ai_usage_duration`). **No grant, no policy,
+  no view, no function.** The API writes them as `app_tenant` under the table grants it
+  holds. Existing rows have none.
+- **Where the time is taken** (`assay_api.timing`, a monotonic clock): the caller check
+  notes when the request arrived and how long the database took (`Caller.arrived`,
+  `Caller.db_wait_ms`); the route times the search and each answer call.
+- **Where it is shown: where the cost is.** Tenant admins see a second line under an
+  answer on the Ask page: "took 3.8 s · database 0.3 s · search 0.5 s · answer model
+  3.0 s". A tenant user gets neither line. An answer from before `0030` has its cost line
+  and no timing line. It needed added columns and four more values on `usage` of
+  `GET /chat/conversations/{id}/messages` and of the answer itself, and nothing else.
+- **Also readable in the API's log**: the "question answered" line carries `db_wait_ms`,
+  `search_ms`, `embed_ms`, `answer_ms` and `total_ms`, beside the counts it had.
+  `aws logs filter-log-events --log-group-name /aws/ecs/assay-dev-api --filter-pattern '{ $.message = "question answered" }' --start-time ([DateTimeOffset]::UtcNow.AddDays(-1).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+  (PowerShell, one line; not tried: no question has been asked on this head).
+- **What the numbers leave out.** `total_ms` begins at the caller check, so the time
+  before it (CloudFront, the load balancer, the token's verification) is not in it. The
+  gap between `total_ms` and the three parts is the API's own work: the chunk-row check,
+  the documents in play, the cost reservation, the writes. A question refused or failed
+  before its audit row records nothing.
+- **New read paths, for the record** (no grant): four numbers on `usage`, to tenant admins
+  of their own tenant, who already see that answer's cost. **Master roles see none of it**:
+  the usage totals view is unchanged, and no master role, lookup role or view has any of
+  the four columns (`tests/unit/test_db_migration_0030.py`).
+- **One widening left for the owner's decision, not built:** `app_worker` INSERT on
+  `ai_usage.duration_ms`. The worker's INSERT is by column, so its model, embedding and
+  Textract calls record no duration. With that one grant, in a migration of its own, the
+  pilot item "how long each AI call took" would be met for ingest.
+- **The existing assertions it changed** (both shown in a dialog; approved 2026-12-19):
+
+  | Where (`tests/unit/`) | Was | Is |
+  | --- | --- | --- |
+  | `pgtest.py` | `HEAD_REVISION = "0029"` | `"0030"` |
+  | `test_api_first_sign_in.py`, `test_no_migration_was_needed` | `assert pgtest.HEAD_REVISION == "0029"` | Held as what it means: migration `0007` is the last that changed the function that records a sign-in, and no migration after it names `auth_events` (read from the migration files). It no longer moves with each migration |
+
+  Generated: `portal/src/api/openapi.json`, `schema.d.ts`. The rendered check's fixture
+  answer gained its four timings (setup); its existing cost-line expectation is unchanged.
+- **Known limits.**
+  - **Until `0030` is in, asking a question fails** (the audit row names the new columns),
+    **and so does a tenant admin's reading of a conversation** (its usage query names
+    `duration_ms`). Wake runs the migration straight after the update: ask nothing in
+    between.
+  - A model call that fails writes no usage row, so its time is in no column; the question
+    then fails as before.
+  - The worker's calls record no duration (above).
+
+**3. Model cost per document on Claude Haiku 5.5** (report only; existing records, numbers
+only, no billed call; the table is in section 5 of the proposal file).
+
+- **Model calls: $0.0025 a processing, $0.00056 a page**: 459 calls, 137 processings of
+  114 different documents, 626 pages, $0.3482. Half of the processings cost $0.0015 or
+  less. Without the two long documents (69 and 100 pages): $0.0021 and $0.00063.
+- **Embeddings: $0.00005 a processing, $0.000011 a page**: 1,283 calls, 309,929 tokens,
+  $0.0068.
+- From the worker's "billed call" lines and page counts, and CloudTrail's record of each
+  call (2026-12-05 to 2026-12-14; three tenants; every call served in `us-west-2`). The
+  two sources agree to a hundredth of a cent.
+- **Left out:** Textract ($0.0015 for a page read by OCR); the worker task itself (about
+  $0.001 a document); the scan, storage, the index, keys, queues and functions; questions
+  asked later. **And it is not a sample of real envelopes**: almost all made-up files of
+  one to seven pages, and the owner's own four documents several times.
+
+**4. The analysis API spec is approved with changes** (owner, 2026-12-19; branch
+`spec-analysis-api`, commit `f4a2257`; BUILD_SPEC.md untouched). **Slice 1a starts when the
+owner says go, after the next wake. Each widening is still stated for decision when it is
+built.**
+
+- Its section 8 lists the eleven changes made. **None could not be met.**
+- In short: the client token lasts 60 minutes; the Cognito admin Lambda creates, lists and
+  deletes app clients in the client pool and describes none; a sixth access kind for the
+  case scan function, which removes a case's files in slice 1a after clean verdicts and on
+  a threat; release is a storage control (the TSS issues `case_read` only for a released
+  case, and the isolation run proves it); a threat or `not_scanned` removes the summary
+  object with the files; the retention function sets its own search path, has EXECUTE
+  revoked from PUBLIC, and its owner works under policies of its own with no bypass; no
+  foreign key from `ai_usage` to cases; tenant admins only; at most 2 tasks in dev.
+- **Two widenings the changes brought, each for decision with slice 1a:** a cases queue to
+  which the API sends a "submitted" message, and a lookup of a case's state for the `tss`
+  role.
+- **Migrations:** slice 1a is `0031`, slice 1b `0032`.
+- **Claude Opus 5.5** (owner): access is being requested. Its catalog values are confirmed
+  as the spec's section 5.2 has them (the US profile, $4.40 and $22.00, the job `summary`
+  alone, no long-prompt threshold, `strictTools` from the measurement). **The measurement,
+  under a dollar, is approved once access shows: the owner is told before it runs.
+  Made-up files only.**
+
+**The expected preview for Heads 4 and 5 together, from asleep. Worked out from the image
+triggers and Head 4's two previews, not previewed**: the AWS sign-in Pulumi uses had
+expired on 2026-12-19, night.
+
+| Operation | Resources |
+| --- | --- |
+| Replace (12) | The eight image builds whose tag hashes `db/assay_db` (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`); the API, worker and provisioning task definitions; the portal build |
+| Update (17) | `assay-dev-auth-tenant-pool` and `assay-dev-auth-platform-pool` (each `~adminCreateUserConfig`, in place); the nine functions on those images; the two state machines; the API service; the two schedules and the `api-5xx` alarm's actions |
+
+- **12 to replace, 17 to update, 356 unchanged** (385 resources). Nothing created, nothing
+  deleted. One output changes: `sleeping`. Migration `0029` to `0030`.
+- **Stop on any of these:** `replace` on a user pool (both are protected); a sign-in
+  domain, its records or a certificate on any line; a role, policy, endpoint, queue, topic
+  or key; anything created or deleted; a second migration.
+- A deploy may change fewer than this where an image builds to the digest it had.
+- **Checks to expect: 113, 28, 201, 60 and 16** (neither head adds a check), each section
+  `passed`. Then: invite a test user and read step 2 of the email (Head 4); ask a question
+  as a tenant admin and read the two lines under the answer (Head 5).
+
+**Tested** (2026-12-19, night, the final tree, in the scratch worktree): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **5,957 passed, 0 failed** (5,941 before; the new ones are `tests/unit/test_db_migration_0030.py` and additions to `test_api_chat.py`). A first whole run had 5,954 passed and 3 failed: the three tests of `test_db_security.py` that read the pinned head revision, shown to the owner and then changed. Ruff, the format check, mypy (451 files), Bandit and line endings pass. Portal, in its pinned Node container: type check, lint, **414 of 414** unit tests (410 before); the rendered check **184 passed, 4 skipped**. Read-only in AWS: the API service, the two schedules, the worker's and the API's logs, CloudTrail. A preview was tried and stopped at the expired sign-in. **No billed call.**
 
 ### 2026-12-19, later: the wake of `c0c7b98`; Head 4 on `build-step-7`; the road to main; the analysis API draft revised; bulk work and model cost
 
@@ -12776,7 +12939,7 @@ items and known gaps" and in the build notes.
 | Pilot | An AWS Budget alert on the account, in the foundation stack |
 | Pilot | **The monthly budget must cover the AWS Marketplace line** (owner, 2026-12-04). Claude Sonnet 5.5 and Claude Haiku 5.5 are billed through AWS Marketplace, under the model provider and not under Amazon Bedrock: a budget or a cost report filtered to Amazon Bedrock does not see them |
 | Pilot | The usage and cost view (and its check of the 1,000 Textract rows) |
-| Pilot | **How long each AI call took**, recorded with its usage row and shown in the usage and cost view (owner, 2026-11-30, after one Bedrock call took 60.5 seconds: only CloudWatch has a call's duration today) |
+| Pilot | **How long each AI call took**, recorded with its usage row and shown in the usage and cost view (owner, 2026-11-30, after one Bedrock call took 60.5 seconds: only CloudWatch has a call's duration today). **Since migration `0030` (2026-12-19) a question's calls record it (`ai_usage.duration_ms`); the worker's calls do not, for want of one column grant** |
 | Pilot | **A variant of the diagnostic file without values, for sending to support** (owner, 2026-12-03). Today's file holds the panel's values and is for tenant admins only |
 | Pilot | **Create one tenant in dev** (owner, 2026-12-01): of the seven S3 Vectors calls that adding a tenant makes, six are read in the S3 Vectors endpoint's policy and have not gone through it. A new tenant shows whether the policy admits each |
 | Pilot | **Deploy order when the stack cannot be asleep: a migration is applied before the code that needs it serves a request** (owner, 2026-12-01, after migration `0017`: until it is in, the worker's field rows are refused and the tenant's document panel fails). Today `pulumi up` rolls the new code first and the migration follows, which is safe only because nothing is uploaded in between. "Deploy order for pilot", under "Open items and known gaps", has how it is to be handled. **Designed, not built** |

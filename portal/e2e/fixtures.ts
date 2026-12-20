@@ -463,6 +463,11 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
                 embedding_tokens_in: 14,
                 embedding_tokens_out: 0,
                 cost: "0.001491",
+                // How long it took (owner, 2026-12-19), in milliseconds.
+                total_ms: 4160,
+                db_wait_ms: 120,
+                search_ms: 540,
+                answer_ms: 3400,
               }
             : null,
       },

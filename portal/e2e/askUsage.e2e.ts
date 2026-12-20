@@ -24,6 +24,13 @@ test("a tenant admin sees what an answer cost, and a tenant user does not", asyn
     } else {
       await expect(usage).toHaveCount(0);
     }
+    // How long it took, beside the cost and for the same reader (owner, 2026-12-19).
+    const timing = page.getByTestId("answer-timing");
+    if (persona === "tenant-admin") {
+      await expect(timing).toHaveText("took 4.2 s · database 0.1 s · search 0.5 s · answer model 3.4 s");
+    } else {
+      await expect(timing).toHaveCount(0);
+    }
     await context.close();
   }
 });

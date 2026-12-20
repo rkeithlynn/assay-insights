@@ -1035,6 +1035,11 @@ class ChatAudit(Base):
         child_of("chat_conversations", "conversation_id"),
         child_of("users", "user_id"),
         Index("ix_chat_audit_tenant_id_conversation_id", "tenant_id", "conversation_id"),
+        CheckConstraint(
+            "(db_wait_ms IS NULL OR db_wait_ms >= 0) AND (search_ms IS NULL OR search_ms >= 0) "
+            "AND (total_ms IS NULL OR total_ms >= 0)",
+            name="timings",
+        ),
     )
 
     id: Mapped[uuid_pk]
@@ -1047,6 +1052,12 @@ class ChatAudit(Base):
     )
     log_s3_key: Mapped[str | None]
     model_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.ai_models.id"))
+    # How long the question took, in whole milliseconds (migration 0030): the wait for the
+    # database at the caller check, the embedding call with the vector query, and all of it.
+    # Numbers only. Empty for a question asked before the migration.
+    db_wait_ms: Mapped[int | None]
+    search_ms: Mapped[int | None]
+    total_ms: Mapped[int | None]
 
 
 class AiUsage(Base):
@@ -1074,6 +1085,7 @@ class AiUsage(Base):
             name="usage_for",
         ),
         CheckConstraint("step IS NULL OR step ~ '^[a-z_]{1,32}$'", name="step"),
+        CheckConstraint("duration_ms IS NULL OR duration_ms >= 0", name="duration"),
         child_of("documents", "document_id"),
         child_of("chat_audit", "chat_audit_id"),
         Index("ix_ai_usage_tenant_id_document_id", "tenant_id", "document_id"),
@@ -1105,6 +1117,10 @@ class AiUsage(Base):
     at_estimated: Mapped[bool] = mapped_column(server_default=text("false"))
     # Which pipeline step made the call (migration 0014).
     step: Mapped[str | None]
+    # How long the row's call or calls took, in whole milliseconds, as the caller measured
+    # it (migration 0030). The API records it for a question's calls; the worker does not
+    # yet (it has no grant on the column).
+    duration_ms: Mapped[int | None]
 
 
 # --- Audit trail (section 7a) ----------------------------------------------------------

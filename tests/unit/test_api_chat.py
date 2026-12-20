@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from assay_api import query
+from assay_api import accounts, query, security, timing
 from assay_api.app import create_app
 from assay_api.auth import TokenVerifier
 from assay_api.bedrock import Embedded
@@ -619,3 +619,217 @@ def test_a_tenant_cannot_be_left_on_a_retired_query_model(w: World) -> None:
         w.db.execute(
             "UPDATE assay.ai_models SET status = 'retired' WHERE id = %s", TEST_INGEST_MODEL
         )
+
+
+# --- Question step timings (owner, 2026-12-19; migration 0030) ---------------------------------
+#
+# A clock the tests move: every step below takes exactly the time it is given, so each
+# recorded number can be named. Nothing else moves it.
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 5_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def tick(self, seconds: float) -> None:
+        self.now += seconds
+
+
+# What each step of a question takes, in seconds.
+STEPS = {"database": 0.25, "embed": 0.4, "vectors": 0.1, "answer": 3.0, "log": 0.05}
+
+
+@pytest.fixture
+def timed(w: World, monkeypatch: pytest.MonkeyPatch) -> Clock:
+    clock = Clock()
+    monkeypatch.setattr(timing, "clock", clock)
+    load, embed, search, put = (
+        accounts.load_account,
+        w.bedrock.embed,
+        w.index.query,
+        w.log.put,
+    )
+
+    def slow(step: str, call: Callable[..., Any]) -> Callable[..., Any]:
+        def stepped(*args: Any, **kwargs: Any) -> Any:
+            clock.tick(STEPS[step])
+            return call(*args, **kwargs)
+
+        return stepped
+
+    monkeypatch.setattr(security, "load_account", slow("database", load))
+    monkeypatch.setattr(w.bedrock, "embed", slow("embed", embed))
+    monkeypatch.setattr(w.index, "query", slow("vectors", search))
+    monkeypatch.setattr(w.log, "put", slow("log", put))
+    w.index.hits = [hit(w.docs["note"], 0, 1, NOTE_TEXT)]
+
+    def answered(arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+        clock.tick(STEPS["answer"])
+        return tool_reply("An answer.", [{"document": "D1", "page": 1}])
+
+    w.bedrock.reply = answered
+    return clock
+
+
+def _timings(w: World, message_id: str) -> tuple[Any, ...]:
+    [row] = w.db.rows(
+        "SELECT db_wait_ms, search_ms, total_ms FROM assay.chat_audit WHERE id = %s", message_id
+    )
+    return tuple(row)
+
+
+def _durations(w: World, message_id: str) -> list[tuple[Any, ...]]:
+    return [
+        tuple(r)
+        for r in w.db.rows(
+            "SELECT job, duration_ms FROM assay.ai_usage WHERE chat_audit_id = %s ORDER BY job",
+            message_id,
+        )
+    ]
+
+
+def test_each_step_of_a_question_is_timed_and_stored_with_it(w: World, timed: Clock) -> None:
+    """The database wait at the caller check, the search (the embedding call and the vector
+    query), each model call's row, and all of it: whole milliseconds, each where it belongs."""
+    cid = conversation(w, "a-admin")
+    # Opening the conversation was a request of its own, with its own caller check.
+    before = timed.now
+    body = ask(w, cid, "How long did it take?", "a-admin").json()
+    assert round(timed.now - before, 6) == round(sum(STEPS.values()), 6)
+    assert _timings(w, body["id"]) == (250, 500, 3800)
+    assert _durations(w, body["id"]) == [("embed", 400), ("query", 3000)]
+
+
+def test_an_admin_sees_the_timings_where_the_cost_is_and_a_user_sees_neither(
+    w: World, timed: Clock
+) -> None:
+    cid = conversation(w, "a-admin")
+    body = ask(w, cid, "And who sees it?", "a-admin").json()
+    listed = w.req("GET", f"/api/chat/conversations/{cid}/messages", "a-admin").json()[0]
+    for answer in (body, listed):
+        usage = answer["usage"]
+        assert (usage["total_ms"], usage["db_wait_ms"], usage["search_ms"], usage["answer_ms"]) == (
+            3800,
+            250,
+            500,
+            3000,
+        )
+        # Beside the cost, which is as it was.
+        assert Decimal(usage["cost"]) > 0 and usage["answer_tokens_in"] == 1000
+    user_cid = conversation(w, "a-user")
+    asked = ask(w, user_cid, "And for me?", "a-user").json()
+    assert asked["usage"] is None
+    # Recorded all the same: who may read it does not decide what is kept.
+    assert _timings(w, asked["id"]) == (250, 500, 3800)
+
+
+def test_a_question_asked_once_more_has_one_usage_row_whose_duration_is_both_calls(
+    w: World, timed: Clock
+) -> None:
+    replies = iter(
+        [
+            (1.25, {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "x"}]}}}),
+            (2.5, tool_reply("Second time.", [])),
+        ]
+    )
+
+    def answered(arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+        seconds, reply = next(replies)
+        timed.tick(seconds)
+        return reply
+
+    w.bedrock.reply = answered
+    body = ask(w, conversation(w, "a-admin"), "Twice?", "a-admin").json()
+    assert body["answer"] == "Second time."
+    assert _durations(w, body["id"]) == [("embed", 400), ("query", 3750)]
+    assert body["usage"]["answer_ms"] == 3750
+    assert _timings(w, body["id"]) == (250, 500, 250 + 500 + 3750 + 50)
+
+
+def test_a_question_from_before_the_timings_shows_its_cost_and_no_timing(
+    w: World, timed: Clock
+) -> None:
+    """Rows written before migration 0030 hold nothing in the four columns."""
+    cid = conversation(w, "a-admin")
+    body = ask(w, cid, "An older question?", "a-admin").json()
+    w.db.execute(
+        "UPDATE assay.chat_audit SET db_wait_ms = NULL, search_ms = NULL, total_ms = NULL "
+        "WHERE id = %s",
+        body["id"],
+    )
+    w.db.execute(
+        "UPDATE assay.ai_usage SET duration_ms = NULL WHERE chat_audit_id = %s", body["id"]
+    )
+    usage = w.req("GET", f"/api/chat/conversations/{cid}/messages", "a-admin").json()[0]["usage"]
+    assert Decimal(usage["cost"]) > 0
+    assert [usage[k] for k in ("total_ms", "db_wait_ms", "search_ms", "answer_ms")] == [None] * 4
+
+
+def test_the_timings_are_numbers_and_nothing_of_the_question_is_beside_them(
+    w: World, timed: Clock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Numbers only (owner, 2026-12-19): no question text, no document content, no name."""
+    question = "A distinctive question about quokkas?"
+    with caplog.at_level("INFO"):
+        body = ask(w, conversation(w, "a-admin"), question, "a-admin").json()
+    kinds = w.db.rows(
+        "SELECT table_name, column_name, data_type FROM information_schema.columns "
+        "WHERE table_schema = 'assay' AND column_name IN "
+        "('db_wait_ms', 'search_ms', 'total_ms', 'duration_ms') ORDER BY 1, 2"
+    )
+    assert [tuple(r) for r in kinds] == [
+        ("ai_usage", "duration_ms", "integer"),
+        ("chat_audit", "db_wait_ms", "integer"),
+        ("chat_audit", "search_ms", "integer"),
+        ("chat_audit", "total_ms", "integer"),
+    ]
+    for value in (*_timings(w, body["id"]), *(d for _, d in _durations(w, body["id"]))):
+        assert type(value) is int and value >= 0
+    # The log line has the same numbers, and no word of the question or of a page.
+    [said] = [r for r in caplog.records if r.message == "question answered"]
+    assert (said.db_wait_ms, said.search_ms, said.embed_ms, said.answer_ms, said.total_ms) == (  # type: ignore[attr-defined]
+        250,
+        500,
+        400,
+        3000,
+        3800,
+    )
+    assert "quokkas" not in repr(said.__dict__) and "borrower" not in repr(said.__dict__)
+
+
+def test_a_duration_is_whole_milliseconds_never_negative_and_fits_its_column() -> None:
+    assert timing.ms(0.0) == 0 and timing.ms(0.0004) == 0 and timing.ms(0.0006) == 1
+    assert timing.ms(3.2) == 3200 and timing.ms(-1.0) == 0
+    assert timing.ms(10.0**12) == timing.MAX_MS == 2**31 - 1
+
+
+def test_every_caller_check_says_when_the_request_arrived_and_how_long_the_database_took(
+    w: World, timed: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Read at the route: the caller a route is handed carries both numbers."""
+    seen: list[security.Caller] = []
+    kept = query.counted
+
+    def looked(conn: Any, hits: Any) -> Any:
+        return kept(conn, hits)
+
+    from assay_api.routes import chat as chat_route
+
+    real = chat_route._own
+
+    def own(caller: security.Caller, conversation_id: uuid.UUID) -> None:
+        seen.append(caller)
+        real(caller, conversation_id)
+
+    monkeypatch.setattr(chat_route, "_own", own)
+    monkeypatch.setattr(query, "counted", looked)
+    started = timed.now
+    ask(w, conversation(w, "a-admin"), "Arrived when?", "a-admin")
+    [caller] = seen
+    assert caller.db_wait_ms == 250
+    # The request reached the check before the database was asked: nothing was waited for
+    # in between here, and the conversation's own request came first.
+    assert caller.arrived is not None and caller.arrived >= started
