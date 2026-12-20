@@ -250,6 +250,9 @@ class Source:
     # - every reason for review a step of this attempt recorded, as codes, never a note
     #   (`split`, `signers`, `extract`): the last step makes the final status from them;
     review: set[str] = field(default_factory=set)
+    # - the names and labels of the fields the extract step stored, for a document
+    #   type's required fields (owner, 2026-12-07): matched in code, never logged;
+    field_names: frozenset[str] = field(default=frozenset(), repr=False)
     # - and what the attempt has spent against its cap.
     _budget: Budget | None = field(default=None, repr=False)
 

@@ -26,6 +26,7 @@ def environment(**overrides: str) -> dict[str, str]:
         "INGEST_QUEUE_URL": "https://sqs.us-east-1.amazonaws.com/000000000000/ingest",
         "TEXT_MAX_PAGES": "1000",
         "REVIEW_MANY_MAX": "50",
+        "SESSION_MAX_AGE_SECONDS": "28800",
     }
     for kind in ("tenant", "platform"):
         settings = make_issuer(kind).settings

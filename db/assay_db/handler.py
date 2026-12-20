@@ -82,7 +82,9 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
         if command in {"upgrade", "maintain"}:
             result["partitions_created"] = runner.ensure_audit_partitions(conn)
         if command == "seed_models":
-            result["models"] = catalog.seed_models(conn, models)
+            # The stack's config is the whole catalog: an active chat model it leaves out
+            # stops the load (owner, 2026-12-13).
+            result["models"] = catalog.seed_models(conn, models, whole_catalog=True)
         if command in {"upgrade", "verify"}:
             _verify(conn, result)
         result["revision_after"] = runner.current_revision(conn)

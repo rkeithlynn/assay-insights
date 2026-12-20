@@ -616,3 +616,48 @@ def test_the_runner_cannot_invoke_the_cognito_admin_functions(
             FunctionName=getattr(env, function), Payload=json.dumps({"operation": "probe"}).encode()
         )
     )
+
+
+# --- 3. The chat log (owner, 2026-12-07) -----------------------------------------------------
+
+
+def test_chat_access_writes_under_chat_only(
+    env: Env, resolve: Resolve, context_a: StorageContext, object_key: ObjectKey
+) -> None:
+    """The API's `chat` session writes under chat/ in its own tenant's bucket and nowhere
+    else, and reads nothing. Its one write is a fixture under the reserved ID, overwritten on
+    every run (kept by Object Lock, never processed)."""
+    existing = object_key(context_a)
+    chat = resolve(env.tenant_a, StorageAccess.CHAT)
+    api = s3(chat.session(), chat.region)
+    fixture = keys.isolation_fixture_chat_key()
+    api.put_object(Bucket=chat.bucket, Key=fixture, Body=b'{"isolation": "probe"}')
+    assert_denied(lambda: api.get_object(Bucket=chat.bucket, Key=fixture))
+    assert_denied(lambda: api.get_object(Bucket=chat.bucket, Key=existing))
+    assert_denied(lambda: api.list_objects_v2(Bucket=chat.bucket, MaxKeys=1))
+    assert_denied(
+        lambda: api.put_object(
+            Bucket=chat.bucket, Key=chat.original_key(uuid.uuid4()), Body=b"isolation probe"
+        )
+    )
+    assert_denied(
+        lambda: api.put_object(
+            Bucket=chat.bucket,
+            Key=chat.inbox_key(uuid.uuid4(), uuid.uuid4()),
+            Body=b"isolation probe",
+        )
+    )
+
+
+def test_chat_access_is_refused_in_the_other_tenants_bucket(
+    env: Env, resolve: Resolve, context_b: StorageContext
+) -> None:
+    chat = resolve(env.tenant_a, StorageAccess.CHAT)
+    api = s3(chat.session(), chat.region)
+    assert_denied(
+        lambda: api.put_object(
+            Bucket=context_b.bucket,
+            Key=keys.chat_key(uuid.uuid4(), uuid.uuid4()),
+            Body=b"isolation probe",
+        )
+    )

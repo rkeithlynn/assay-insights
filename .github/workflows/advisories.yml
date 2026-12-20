@@ -1,9 +1,10 @@
 name: Advisories
 
-# Once a day, and by hand: the dependency audits, every dependency of the portal, and the
-# images. It never deploys and it blocks nothing (owner, 2026-12-06): a run that fails is the
-# report, which GitHub sends to whoever is watching the repository's Actions. No credentials
-# and no registry sign-in; the one token is this job's own, read-only (`permissions`).
+# Once a day, and by hand: the dependency audits, every dependency of the portal (development
+# dependencies too), and the images. It never deploys and it blocks nothing (owner,
+# 2026-12-06): a run that fails is the report, which GitHub sends to whoever is watching the
+# repository's Actions. No credentials and no registry sign-in; the one token is this job's
+# own, read-only (`permissions`).
 on:
   schedule:
     - cron: "17 6 * * *"
@@ -50,11 +51,12 @@ jobs:
         working-directory: portal
         run: npm audit --omit=dev --audit-level=low
 
-      # Development dependencies too, as a report: it does not fail the run.
-      - name: Dependency audit (every portal dependency, report only)
+      # Development dependencies too (owner, 2026-12-19): a critical finding fails the run.
+      # A high finding, and anything below it, is listed and fails nothing.
+      - name: Dependency audit (every portal dependency; a critical finding fails)
         if: ${{ !cancelled() }}
         working-directory: portal
-        run: npm audit --audit-level=low || true
+        run: npm audit --audit-level=critical
 
   images:
     runs-on: ubuntu-latest

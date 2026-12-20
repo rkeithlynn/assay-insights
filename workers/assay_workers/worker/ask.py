@@ -222,7 +222,8 @@ def worker_model(deps: Deps) -> WorkerModel:
         row = conn.execute(
             sql(
                 "SELECT model_id, profile_id, price_in, price_out, strict_tools, "
-                "long_prompt_tokens FROM pipeline.worker_model()"
+                "long_prompt_tokens, long_price_in, long_price_out "
+                "FROM pipeline.worker_model()"
             )
         ).one_or_none()
     if (
@@ -242,6 +243,8 @@ def worker_model(deps: Deps) -> WorkerModel:
                 and row.long_prompt_tokens >= 1
             )
         )
+        # Its long-prompt prices (migration 0028): both or neither.
+        or (row.long_price_in is None) != (row.long_price_out is None)
     ):
         raise NoIngestModel
     return WorkerModel(
@@ -251,6 +254,8 @@ def worker_model(deps: Deps) -> WorkerModel:
         price_out=Decimal(row.price_out),
         strict_tools=row.strict_tools,
         long_prompt_tokens=row.long_prompt_tokens,
+        long_price_in=None if row.long_price_in is None else Decimal(row.long_price_in),
+        long_price_out=None if row.long_price_out is None else Decimal(row.long_price_out),
     )
 
 
@@ -592,8 +597,9 @@ def ask[T](
                     wm.long_prompt_tokens is not None
                     and sent.reply.input_tokens > wm.long_prompt_tokens
                 ):
-                    # Numbers only. It cannot happen by construction (`text_room`): it
-                    # would mean the call cost more than its usage row says.
+                    # Numbers only. It cannot happen by construction (`text_room`). The
+                    # call's usage row is costed at the model's long-prompt prices where
+                    # the catalog has them (`model.cost`).
                     log.error(
                         ABOVE_LONG_PROMPT,
                         extra={

@@ -10,6 +10,7 @@ account check is tested the way every later tenant and admin route will use it.
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -205,7 +206,10 @@ def get(client: TestClient, path: str, token: str | None) -> Any:
 
 
 def test_me_for_a_tenant_user(client: TestClient, api_db: ApiDb) -> None:
-    response = get(client, "/api/me", tenant_token(api_db, "a-user", mfa=False))
+    # A tenant user who signed in with MFA. Without it, see
+    # `test_tenant_user_without_mfa_gets_me_but_nothing_else` (owner, 2026-12-13: MFA is
+    # required of every tenant user; before that this test's user had none).
+    response = get(client, "/api/me", tenant_token(api_db, "a-user"))
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["user"]["email"] == "a-user@example.test"
@@ -237,6 +241,23 @@ def test_tenant_admin_without_mfa_gets_me_but_nothing_else(
     for path in ("/api/probe/tenant-member", "/api/probe/tenant-admin"):
         refused = get(client, path, token)
         assert (refused.status_code, refused.json()["detail"]) == (403, "mfa_required"), path
+
+
+def test_tenant_user_without_mfa_gets_me_but_nothing_else(
+    client: TestClient, api_db: ApiDb
+) -> None:
+    """MFA is required of every tenant user, not only of tenant admins (owner, 2026-12-13)."""
+    token = tenant_token(api_db, "a-user", mfa=False)
+    me = get(client, "/api/me", token)
+    assert me.status_code == 200
+    assert me.json()["mfa_required"] is True
+    refused = get(client, "/api/probe/tenant-member", token)
+    assert (refused.status_code, refused.json()["detail"]) == (403, "mfa_required")
+    # /me and the sign-out report stay open, so the portal can show its setup screen.
+    assert get(client, "/api/probe/any", token).status_code == 200
+    with_mfa = tenant_token(api_db, "a-user", mfa=True)
+    assert get(client, "/api/me", with_mfa).json()["mfa_required"] is False
+    assert get(client, "/api/probe/tenant-member", with_mfa).status_code == 200
 
 
 def test_tenant_admin_with_mfa(client: TestClient, api_db: ApiDb) -> None:
@@ -467,3 +488,71 @@ def test_the_route_check_notices_a_route_without_it() -> None:
         return {}
 
     assert unchecked_routes(app) == ["GET /api/unguarded"]
+
+
+# --- A tenant session's age (owner, 2026-12-13) ---------------------------------------------
+
+EIGHT_HOURS = 8 * 3600
+
+
+@pytest.fixture
+def aged(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """The API with the refresh lifetime as its session limit, and a clock the test moves:
+    `aged(seconds)` is "that long after now". Tokens are minted now, so the clock's distance
+    is the age of their sign-in."""
+    from assay_api import security
+
+    app: Any = client.app
+    app.state.session_max_age_seconds = EIGHT_HOURS
+    started = time.time()
+
+    def later(seconds: int) -> None:
+        monkeypatch.setattr(security, "_now", lambda: started + seconds)
+
+    try:
+        yield later
+    finally:
+        app.state.session_max_age_seconds = None
+
+
+@pytest.mark.parametrize("path", ["/api/me", "/api/probe/any", "/api/probe/tenant-member"])
+def test_a_tenant_token_whose_sign_in_is_older_than_the_refresh_lifetime_is_refused(
+    client: TestClient, api_db: ApiDb, aged: Any, path: str
+) -> None:
+    token = tenant_token(api_db, "a-user")
+    aged(EIGHT_HOURS - 60)
+    assert get(client, path, token).status_code == 200
+    # The verifier's own leeway for clocks (30 seconds) is allowed here too.
+    aged(EIGHT_HOURS + 29)
+    assert get(client, path, token).status_code == 200
+    aged(EIGHT_HOURS + 31)
+    refused = get(client, path, token)
+    assert (refused.status_code, refused.json()["detail"]) == (401, "session_expired")
+    assert "invalid_token" in refused.headers["WWW-Authenticate"]
+
+
+def test_the_age_limit_is_for_tenant_tokens_and_comes_before_the_account_check(
+    client: TestClient, api_db: ApiDb, aged: Any
+) -> None:
+    aged(EIGHT_HOURS + 3600)
+    # A platform token is not refused for its age here: the platform pool is out of this
+    # decision.
+    assert get(client, "/api/me", platform_token("m-admin")).status_code == 200
+    # A tenant admin without MFA, too old: told the session expired, not to set up MFA.
+    old = get(client, "/api/probe/tenant-admin", tenant_token(api_db, "a-admin", mfa=False))
+    assert (old.status_code, old.json()["detail"]) == (401, "session_expired")
+    # And a tenant token on a platform route: its age is said first.
+    wrong = get(client, "/api/probe/platform-member", tenant_token(api_db, "a-user"))
+    assert (wrong.status_code, wrong.json()["detail"]) == (401, "session_expired")
+
+
+def test_with_no_limit_given_no_token_is_refused_for_its_age(
+    client: TestClient, api_db: ApiDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from assay_api import security
+
+    app: Any = client.app
+    assert app.state.session_max_age_seconds is None
+    started = time.time()
+    monkeypatch.setattr(security, "_now", lambda: started + 30 * 24 * 3600)
+    assert get(client, "/api/me", tenant_token(api_db, "a-user")).status_code == 200

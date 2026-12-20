@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
@@ -23,6 +24,23 @@ class DnsConfig:
     @property
     def hosts(self) -> list[str]:
         return [self.tenant_host, self.admin_host]
+
+
+@dataclass(frozen=True)
+class SignInConfig:
+    """Our own addresses for the two pools' sign-in pages (managed login; owner, 2026-12-18).
+
+    Each is a Cognito custom domain: a name in the hosted zone, served by a CloudFront
+    distribution that Cognito manages, under the sign-in certificate. The prefix domains
+    (`AuthConfig`) stay beside them until the owner has verified the switch.
+    """
+
+    tenant_host: str
+    platform_host: str
+
+    @property
+    def hosts(self) -> list[str]:
+        return [self.tenant_host, self.platform_host]
 
 
 @dataclass(frozen=True)
@@ -48,11 +66,9 @@ class DatabaseConfig:
 
 @dataclass(frozen=True)
 class AuthConfig:
-    # Cognito prefix domains (<prefix>.auth.<region>.amazoncognito.com) for managed login.
-    # A custom domain under the hosted zone needs an A record on its parent, which exists
-    # only once CloudFront serves the portal hosts.
-    tenant_domain_prefix: str
-    platform_domain_prefix: str
+    # Each pool's sign-in address is `SignInConfig`'s. The two Cognito prefix domains
+    # (`tenantAuthDomainPrefix`, `platformAuthDomainPrefix`) went on 2026-12-19 (owner): a
+    # stack that still sets either is refused (`no_prefix_domains`).
     # Refresh-token rotation, per app client (stack config tenantRefreshTokenRotation and
     # platformRefreshTokenRotation; owner, 2026-11-25). True: rotation on, and the client's
     # only explicit flow is ALLOW_CUSTOM_AUTH. False: rotation explicitly off, and the
@@ -60,6 +76,12 @@ class AuthConfig:
     # as it was before rotation existed here.
     tenant_refresh_rotation: bool | None = None
     platform_refresh_rotation: bool | None = None
+    # The tenant pool requires MFA of every user at sign-in (stack config
+    # `tenantMfaRequired`; owner, 2026-12-13). False or unset: optional, as the pool was
+    # made, which is also the way back. The API requires MFA of every tenant user either
+    # way. Set it only after the isolation run's rehearsal on the replica pool has
+    # shown the move accepted.
+    tenant_mfa_required: bool = False
 
 
 @dataclass(frozen=True)
@@ -156,6 +178,15 @@ class ApiConfig:
     # The most documents one request may mark as reviewed (`reviewManyMax`; owner,
     # 2026-12-03). A stack setting: no such number is in the API's code.
     review_many_max: int
+    # The inference profiles the API may call to answer questions: every catalog model
+    # (`aiModels`) with the `query` job (owner, 2026-12-13; it replaces the list
+    # `apiQueryModels`). `load_config` fills it from the catalog.
+    # Empty: the API calls no model, and asking a question is refused.
+    query_profiles: tuple[str, ...] = ()
+    # The most one question may cost, in US dollars (`questionCostCap`; owner,
+    # 2026-12-13). A question that could cost more is refused before any model is
+    # called. A stack that does not say has `DEFAULT_QUESTION_COST_CAP`.
+    question_cost_cap: str = "1.00"
 
 
 @dataclass(frozen=True)
@@ -195,7 +226,13 @@ class CatalogModel:
     number of prompt tokens above which AWS charges the model a higher price, for a model
     that has one; the worker then holds a request to it under that number. The program
     checks both and uses neither: `scripts/seed.py` loads them into the catalog, and the
-    worker learns them from the database."""
+    worker learns them from the database.
+
+    `long_price_in`, `long_price_out` (`longPromptPriceIn`, `longPromptPriceOut`; owner,
+    2026-12-13): what AWS charges above that number, as text; both or neither, and only
+    with `longPromptTokens`. `retired` (`retired: true`): the seed gives the model that
+    status, which the database refuses while a tenant selects it. A retired entry keeps
+    its permissions and its alarm until the entry itself is removed."""
 
     profile_id: str
     jobs: tuple[str, ...]
@@ -205,6 +242,9 @@ class CatalogModel:
     name: str
     strict_tools: bool
     long_prompt_tokens: int | None = None
+    long_price_in: str = ""
+    long_price_out: str = ""
+    retired: bool = False
 
 
 @dataclass(frozen=True)
@@ -242,6 +282,12 @@ class ModelsConfig:
         """The profiles the worker task may call: the catalog's `ingest` models."""
         return tuple(m.profile_id for m in self.catalog if INGEST_JOB in m.jobs)
 
+    @property
+    def query_profiles(self) -> tuple[str, ...]:
+        """The profiles the API may call to answer questions: the catalog's `query`
+        models (owner, 2026-12-13)."""
+        return tuple(m.profile_id for m in self.catalog if QUERY_JOB in m.jobs)
+
 
 @dataclass(frozen=True)
 class PlatformConfig:
@@ -249,6 +295,7 @@ class PlatformConfig:
     # Prefix for physical resource names, for example "assay-dev".
     name_prefix: str
     dns: DnsConfig
+    sign_in: SignInConfig
     network: NetworkConfig
     database: DatabaseConfig
     auth: AuthConfig
@@ -305,6 +352,45 @@ def build_dns(hosted_zone: str, tenant_host: str, admin_host: str) -> DnsConfig:
     return cfg
 
 
+_DNS_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def build_sign_in(dns: DnsConfig, tenant_host: str, platform_host: str) -> SignInConfig:
+    """The two sign-in hosts, checked against what Cognito asks of a custom domain.
+
+    - Each is one label under a portal host. Cognito requires the parent of a custom domain
+      to have an address record ("Its parent domain must have a valid DNS A record"), and
+      the portal hosts are the names of the zone that have one.
+    - The two are at the same level ("Where custom domains use the same TLD, keep them at
+      the same subdomain level"), differ from each other, and are no portal host.
+    """
+    cfg = SignInConfig(
+        tenant_host=tenant_host.lower().rstrip("."),
+        platform_host=platform_host.lower().rstrip("."),
+    )
+    for key, host in (
+        ("tenantSignInHost", cfg.tenant_host),
+        ("platformSignInHost", cfg.platform_host),
+    ):
+        label, _, parent = host.partition(".")
+        if not _DNS_LABEL.match(label):
+            raise ValueError(f"{key} {host!r} must begin with a lower-case DNS label")
+        if not _within_zone(host, dns.hosted_zone):
+            raise ValueError(f"{key} {host!r} is not inside hosted zone {dns.hosted_zone!r}")
+        if host in dns.hosts:
+            raise ValueError(f"{key} {host!r} is a portal host")
+        if parent not in dns.hosts:
+            raise ValueError(
+                f"{key} {host!r} must be one label under a portal host "
+                f"({' or '.join(dns.hosts)}): Cognito needs its parent to have an address record"
+            )
+    if cfg.tenant_host == cfg.platform_host:
+        raise ValueError("tenantSignInHost and platformSignInHost must differ")
+    if cfg.tenant_host.count(".") != cfg.platform_host.count("."):
+        raise ValueError("tenantSignInHost and platformSignInHost must be at the same level")
+    return cfg
+
+
 def validate_network(cfg: NetworkConfig) -> NetworkConfig:
     net = ipaddress.ip_network(cfg.vpc_cidr)
     if not net.is_private:
@@ -326,19 +412,20 @@ def validate_database(cfg: DatabaseConfig) -> DatabaseConfig:
     return cfg
 
 
-_DOMAIN_PREFIX = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+# The two settings that named a pool's Cognito prefix domain, until 2026-12-19.
+PREFIX_DOMAIN_KEYS = ("tenantAuthDomainPrefix", "platformAuthDomainPrefix")
 
 
-def validate_auth(cfg: AuthConfig) -> AuthConfig:
-    for prefix in (cfg.tenant_domain_prefix, cfg.platform_domain_prefix):
-        if not _DOMAIN_PREFIX.match(prefix):
-            raise ValueError(f"Cognito domain prefix {prefix!r} must be lower-case DNS label")
-        # Cognito rejects prefixes containing these words.
-        if any(word in prefix for word in ("aws", "amazon", "cognito")):
-            raise ValueError(f"Cognito domain prefix {prefix!r} may not contain aws/amazon/cognito")
-    if cfg.tenant_domain_prefix == cfg.platform_domain_prefix:
-        raise ValueError("tenantAuthDomainPrefix and platformAuthDomainPrefix must differ")
-    return cfg
+def no_prefix_domains(given: Mapping[str, str | None]) -> None:
+    """A pool's sign-in pages are at a name of ours and nowhere else (owner, 2026-12-19). A
+    stack that still names a prefix domain is refused, so that nobody takes a leftover
+    setting for an address that exists."""
+    for key in PREFIX_DOMAIN_KEYS:
+        if given.get(key) is not None:
+            raise ValueError(
+                f"{key} is no longer a setting: a pool's sign-in pages are at its sign-in "
+                "host only (tenantSignInHost, platformSignInHost). Remove the key."
+            )
 
 
 _ROLE_ARN = re.compile(r"^arn:aws:iam::\d{12}:role/[\w+=,.@/-]+$")
@@ -490,11 +577,55 @@ WAF_RATE_LIMIT_RANGE = (100, 20_000_000)
 REVIEW_MANY_MAX_RANGE = (1, 500)
 
 
+# The cap per question (`questionCostCap`; owner, 2026-12-13), in US dollars.
+DEFAULT_QUESTION_COST_CAP = "1.00"
+QUESTION_COST_CAP_RANGE = (Decimal("0.01"), Decimal("100"))
+
+
+def question_cost_cap_setting(raw: str | None) -> str:
+    """`questionCostCap` as text: the stack's own, or the default when it does not say."""
+    text = (raw or "").strip() or DEFAULT_QUESTION_COST_CAP
+    try:
+        dollars = Decimal(text)
+    except InvalidOperation:
+        raise ValueError("questionCostCap must be a number of US dollars") from None
+    low, high = QUESTION_COST_CAP_RANGE
+    if not dollars.is_finite() or not low <= dollars <= high:
+        raise ValueError(f"questionCostCap must be between {low} and {high}")
+    return text
+
+
 def validate_api(cfg: ApiConfig) -> ApiConfig:
     low, high = REVIEW_MANY_MAX_RANGE
     if not low <= cfg.review_many_max <= high:
         raise ValueError(f"reviewManyMax must be between {low} and {high}")
+    question_cost_cap_setting(cfg.question_cost_cap)
     return cfg
+
+
+QUERY_JOB = "query"
+
+
+def validate_api_query(cfg: ApiConfig, models: ModelsConfig) -> ApiConfig:
+    """Each profile the API may call is a catalog model with the `query` job, named once."""
+    if len(set(cfg.query_profiles)) != len(cfg.query_profiles):
+        raise ValueError("apiQueryModels names a profile twice")
+    query = {m.profile_id for m in models.catalog if QUERY_JOB in m.jobs}
+    for profile_id in cfg.query_profiles:
+        if profile_id not in query:
+            raise ValueError(f"apiQueryModels: {profile_id!r} is not a catalog query model")
+    return cfg
+
+
+def no_api_query_models_setting(raw: object) -> None:
+    """`apiQueryModels` is no longer a setting (owner, 2026-12-13): the API may call every
+    catalog model with the `query` job. A stack that still has the key is told so, not
+    read as if the list still narrowed anything."""
+    if raw is not None:
+        raise ValueError(
+            "apiQueryModels is no longer a setting: remove it. The API may call every "
+            "aiModels entry with the query job"
+        )
 
 
 PORTAL_IDLE_MINUTES_RANGE = (5, 480)
@@ -551,6 +682,30 @@ def _long_prompt_tokens(entry: dict[str, object], profile: str) -> int | None:
             f"{MIN_LONG_PROMPT_TOKENS} (the prompt tokens above which AWS charges the model "
             "a higher price), or left out"
         )
+    return value
+
+
+def _long_prices(entry: dict[str, object], profile: str, threshold: int | None) -> tuple[str, str]:
+    """`longPromptPriceIn`, `longPromptPriceOut`: both or neither, and only for an entry
+    that has `longPromptTokens`."""
+    price_in = _price(entry, "longPromptPriceIn", profile)
+    price_out = _price(entry, "longPromptPriceOut", profile)
+    if bool(price_in) != bool(price_out):
+        raise ValueError(
+            f"aiModels longPromptPriceIn and longPromptPriceOut of {profile!r} go together"
+        )
+    if price_in and threshold is None:
+        raise ValueError(f"aiModels long-prompt prices of {profile!r} need its longPromptTokens")
+    return price_in, price_out
+
+
+def _retired(entry: dict[str, object], profile: str) -> bool:
+    """`retired`: left out, or true or false."""
+    value = entry.get("retired")
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise ValueError(f"aiModels retired of {profile!r} must be true or false")
     return value
 
 
@@ -631,6 +786,8 @@ def build_models(
                 "with a letter or a digit"
             )
         slugs.append(model_slug(name))
+        threshold = _long_prompt_tokens(entry, profile)
+        long_in, long_out = _long_prices(entry, profile, threshold)
         catalog.append(
             CatalogModel(
                 profile_id=profile,
@@ -639,7 +796,10 @@ def build_models(
                 price_out=_price(entry, "priceOut", profile),
                 name=name,
                 strict_tools=_strict_tools(entry, profile),
-                long_prompt_tokens=_long_prompt_tokens(entry, profile),
+                long_prompt_tokens=threshold,
+                long_price_in=long_in,
+                long_price_out=long_out,
+                retired=_retired(entry, profile),
             )
         )
     if len(set(profiles)) != len(profiles):
@@ -656,6 +816,13 @@ def build_models(
     by_profile = {m.profile_id: m for m in catalog}
     if INGEST_JOB not in by_profile[default_ingest].jobs:
         raise ValueError("defaultIngestModel must be an aiModels entry with the ingest job")
+    for name, value in (
+        ("defaultIngestModel", default_ingest),
+        ("defaultQueryModel", default_query),
+    ):
+        # A new tenant is never started on a model no tenant may select.
+        if by_profile[value].retired:
+            raise ValueError(f"{name} must not be an aiModels entry that says retired")
     alarm = ""
     if daily_spend_alarm is not None:
         alarm = daily_spend_alarm.strip()
@@ -707,13 +874,28 @@ def validate_tenancy(cfg: TenancyConfig) -> TenancyConfig:
 def load_config() -> PlatformConfig:
     conf = pulumi.Config()
     default_tags = (pulumi.Config("aws").get_object("defaultTags") or {}).get("tags") or {}
-    return PlatformConfig(
+    no_api_query_models_setting(conf.get_object("apiQueryModels"))
+    no_prefix_domains({key: conf.get(key) for key in PREFIX_DOMAIN_KEYS})
+    models = build_models(
+        conf.require_object("aiModels"),
+        conf.require("defaultIngestModel"),
+        conf.require("defaultQueryModel"),
+        conf.require("bedrockDailySpendAlarm"),
+        conf.require_object("embeddingModel"),
+    )
+    dns = build_dns(
+        hosted_zone=conf.require("hostedZone"),
+        tenant_host=conf.require("tenantHost"),
+        admin_host=conf.require("adminHost"),
+    )
+    cfg = PlatformConfig(
         region=pulumi.Config("aws").require("region"),
         name_prefix=f"assay-{pulumi.get_stack()}",
-        dns=build_dns(
-            hosted_zone=conf.require("hostedZone"),
-            tenant_host=conf.require("tenantHost"),
-            admin_host=conf.require("adminHost"),
+        dns=dns,
+        sign_in=build_sign_in(
+            dns,
+            tenant_host=conf.require("tenantSignInHost"),
+            platform_host=conf.require("platformSignInHost"),
         ),
         network=validate_network(
             NetworkConfig(
@@ -731,13 +913,10 @@ def load_config() -> PlatformConfig:
                 auto_pause_seconds=conf.require_int("dbAutoPauseSeconds"),
             )
         ),
-        auth=validate_auth(
-            AuthConfig(
-                tenant_domain_prefix=conf.require("tenantAuthDomainPrefix"),
-                platform_domain_prefix=conf.require("platformAuthDomainPrefix"),
-                tenant_refresh_rotation=conf.get_bool("tenantRefreshTokenRotation"),
-                platform_refresh_rotation=conf.get_bool("platformRefreshTokenRotation"),
-            )
+        auth=AuthConfig(
+            tenant_refresh_rotation=conf.get_bool("tenantRefreshTokenRotation"),
+            platform_refresh_rotation=conf.get_bool("platformRefreshTokenRotation"),
+            tenant_mfa_required=bool(conf.get_bool("tenantMfaRequired")),
         ),
         tenancy=validate_tenancy(
             TenancyConfig(
@@ -787,23 +966,25 @@ def load_config() -> PlatformConfig:
                 version=conf.require_int("chunkingVersion"),
             )
         ),
-        api=validate_api(ApiConfig(review_many_max=conf.require_int("reviewManyMax"))),
+        api=validate_api(
+            ApiConfig(
+                review_many_max=conf.require_int("reviewManyMax"),
+                query_profiles=models.query_profiles,
+                question_cost_cap=question_cost_cap_setting(conf.get("questionCostCap")),
+            )
+        ),
         edge=validate_edge(
             EdgeConfig(
                 waf_rate_limit=conf.require_int("wafRateLimit"),
                 portal_idle_minutes=conf.require_int("portalIdleTimeoutMinutes"),
             )
         ),
-        models=build_models(
-            conf.require_object("aiModels"),
-            conf.require("defaultIngestModel"),
-            conf.require("defaultQueryModel"),
-            conf.require("bedrockDailySpendAlarm"),
-            conf.require_object("embeddingModel"),
-        ),
+        models=models,
         sleeping=sleep_setting(
             sleep=conf.get_bool("sleep"),
             allowed=conf.get_bool("allowSleep"),
             stack=pulumi.get_stack(),
         ),
     )
+    validate_api_query(cfg.api, cfg.models)
+    return cfg

@@ -1,7 +1,8 @@
 /**
- * TOTP setup for a tenant-admin without MFA (BUILD_SPEC.md sections 4 and 13). The tenant
- * pool's MFA is optional, and managed login does not prompt users to set it up in that
- * case, so the portal does: it shows nothing else until MFA is on. The QR code is drawn
+ * TOTP setup for a tenant user without MFA (BUILD_SPEC.md sections 4 and 13): every tenant
+ * user since 2026-12-13 (owner), tenant admins before. While the tenant pool's MFA is
+ * optional, managed login does not prompt users to set it up, so the portal does: it
+ * shows nothing else until MFA is on. The QR code is drawn
  * in the browser; the secret goes nowhere but Cognito and the user's authenticator app.
  *
  * Once verified, the portal reports it (`POST /api/auth/mfa-enabled`); the API records it only
@@ -99,7 +100,7 @@ export function MfaSetup() {
               ) : !secret ? (
                 <>
                   <Box>
-                    As an admin you need an authenticator app (for example Microsoft Authenticator, Google Authenticator
+                    You need an authenticator app (for example Microsoft Authenticator, Google Authenticator
                     or 1Password) before you can use the portal.
                   </Box>
                   <SpaceBetween direction="horizontal" size="xs">

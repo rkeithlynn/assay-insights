@@ -9,6 +9,12 @@
   one job is `embed`. It is the platform's, not a tenant's: it is in no tenant's list, and
   exactly one may be active, because every tenant's vector index has its dimensions for
   good. Seeding a different one retires the one before it.
+- **Retiring a chat model** (owner, 2026-12-13) is config's too: its `aiModels` entry
+  says `retired: true`, and `seed_models` sets its status. The database refuses while a
+  tenant has the model selected (migration 0028), and nothing is then written. When the
+  list is the whole catalog (the migration Lambda's command), an active chat model the
+  list leaves out stops the load: an entry is retired first and removed afterwards, so
+  a model's permission is never taken away under a tenant that still selects it.
 - `ensure_default_models` gives a business tenant the default ingest and query models when
   it has none: one row each in `tenant_models` and the two selections on `tenants`. It runs
   as `platform_writer`, when provisioning activates a tenant and when `seed.py` backfills
@@ -25,12 +31,18 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import Connection, text
+from sqlalchemy.exc import IntegrityError
 
 from assay_db.models import CATALOG_JOBS, EMBED_JOB, JOBS
 
 STATUS_ACTIVE = "active"
-# An embedding model that another one replaced (`seed_models`).
+# An embedding model that another one replaced, or a chat model whose entry says
+# `retired` (`seed_models`).
 STATUS_RETIRED = "retired"
+# The two foreign keys of migration 0028: a tenant's selection names an active model.
+SELECTION_CONSTRAINTS = frozenset(
+    {"fk_tenants_extraction_model_selectable", "fk_tenants_answer_model_selectable"}
+)
 # Bedrock rule (section 2): call models only through `us.` inference profiles.
 _PROFILE_ID = re.compile(r"^us\.[a-z0-9][a-z0-9.:-]{2,200}$")
 # The named exception: the embedding model's own ID. Never a profile's (`us.`, `global.`).
@@ -57,6 +69,12 @@ class CatalogModel:
     # The prompt tokens above which AWS charges the model's higher price, for a model
     # that has one. None: one price.
     long_prompt_tokens: int | None = None
+    # What AWS charges, per million tokens, for a call whose prompt is above that
+    # threshold. Both or neither, and only with a threshold.
+    long_price_in: Decimal | None = None
+    long_price_out: Decimal | None = None
+    # The entry says the model is retired: no tenant may select it.
+    retired: bool = False
 
     @classmethod
     def parse(cls, raw: Any) -> CatalogModel:
@@ -78,8 +96,15 @@ class CatalogModel:
                 raise CatalogError(f"{name}: an embedding model is named by its model ID")
             if raw.get("strict_tools") not in (None, False):
                 raise CatalogError(f"{name}: an embedding model is sent no tool")
-            if raw.get("long_prompt_tokens") is not None:
+            if any(
+                raw.get(key) is not None
+                for key in ("long_prompt_tokens", "long_price_in", "long_price_out")
+            ):
                 raise CatalogError(f"{name}: an embedding model has one price")
+            if raw.get("retired") not in (None, False):
+                raise CatalogError(
+                    f"{name}: an embedding model is retired by loading another, not by a mark"
+                )
             strict: bool = False
             long_prompt: int | None = None
         else:
@@ -102,18 +127,18 @@ class CatalogModel:
                     f"{name}: long_prompt_tokens must be a whole number of at least "
                     f"{MIN_LONG_PROMPT_TOKENS}, or left out"
                 )
-        prices = []
-        for field in ("price_in", "price_out"):
-            value = raw.get(field)
-            if value is None or str(value).strip() == "":
-                raise CatalogError(f"{name}: {field} is not set")
-            try:
-                price = Decimal(str(value))
-            except InvalidOperation:
-                raise CatalogError(f"{name}: {field} is not a number") from None
-            if not price.is_finite() or price < 0:
-                raise CatalogError(f"{name}: {field} must be zero or more")
-            prices.append(price)
+        prices = [_price(raw, field, name) for field in ("price_in", "price_out")]
+        long_prices = [
+            None if _blank(raw.get(field)) else _price(raw, field, name)
+            for field in ("long_price_in", "long_price_out")
+        ]
+        if (long_prices[0] is None) != (long_prices[1] is None):
+            raise CatalogError(f"{name}: long_price_in and long_price_out go together")
+        if long_prices[0] is not None and long_prompt is None:
+            raise CatalogError(f"{name}: long-prompt prices need long_prompt_tokens")
+        retired = raw.get("retired")
+        if retired is not None and not isinstance(retired, bool):
+            raise CatalogError(f"{name}: retired must be true or false")
         return cls(
             name=name,
             profile_id=profile_id,
@@ -122,7 +147,27 @@ class CatalogModel:
             price_out=prices[1],
             strict_tools=strict,
             long_prompt_tokens=long_prompt,
+            long_price_in=long_prices[0],
+            long_price_out=long_prices[1],
+            retired=bool(retired),
         )
+
+
+def _blank(value: Any) -> bool:
+    return value is None or str(value).strip() == ""
+
+
+def _price(raw: dict[str, Any], field: str, name: str) -> Decimal:
+    value = raw.get(field)
+    if _blank(value):
+        raise CatalogError(f"{name}: {field} is not set")
+    try:
+        price = Decimal(str(value))
+    except InvalidOperation:
+        raise CatalogError(f"{name}: {field} is not a number") from None
+    if not price.is_finite() or price < 0:
+        raise CatalogError(f"{name}: {field} must be zero or more")
+    return price
 
 
 def parse_models(raw: Any) -> list[CatalogModel]:
@@ -137,39 +182,93 @@ def parse_models(raw: Any) -> list[CatalogModel]:
     return models
 
 
-def seed_models(conn: Connection, models: list[CatalogModel]) -> dict[str, list[str]]:
+class ModelInUse(CatalogError):
+    """A model's entry says `retired`, and a tenant has the model selected."""
+
+
+def seed_models(
+    conn: Connection, models: list[CatalogModel], *, whole_catalog: bool = False
+) -> dict[str, list[str]]:
     """Insert or update each model by its profile ID. Models not listed are left alone, with
     one exception: an embedding model that is listed retires every other embedding model, so
-    that exactly one is active (`pipeline.worker_embed_model()` answers for one only)."""
+    that exactly one is active (`pipeline.worker_embed_model()` answers for one only).
+
+    A model whose entry says `retired` is given that status. The database refuses it while
+    a tenant has the model selected (`ModelInUse`; the caller's transaction then writes
+    nothing).
+
+    `whole_catalog`: the list is everything the stack's config has (the migration Lambda's
+    command). An active chat model that the list leaves out then stops the load, before
+    anything is written: its entry is to be put back, with `retired: true` to retire it."""
+    before = {
+        str(row.profile_id): (str(row.status), list(row.jobs))
+        for row in conn.execute(text("SELECT profile_id, status, jobs FROM assay.ai_models")).all()
+    }
+    if whole_catalog:
+        listed = {model.profile_id for model in models}
+        missing = sorted(
+            profile
+            for profile, (status, jobs) in before.items()
+            if status == STATUS_ACTIVE and EMBED_JOB not in jobs and profile not in listed
+        )
+        if missing:
+            raise CatalogError(
+                "active in the catalog and not in the list: "
+                + ", ".join(missing)
+                + ". Put each entry back; to retire a model, give its entry retired: true "
+                "and load the catalog, and remove the entry only after that"
+            )
     inserted: list[str] = []
     updated: list[str] = []
     retired: list[str] = []
     for model in models:
-        was_inserted = conn.execute(
-            text(
-                "INSERT INTO assay.ai_models (name, profile_id, jobs, price_in, price_out, "
-                "status, strict_tools, long_prompt_tokens) "
-                "VALUES (:name, :profile_id, :jobs, :price_in, :price_out, :status, "
-                ":strict_tools, :long_prompt_tokens) "
-                "ON CONFLICT (profile_id) DO UPDATE SET name = EXCLUDED.name, "
-                "jobs = EXCLUDED.jobs, price_in = EXCLUDED.price_in, "
-                "price_out = EXCLUDED.price_out, status = EXCLUDED.status, "
-                "strict_tools = EXCLUDED.strict_tools, "
-                "long_prompt_tokens = EXCLUDED.long_prompt_tokens "
-                "RETURNING (xmax = 0)"
-            ),
-            {
-                "name": model.name,
-                "profile_id": model.profile_id,
-                "jobs": list(model.jobs),
-                "price_in": model.price_in,
-                "price_out": model.price_out,
-                "status": STATUS_ACTIVE,
-                "strict_tools": model.strict_tools,
-                "long_prompt_tokens": model.long_prompt_tokens,
-            },
-        ).scalar_one()
+        status = STATUS_RETIRED if model.retired else STATUS_ACTIVE
+        try:
+            # A savepoint: a refusal leaves the caller's transaction usable, to roll back.
+            with conn.begin_nested():
+                was_inserted = conn.execute(
+                    text(
+                        "INSERT INTO assay.ai_models (name, profile_id, jobs, price_in, "
+                        "price_out, status, strict_tools, long_prompt_tokens, long_price_in, "
+                        "long_price_out) VALUES (:name, :profile_id, :jobs, :price_in, "
+                        ":price_out, :status, :strict_tools, :long_prompt_tokens, "
+                        ":long_price_in, :long_price_out) "
+                        "ON CONFLICT (profile_id) DO UPDATE SET name = EXCLUDED.name, "
+                        "jobs = EXCLUDED.jobs, price_in = EXCLUDED.price_in, "
+                        "price_out = EXCLUDED.price_out, status = EXCLUDED.status, "
+                        "strict_tools = EXCLUDED.strict_tools, "
+                        "long_prompt_tokens = EXCLUDED.long_prompt_tokens, "
+                        "long_price_in = EXCLUDED.long_price_in, "
+                        "long_price_out = EXCLUDED.long_price_out "
+                        "RETURNING (xmax = 0)"
+                    ),
+                    {
+                        "name": model.name,
+                        "profile_id": model.profile_id,
+                        "jobs": list(model.jobs),
+                        "price_in": model.price_in,
+                        "price_out": model.price_out,
+                        "status": status,
+                        "strict_tools": model.strict_tools,
+                        "long_prompt_tokens": model.long_prompt_tokens,
+                        "long_price_in": model.long_price_in,
+                        "long_price_out": model.long_price_out,
+                    },
+                ).scalar_one()
+        except IntegrityError as refused:
+            diag = getattr(refused.orig, "diag", None)
+            if getattr(diag, "constraint_name", None) in SELECTION_CONSTRAINTS:
+                raise ModelInUse(
+                    f"{model.name} ({model.profile_id}) is selected by a tenant and cannot be "
+                    "retired. Nothing was changed. Each such tenant selects another model "
+                    "first"
+                ) from None
+            raise
         (inserted if was_inserted else updated).append(model.profile_id)
+        if model.retired and before.get(model.profile_id, (STATUS_ACTIVE, []))[0] != (
+            STATUS_RETIRED
+        ):
+            retired.append(model.profile_id)
         if EMBED_JOB in model.jobs:
             retired += [
                 str(row[0])
@@ -189,7 +288,8 @@ def seed_models(conn: Connection, models: list[CatalogModel]) -> dict[str, list[
             ]
     result = {"inserted": inserted, "updated": updated}
     if retired:
-        # Said only when it happened: an embedding model was replaced.
+        # Said only when it happened: an embedding model was replaced, or a chat model's
+        # entry said so.
         result["retired"] = sorted(retired)
     return result
 
@@ -280,6 +380,32 @@ def ensure_default_models(
         },
     )
     return True
+
+
+def models_in_use(conn: Connection, profile_ids: list[str]) -> list[dict[str, str]]:
+    """Which tenants have one of these models selected, and for which job: the tenant's ID
+    and name, the model's profile ID and the job. Runs as a role that reads every
+    tenant's row (`platform_writer`, in the seed Lambda): what the operator is told
+    before a model is retired."""
+    rows = conn.execute(
+        text(
+            "SELECT t.id, t.name, m.profile_id, j.job FROM assay.tenants t "
+            "CROSS JOIN (VALUES ('ingest'), ('query')) AS j(job) "
+            "JOIN assay.ai_models m ON m.id = CASE j.job WHEN 'ingest' "
+            "THEN t.extraction_model ELSE t.answer_model END "
+            "WHERE m.profile_id = ANY(:profiles) ORDER BY m.profile_id, t.name, t.id, j.job"
+        ),
+        {"profiles": list(profile_ids)},
+    ).all()
+    return [
+        {
+            "tenant_id": str(row.id),
+            "tenant_name": str(row.name),
+            "profile_id": str(row.profile_id),
+            "job": str(row.job),
+        }
+        for row in rows
+    ]
 
 
 def _available(conn: Connection, tenant_id: uuid.UUID) -> dict[str, list[str]]:

@@ -24,6 +24,11 @@ export type CatalogModel = Schemas["AvailableModel"];
 export type AdminCatalogModel = Schemas["AdminCatalogModel"];
 export type TenantLimits = Schemas["TenantLimits"];
 export type TenantLimitsForAdmins = Schemas["TenantLimitsForAdmins"];
+// A tenant's profile (owner, 2026-12-13): as its own admins see it (the EIN in full), as
+// they save it, and as master roles see it (the EIN's last four digits only).
+export type TenantProfile = Schemas["ProfileOut"];
+export type ProfileIn = Schemas["ProfileIn"];
+export type TenantProfileForAdmins = Schemas["ProfileForAdmins"];
 // Build step 6: batches, uploads and ingestion history.
 export type BatchOut = Schemas["BatchOut"];
 export type BatchSummary = Schemas["BatchSummary"];
@@ -36,6 +41,15 @@ export type DocumentStatus = DocumentRow["status"];
 export type IngestionRow = Schemas["IngestionRow"];
 export type IngestionPage = Schemas["IngestionPage"];
 export type IngestionDetail = Schemas["IngestionDetail"];
+// AI questions (the demo slice of 2026-12-07).
+export type Conversation = Schemas["ConversationOut"];
+export type Answer = Schemas["AnswerOut"];
+// Document types (the demo slice of 2026-12-07).
+export type DocType = Schemas["DocTypeOut"];
+export type DocTypeList = Schemas["DocTypeList"];
+export type DocumentTypeView = Schemas["DocumentTypeView"];
+export type BillingPage = Schemas["BillingOut"];
+export type BillingRow = Schemas["BillingRow"];
 
 export type Api = ReturnType<typeof createClient<paths>>;
 
@@ -57,12 +71,34 @@ export function errorFrom(status: number, body: unknown): ApiError {
   return new ApiError(status, `http_${status}`);
 }
 
-export function apiClient(token: () => string | null): Api {
+/** The API's code for a tenant session older than it may be (owner, 2026-12-13). */
+export const SESSION_EXPIRED = "session_expired";
+
+/** Whether the API refused the request because the session is too old: 401 with that code. */
+export async function saysSessionExpired(response: Response): Promise<boolean> {
+  if (response.status !== 401) return false;
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as { detail?: unknown } | null;
+  return body?.detail === SESSION_EXPIRED;
+}
+
+/**
+ * `onSessionExpired` is called when the API refuses a request because the session's sign-in
+ * is older than a session may last: the portal then ends the session on its sign-in screen,
+ * whichever page made the request.
+ */
+export function apiClient(token: () => string | null, onSessionExpired?: () => void): Api {
   const auth: Middleware = {
     onRequest({ request }) {
       const value = token();
       if (value) request.headers.set("Authorization", `Bearer ${value}`);
       return request;
+    },
+    async onResponse({ response }) {
+      if (onSessionExpired && (await saysSessionExpired(response))) onSessionExpired();
+      return response;
     },
   };
   const client = createClient<paths>({ baseUrl: "" });

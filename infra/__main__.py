@@ -40,7 +40,9 @@ from assay_infra.pipeline import (
     textract_endpoint_policy,
 )
 from assay_infra.provisioning import Provisioning
+from assay_infra.query_policy import api_query_policy
 from assay_infra.seed import SeedFunction
+from assay_infra.signin import SignInCertificate
 from assay_infra.tss import TenantStorage, TssCaller
 from assay_infra.vectors import endpoint_check_bucket, s3vectors_endpoint_policy
 
@@ -65,6 +67,11 @@ default_models = (config.models.default_ingest_model, config.models.default_quer
 
 edge_dns = DnsAndCertificate("edge", zone_name=config.dns.hosted_zone, hosts=config.dns.hosts)
 certificate = edge_dns.validated()
+# Our own sign-in addresses (owner, 2026-12-18): a second certificate, for exactly the two
+# sign-in hosts. Each pool's custom domain is created once ACM has issued it.
+sign_in_certificate = SignInCertificate(
+    "sign-in", zone_id=edge_dns.zone.zone_id, hosts=config.sign_in.hosts
+)
 
 network = Network(prefix, cfg=config.network, region=config.region, account_id=account_id)
 
@@ -104,6 +111,9 @@ auth = Auth(
     f"{prefix}-auth",
     cfg=config.auth,
     dns=config.dns,
+    sign_in=config.sign_in,
+    zone_id=edge_dns.zone.zone_id,
+    sign_in_certificate_arn=sign_in_certificate.issued_arn,
     region=config.region,
     account_id=account_id,
     repo_root=REPO_ROOT,
@@ -141,7 +151,9 @@ pipeline_name = f"{prefix}-pipeline"
 pipeline_role = pipeline_roles(pipeline_name, account_id, config.region)
 PIPELINE_ACCESS = ("pipeline",)
 tss_callers: dict[str, TssCaller] = {
-    "api": TssCaller(role=api_role, access=("read", "upload")),  # assay_api.storage.SERVICE
+    # The API: upload and view links, and since 2026-12-07 the chat log (`chat`: write under
+    # chat/ only).
+    "api": TssCaller(role=api_role, access=("read", "upload", "chat")),  # assay_api.storage.SERVICE
     SCAN_SERVICE: TssCaller(role=pipeline_role.scan, access=PIPELINE_ACCESS),
     STEPS_SERVICE: TssCaller(role=pipeline_role.steps, access=PIPELINE_ACCESS),
     SWEEPER_SERVICE: TssCaller(role=pipeline_role.sweeper, access=PIPELINE_ACCESS),
@@ -152,7 +164,8 @@ tss_callers: dict[str, TssCaller] = {
 isolation_name = f"{prefix}-isolation-tests"
 if config.tenancy.isolation_tests:
     tss_callers[ISOLATION_SERVICE] = TssCaller(
-        role=runner_role(isolation_name, account_id), access=("pipeline", "read", "upload")
+        role=runner_role(isolation_name, account_id),
+        access=("pipeline", "read", "upload", "chat"),
     )
 
 storage = TenantStorage(
@@ -214,6 +227,7 @@ security_notices = SecurityNotices(
     sns_endpoint_id=network.interface_endpoints["sns"].id,
 )
 
+
 # The catalog's ingest profiles, as Bedrock lists them now: each profile's ARN and its model
 # in every Region the profile may route to (stage 3a). The worker task's Bedrock permission,
 # the isolation probe's and the endpoint's policy are built from this listing and the profile
@@ -235,6 +249,24 @@ ingest_profiles: pulumi.Output[list[BedrockProfile]] = pulumi.Output.all(
     ]
 )
 bedrock_endpoint_id = network.interface_endpoints["bedrock-runtime"].id
+# The profiles the API may call to answer questions (owner, 2026-12-07): every catalog model
+# with the `query` job (owner, 2026-12-13), as Bedrock lists them now, like the ingest profiles.
+query_profiles: pulumi.Output[list[BedrockProfile]] = pulumi.Output.all(
+    *[
+        aws.bedrock.get_inference_profile_output(inference_profile_id=profile_id)
+        for profile_id in config.api.query_profiles
+    ]
+).apply(
+    lambda listed: [
+        bedrock_profile(
+            profile_id=profile_id,
+            region=config.region,
+            arn=found.inference_profile_arn,
+            model_arns=[model.model_arn for model in found.models],
+        )
+        for profile_id, found in zip(config.api.query_profiles, listed, strict=True)
+    ]
+)
 # The embedding model (stage 4a; stack config `embeddingModel`), as Bedrock lists it now. It
 # has no inference profile, so it is named by its model ID and called in this Region. Its ARN
 # goes into the worker task's permission, the isolation probe's and the endpoint's policy.
@@ -308,6 +340,8 @@ aws.ec2.VpcEndpointPolicy(
         worker_role=pipeline_role.worker.arn,
         profiles=ingest_profiles,
         embedding_model=embedding_arn,
+        api_role=api_role.arn if config.api.query_profiles else None,
+        query_profiles=query_profiles,
     ).apply(lambda a: bedrock_endpoint_policy(**a)),
 )
 # Through the S3 Vectors endpoint (stage 4a, N1): tenant sessions on tenant indexes, the
@@ -350,6 +384,16 @@ api = ApiService(
     review_many_max=config.api.review_many_max,
     aws_profile=aws_profile,
     sleeping=config.sleeping,
+    query_profile_ids=config.api.query_profiles,
+    question_cost_cap=config.api.question_cost_cap,
+    query_policy=(
+        pulumi.Output.all(
+            profiles=query_profiles, embedding=embedding_arn, endpoint=bedrock_endpoint_id
+        ).apply(lambda a: api_query_policy(a["profiles"], a["embedding"], a["endpoint"]))
+        if config.api.query_profiles
+        else None
+    ),
+    vector_dimensions=config.tenancy.vector_dimensions,
 )
 
 seed = SeedFunction(
@@ -474,10 +518,16 @@ pulumi.export("tenant_app_client_id", auth.tenant.client.id)
 # checks the deployed clients against these).
 pulumi.export("tenant_refresh_token_rotation", bool(config.auth.tenant_refresh_rotation))
 pulumi.export("platform_refresh_token_rotation", bool(config.auth.platform_refresh_rotation))
-pulumi.export("tenant_login_domain", auth.tenant.domain.domain)
+# Whether the tenant pool is meant to require MFA (the isolation run compares it with the
+# deployed pool).
+pulumi.export("tenant_mfa_required", config.auth.tenant_mfa_required)
+# Each pool's own sign-in address and the certificate both are under (the deployment check
+# and the isolation run compare the deployed domains with these).
+pulumi.export("tenant_sign_in_host", auth.tenant.sign_in_domain.domain)
+pulumi.export("platform_sign_in_host", auth.platform.sign_in_domain.domain)
+pulumi.export("sign_in_certificate_arn", sign_in_certificate.certificate.arn)
 pulumi.export("platform_user_pool_id", auth.platform.pool.id)
 pulumi.export("platform_app_client_id", auth.platform.client.id)
-pulumi.export("platform_login_domain", auth.platform.domain.domain)
 pulumi.export("pre_token_function_name", auth.pre_token.function.name)
 pulumi.export("auth_events_queue_url", auth_events.queue.url)
 pulumi.export("auth_events_dlq_url", auth_events.dead_letter_queue.url)
@@ -485,6 +535,12 @@ pulumi.export("api_load_balancer_dns_name", api.load_balancer.dns_name)
 pulumi.export("api_target_group_arn", api.target_group.arn)
 pulumi.export("api_cluster_name", api.cluster.name)
 pulumi.export("api_service_name", api.service.name)
+# For the isolation run's judgement of the API role's Bedrock permission (owner, 2026-12-07).
+pulumi.export("api_task_role_arn", api_role.arn)
+pulumi.export("bedrock_endpoint_id", bedrock_endpoint_id)
+pulumi.export("api_query_profile_arns", query_profiles.apply(lambda ps: [p.arn for p in ps]))
+pulumi.export("ingest_profile_arns", ingest_profiles.apply(lambda ps: [p.arn for p in ps]))
+pulumi.export("embedding_model_arn", embedding_arn)
 pulumi.export("alarm_topic_arn", alerts.topic.arn)
 pulumi.export("security_notice_topic_arn", security_notices.topic.arn)
 pulumi.export("tss_endpoint_url", storage.endpoint_url)

@@ -28,6 +28,14 @@ Everything comes from the stack's config (`aiModels`, `defaultIngestModel`,
 
    **Every test call is billed to this account** (a few hundred tokens for each `aiModels`
    entry, a few tokens for the embedding model), each time this script runs.
+
+   **Retiring a model** (owner, 2026-12-13): an `aiModels` entry that says
+   `retired: true` is given that status and is sent no test call. Before anything else,
+   the script asks the seed Lambda which tenants have such a model selected, and stops
+   naming each (tenant ID, name, job) if any has: the database would refuse the load
+   anyway. The load also stops if an active catalog model has no entry in `aiModels`:
+   put the entry back, retire it, and remove it only after that. An entry with
+   `longPromptTokens` must give `longPromptPriceIn` and `longPromptPriceOut`.
 2. **Platform tenant and its users.** The Cognito users are created in the platform pool
    with your credentials (no deployed function may create a platform user), then their rows
    and the platform tenant by the seed Lambda. Cognito emails each an invitation; the pool
@@ -158,7 +166,9 @@ def catalog_from_config(raw: Any) -> list[dict[str, Any]]:
     """aiModels as the migration Lambda's seed_models command takes it. Refuses blank prices,
     and an entry that does not say whether its tool is marked `strict` (`strictTools`: true
     or false, no default). `longPromptTokens`, where an entry has it, is passed on as it is
-    written: the catalog loader checks it."""
+    written: the catalog loader checks it. An entry with it must also give its two
+    long-prompt prices (owner, 2026-12-13). `retired`, where an entry says it, is passed
+    on too."""
     if not isinstance(raw, list) or not raw:
         raise SeedFailed("aiModels must be a non-empty list")
     models, blank, unmarked = [], [], []
@@ -169,6 +179,10 @@ def catalog_from_config(raw: Any) -> list[dict[str, Any]]:
         for field in ("priceIn", "priceOut"):
             if str(entry.get(field) or "").strip() == "":
                 blank.append(f"{name} {field}")
+        if entry.get("longPromptTokens") is not None:
+            for field in ("longPromptPriceIn", "longPromptPriceOut"):
+                if str(entry.get(field) or "").strip() == "":
+                    blank.append(f"{name} {field}")
         models.append(
             {
                 "name": name,
@@ -178,6 +192,9 @@ def catalog_from_config(raw: Any) -> list[dict[str, Any]]:
                 "price_out": str(entry.get("priceOut") or "").strip(),
                 "strict_tools": entry.get("strictTools"),
                 "long_prompt_tokens": entry.get("longPromptTokens"),
+                "long_price_in": str(entry.get("longPromptPriceIn") or "").strip() or None,
+                "long_price_out": str(entry.get("longPromptPriceOut") or "").strip() or None,
+                "retired": entry.get("retired"),
             }
         )
     if unmarked:
@@ -245,6 +262,10 @@ def check_models(
                 raise SeedFailed("vectorDimensions is not set: the embedding model needs it")
             check_embedding_model(bedrock, model, dimensions)
             continue
+        if model.get("retired") is True:
+            # No tenant may select it: it is not called, and not billed.
+            print(f"  no test call: {model['name']} ({model['profile_id']}) is retired")
+            continue
         strict = model.get("strict_tools")
         if not isinstance(strict, bool):
             raise SeedFailed(
@@ -274,6 +295,28 @@ def check_models(
                 + " and tool choice auto"
             )
         print("ok")
+
+
+def refuse_models_in_use(client: LambdaClient, function: str, models: list[dict[str, Any]]) -> None:
+    """Stops the seed, naming each tenant and job, if a model whose entry says `retired` is
+    selected by a tenant. Asked of the seed Lambda, which reads every tenant's row; the
+    database refuses such a load in any case."""
+    retiring = [str(m["profile_id"]) for m in models if m.get("retired") is True]
+    if not retiring:
+        return
+    found = invoke(client, function, {"command": "models_in_use", "profiles": retiring})
+    in_use = found.get("in_use") or []
+    if in_use:
+        lines = [
+            f"  {row['profile_id']}: tenant {row['tenant_id']} ({row['tenant_name']}), "
+            f"{row['job']} model"
+            for row in in_use
+        ]
+        raise SeedFailed(
+            "A model whose aiModels entry says retired is still selected (model_in_use). "
+            "Each tenant below selects another model first, on its Settings page or by a "
+            "master admin on its Models panel. Nothing was changed.\n" + "\n".join(lines)
+        )
 
 
 def invoke(client: LambdaClient, function: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -367,6 +410,7 @@ def main() -> int:
 
     try:
         print("1. Model catalog")
+        refuse_models_in_use(lam, seed_fn, models)
         check_models(session, models, dimensions)
         result = invoke(lam, migrate_fn, {"command": "seed_models", "models": models})
         print(f"  catalog: {json.dumps(result.get('models'))}")

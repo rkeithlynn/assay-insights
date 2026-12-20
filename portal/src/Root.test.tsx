@@ -17,9 +17,14 @@ const manager = vi.hoisted(() => ({
   events: { addUserLoaded: vi.fn(), addSilentRenewError: vi.fn(), addAccessTokenExpired: vi.fn() },
 }));
 
+// What the portal hands the API client to call when the API says a session is too old.
+const hooks = vi.hoisted(() => ({ sessionExpired: undefined as (() => void) | undefined }));
 vi.mock("./api/client", async (actual) => ({
   ...(await actual<typeof import("./api/client")>()),
-  apiClient: () => api,
+  apiClient: (_token: unknown, onSessionExpired?: () => void) => {
+    hooks.sessionExpired = onSessionExpired;
+    return api;
+  },
 }));
 const redirectTo = vi.hoisted(() => vi.fn());
 vi.mock("./auth", async (actual) => ({
@@ -47,7 +52,15 @@ vi.mock("./App", async () => {
   };
 });
 
-import { IDLE_NOTE_KEY, Root, SESSION_ENDED, SIGNED_OUT_ELSEWHERE, signedOutIdle } from "./Root";
+import {
+  IDLE_NOTE_KEY,
+  Root,
+  SESSION_ENDED,
+  SIGN_IN_NOT_COMPLETED,
+  SIGNED_OUT_ELSEWHERE,
+  signedOutIdle,
+} from "./Root";
+import { SIGN_IN_MARK_KEY, SIGN_IN_MARK_MS } from "./auth";
 import { SIGN_OUT_CHANNEL } from "./signout";
 
 const ME = {
@@ -81,6 +94,7 @@ beforeEach(() => {
 afterEach(() => {
   otherTab.close();
   vi.clearAllMocks();
+  window.sessionStorage.removeItem(SIGN_IN_MARK_KEY);
   window.history.replaceState(null, "", "/");
 });
 
@@ -264,12 +278,18 @@ describe("a refresh that is refused", () => {
     await expectSignInScreen();
   });
 
-  it("signs in again from that screen with one click", async () => {
+  it("signs in again from that screen with one click, through Cognito's logout first", async () => {
     render(<Root />);
     expect(await screen.findByText("signed in")).toBeInTheDocument();
     raise("addSilentRenewError", refused());
     await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
-    expect(manager.signinRedirect).toHaveBeenCalledOnce();
+    // Since 2026-12-13 (owner): the click goes to Cognito's logout endpoint, which ends
+    // managed login's own session, and leaves a mark; the sign-in itself starts when the
+    // browser is back at the portal's root (the tests below).
+    expect(redirectTo).toHaveBeenCalledOnce();
+    expect(String(redirectTo.mock.calls[0]?.[0])).toContain("/logout?");
+    expect(manager.signinRedirect).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(SIGN_IN_MARK_KEY)).not.toBeNull();
   });
 
   it("when a tab is reloaded with an expired session, shows the same screen without loading the app", async () => {
@@ -325,5 +345,114 @@ describe("a refresh that is refused", () => {
     render(<Root />);
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.queryByText(SESSION_ENDED)).toBeNull();
+  });
+});
+
+describe("sign-in goes through Cognito's logout first", () => {
+  it("starts the sign-in when the browser is back from the logout endpoint with the mark", async () => {
+    window.sessionStorage.setItem(SIGN_IN_MARK_KEY, String(Date.now()));
+    manager.getUser.mockResolvedValue(null);
+    render(<Root />);
+    await vi.waitFor(() => expect(manager.signinRedirect).toHaveBeenCalledOnce());
+    // The mark is used once, and nothing was sent to the logout endpoint a second time.
+    expect(window.sessionStorage.getItem(SIGN_IN_MARK_KEY)).toBeNull();
+    expect(redirectTo).not.toHaveBeenCalled();
+    expect(api.GET).not.toHaveBeenCalled();
+  });
+
+  it("starts nothing from a mark a tab left long ago, and removes it", async () => {
+    window.sessionStorage.setItem(SIGN_IN_MARK_KEY, String(Date.now() - SIGN_IN_MARK_MS - 1000));
+    manager.getUser.mockResolvedValue(null);
+    render(<Root />);
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    await settle();
+    expect(manager.signinRedirect).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(SIGN_IN_MARK_KEY)).toBeNull();
+  });
+
+  it("removes the mark and starts nothing in a tab that is signed in", async () => {
+    window.sessionStorage.setItem(SIGN_IN_MARK_KEY, String(Date.now()));
+    render(<Root />);
+    expect(await screen.findByText("signed in")).toBeInTheDocument();
+    expect(manager.signinRedirect).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(SIGN_IN_MARK_KEY)).toBeNull();
+  });
+
+  it("the first sign-in of a tab with no session goes the same way", async () => {
+    manager.getUser.mockResolvedValue(null);
+    render(<Root />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    expect(redirectTo).toHaveBeenCalledOnce();
+    expect(String(redirectTo.mock.calls[0]?.[0])).toContain("/logout?");
+    expect(manager.signinRedirect).not.toHaveBeenCalled();
+  });
+});
+
+describe("a session the API calls too old", () => {
+  it("ends on the sign-in screen with the reason, whichever page asked", async () => {
+    render(<Root />);
+    expect(await screen.findByText("signed in")).toBeInTheDocument();
+    expect(hooks.sessionExpired).toBeTypeOf("function");
+    hooks.sessionExpired?.();
+    expect(await screen.findByText(SESSION_ENDED)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByText("signed in")).toBeNull();
+    // The tokens are of no further use: removed. Nothing is redirected or recorded.
+    expect(manager.removeUser).toHaveBeenCalledOnce();
+    expect(redirectTo).not.toHaveBeenCalled();
+    expect(posts("/api/auth/signed-out")).toHaveLength(0);
+  });
+
+  it("shows the same screen when the account check itself is refused for it", async () => {
+    api.GET.mockImplementation(() =>
+      Promise.resolve({ error: { detail: "session_expired" }, response: { ok: false, status: 401 } }),
+    );
+    render(<Root />);
+    expect(await screen.findByText("Your session has ended. Sign in again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(manager.removeUser).toHaveBeenCalledOnce();
+  });
+});
+
+// Owner, 2026-12-14. Cognito issues no token when its pre-token trigger cannot read what it
+// needs (the pool's MFA setting, with nothing remembered): the sign-in comes back to the
+// portal with nothing to show for it. The user is told to try again, on the sign-in screen;
+// never an error page, and never the MFA set-up screen.
+describe("a sign-in that came back with no token", () => {
+  it("says in plain words that it could not be completed", () => {
+    expect(SIGN_IN_NOT_COMPLETED).toBe("Sign-in could not be completed. Try again.");
+  });
+
+  it("shows the sign-in screen with the reason, and loads nothing", async () => {
+    window.history.replaceState(null, "", "/auth/callback?error=invalid_request&state=xyz");
+    manager.signinRedirectCallback.mockRejectedValue(new Error("invalid_request"));
+    render(<Root />);
+    expect(await screen.findByText(SIGN_IN_NOT_COMPLETED)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByText("signed in")).toBeNull();
+    expect(screen.queryByText("The portal could not start. Reload the page.")).toBeNull();
+    // The account was never asked for, no session was reported, and the callback's address
+    // has left the address bar, so a reload does not send the same answer again.
+    expect(api.GET).not.toHaveBeenCalled();
+    expect(sessionStarts()).toHaveLength(0);
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("");
+  });
+
+  it("tries again from that screen with one click, through Cognito's logout first", async () => {
+    window.history.replaceState(null, "", "/auth/callback?error=invalid_request&state=xyz");
+    manager.signinRedirectCallback.mockRejectedValue(new Error("invalid_request"));
+    render(<Root />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    expect(redirectTo).toHaveBeenCalledOnce();
+    expect(String(redirectTo.mock.calls[0]?.[0])).toContain("/logout?");
+    expect(window.sessionStorage.getItem(SIGN_IN_MARK_KEY)).not.toBeNull();
+  });
+
+  it("a portal that cannot start at all still says that, and not this", async () => {
+    manager.getUser.mockRejectedValue(new Error("storage is not available"));
+    render(<Root />);
+    expect(await screen.findByText("The portal could not start. Reload the page.")).toBeInTheDocument();
+    expect(screen.queryByText(SIGN_IN_NOT_COMPLETED)).toBeNull();
   });
 });

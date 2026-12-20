@@ -14,7 +14,7 @@
 # recommends it). Without it, set "files.eol": "\n" in VS Code's user settings.
 root = true
 
-[{*.py,*.pyi,*.sh,*.toml,*.yaml,*.yml,*.md,*.mako,*.ini,Dockerfile,Dockerfile.*,*.dockerfile,*.Dockerfile,.dockerignore,.editorconfig,.python-version,uv.lock}]
+[{*.py,*.pyi,*.sh,*.toml,*.yaml,*.yml,*.md,*.mako,*.ini,Dockerfile,Dockerfile.*,*.dockerfile,*.Dockerfile,.dockerignore,.editorconfig,.python-version,.npmrc,uv.lock}]
 end_of_line = lf
 charset = utf-8
 

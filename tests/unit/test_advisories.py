@@ -59,7 +59,9 @@ def test_every_action_is_pinned_to_a_full_commit() -> None:
         assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", action), action
 
 
-def test_the_audits_are_ci_s_own_and_every_portal_dependency_is_a_report() -> None:
+def test_the_audits_are_ci_s_own_and_a_critical_finding_in_any_portal_dependency_fails() -> None:
+    """Development dependencies too (owner, 2026-12-19): a critical finding fails; a high
+    one is listed. Until then every portal dependency was a report that never failed."""
     steps = {s.get("name"): s for s in workflow()["jobs"]["dependencies"]["steps"]}
     assert (
         steps["Dependency audit (Python, locked)"]["run"] == "uv run scripts/audit_dependencies.py"
@@ -67,16 +69,23 @@ def test_the_audits_are_ci_s_own_and_every_portal_dependency_is_a_report() -> No
     assert steps["Dependency audit (what ships in the portal)"]["run"] == (
         "npm audit --omit=dev --audit-level=low"
     )
-    report = steps["Dependency audit (every portal dependency, report only)"]["run"]
-    assert report.endswith("|| true") and "--omit" not in report
+    every = steps["Dependency audit (every portal dependency; a critical finding fails)"]
+    # `--audit-level` sets what fails the step; npm prints every finding whatever it is.
+    assert every["run"] == "npm audit --audit-level=critical"
+    assert "|| true" not in every["run"] and "--omit" not in every["run"]
+    # It runs whether or not the audit of what ships passed, so both are always reported.
+    assert every["if"] == "${{ !cancelled() }}"
 
 
-def test_ci_reports_every_portal_dependency_without_failing_the_build() -> None:
+def test_ci_fails_on_a_critical_finding_in_any_portal_dependency() -> None:
     portal = yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]["portal"]["steps"]
     [step] = [
-        s for s in portal if s.get("name") == "Dependency audit (every dependency, report only)"
+        s
+        for s in portal
+        if s.get("name") == "Dependency audit (every dependency; a critical finding fails)"
     ]
-    assert step["run"] == "npm audit --audit-level=low || true"
+    assert step["run"] == "npm audit --audit-level=critical"
+    assert step["if"] == "${{ !cancelled() }}"
     # The audit of what ships still fails the build, as before.
     [ships] = [s for s in portal if s.get("name") == "Dependency audit (what ships in the portal)"]
     assert "|| true" not in ships["run"]

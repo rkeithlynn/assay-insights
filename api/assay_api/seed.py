@@ -13,6 +13,9 @@ permission, and no role's policy allows invoking it). Every command can be repea
   the path `POST /users` uses (Cognito emails each invitation).
 - `defaults`: the default ingest and query models for every active business tenant that has
   no selection yet (the isolation fixture tenants predate the catalog).
+- `models_in_use`: which tenants have one of the named models selected, and for which
+  job (owner, 2026-12-13). Read-only: what `scripts/seed.py` tells the operator before
+  a model whose entry says `retired` is loaded.
 
 The actor recorded in `audit_log` is the operator, with the IAM caller `scripts/seed.py`
 reports as `started_by`.
@@ -32,7 +35,7 @@ from assay_api.services import CognitoRefused, LambdaCognitoAdmin, StepFunctions
 from assay_api.tenants import create_tenant
 from assay_api.users import TENANT_ROLES, invite_user
 from assay_db import audit, tenants
-from assay_db.catalog import DefaultModels, ensure_default_models
+from assay_db.catalog import DefaultModels, ensure_default_models, models_in_use
 from assay_db.connect import DbTarget, iam_engine
 from assay_db.roles import PLATFORM_WRITER
 
@@ -40,7 +43,9 @@ log = logging.getLogger()
 log.setLevel(logging.INFO)
 
 PLATFORM_ROLES = ("master-admin", "master-user")
-COMMANDS = frozenset({"platform", "tenants", "status", "invite_users", "defaults"})
+COMMANDS = frozenset({"platform", "tenants", "status", "invite_users", "defaults", "models_in_use"})
+# The most profile IDs one `models_in_use` question may name.
+MAX_PROFILES_ASKED = 50
 _ARN = re.compile(r"^arn:aws:(iam|sts)::\d{12}:[\w+=,.@/-]{1,512}$")
 
 _engine: Engine | None = None
@@ -257,6 +262,17 @@ def seed_defaults(conn: Connection) -> dict[str, Any]:
     return {"tenants_given_defaults": changed}
 
 
+def in_use(conn: Connection, event: dict[str, Any]) -> dict[str, Any]:
+    profiles = event.get("profiles")
+    if (
+        not isinstance(profiles, list)
+        or len(profiles) > MAX_PROFILES_ASKED
+        or not all(isinstance(p, str) and p for p in profiles)
+    ):
+        raise SeedError("profiles must be a list of profile IDs")
+    return {"in_use": models_in_use(conn, profiles)}
+
+
 def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
     command = event.get("command")
     if command not in COMMANDS:
@@ -273,6 +289,8 @@ def handler(event: dict[str, Any], context: object) -> dict[str, Any]:
                     result = tenant_status(conn, event)
                 elif command == "invite_users":
                     result = seed_users(conn, event, operator(event))
+                elif command == "models_in_use":
+                    result = in_use(conn, event)
                 else:
                     result = seed_defaults(conn)
     except (SeedError, ValueError, CognitoRefused) as exc:

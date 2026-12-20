@@ -415,6 +415,10 @@ def test_the_lookup_role_and_the_views_owner_read_two_columns_more_and_no_other(
         "jobs",
         "status",
         *NEW,
+        # Migration 0028 (owner, 2026-12-13): the two long-prompt prices, which
+        # `worker_model()` now answers with. The view's owner reads neither.
+        "long_price_in",
+        "long_price_out",
     }
     assert readable(db, VIEW_OWNER, "assay.ai_models") == {
         "id",
