@@ -1,10 +1,14 @@
 # Draft amendment to BUILD_SPEC.md: the real-time analysis API (section 8b)
 
-**Status: a draft for the owner's approval. Written on 2026-12-13; revised on 2026-12-19
-with the owner's answers to its thirteen questions and seven additions.** `BUILD_SPEC.md`
-is not changed by this file, and nothing in it is built. No code was written for it. Where
-this draft and `BUILD_SPEC.md` differ, `BUILD_SPEC.md` holds until the owner approves a
-change. **Slice 1a does not start before the owner approves this revision.**
+**Status: approved by the owner on 2026-12-19, with the changes of section 8.** Written
+on 2026-12-13; revised on 2026-12-19 with the owner's answers to its thirteen questions and
+seven additions; approved the same day with changes, which are made in this file and listed
+in section 8. `BUILD_SPEC.md` is not changed by this file yet, and nothing in it is built.
+No code was written for it.
+
+- **Slice 1a starts when the owner says go, after the next wake.** Not before.
+- **Each widening is still stated for the owner's decision when it is built.** The
+  approval is of the design, not of any grant, permission or read path.
 
 What is in this file:
 
@@ -17,6 +21,7 @@ What is in this file:
 5. What is needed from the owner, and what is still open.
 6. What is not verified.
 7. What changed in the revision of 2026-12-19.
+8. The changes the owner approved it with (2026-12-19).
 
 Facts marked "read 2026-12-13" or "read 2026-12-19" were read that day from AWS's own
 pages, the AWS Price List, Service Quotas, or this stack's own logs, read-only. Times
@@ -157,15 +162,35 @@ OAuth 2.0 client credentials (owner's decision 5).
   path or a header. This is a third source for rule 4 of section 6 (section 3.5 below).
 - **Rotation** is a second client for the same partner and tenant. Both work during the
   overlap; the old one is then revoked.
+- **A client's token lasts 60 minutes** (owner, 2026-12-19). It is set on each app client
+  when it is made, not left to Cognito's default, and a test holds the number. A token
+  cannot be refreshed: the client asks for a new one with its credentials. A token's
+  lifetime never keeps a revoked client alive: the client's row is read on every request.
 - **Tokens are cached by the caller.** A token request is billed ($0.00225 each, read
   2026-12-13), so the contract says: ask for a token only when the one held is near its
   end. A client that asks more often than a set number of times an hour is alerted on.
 - **Who creates a client** (owner, 2026-12-19): **the master admin**, for one tenant,
   through the Cognito admin Lambda outside the VPC (a new operation of it). The master
   admin also handles the partner agreements, which are outside the system. The secret is
-  shown once on the screen and stored by us nowhere. **Stated plainly: Cognito itself
-  keeps the secret, and the Lambda's role can read it back from Cognito.** "Shown once" is
-  our screen's rule, not Cognito's.
+  shown once on the screen and stored by us nowhere.
+- **The Cognito admin Lambda may create, list and delete app clients in the client pool,
+  and nothing else there** (owner, 2026-12-19). **It may not describe one**, because
+  Cognito's description of a client returns its secret.
+  - Create returns the new client's secret in its own answer: that one answer is the only
+    time the secret passes through anything of ours. It goes to the master admin's screen
+    and is written to no table, log, audit row or queue.
+  - List returns each client's ID and name, and no secret.
+  - Delete is the revocation: the client's row is marked revoked first, in the request's
+    own transaction, so the client is refused at once whatever Cognito then does.
+  - **Describe is not needed, and is not granted.** A client's state and last use are in
+    our own table. A client's settings are read in the isolation run with the owner's own
+    credentials, as the portal clients' are.
+  - **Stated plainly: Cognito itself keeps the secret.** Whoever holds
+    `cognito-idp:DescribeUserPoolClient` on the client pool can read it back: today the
+    account's administrator role, and no role of this stack. "Shown once" is our screen's
+    rule, not Cognito's.
+  - The same Lambda's role may not update a client either: a client is made once, with its
+    settings, and replaced by a second one for a rotation.
 - **Who sees and revokes a client** (owner, 2026-12-19): **the tenant admin sees its own
   tenant's clients by name, with each one's state and last use, and may revoke one.** The
   master admin may revoke one too. A tenant admin cannot create a client, see a secret, or
@@ -241,21 +266,53 @@ rule may be set.
   | `case` | The analysis service, for one case it holds a grant for | Read and delete objects under that case's prefix, write its summary, list that one prefix |
   | `case_read` | The API | Read one case's summary object |
   | `case_remove` | The API, for a case its client withdrew | Delete the objects under that one case's prefix, and list that prefix to see them gone. It reads nothing |
+  | `case_scan` | The case scan function, for the case a scan verdict or a submit names | Read the size and checksum of that case's upload objects, never an object's content; delete the objects under that one case's prefix, the summary among them; list that prefix to see them gone |
   | `case_sweep` | The cases sweeper | List the bucket; delete objects |
 
   The five access kinds of today (read, upload, pipeline, worker, chat) get nothing in the
-  cases bucket, and the five new ones get nothing in the archive bucket, the vector index
+  cases bucket, and the six new ones get nothing in the archive bucket, the vector index
   or the face collection.
+- **The TSS decides from the case's own row, not from what its caller says** (owner,
+  2026-12-19):
+  - `case_read` is issued **only for a case that is released** (8b.8): never while a
+    verdict is due, and never for a case that ended `threat`, `not_scanned` or
+    `withdrawn`;
+  - `case_remove` is issued only for a case that is `withdrawn`;
+  - `case_scan` is issued only for a case that has a registered file, and its tenant is
+    the row's.
+  The TSS reads the case's state through one lookup function, as it reads a worker's
+  grant: a new read for the TSS's database role, stated when it is built.
+- **Who removes a case's files**, by slice:
+
+  | When | Slice 1a | From slice 1b |
+  | --- | --- | --- |
+  | Every verdict is clean and the case is submitted | The case scan function, under `case_scan`: slice 1a reads nothing, so there is nothing to wait for | The analysis service, under `case`, when the last check that reads the files has ended |
+  | A threat | The case scan function, under `case_scan`, at once, submitted or not: every file of the case | The same, and the summary object with them |
+  | A file GuardDuty did not scan (its own verdict) | The case scan function, under `case_scan` | The same, and the summary object with them |
+  | No verdict within 5 minutes | The sweeper, under `case_sweep` | The same, and the summary object with them |
+  | The client withdrew the case | The API, under `case_remove` | The same |
+  | Anything older than 24 hours | The sweeper, under `case_sweep`; then the lifecycle rule | The same |
+
+  - **The case scan function acts on two things**: a scan verdict for a registered case
+    file, and a "submitted" message the API puts on the cases queue (a verdict can arrive
+    before the submit, or after it). Whichever comes last finds the case both submitted
+    and clean, and has the files removed.
+  - So the API sends to the cases queue from slice 1a on. In slice 1b the same message
+    is what starts the analysis.
 - **Malware protection:** a second GuardDuty plan for each tenant, on the cases bucket's
   `cases/` prefix.
-- **Deletion, four ways:**
+- **Deletion, five ways** (the table above says who and under which access kind):
   0. **A withdrawn case** (`DELETE /v1/cases/{id}`): its uploads and its summary are
      deleted at once.
-  1. **The analysis service** deletes a case's uploads as soon as the last check that
-     reads them has ended, whatever the case's final state.
-  2. **An hourly sweeper** deletes everything of any case that is older than 24 hours,
+  1. **A threat, or a file that was not scanned**: every file of the case **and its
+     summary object** are deleted at once (owner, 2026-12-19). Nothing of such a case is
+     left in the bucket to serve.
+  2. **After clean verdicts**: in slice 1a the case scan function deletes a submitted
+     case's uploads; from slice 1b the analysis service does, as soon as the last check
+     that reads them has ended.
+  3. **An hourly sweeper** deletes everything of any case that is older than 24 hours,
      the summary included.
-  3. **A one-day lifecycle rule** on the bucket is the backstop. S3 applies such a rule
+  4. **A one-day lifecycle rule** on the bucket is the backstop. S3 applies such a rule
      once a day, so an object can live up to about two days under it alone. It is not the
      proof.
 - **The deletion proof.** Each `case_files` row records when its object was deleted
@@ -309,8 +366,9 @@ Owner's decision 2. A Fargate task takes 18 to 28 seconds to start (measured, bu
     2026-12-13). Its queue costs fractions of a cent.
 - **Scaling: on queue age** (owner, 2026-12-19). The service adds a task when the oldest
   waiting case has waited longer than a set number of seconds, and removes one when the
-  queue has been empty for a set time. The least (1 in dev, while awake) and the most are
-  stack config, so the cost has a ceiling: the most tasks times $42.53 a month.
+  queue has been empty for a set time. The least (1 in dev, while awake) and the most
+  (**at most 2 in dev**, owner, 2026-12-19; set after the measurement) are stack config,
+  so the cost has a ceiling: the most tasks times $42.53 a month, $85.06 in dev.
   - Queue age, not queue length: a case's promise is a time, and one slow case holds a
     task whatever the length of the queue.
   - A new task takes 18 to 28 seconds to start (measured, build step 6), so scaling
@@ -341,23 +399,34 @@ before its verdict, under these rules and no others:
    clean verdict**: no summary, no finding, no readability answer, in no response and no
    webhook notice. Until then a response holds the case's state and each file's verdict
    (`pending` or `clean`) and nothing else. There is no provisional response.
-   - The summary and the findings may be ready first. They wait, in the task's memory and
-     (the summary) in the cases bucket, and the API serves neither while a verdict is due.
+   - The summary and the findings may be ready first. They wait: the findings in the
+     task's memory, the summary in the cases bucket.
    - A submit's `wait` holds for both: the summary made and every verdict clean.
+   - **Release is a storage control as well as the API's rule** (owner, 2026-12-19):
+     - **the summary:** the API can read a summary object only with a `case_read`
+       session, and the TSS issues one only for a case that is released (8b.6). Before
+       that the API holds no credentials that reach the object, whatever its code does;
+     - **the findings:** they are written to the database only at release. Before it there
+       is no row for a route to return. The cost: a task that dies between making the
+       findings and the release makes them again;
+     - **the isolation run proves it**: for a fixture case whose summary is made while a
+       verdict is withheld, the TSS refuses `case_read`; for a case that ended `threat`,
+       `not_scanned` or `withdrawn` it refuses it too; for a released case it issues it,
+       for that case's summary object and no other.
 4. **On a threat:**
    - the case is marked `threat`;
    - nothing is released, now or later: no summary, no finding, for any file of the case.
      Because of rule 3 nothing was released before either;
    - the caller is told: a submit still waiting answers with the state, a poll answers
      with it, and a webhook notice is sent (8b.13);
-   - the files are removed at once, and the deletion proof is recorded. **Nothing is
-     moved to a quarantine**: a case file is not kept;
+   - the files **and the summary object** are removed at once, and the deletion proof is
+     recorded. **Nothing is moved to a quarantine**: a case file is not kept;
    - a `security` audit row is written and a security notice is published, as for an
      archive quarantine: IDs and GuardDuty's threat name, never content.
 5. **A file GuardDuty did not scan** (`UNSUPPORTED`, `FAILED`, `ACCESS_DENIED`, or no
    verdict in 5 minutes) is handled as a threat is, under its own state, `not_scanned`
-   (owner, 2026-12-19: as drafted). Nothing of a case is ever released without a clean
-   verdict for every file. **Such cases are counted, and an alarm is raised on them**: a
+   (owner, 2026-12-19: as drafted): **the files and the summary object are removed.**
+   Nothing of a case is ever released without a clean verdict for every file. **Such cases are counted, and an alarm is raised on them**: a
    metric of `not_scanned` cases, by reason code, and an alarm on its count. A caller
    whose file GuardDuty cannot scan (a password-protected PDF) gets no analysis at all,
    and the count shows how often that happens.
@@ -501,12 +570,48 @@ says so, and never decides a finding: it returns fields, and code compares them.
     the function itself decides is past retention.
   - A lowered retention takes effect at the job's next run: rows older than the new value
     go then. The portal says so before the tenant admin saves it.
-  - **A case's usage rows are cost records** (`ai_usage`). Whether they go with the case
-    or stay with the case's link emptied is for the owner (section 5).
+  - **Approved as drafted, with these** (owner, 2026-12-19):
+    - **The function sets its own `search_path`** (the system catalog and the temporary
+      schema, in that order, as every definer function here does), and names every table
+      with its schema. **EXECUTE is revoked from PUBLIC** and granted to the retention
+      job's role alone.
+    - **Every grant its owner holds, and nothing else:**
+
+      | On | Grant | For |
+      | --- | --- | --- |
+      | `cases`, `case_files`, `case_findings`, `case_grants`, `webhook_deliveries` (each from the slice that adds it; the digests' table too, only if 8b.16 is built) | DELETE | Removing a case past retention, its children first |
+      | `cases`: its ID, tenant, state and the time it reached a final state | SELECT, by column | Finding the cases past retention |
+      | Each child table: its case ID and tenant | SELECT, by column | The `WHERE` of its DELETE |
+      | `analysis_settings`: the tenant and its retention in months | SELECT, by column | Each tenant's own retention |
+
+      No INSERT, no UPDATE, no grant on any other table, no membership in any role, and
+      it owns nothing but the function.
+    - **Row-level security applies inside it, by policies for that role and no bypass.**
+      Every table above has forced row-level security, and the owner is neither a
+      superuser nor a role that bypasses it. So each table gets policies for that one
+      role, as the view owner and the lookup owner have theirs:
+      - a SELECT policy on the tables it reads;
+      - **a DELETE policy that carries the retention rule itself**: it admits a row only
+        if its case reached a final state longer ago than its tenant's retention, and
+        longer ago than one month. So the database refuses to delete a younger row
+        whatever the function's body says: the function's own `WHERE` is the first
+        line, and the policy the second.
+      - A bypass (`BYPASSRLS`, or ownership of the tables) is not needed and is not used.
+        The role bootstrap's check that no role bypasses row-level security holds for
+        this role too.
+    - The function sees every tenant's rows, as it must: it is one job for the platform.
+      It never answers with a row, only with counts.
+  - **A case's usage rows stay when the case is removed** (owner, 2026-12-19). They are
+    cost records. **`ai_usage.case_id` has no foreign key to `cases`**, so the function's
+    owner needs no UPDATE and holds none. The ID that stays names nothing that exists any
+    more: it is a random number, not content, and it still groups a removed case's calls.
+    What takes the key's place: a check that a usage row names a document or a case and
+    never both, and the analysis session's insert policy, which admits a row only for the
+    case of its live grant.
 - **The summary text is in no table**, at any time.
 - **The tenant sees its case counts and its cost** (owner, 2026-12-19): how many cases, in
-  which state, by day and by month, and what they cost, to tenant admins. **No screen
-  shows a case, a finding or a summary**, to anyone.
+  which state, by day and by month, and what they cost. **Tenant admins only**; a tenant
+  user sees none of it. **No screen shows a case, a finding or a summary**, to anyone.
 - **Master roles see counts and states only**: how many cases a tenant made, in which
   state, what they cost. Never a finding's code for a case, a summary, or a file's hash.
 
@@ -866,7 +971,8 @@ Each names the text of `BUILD_SPEC.md` it replaces or adds to. None is made yet.
   no other bucket." **This is the first lifecycle permission anywhere.** Build step 6's
   decision 10 refused it for tenant buckets because such a rule can destroy data. On a
   cases bucket, removing the data is the rule's purpose.
-- **The TSS:** the five access kinds of 8b.6, each with its caller.
+- **The TSS:** the six access kinds of 8b.6, each with its caller, and what it decides
+  from a case's own row.
 - **`tests/isolation`:** the checks of section 4 below.
 
 ### 3.6 Section 7, "Data model"
@@ -892,8 +998,9 @@ Changes to existing tables:
 - `tenant_models` and `ai_models`: the job `summary` beside `ingest` and `query`.
 - `ai_usage`: `service` may also be `rekognition`; `operation` may be `AnalyzeID`,
   `DetectFaces` or `CompareFaces`; `job` may be `summary` (the summary's model call) or
-  `analysis` (a case's other billed calls); a new `case_id`. A usage row names a document
-  or a case, never both.
+  `analysis` (a case's other billed calls); a new `case_id`, **with no foreign key to
+  `cases`** (8b.10: a case's usage rows outlive it). A usage row names a document or a
+  case, never both.
 - `audit_log`: a new category (section 3.7).
 - Only if 8b.16 is approved: a table of digests, `case_identity_digests` (`case_id`,
   `kind`, `digest`, `at`), and a tenant setting for it.
@@ -912,9 +1019,14 @@ Database roles:
     `case_files`, `case_findings`, `case_grants` and `webhook_deliveries`, and from no
     other table. It takes no argument;
   - **its owner, a role that cannot sign in, holds DELETE on those tables**: the first
-    DELETE grant in the database, and the only one;
+    DELETE grant in the database, and the only one. With it, SELECT by column on what the
+    function reads, and a SELECT and a DELETE policy on each table for that role; no
+    UPDATE anywhere, and no bypass of row-level security (8b.10 has each grant);
+  - the function sets its own `search_path`, and EXECUTE on it is revoked from PUBLIC;
   - **the retention job's role may execute that function and nothing else.** It holds no
     DELETE, and no SELECT on those tables.
+- The TSS's database role: EXECUTE on one more lookup function, which answers a case's
+  tenant and state for the access kinds that depend on it (8b.6).
 
 ### 3.7 Section 7a, "Audit trail"
 
@@ -1062,26 +1174,26 @@ Face comparison stays with IDs (slice 2), behind the stack's face switch (8b.11)
 
 | Order | Slice | Contents | Migration | Fixed cost a month | Cost by use |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 1a | Cases bucket, its sweeper and deletion proof; client pool, clients and the token endpoint's name; the API host; create, upload, submit (scan, then remove), poll, withdraw; retention and its function; the tenant's counts; the test page | `0030` | about $8 (the web ACL and its three rules), **awake and asleep** | $0.00225 a token request; GuardDuty by the object |
-| 2 | 1b | The analysis service and its scaling; the exception, with nothing released before a clean verdict; the summary model as a tenant's third designation; the envelope summary | `0031` | **+$42.53 for each running task, awake only** | about $0.001 to $0.004 a summary on Claude Haiku 5.5; $0.0015 a scanned page |
+| 1 | 1a | Cases bucket, its sweeper and deletion proof; client pool, clients and the token endpoint's name; the API host; create, upload, submit (scan, then remove), poll, withdraw; retention and its function; the tenant's counts; the test page | `0031` | about $8 (the web ACL and its three rules), **awake and asleep** | $0.00225 a token request; GuardDuty by the object |
+| 2 | 1b | The analysis service and its scaling; the exception, with nothing released before a clean verdict; the summary model as a tenant's third designation; the envelope summary | `0032` | **+$42.53 for each running task, awake only** | about $0.001 to $0.004 a summary on Claude Haiku 5.5; $0.0015 a scanned page |
 | 3 | Envelope types | Build step 7, as BUILD_SPEC.md section 14 has it. Not part of this draft | its own | - | - |
 | 4 | 2 | IDs: fields, expiry, MRZ, barcode, ID against envelope, readability; face behind its switch. **Repeat applicants (8b.16) only if the owner approves them after the legal review** | numbered when built | none more | $0.025 an ID page; $0.003 a face comparison; about $0.002 for the envelope's fields |
 | 5 | 3 | Stipulations and tamper signals | none expected | none more | about $0.0035 a stipulation page; $0.0015 a page compared |
 | 6 | 4 | Webhooks | numbered when built | none more (a Lambda, billed by the call) | fractions of a cent a notice |
 | later | **The pre-funding package check** | Owner, 2026-12-19: planned, not designed. A case's envelope checked against the tenant's envelope type before funding: the expected forms, the required fields, the signatures. It needs envelope types, so it comes after them | - | - | - |
 
-- **Migration numbers:** `0029` is the last applied (the tenant profile). `0030` is the
-  next free number on 2026-12-19 and is slice 1a's unless another head takes it first (a
-  head that records question step timings has been proposed and would). The numbers
-  shift then. Slices 2 and 4 are numbered when they are built, after envelope types.
+- **Migration numbers** (owner, 2026-12-19): `0030` is the question step timings, built
+  as its own head. **The slices take `0031` onward**: slice 1a `0031`, slice 1b `0032`.
+  Slices 2 and 4 are numbered when they are built, after envelope types. They shift again
+  only if another head lands first.
 - **"Awake and asleep" is said on purpose** (owner, 2026-12-19): the web ACL's monthly fee
   does not stop when the stack sleeps. The analysis task's does.
 
 ### Slice 1a: storage, identity, the host, the deletion proof
 
 - **Builds:** the cases bucket in the tenant program, with its lifecycle rule and plan;
-  `update_tenants.py`'s allowed changes; the access kinds `case_upload`, `case_remove` and
-  `case_sweep`; the client pool, **its token endpoint at `api-auth` under the zone with a certificate of
+  `update_tenants.py`'s allowed changes; the access kinds `case_upload`, `case_remove`,
+  `case_scan` and `case_sweep`; the cases queue; the client pool, **its token endpoint at `api-auth` under the zone with a certificate of
   its own**, and the admin Lambda's new operations; `api_clients`, `cases`, `case_files`,
   `analysis_settings`; the API host, distribution and web ACL; the routes, where submit
   only waits for the verdicts and then has the files removed; **`DELETE /v1/cases/{id}`**;
@@ -1089,12 +1201,14 @@ Face comparison stays with IDs (slice 2), behind the stack's face switch (8b.11)
   retention function and its job**; the alarms; the local test page; the admin panels
   (create and revoke a client; the ceilings); **the tenant admin's clients by name with
   Revoke, the retention setting, and the tenant's case counts**.
-- **Migration `0030`:** the four tables, `tenant_storage.cases_bucket`, the audit
+- **Migration `0031`:** the four tables, `tenant_storage.cases_bucket`, the audit
   category, the grants for `app_tenant`, the platform view of counts, the retention
-  function with its owner role and the job's role.
+  function with its owner role, its policies and the job's role, and the TSS's lookup of a
+  case's state.
 - **Widenings, stated plainly:**
-  - **A third Cognito pool**, and the Cognito admin Lambda may create, describe and
-    delete app clients in that pool only.
+  - **A third Cognito pool**, and the Cognito admin Lambda may create, list and delete
+    app clients in that pool only. **Not describe** (it returns the secret), and not
+    update.
   - **A third Cognito custom domain** (of four the account allows), a certificate for its
     one name, and two more public names in Certificate Transparency logs (the API host
     and the token endpoint). The deploying identity creates the domain, as it did the
@@ -1106,15 +1220,20 @@ Face comparison stays with IDs (slice 2), behind the stack's face switch (8b.11)
     tenant before Cognito is called.
   - **The first DELETE grant in the database**, to the retention function's owner, a role
     that cannot sign in, on `cases` and `case_files` (and on each later case table as its
-    slice adds it). The job's role executes the function and holds no DELETE.
+    slice adds it), with the column SELECTs and the policies of 8b.10 and nothing else.
+    The job's role executes the function and holds no DELETE.
   - **A scheduled retention job** (a Lambda in the VPC with its own database sign-in).
     Its role reaches no bucket, no key and no TSS route.
   - **The tenant role's template** gains the cases bucket: write, read, delete and list,
     each then narrowed by the session policy of one access kind.
-  - **The TSS** issues three new access kinds: `case_upload` and `case_remove` to the
-    API, and `case_sweep` to the sweeper. **`case_remove` is the first access kind with
-    which the API can delete an object**: one withdrawn case's prefix, in the cases bucket
-    only.
+  - **The TSS** issues four new access kinds: `case_upload` and `case_remove` to the
+    API, `case_scan` to the case scan function, and `case_sweep` to the sweeper.
+    **`case_remove` is the first access kind with which the API can delete an object**:
+    one withdrawn case's prefix, in the cases bucket only.
+  - **The TSS's database role reads a case's tenant and state** through one new lookup
+    function, and issues `case_remove` and `case_scan` by what the row says.
+  - **A cases queue**, and the API may send to it (a "submitted" message: IDs only). The
+    SQS endpoint's policy admits that sender and the case scan function as its consumer.
   - **The provisioning role:** create a cases bucket, set its settings and policy, **set
     its lifecycle rule (the first lifecycle permission anywhere, on cases buckets only)**,
     and create its malware protection plan.
@@ -1131,6 +1250,14 @@ Face comparison stays with IDs (slice 2), behind the stack's face switch (8b.11)
   - `case_upload` writes only its case's keys and reads nothing; `case_remove` deletes
     only under its own case's prefix, reads nothing, and is refused for a case that is
     not withdrawn;
+  - `case_scan` reads no object's content, deletes only under its own case's prefix, and
+    is refused to every caller but the case scan function;
+  - a threat's files are gone at once with both proof times set, submitted or not;
+  - the retention function's owner cannot delete a row younger than its tenant's
+    retention even when asked to directly: the policy refuses it;
+  - the Cognito admin Lambda's role is refused `DescribeUserPoolClient` and
+    `UpdateUserPoolClient` on the client pool (the policy simulator), and a client's
+    token lasts 60 minutes;
   - read, upload, pipeline, worker and chat sessions are refused everything in the cases
     bucket, and the new kinds are refused everything in the archive bucket and the vector
     index;
@@ -1167,7 +1294,7 @@ Face comparison stays with IDs (slice 2), behind the stack's face switch (8b.11)
   seconds and cost for a summary on each offered model, on made-up envelopes of two
   sizes; seconds for a case end to end; cases for one task in a minute; the scan time
   across size bands (8b.8). The scaling thresholds and the output cap are set from them.
-- **Migration `0031`:** `case_grants`, the role `app_analysis` with its policies and
+- **Migration `0032`:** `case_grants`, the role `app_analysis` with its policies and
   column grants, `tenants.summary_model` with its foreign key, the job `summary` in the
   catalog and in `tenant_models` (each existing tenant given the default), `ai_usage`'s
   jobs `summary` and `analysis` and its `case_id`, the retention function's DELETE on
@@ -1178,6 +1305,8 @@ Face comparison stays with IDs (slice 2), behind the stack's face switch (8b.11)
     (two today, three with Claude Opus 5.5), since a tenant may select any of them; each
     only through its VPC endpoint. A database sign-in as `app_analysis`. The TSS route
     for a case grant.
+  - **The TSS issues `case_read` only for a released case**, from the case's row (the
+    lookup of slice 1a).
   - **`app_analysis` learns its case's tenant's summary model** (the catalog ID, the
     profile, the prices, the `strict` mark, the long-prompt threshold) through a lookup
     function, as `app_worker` learns its tenant's ingest model. It reads no table.
@@ -1196,7 +1325,11 @@ Face comparison stays with IDs (slice 2), behind the stack's face switch (8b.11)
   - a case of a tenant whose summary model is A is never answered by model B (the usage
     row's model is the tenant's selection, and the database refuses any other);
   - **nothing is released before a clean verdict**: a fixture case whose summary is made
-    while a verdict is withheld answers with no summary and no finding;
+    while a verdict is withheld answers with no summary and no finding, **the TSS refuses
+    `case_read` for it, and it has no finding row**; after the verdicts the same case is
+    served;
+  - a threat, and a file that was not scanned, each leave no summary object in the
+    bucket, and `case_read` is refused for the case;
   - it cannot read a `documents` row, an archive object or a vector;
   - an ended grant sees nothing;
   - a summary object is gone at 24 hours;
@@ -1281,19 +1414,15 @@ Face comparison stays with IDs (slice 2), behind the stack's face switch (8b.11)
 
 ## 5. What is needed from the owner, and what is still open
 
-The thirteen questions of 2026-12-13 are answered (section 1). What follows is what the
-answers leave.
+**Settled by the owner's approval of 2026-12-19** (section 8 has each): the two public
+names; the retention function; `case_remove`; a case's usage rows; who sees the counts;
+the most tasks in dev; Claude Opus 5.5's catalog values and its measurement.
 
 ### 5.1 Before slice 1a starts
 
-1. **The owner's approval of this revision.** Nothing of slice 1a is built before it.
-2. **The two public names**, to confirm or rename: `api` under the zone for the API, and
-   `api-auth` under the zone for the token endpoint. Both are published in Certificate
-   Transparency logs when their certificates are issued.
-3. **The retention function's shape** (8b.10): one function with no argument, owned by a
-   role that cannot sign in and holds the DELETE; the job's role executes it and holds
-   none. It is the first DELETE grant in the database, so it is restated here for the
-   owner's yes.
+1. **The owner's go, after the next wake.** Nothing of slice 1a is built before it.
+2. Each widening of slice 1a (section 4) is stated again for the owner's decision when
+   it is built.
 
 ### 5.2 Claude Opus 5.5, for the summary designation (slice 1b)
 
@@ -1303,7 +1432,7 @@ Price List, the abuse detection page):
 | What | Read |
 | --- | --- |
 | Listed in `us-east-1` | Yes, active, through an inference profile only. Its US profile lists `us-east-1`, `us-east-2` and `us-west-2`, as the other profiles do |
-| **Access in this account** | **Not available: the account's agreement for it reads `NOT_AVAILABLE`.** Authorization, entitlement and Region read available. The five catalog models read `AVAILABLE` |
+| **Access in this account** | **Not available: the account's agreement for it reads `NOT_AVAILABLE`.** Authorization, entitlement and Region read available. The five catalog models read `AVAILABLE`. **The owner is requesting access** (2026-12-19) |
 | Price (Price List, US profile, a million tokens) | $4.40 in, $22.00 out. No long-prompt rate |
 | Tool choice | `auto` and `none` only, as Claude Sonnet 5.5. The steps send `auto` |
 | Reasoning | Always on; it cannot be switched off. It counts against the output cap |
@@ -1311,26 +1440,27 @@ Price List, the abuse detection page):
 | Billing | Through AWS Marketplace, under the model provider, as every Claude model's card now says |
 | Batch, Flex | Neither is offered for it |
 
-**What is needed from the owner:**
+**Decided** (owner, 2026-12-19):
 
-1. **Access.** The agreement must read available in the Development account, by the
-   owner's request to AWS, as for Claude Haiku 5.5 and Claude Sonnet 5.5 on 2026-12-03.
-   The same later in each other account.
-2. **The catalog entry's values**, each the owner's to confirm: its name; its US profile;
-   its two prices (the Price List's, above); its jobs (`summary` alone is proposed: it is
-   offered for nothing else); no long-prompt threshold; and `strictTools`, which is
-   decided from the measurement (the two other 5.5 models return broken tool calls with
-   the mark, and run without it).
-3. **A billed measurement, told first** (the rule for a new model: measured with the
-   step's own request): the summary step's request on made-up envelopes, with and without
-   the `strict` mark, a few dozen calls. At $22.00 a million tokens out it is the dearest
-   model measured so far: estimated under one dollar, inside the $10 of answer 13.
-4. **The retention rule for it.** As for the other two 5.5 models, its effective retention
+- **Its catalog values are confirmed:** its US profile; $4.40 in and $22.00 out; the job
+  `summary` alone; no long-prompt threshold; `strictTools` from the measurement.
+- **The measurement is approved, under a dollar, once access shows.** The owner is told
+  before it is run. Made-up files only.
+- **The catalog's `batch` and `flex` fields are built in the head that adds it**: each
+  `aiModels` entry says whether batch and Flex are offered, with no default, and the AI
+  services check compares both with what AWS lists.
+
+**Still to do before it is offered:**
+
+1. Access shows in the Development account, and later in each other account.
+2. The measurement: the summary step's request on made-up envelopes, with and without the
+   `strict` mark.
+3. **The retention rule for it.** As for the other two 5.5 models, its effective retention
    mode cannot be read from this account, and where its calls are served is not known
    until one is made. Until the owner says otherwise: made-up files only. No third
    party's document goes to it before the gate of the working rules is met for it, and
    AWS question 6 gains this model.
-5. **One wording gap to put to AWS with question 3.** AWS's data retention page says
+4. **One wording gap to put to AWS with question 3.** AWS's data retention page says
    "Claude models released before Claude Fable 5 don't require data retention". Read
    word for word that does not cover the three 5.5 models, which came later; the list it
    points to names only Claude Fable 5, 5.1 and 5.2.
@@ -1348,22 +1478,13 @@ of slice 1b waits for it.
 
 ### 5.4 Still open, each decided with its slice
 
-1. **A case's usage rows at the end of retention** (slice 1a). They are cost records.
-   Proposed: they stay, and the retention function empties their link to the case, so
-   that a month's cost on the tenant's and the master's screens does not shrink when its
-   cases go. The other way: they go with the case. The first needs the function's owner
-   to update that one column of `ai_usage`.
-2. **Who sees the tenant's case counts and cost** (slice 1a). Drafted: tenant admins, as
-   Billing is. Say if tenant users should too.
-3. **The most tasks the analysis service may scale to** (slice 1b), in stack config: it
-   is the ceiling on the service's cost. Proposed for dev: 2. Set after the measurement.
-4. **An opt-in for an early, provisional summary** (after slice 1b). Only if the
+1. **An opt-in for an early, provisional summary** (after slice 1b). Only if the
    measurements show that waiting for the verdict matters.
-5. **Which model reads the envelope's fields and a stipulation's in a case** (slices 2
+2. **Which model reads the envelope's fields and a stipulation's in a case** (slices 2
    and 3). Proposed: the tenant's ingest model. The summary model is for the summary.
-6. **Where a webhook's signing secret lives** (slice 4). The owner leans to a column
+3. **Where a webhook's signing secret lives** (slice 4). The owner leans to a column
    encrypted under one dedicated key.
-7. **The billed measurements** (answer 13: about $10 in all, each told first): the scan
+4. **The billed measurements** (answer 13: about $10 in all, each told first): the scan
    time across size bands; a summary's seconds and cost on each model; a case's seconds
    and the cases one task handles; AnalyzeID's and Rekognition's times on specimen IDs
    (slice 2); Claude Opus 5.5's measurement above.
@@ -1403,6 +1524,12 @@ of slice 1b waits for it.
     sessions as the tenant's key is, and what `GenerateMac` costs a call. Not read.
   - Whether Bedrock's prompt cache counts as storage under the account's `none` retention
     mode: AWS's pages do not say (read 2026-12-19). The summary step uses no caching.
+  - That a DELETE policy can carry the retention rule as 8b.10 has it (a condition on the
+    row's case and its tenant's setting, for one role) at an acceptable cost for a job that
+    runs once a day. It is ordinary PostgreSQL; it is tried when slice 1a is built.
+  - That an app client's token lifetime can be set to 60 minutes for a client that has the
+    `client_credentials` grant alone. Cognito documents the setting for a client's access
+    token; it is read back in the isolation run.
 
 ## 7. What changed in the revision of 2026-12-19
 
@@ -1429,7 +1556,7 @@ Each line names the owner's answer (Q1 to Q13) or addition (A to G) it comes fro
 | 8b.14 | "about $8 a month" awake | The web ACL's fee is charged asleep too, said in 8b.14 and in the slice plan | G |
 | 8b.16 | - | New: repeat applicants, design only, for legal review | C |
 | Section 3 | Followed the draft | 3.2, 3.3, 3.4, 3.6, 3.7, 3.8, 3.11, 3.12, 3.13, 3.14 and 3.15 follow the lines above | - |
-| Section 4 | 1a, 1b, 2, 3, 4, before envelope types; migrations `0030` to `0033` | 1a, 1b, envelope types, 2, 3, 4; the pre-funding package check listed as a later slice; only `0030` and `0031` numbered | Q1, D |
+| Section 4 | 1a, 1b, 2, 3, 4, before envelope types; migrations `0030` to `0033` | 1a, 1b, envelope types, 2, 3, 4; the pre-funding package check listed as a later slice; only the first two numbered (renumbered `0031` and `0032` by the approval: section 8) | Q1, D |
 | Slice 1a | - | Gains the token endpoint's name, the withdrawal, the retention function and job, the tenant's clients and counts | B, Q12, Q6, Q8, Q9 |
 | Slice 1b | - | Gains the summary designation, the release rule, scaling, and the measurements | Q7, Q5, E, Q13 |
 | Section 5 | Thirteen questions | What is needed from the owner (Claude Opus 5.5 among it), the reviews, and what is still open | - |
@@ -1439,3 +1566,28 @@ Each line names the owner's answer (Q1 to Q13) or addition (A to G) it comes fro
 deletion proof; the checks of 8b.9 and what AnalyzeID reads (8b.12); the webhook's
 contents and its widening (8b.13); the test page and the test IDs (8b.15); section 8a's
 deferral; the third-party gate. `BUILD_SPEC.md` is not touched.
+
+## 8. The changes the owner approved it with (2026-12-19)
+
+The owner read the revision of 2026-12-19 and approved it with these changes. Each is made
+above. **None could not be met.** Two bring a widening that the revision did not have;
+both are marked, and both are stated again for decision when they are built.
+
+| # | The owner's change | Where it is made | How it is met |
+| --- | --- | --- | --- |
+| 1 | The names `api` and `api-auth` are approved. State the client token's lifetime; 60 minutes expected | 8b.4 | **60 minutes**, set on each client when it is made, held by a test and read back in the isolation run. A revoked client is refused at once whatever its token says |
+| 2 | The Cognito admin Lambda may create, list and delete app clients in the client pool. Not describe | 8b.4, slice 1a | As asked. **Describe is not needed**: create returns the secret once, list returns IDs and names, a client's state and last use are in our table. Not update either. The isolation run requires the refusal |
+| 3 | The case scan function's access kind is in the table. Say which component removes a case's files in slice 1a, after clean verdicts and on a threat, and under which kind | 8b.6 | A sixth kind, `case_scan`. In slice 1a the case scan function removes the files in both cases, under `case_scan`; the table in 8b.6 has every case and both slices. **New with it: a cases queue from slice 1a on, to which the API sends a "submitted" message**, because a verdict can come before the submit |
+| 4 | Release is a storage control as well as the API's rule: the TSS issues `case_read` only for a released case, and the isolation run proves it. A threat or `not_scanned` removes the summary object with the files | 8b.6, 8b.8, slice 1b | As asked, and for the findings too: they are written to the database only at release. **New with it: the TSS's database role reads a case's tenant and state through one lookup function** |
+| 5 | The retention function: its own `search_path`; EXECUTE revoked from PUBLIC; every grant its owner holds named; row-level security by a policy for that role, not a bypass | 8b.10, 3.6, slice 1a | As asked. The owner holds DELETE on the case tables and SELECT by column on what the function reads, and nothing else. **No bypass is needed.** The DELETE policy carries the retention rule itself, so the database refuses a younger row whatever the function's body says |
+| 6 | `case_remove` is approved as drafted | 8b.6 | Unchanged |
+| 7 | A case's usage rows stay. Prefer no foreign key from `ai_usage` to `cases` | 8b.10, 3.6 | **No foreign key.** The function's owner holds no UPDATE. A check and the analysis session's insert policy take the key's place |
+| 8 | Case counts and cost: tenant admins only | 8b.10 | As asked |
+| 9 | At most 2 tasks in dev, set after the measurement | 8b.7 | As asked: $85.06 a month at the most, awake |
+| 10 | Claude Opus 5.5: access requested; its catalog values confirmed; the measurement approved under a dollar once access shows, told first, made-up files only | 5.2 | Recorded. The catalog's `batch` and `flex` fields are built in the head that adds it |
+| 11 | The slices take migration `0031` onward | Section 4 | Slice 1a `0031`, slice 1b `0032`; `0030` is the question step timings |
+
+**What the changes add to slice 1a's widenings** (section 4 has them in full): the cases
+queue and its sender; the `case_scan` access kind; the TSS's lookup of a case's state; the
+retention owner's column SELECTs and its policies. **What they take away:** the Cognito
+admin Lambda's describe; any UPDATE for the retention function's owner.
