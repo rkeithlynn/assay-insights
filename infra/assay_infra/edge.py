@@ -102,19 +102,23 @@ def portal_config(
     admin_host: str,
     tenant_pool: str,
     tenant_client: str,
-    tenant_domain: str,
+    tenant_sign_in: str,
     platform_pool: str,
     platform_client: str,
-    platform_domain: str,
+    platform_sign_in: str,
     idle_timeout_minutes: int,
 ) -> str:
-    """The portal's runtime configuration. The host it is served on picks the pool."""
+    """The portal's runtime configuration. The host it is served on picks the pool.
 
-    def pool(pool_id: str, client: str, domain: str) -> dict[str, str]:
+    `loginUrl` is the pool's own sign-in address (a Cognito custom domain; owner,
+    2026-12-18): the portal goes through its logout endpoint before every sign-in.
+    """
+
+    def pool(pool_id: str, client: str, sign_in_host: str) -> dict[str, str]:
         return {
             "userPoolId": pool_id,
             "clientId": client,
-            "loginUrl": f"https://{domain}.auth.{region}.amazoncognito.com",
+            "loginUrl": f"https://{sign_in_host}",
         }
 
     return json.dumps(
@@ -123,8 +127,8 @@ def portal_config(
             "hosts": {"tenant": tenant_host, "admin": admin_host},
             "idleTimeoutMinutes": idle_timeout_minutes,
             "pools": {
-                "tenant": pool(tenant_pool, tenant_client, tenant_domain),
-                "platform": pool(platform_pool, platform_client, platform_domain),
+                "tenant": pool(tenant_pool, tenant_client, tenant_sign_in),
+                "platform": pool(platform_pool, platform_client, platform_sign_in),
             },
         },
         indent=2,
@@ -132,10 +136,15 @@ def portal_config(
     )
 
 
-def content_security_policy(*, region: str, login_domains: Iterable[str]) -> str:
+def content_security_policy(*, region: str, sign_in_hosts: Iterable[str]) -> str:
     """Scripts from the portal only. The browser talks to the API (same origin), to the
-    managed login token endpoints, to Cognito's user API (change password, MFA setup), and
-    (build step 6) to tenant buckets through presigned links: uploads, and step 7's viewer.
+    managed login token endpoints at the pools' own sign-in addresses, to Cognito's user API
+    (change password, MFA setup), and (build step 6) to tenant buckets through presigned
+    links: uploads, and step 7's viewer.
+
+    The sign-in addresses replaced the two `amazoncognito.com` prefix addresses here on
+    2026-12-18: once a pool has a custom domain, the addresses it publishes for signing in
+    and for tokens are on that domain alone.
 
     CSP cannot name only the tenant buckets (`<prefix>-t-*` is not a valid source), so the
     S3 source is every virtual-hosted bucket in the Region (owner decision 11, a known
@@ -144,7 +153,7 @@ def content_security_policy(*, region: str, login_domains: Iterable[str]) -> str
     connect = [
         "'self'",
         f"https://cognito-idp.{region}.amazonaws.com",
-        *sorted(f"https://{d}.auth.{region}.amazoncognito.com" for d in login_domains),
+        *sorted(f"https://{host}" for host in sign_in_hosts),
         f"https://*.s3.{region}.amazonaws.com",
     ]
     directives = {
@@ -418,7 +427,11 @@ class Edge(pulumi.ComponentResource):
             publish=True,
             opts=child,
         )
-        login_domains = pulumi.Output.all(auth.tenant.domain.domain, auth.platform.domain.domain)
+        # From the domains themselves, not from config: the policy and the portal's config
+        # change only once Cognito has made each pool's sign-in address.
+        sign_in_hosts = pulumi.Output.all(
+            auth.tenant.sign_in_domain.domain, auth.platform.sign_in_domain.domain
+        )
         self.headers_policy = aws.cloudfront.ResponseHeadersPolicy(
             f"{name}-headers",
             name=f"{name}-headers",
@@ -440,8 +453,8 @@ class Edge(pulumi.ComponentResource):
                     referrer_policy="strict-origin-when-cross-origin", override=True
                 ),
                 content_security_policy=aws.cloudfront.ResponseHeadersPolicySecurityHeadersConfigContentSecurityPolicyArgs(
-                    content_security_policy=login_domains.apply(
-                        lambda d: content_security_policy(region=region, login_domains=d)
+                    content_security_policy=sign_in_hosts.apply(
+                        lambda hosts: content_security_policy(region=region, sign_in_hosts=hosts)
                     ),
                     override=True,
                 ),
@@ -668,10 +681,10 @@ class Edge(pulumi.ComponentResource):
             content=pulumi.Output.all(
                 tenant_pool=auth.tenant.pool.id,
                 tenant_client=auth.tenant.client.id,
-                tenant_domain=auth.tenant.domain.domain,
+                tenant_sign_in=auth.tenant.sign_in_domain.domain,
                 platform_pool=auth.platform.pool.id,
                 platform_client=auth.platform.client.id,
-                platform_domain=auth.platform.domain.domain,
+                platform_sign_in=auth.platform.sign_in_domain.domain,
             ).apply(
                 lambda a: portal_config(
                     region=region,
@@ -683,7 +696,15 @@ class Edge(pulumi.ComponentResource):
             ),
             content_type="application/json",
             cache_control="no-cache",
-            opts=pulumi.ResourceOptions(parent=self, depends_on=portal_settings),
+            # After the sign-in names resolve: the portal is sent to them from here.
+            opts=pulumi.ResourceOptions(
+                parent=self,
+                depends_on=[
+                    *portal_settings,
+                    *auth.tenant.sign_in_records,
+                    *auth.platform.sign_in_records,
+                ],
+            ),
         )
         environment: dict[str, pulumi.Input[str]] = {
             "PORTAL_BUCKET": self.portal_bucket.bucket,

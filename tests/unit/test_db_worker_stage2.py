@@ -467,18 +467,35 @@ def test_no_master_or_service_role_reads_pages_or_usage(db: TestDb, role: str, t
 
 
 def test_no_platform_view_reads_pages_or_usage(db: TestDb) -> None:
+    # Owner, 2026-12-07 (migration 0027): one view reads usage, Billing's, summed by tenant,
+    # day, service, model and job, and its owner reads only the columns it sums by and sums.
+    # No view reads pages.
     with psycopg.connect(db.url) as conn:
         rows = conn.execute(
             "SELECT viewname, definition FROM pg_views WHERE schemaname = 'platform'"
         ).fetchall()
         owner = conn.execute(
-            "SELECT table_name, privilege_type FROM information_schema.column_privileges "
-            "WHERE grantee = 'platform_view_owner' AND table_name IN ('pages', 'ai_usage')"
+            "SELECT table_name, column_name FROM information_schema.column_privileges "
+            "WHERE grantee = 'platform_view_owner' AND table_name IN ('pages', 'ai_usage') "
+            "AND privilege_type = 'SELECT'"
         ).fetchall()
     assert rows
     for name, definition in rows:
-        assert "assay.pages" not in definition and "ai_usage" not in definition, name
-    assert owner == []
+        assert "assay.pages" not in definition, name
+        assert ("ai_usage" not in definition) == (name != "ai_usage_totals_v"), name
+    assert {(t, c) for t, c in owner} == {
+        ("ai_usage", c)
+        for c in (
+            "tenant_id",
+            "at",
+            "service",
+            "model_id",
+            "job",
+            "input_tokens",
+            "output_tokens",
+            "cost",
+        )
+    }
 
 
 def test_the_master_step_view_shows_a_text_events_counts_and_nothing_else_of_it(

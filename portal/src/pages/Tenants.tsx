@@ -3,7 +3,9 @@
  * Table: name, kind, status, users, documents ingested, created. Add tenant dialog; live
  * status while provisioning; Retry on failure; Suspend and Reactivate. A tenant's detail
  * shows its tenant ID with a copy button and lists its admins with Reset MFA (hidden for the
- * master user). The tenant ID is also an optional column, hidden by default. No tenant
+ * master user). The tenant ID is also an optional column, hidden by default. A business
+ * tenant's profile shows under its admins (`TenantProfilePanel`; owner, 2026-12-13): the EIN
+ * as its last four digits, and the legal name changed there by the master admin. No tenant
  * content is shown.
  */
 
@@ -32,6 +34,7 @@ import { useLoad } from "../useLoad";
 import { type ColumnChoice, useColumnDisplay } from "./columns";
 import { LimitsPanel } from "./LimitsPanel";
 import { ModelsPanel } from "./ModelsPanel";
+import { TenantProfilePanel } from "./ProfilePanel";
 
 const POLL_MS = 5000;
 
@@ -414,6 +417,14 @@ export function Tenants() {
           />
         )}
         {selected && <TenantDetail key={selected.id} tenant={selected} canReset={isMasterAdmin} />}
+        {selected?.kind === "business" && (
+          <TenantProfilePanel
+            key={`profile-${selected.id}`}
+            tenant={selected}
+            canEdit={isMasterAdmin}
+            onRenamed={() => void load()}
+          />
+        )}
         {selected?.kind === "business" && (
           <ModelsPanel key={`models-${selected.id}`} tenant={selected} canEdit={isMasterAdmin} />
         )}

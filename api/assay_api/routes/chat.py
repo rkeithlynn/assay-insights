@@ -23,7 +23,7 @@ from fastapi import status as http
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from assay_api import query
+from assay_api import query, timing
 from assay_api.bedrock import Bedrock, BedrockFailed
 from assay_api.requestinfo import request_info
 from assay_api.routes.batches import StorageDep
@@ -64,6 +64,28 @@ class CitationOut(BaseModel):
     page: int
 
 
+class AnswerUsage(BaseModel):
+    """What one question cost, from its `ai_usage` rows (each priced at the catalog's prices
+    when it was asked). Tenant admins only (owner, 2026-12-07)."""
+
+    model: str | None
+    answer_tokens_in: int
+    answer_tokens_out: int
+    embedding_tokens_in: int
+    embedding_tokens_out: int
+    cost: Decimal
+    # How long the question took, in whole milliseconds (owner, 2026-12-19; migration
+    # 0030). Nothing for a question asked before it was recorded.
+    # - total: from the request reaching the API until the answer was stored;
+    # - database: the wait for the database at the caller check;
+    # - search: the question's embedding call and the vector query;
+    # - answer: the answer model's call, or both calls when it was asked once more.
+    total_ms: int | None = None
+    db_wait_ms: int | None = None
+    search_ms: int | None = None
+    answer_ms: int | None = None
+
+
 class AnswerOut(BaseModel):
     id: uuid.UUID
     asked_at: dt.datetime
@@ -71,6 +93,8 @@ class AnswerOut(BaseModel):
     answered: bool
     answer: str
     citations: list[CitationOut]
+    # Tenant admins only; nothing for a tenant user.
+    usage: AnswerUsage | None = None
 
 
 # --- Dependencies and helpers -----------------------------------------------------------------
@@ -105,8 +129,9 @@ class S3ChatLog:
 
 class Answering:
     """What a question needs besides storage: Bedrock, the vector index, the chat log, the
-    profiles the API may call (`QUERY_PROFILES`) and the index's size
-    (`VECTOR_DIMENSIONS`)."""
+    profiles the API may call (`QUERY_PROFILES`), the index's size
+    (`VECTOR_DIMENSIONS`) and the most one question may cost in US dollars
+    (`QUESTION_COST_CAP`; owner, 2026-12-13). No cap given: none is applied."""
 
     def __init__(
         self,
@@ -116,12 +141,14 @@ class Answering:
         profiles: frozenset[str],
         dimensions: int,
         log: ChatLog | None = None,
+        question_cost_cap: Decimal | None = None,
     ) -> None:
         self.bedrock = bedrock
         self.index = index
         self.profiles = profiles
         self.dimensions = dimensions
         self.log: ChatLog = log or S3ChatLog()
+        self.question_cost_cap = question_cost_cap
 
 
 def answering(request: Request) -> Answering:
@@ -212,6 +239,51 @@ def _answer_out(message_id: uuid.UUID, asked_at: dt.datetime, stored: dict[str, 
     )
 
 
+USAGE = (
+    "SELECT u.chat_audit_id, u.job, u.input_tokens, u.output_tokens, u.cost, u.duration_ms, "
+    "m.name FROM assay.ai_usage u LEFT JOIN assay.ai_models m ON m.id = u.model_id "
+    "WHERE u.chat_audit_id = ANY(:ids)"
+)
+# Each question's own timings. Numbers only.
+TIMINGS = "SELECT id, db_wait_ms, search_ms, total_ms FROM assay.chat_audit WHERE id = ANY(:ids)"
+
+
+def _usages(caller: Caller, ids: list[uuid.UUID]) -> dict[uuid.UUID, AnswerUsage]:
+    """Each question's model, tokens and cost, read from its own usage rows (the caller's
+    tenant's, by row security). For tenant admins only: a tenant user gets nothing."""
+    if caller.account.role != "tenant-admin" or not ids:
+        return {}
+    rows = caller.conn.execute(text(USAGE), {"ids": ids}).all()
+    out: dict[uuid.UUID, AnswerUsage] = {}
+    for r in rows:
+        u = out.setdefault(
+            r.chat_audit_id,
+            AnswerUsage(
+                model=None,
+                answer_tokens_in=0,
+                answer_tokens_out=0,
+                embedding_tokens_in=0,
+                embedding_tokens_out=0,
+                cost=Decimal(0),
+            ),
+        )
+        if r.job == "query":
+            u.model = r.name
+            u.answer_tokens_in += int(r.input_tokens or 0)
+            u.answer_tokens_out += int(r.output_tokens or 0)
+            if r.duration_ms is not None:
+                u.answer_ms = (u.answer_ms or 0) + int(r.duration_ms)
+        elif r.job == "embed":
+            u.embedding_tokens_in += int(r.input_tokens or 0)
+            u.embedding_tokens_out += int(r.output_tokens or 0)
+        u.cost += Decimal(r.cost or 0)
+    # The timings are shown where the cost is: only for a question that has usage rows.
+    for t in caller.conn.execute(text(TIMINGS), {"ids": list(out)}).all() if out else ():
+        u = out[t.id]
+        u.total_ms, u.db_wait_ms, u.search_ms = t.total_ms, t.db_wait_ms, t.search_ms
+    return out
+
+
 def _usage(
     conn: Any,
     caller: Caller,
@@ -224,13 +296,14 @@ def _usage(
     tokens_out: int,
     cost: Any,
     request_id: str | None,
+    duration_ms: int,
 ) -> None:
     conn.execute(
         text(
             "INSERT INTO assay.ai_usage (tenant_id, job, model_id, chat_audit_id, input_tokens, "
-            "output_tokens, cost, request_id, service, operation, model_version, step) VALUES "
-            "(:tenant, :job, :model, :chat, :tin, :tout, :cost, :rid, 'bedrock', :op, :profile, "
-            ":step)"
+            "output_tokens, cost, request_id, service, operation, model_version, step, "
+            "duration_ms) VALUES (:tenant, :job, :model, :chat, :tin, :tout, :cost, :rid, "
+            "'bedrock', :op, :profile, :step, :duration)"
         ),
         {
             "tenant": caller.account.tenant_id,
@@ -244,6 +317,7 @@ def _usage(
             "op": operation,
             "profile": profile,
             "step": job,
+            "duration": duration_ms,
         },
     )
 
@@ -328,12 +402,15 @@ def list_messages(
     if not rows:
         return []
     ctx = _context(store, caller, StorageAccess.READ, "chat_history")
+    usages = _usages(caller, [r.id for r in rows])
     out: list[AnswerOut] = []
     for r in rows:
         stored = _read(answering.log, ctx, r.log_s3_key)
         if stored is None:
             continue
-        out.append(_answer_out(r.id, r.asked_at, stored))
+        answer = _answer_out(r.id, r.asked_at, stored)
+        answer.usage = usages.get(r.id)
+        out.append(answer)
     return out
 
 
@@ -351,16 +428,29 @@ def ask(
     if not question:
         raise HTTPException(status_code=http.HTTP_422_UNPROCESSABLE_ENTITY, detail="question_empty")
     conn = caller.conn
-    model = conn.execute(
+    selected = conn.execute(
         text(
-            "SELECT m.id, m.profile_id, m.price_in, m.price_out, m.strict_tools "
+            "SELECT m.id, m.profile_id, m.price_in, m.price_out, m.strict_tools, "
+            "m.long_prompt_tokens, m.long_price_in, m.long_price_out "
             "FROM assay.tenants t JOIN assay.ai_models m ON m.id = t.answer_model "
             "WHERE t.id = :tenant AND m.status = 'active' AND 'query' = ANY(m.jobs)"
         ),
         {"tenant": caller.account.tenant_id},
     ).one_or_none()
-    if model is None or model.profile_id not in answering.profiles:
+    if selected is None or selected.profile_id not in answering.profiles:
         raise HTTPException(status_code=http.HTTP_409_CONFLICT, detail="query_model_not_available")
+    model = query.QueryModel(
+        model_id=selected.id,
+        profile_id=selected.profile_id,
+        price_in=Decimal(selected.price_in),
+        price_out=Decimal(selected.price_out),
+        strict_tools=bool(selected.strict_tools),
+        long_prompt_tokens=selected.long_prompt_tokens,
+        long_price_in=(None if selected.long_price_in is None else Decimal(selected.long_price_in)),
+        long_price_out=(
+            None if selected.long_price_out is None else Decimal(selected.long_price_out)
+        ),
+    )
     embedder = conn.execute(
         text(
             "SELECT id, profile_id, price_in FROM assay.ai_models "
@@ -371,12 +461,31 @@ def ask(
         raise HTTPException(status_code=http.HTTP_409_CONFLICT, detail="query_model_not_available")
     embed_model = embedder[0]
 
+    # The cap per question (owner, 2026-12-13). One call at the model's ceiling, and the
+    # question's embedding, each at its worst case: if that could cost more than the cap,
+    # the question is refused here, before any model is called.
+    cap = answering.question_cost_cap
+    embed_worst = query.embedding_worst_case(question, Decimal(embed_model.price_in))
+    if cap is not None and (
+        embed_worst + query.worst_case(model, query.ceiling_bytes(model)) > cap
+    ):
+        # Numbers and a profile ID only.
+        log.warning(
+            "a question was refused: it could cost more than the cap",
+            extra={"profile_id": model.profile_id, "cap": str(cap)},
+        )
+        raise HTTPException(status_code=http.HTTP_409_CONFLICT, detail="question_over_cost_cap")
+
     read = _context(store, caller, StorageAccess.READ, "chat_query")
+    # How long each step takes, in milliseconds (owner, 2026-12-19). Numbers only.
+    search_started = timing.clock()
     try:
         embedded = answering.bedrock.embed(
             model_id=embed_model.profile_id, text=question, dimensions=answering.dimensions
         )
+        embed_ms = timing.since(search_started)
         raw_hits = answering.index.query(read, embedded.vector, query.TOP_K)
+        search_ms = timing.since(search_started)
     except BedrockFailed as exc:
         log.error("a question could not be embedded", extra={"error": exc.code})
         raise HTTPException(status_code=http.HTTP_502_BAD_GATEWAY, detail="answer_failed") from None
@@ -391,16 +500,36 @@ def ask(
     passages = hits[: query.MAX_PASSAGES]
     docs = query.documents_in_play(conn, passages)
     prior = _prior_turns(conn, answering.log, read, caller, conversation_id)
+    try:
+        # Within the model's ceiling in bytes: under its long-prompt threshold, if it has one.
+        data = query.fitted(model, question, query.data_block(docs, prior))
+    except query.NoRoomForData:
+        raise HTTPException(
+            status_code=http.HTTP_409_CONFLICT, detail="query_model_not_available"
+        ) from None
     arguments = query.request(
         profile_id=model.profile_id,
-        strict=bool(model.strict_tools),
+        strict=model.strict_tools,
         question=question,
-        data=query.data_block(docs, prior),
+        data=data,
     )
+    call_worst = query.worst_case(model, query.request_bytes(question, data))
+    embed_cost = query.cost(embedded.input_tokens, 0, embed_model.price_in, Decimal(0))
     tokens_in = tokens_out = 0
+    answer_ms = 0
+    answer_cost = Decimal(0)
     reply: query.Reply | None = None
     request_ids: list[str] = []
-    for _ in range(2):  # asked once more if the reply is not one valid call of the tool
+    # Asked once more if the reply is not one valid call of the tool, and only if what
+    # was spent and the second call's worst case stay inside the cap.
+    for attempt in range(query.ANSWER_TRIES):
+        if attempt and cap is not None and embed_cost + answer_cost + call_worst > cap:
+            log.warning(
+                "a question was not asked a second time: the cap leaves no room",
+                extra={"profile_id": model.profile_id, "cap": str(cap)},
+            )
+            break
+        call_started = timing.clock()
         try:
             reply = query.parse_reply(answering.bedrock.converse(arguments))
         except BedrockFailed as exc:
@@ -408,8 +537,21 @@ def ask(
             raise HTTPException(
                 status_code=http.HTTP_502_BAD_GATEWAY, detail="answer_failed"
             ) from None
+        # The row's duration is its calls' together: one, or two when asked once more.
+        answer_ms = min(timing.MAX_MS, answer_ms + timing.since(call_started))
         tokens_in += reply.input_tokens
         tokens_out += reply.output_tokens
+        # Each call at the prices its own prompt tokens are charged at.
+        answer_cost += query.call_cost(model, reply.input_tokens, reply.output_tokens)
+        if model.long_prompt_tokens is not None and reply.input_tokens > model.long_prompt_tokens:
+            # Numbers only. It cannot happen by construction (`query.fitted`).
+            log.error(
+                "a question's call was billed above the model's long-prompt threshold",
+                extra={
+                    "input_tokens": reply.input_tokens,
+                    "long_prompt_tokens": model.long_prompt_tokens,
+                },
+            )
         if reply.request_id:
             request_ids.append(reply.request_id)
         if reply.answer is not None:
@@ -451,8 +593,8 @@ def ask(
     conn.execute(
         text(
             "INSERT INTO assay.chat_audit (id, tenant_id, conversation_id, user_id, asked_at, "
-            "retrieved_doc_ids, log_s3_key, model_id) VALUES (:id, :tenant, :conversation, "
-            ":user, :at, :docs, :key, :model)"
+            "retrieved_doc_ids, log_s3_key, model_id, db_wait_ms, search_ms) VALUES (:id, "
+            ":tenant, :conversation, :user, :at, :docs, :key, :model, :db_wait, :search)"
         ),
         {
             "id": message_id,
@@ -462,7 +604,9 @@ def ask(
             "at": asked_at,
             "docs": sorted({h.document_id for h in passages}),
             "key": key,
-            "model": model.id,
+            "model": model.model_id,
+            "db_wait": caller.db_wait_ms,
+            "search": search_ms,
         },
     )
     _usage(
@@ -475,21 +619,23 @@ def ask(
         "InvokeModel",
         embedded.input_tokens,
         0,
-        query.cost(embedded.input_tokens, 0, embed_model.price_in, Decimal(0)),
+        embed_cost,
         embedded.request_id,
+        embed_ms,
     )
     _usage(
         conn,
         caller,
         message_id,
         "query",
-        model.id,
+        model.model_id,
         model.profile_id,
         "Converse",
         tokens_in,
         tokens_out,
-        query.cost(tokens_in, tokens_out, model.price_in, model.price_out),
+        answer_cost,
         request_ids[-1] if request_ids else None,
+        answer_ms,
     )
     write = _context(store, caller, StorageAccess.CHAT, "chat_log")
     try:
@@ -497,6 +643,14 @@ def ask(
     except Exception as exc:
         log.error("the chat log could not be written", extra={"error": type(exc).__name__})
         raise HTTPException(status_code=http.HTTP_502_BAD_GATEWAY, detail="answer_failed") from None
+    # The whole of it, once the answer is stored: from the request reaching the caller check.
+    total_ms = None if caller.arrived is None else timing.since(caller.arrived)
+    conn.execute(
+        text(
+            "UPDATE assay.chat_audit SET total_ms = :total WHERE tenant_id = :tenant AND id = :id"
+        ),
+        {"total": total_ms, "tenant": caller.account.tenant_id, "id": message_id},
+    )
     # Counts and codes only.
     log.info(
         "question answered",
@@ -510,6 +664,13 @@ def ask(
             "answered": answer.answered,
             "input_tokens": tokens_in,
             "output_tokens": tokens_out,
+            "db_wait_ms": caller.db_wait_ms,
+            "search_ms": search_ms,
+            "embed_ms": embed_ms,
+            "answer_ms": answer_ms,
+            "total_ms": total_ms,
         },
     )
-    return _answer_out(message_id, asked_at, stored)
+    out = _answer_out(message_id, asked_at, stored)
+    out.usage = _usages(caller, [message_id]).get(message_id)
+    return out

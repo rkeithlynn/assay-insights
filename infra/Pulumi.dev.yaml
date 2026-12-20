@@ -20,14 +20,25 @@ config:
   assay-platform:dbMinAcu: "0"
   assay-platform:dbMaxAcu: "4"
   assay-platform:dbAutoPauseSeconds: "300"
-  # Cognito managed login prefix domains (<prefix>.auth.us-east-1.amazoncognito.com).
-  assay-platform:tenantAuthDomainPrefix: assay-dev-tenant
-  assay-platform:platformAuthDomainPrefix: assay-dev-admin
+  # Our own addresses for the two pools' sign-in pages (owner, 2026-12-18): Cognito custom
+  # domains under the sign-in certificate, each one label under a portal host. The portal is
+  # sent to these, and a pool has no other sign-in address: the two Cognito prefix domains
+  # went on 2026-12-19.
+  assay-platform:tenantSignInHost: signin.dev.assayinsights.ai
+  assay-platform:platformSignInHost: admin-signin.dev.assayinsights.ai
   # Refresh-token rotation, per app client (owner, 2026-11-25 and 2026-11-27): "true" is
   # ALLOW_CUSTOM_AUTH as the only flow with rotation on; "false" is the way back (rotation
   # off, the refresh flow restored); unset leaves the client as it was.
   assay-platform:tenantRefreshTokenRotation: "true"
   assay-platform:platformRefreshTokenRotation: "true"
+  # MFA at the tenant pool (owner, 2026-12-13: MFA is required of every tenant user). The API
+  # requires it of every tenant user already, whatever this says. tenantMfaRequired: "true"
+  # also makes the pool itself require it at sign-in (managed login then has a user set up
+  # an authenticator app). Set on 2026-12-14 (owner), after the isolation run on fee8b9f
+  # passed all seven checks of the move on the replica pool. It is one in-place update of
+  # the pool: a preview that shows the pool replaced is wrong, and the pool is protected.
+  # "false", or the key left out, is the way back.
+  assay-platform:tenantMfaRequired: "true"
   # The only principal that may assume the break-glass role: the owner's IAM Identity Center
   # AdministratorAccess role. Production needs a separate, approval-gated role instead.
   assay-platform:breakGlassPrincipalArn: arn:aws:iam::429100266783:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_d20a664f5ea3111b
@@ -76,12 +87,11 @@ config:
   # The most documents one request may mark as reviewed (owner, 2026-12-03). The list
   # shows at most 50 rows a page, and the portal selects from one page.
   assay-platform:reviewManyMax: "50"
-  # The inference profiles the API may call to answer questions (owner, 2026-12-07): Claude
-  # Haiku 5.5's only, the owner's accepted dev risk, for the owner's own and made-up
-  # documents. Each must be a catalog model with the query job. Empty or unset: no question
-  # can be asked.
-  assay-platform:apiQueryModels:
-    - us.anthropic.claude-haiku-5-5
+  # The most one question on the Ask page may cost, in US dollars (owner, 2026-12-13). A
+  # question whose one call at the model's size ceiling could cost more, at the catalog's
+  # prices below, is refused before any model is called, and the user is told why. A second
+  # try is made only if what was spent and its own worst case stay inside the cap.
+  assay-platform:questionCostCap: "1.00"
   # The model catalog (ai_models), loaded by scripts/seed.py as migrator through the migration
   # Lambda. Bedrock `us.` inference profiles only. Prices are US dollars per million tokens;
   # seed.py refuses to load the catalog while any price is blank.
@@ -91,6 +101,13 @@ config:
   # longPromptTokens: only for a model AWS charges a higher price above that many prompt
   # tokens. The worker holds each request to such a model under the number, so its one
   # price here stays true. A model without it keeps its requests as they are.
+  # longPromptPriceIn, longPromptPriceOut (owner, 2026-12-13): what AWS charges such a model
+  # above that number, per million tokens. A call a reply reports above it is costed at them.
+  # retired: true (owner, 2026-12-13) retires a model: seed.py gives it that status, and the
+  # database refuses while any tenant has it selected. Leave the entry here until the seed
+  # has run: its permissions and its alarm go only when the entry itself is removed.
+  # Every entry with the query job may be chosen for the Ask page: the API's permission
+  # follows this list (the earlier list apiQueryModels is gone).
   # Each model has a spend alarm of its own, named after it (bedrockDailySpendAlarm).
   assay-platform:aiModels:
     - name: Claude Haiku 4.5
@@ -118,6 +135,8 @@ config:
       priceOut: "0.55"
       strictTools: false
       longPromptTokens: 100000
+      longPromptPriceIn: "0.55"
+      longPromptPriceOut: "2.75"
     - name: Claude Sonnet 5.5
       profileId: us.anthropic.claude-sonnet-5-5
       jobs: [ingest, query]
@@ -144,8 +163,9 @@ config:
   # time); `uv run scripts/check_deployment.py --ai-services` reads it and changes nothing.
   assay-platform:zeroDataRetentionRegions: "us-east-1,us-east-2"
   # The models every new tenant starts with (section 7b). Must be aiModels profile IDs.
-  assay-platform:defaultIngestModel: us.anthropic.claude-haiku-4-5-20251001-v1:0
-  assay-platform:defaultQueryModel: us.anthropic.claude-sonnet-4-6
+  # Claude Haiku 5.5 for both (owner, 2026-12-13). A tenant that exists keeps its selection.
+  assay-platform:defaultIngestModel: us.anthropic.claude-haiku-5-5
+  assay-platform:defaultQueryModel: us.anthropic.claude-haiku-5-5
   # The Bedrock spend guard (owner, 2026-11-28): an alarm, sent to the alarms topic, when the
   # account's calls to the models above cost more than this many US dollars in 24 hours, at
   # the prices above (every caller, the isolation probe included). An alert only: it stops

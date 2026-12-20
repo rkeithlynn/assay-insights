@@ -24,16 +24,17 @@ dependencies = [
 # the sandbox child (the owner's option A); tests hold that the task's main process loads
 # neither.
 #
-# lxml is held back, not used: it comes in with pyHanko, and the worker's code never imports
-# it. 6.2.1 is from 2026-11-30, younger than two weeks when pyHanko was added (owner,
-# 2026-12-02). **The cap can be lifted on 2026-12-14** (remove this line), if the release the
-# lock then gets has no open advisory. It is a bound here and not a `[tool.uv]` constraint:
-# the images install with `uv pip install --require-hashes`, which reads such a constraint
-# from the workspace and refuses it.
+# lxml comes in with pyHanko, and the worker's code never imports it. It was held below 6.2
+# while 6.2.1 was younger than two weeks (owner, 2026-12-02). **The cap was lifted on
+# 2026-12-13** (owner): 6.2.1, uploaded 2026-11-29, was two weeks old and had no open
+# advisory, and the lock holds exactly that release. It has no bound of its own here any
+# more: pyHanko's own requirement and the lock decide, and a lock change is made on purpose.
+# (A hold is a bound in this list and never a `[tool.uv]` constraint: the images install with
+# `uv pip install --require-hashes`, which reads such a constraint from the workspace and
+# refuses it.)
 worker = [
     "pypdfium2>=5.15.2,<5.16",
     "pyhanko>=0.38.2,<0.39",
-    "lxml<6.2",
 ]
 
 [tool.uv.sources]

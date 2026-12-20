@@ -13,7 +13,7 @@ from assay_infra.auth import Auth
 from assay_infra.auth_events import AuthEvents
 from assay_infra.database import Database
 from assay_infra.network import Network, states_endpoint_policy
-from tests.unit.conftest import ACCOUNT_ID, REGION, after_settled, registered
+from tests.unit.conftest import ACCOUNT_ID, REGION, SIGN_IN_ARGS, after_settled, registered
 from tests.unit.test_infra_auth_api import AUTH, DNS, FAKE_JWKS
 from tests.unit.test_infra_data import DB, NET
 
@@ -43,6 +43,7 @@ def _stack(prefix: str) -> AuthEvents:
         f"{prefix}-auth",
         cfg=AUTH,
         dns=DNS,
+        **SIGN_IN_ARGS,
         region=REGION,
         account_id=ACCOUNT_ID,
         repo_root=REPO_ROOT,

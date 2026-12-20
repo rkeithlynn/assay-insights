@@ -59,7 +59,9 @@ def test_every_action_is_pinned_to_a_full_commit() -> None:
         assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", action), action
 
 
-def test_the_audits_are_ci_s_own_and_every_portal_dependency_is_a_report() -> None:
+def test_the_audits_are_ci_s_own_and_a_critical_finding_in_any_portal_dependency_fails() -> None:
+    """Development dependencies too (owner, 2026-12-19): a critical finding fails; a high
+    one is listed. Until then every portal dependency was a report that never failed."""
     steps = {s.get("name"): s for s in workflow()["jobs"]["dependencies"]["steps"]}
     assert (
         steps["Dependency audit (Python, locked)"]["run"] == "uv run scripts/audit_dependencies.py"
@@ -67,16 +69,23 @@ def test_the_audits_are_ci_s_own_and_every_portal_dependency_is_a_report() -> No
     assert steps["Dependency audit (what ships in the portal)"]["run"] == (
         "npm audit --omit=dev --audit-level=low"
     )
-    report = steps["Dependency audit (every portal dependency, report only)"]["run"]
-    assert report.endswith("|| true") and "--omit" not in report
+    every = steps["Dependency audit (every portal dependency; a critical finding fails)"]
+    # `--audit-level` sets what fails the step; npm prints every finding whatever it is.
+    assert every["run"] == "npm audit --audit-level=critical"
+    assert "|| true" not in every["run"] and "--omit" not in every["run"]
+    # It runs whether or not the audit of what ships passed, so both are always reported.
+    assert every["if"] == "${{ !cancelled() }}"
 
 
-def test_ci_reports_every_portal_dependency_without_failing_the_build() -> None:
+def test_ci_fails_on_a_critical_finding_in_any_portal_dependency() -> None:
     portal = yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]["portal"]["steps"]
     [step] = [
-        s for s in portal if s.get("name") == "Dependency audit (every dependency, report only)"
+        s
+        for s in portal
+        if s.get("name") == "Dependency audit (every dependency; a critical finding fails)"
     ]
-    assert step["run"] == "npm audit --audit-level=low || true"
+    assert step["run"] == "npm audit --audit-level=critical"
+    assert step["if"] == "${{ !cancelled() }}"
     # The audit of what ships still fails the build, as before.
     [ships] = [s for s in portal if s.get("name") == "Dependency audit (what ships in the portal)"]
     assert "|| true" not in ships["run"]
@@ -112,12 +121,23 @@ def finding(
         (finding("Negligible"), False),
     ],
 )
-def test_only_a_high_or_critical_finding_with_a_fix_fails(
+def test_a_high_finding_fails_only_with_a_fix_and_nothing_below_high_fails(
     scan: ModuleType, match: dict[str, Any], fails: bool
 ) -> None:
     counts, failing = scan.summary({"matches": [match]})
     assert sum(counts.values()) == 1
     assert bool(failing) is fails
+
+
+@pytest.mark.parametrize("state", ["not-fixed", "wont-fix", "unknown"])
+def test_a_critical_finding_fails_even_when_it_has_no_fix(scan: ModuleType, state: str) -> None:
+    """Owner, 2026-12-13: a new critical finding is never only listed. A high finding with
+    no fix still is (the test above)."""
+    counts, failing = scan.summary({"matches": [finding("Critical", state, ())]})
+    assert counts == {"Critical": 1}
+    assert failing == ["CVE-0000-Critical Critical: libexample 1.2.3 (no fix)"]
+    _, high = scan.summary({"matches": [finding("High", state, ())]})
+    assert high == []
 
 
 def test_the_summary_counts_by_severity_and_names_each_failing_finding(scan: ModuleType) -> None:

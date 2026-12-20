@@ -461,8 +461,9 @@ def test_the_sources_in_the_repository_name_pyhanko_and_packages_the_lock_holds(
     assert pyhanko.packages == ("pyhanko", "pyhanko-certvalidator")
     for name in pyhanko.packages:
         assert name in locked, name
-    # The versions the owner's condition was checked against on 2026-12-03.
-    assert locked["pyhanko"] == "0.38.2" and locked["pyhanko-certvalidator"] == "0.33.0"
+    # The versions the owner's condition was checked against on 2026-12-03; 0.33.1 since
+    # 2026-12-12.
+    assert locked["pyhanko"] == "0.38.2" and locked["pyhanko-certvalidator"] == "0.33.1"
 
 
 def test_the_list_as_it_read_on_2026_12_03_passes_at_the_locked_versions_and_not_below(

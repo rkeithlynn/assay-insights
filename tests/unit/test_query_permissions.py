@@ -17,7 +17,7 @@ from assay_infra.config import (
     ApiConfig,
     CatalogModel,
     ModelsConfig,
-    query_profiles_setting,
+    no_api_query_models_setting,
     validate_api_query,
 )
 from assay_infra.pipeline import BedrockProfile, BedrockProfileError, bedrock_endpoint_policy
@@ -129,20 +129,26 @@ def test_the_api_query_profiles_must_be_catalog_query_models_named_once() -> Non
     ):
         with pytest.raises(ValueError, match="apiQueryModels"):
             validate_api_query(ApiConfig(review_many_max=50, query_profiles=bad), models)
-    assert query_profiles_setting(None) == ()
-    with pytest.raises(ValueError):
-        query_profiles_setting("us.example.query-model")
+    # Since 2026-12-13 (owner) the API's profiles are the catalog's query models, and the
+    # list `apiQueryModels` is no longer a setting: a stack that still has it is told so.
+    assert models.query_profiles == ("us.example.query-model",)
+    no_api_query_models_setting(None)
+    with pytest.raises(ValueError, match="no longer a setting"):
+        no_api_query_models_setting(["us.example.query-model"])
 
 
-def test_the_dev_stack_lets_the_api_call_one_catalog_query_model() -> None:
+def test_the_dev_stack_lets_the_api_call_every_catalog_query_model() -> None:
     config = yaml.safe_load((REPO_ROOT / "infra" / "Pulumi.dev.yaml").read_text(encoding="utf-8"))[
         "config"
     ]
-    query = config["assay-platform:apiQueryModels"]
-    catalog_query = {
+    # The list is gone (owner, 2026-12-13): the API may call every entry with the query job.
+    assert "assay-platform:apiQueryModels" not in config
+    catalog_query = [
         m["profileId"] for m in config["assay-platform:aiModels"] if "query" in m["jobs"]
-    }
-    assert len(query) == 1 and set(query) <= catalog_query
+    ]
+    assert len(catalog_query) == len(config["assay-platform:aiModels"]) == 5
+    # The cap per question is the stack's, a dollar.
+    assert config["assay-platform:questionCostCap"] == "1.00"
 
 
 def test_the_chat_access_writes_under_chat_only() -> None:

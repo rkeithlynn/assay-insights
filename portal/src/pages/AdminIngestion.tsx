@@ -29,12 +29,14 @@ import type { paths } from "../api/schema";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
-import { rangeOf } from "./Audit";
 import { type ColumnChoice, useColumnDisplay } from "./columns";
 import {
-  DEFAULT_RANGE,
+  CHOOSE_RANGE,
+  LAST_24_HOURS,
+  receivedRangeOf,
   downloadCsv,
   FilterBar,
+  RANGE_NEEDED,
   PAGE_SIZE,
   RangeField,
   StatusCell,
@@ -71,7 +73,7 @@ export const MASTER_COLUMNS: ColumnChoice[] = [
 ];
 
 function query(filters: Filters, sort: Sort, page: number) {
-  const { from, to } = rangeOf(filters.range);
+  const { from, to } = receivedRangeOf(filters.range);
   return {
     from,
     to,
@@ -140,9 +142,11 @@ function StepsPanel({ row, onDismiss }: { row: IngestionRow | null; onDismiss: (
 
 export function AdminIngestion() {
   const { api } = useSession();
-  const initial: Filters = { range: DEFAULT_RANGE, statuses: [], tenantId: "" };
+  const initial: Filters = { range: LAST_24_HOURS, statuses: [], tenantId: "" };
   const [draft, setDraft] = useState<Filters>(initial);
-  const [filters, setFilters] = useState<Filters>(initial);
+  // Nothing applied yet: nothing is asked for (owner, 2026-12-07).
+  const [filters, setFilters] = useState<Filters | null>(null);
+  const [rangeError, setRangeError] = useState(false);
   const [sort, setSort] = useState<Sort>("-received");
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<IngestionRow | null>(null);
@@ -153,6 +157,7 @@ export function AdminIngestion() {
   const fetchTenants = useCallback(async () => (await call(api.GET("/api/admin/tenants"))).tenants, [api]);
   const { data: tenants } = useLoad(fetchTenants);
   const fetchPage = useCallback(async () => {
+    if (!filters) return null;
     const result = await call(api.GET("/api/admin/ingestion", { params: { query: query(filters, sort, page) } }));
     if (typeof result === "string") throw new Error("expected JSON");
     return result;
@@ -169,6 +174,7 @@ export function AdminIngestion() {
   );
 
   const exportCsv = async () => {
+    if (!filters) return;
     setExporting(true);
     setExportError(null);
     try {
@@ -228,7 +234,7 @@ export function AdminIngestion() {
           variant="h1"
           description="Documents ingested by every tenant. Metadata only: no file names, text or scores."
           actions={
-            <Button iconName="download" loading={exporting} onClick={() => void exportCsv()}>
+            <Button iconName="download" loading={exporting} disabled={!filters || !data} onClick={() => void exportCsv()}>
               Export CSV
             </Button>
           }
@@ -252,9 +258,9 @@ export function AdminIngestion() {
           // A page that is one table: Cloudscape's full-page variant, which also leaves the
           // ten columns the width they need at 1280 px.
           variant="full-page"
-          loading={data === null && !error}
+          loading={filters !== null && data === null && !error}
           loadingText="Loading ingestion history"
-          items={data?.documents ?? []}
+          items={filters ? (data?.documents ?? []) : []}
           trackBy="document_id"
           wrapLines
           columnDefinitions={columns}
@@ -267,16 +273,25 @@ export function AdminIngestion() {
             setPage(1);
           }}
           onRowClick={({ detail }) => setOpen(detail.item)}
-          empty={<Box textAlign="center">No documents match these filters.</Box>}
-          header={<Header counter={data ? `(${data.total})` : undefined}>Documents</Header>}
+          empty={<Box textAlign="center">{filters ? "No documents match these filters." : CHOOSE_RANGE}</Box>}
+          header={<Header counter={filters && data ? `(${data.total})` : undefined}>Documents</Header>}
           filter={
             <FilterBar
               onApply={() => {
+                setRangeError(draft.range === null);
+                if (draft.range === null) return;
                 setFilters(draft);
                 setPage(1);
               }}
             >
-              <RangeField value={draft.range} onChange={(range) => setDraft({ ...draft, range })} />
+              <RangeField
+                value={draft.range}
+                errorText={rangeError ? RANGE_NEEDED : undefined}
+                onChange={(range) => {
+                  setDraft({ ...draft, range });
+                  if (range) setRangeError(false);
+                }}
+              />
               <StatusField value={draft.statuses} onChange={(statuses) => setDraft({ ...draft, statuses })} />
               <FormField label="Tenant">
                 <Select

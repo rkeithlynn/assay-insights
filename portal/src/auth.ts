@@ -8,6 +8,11 @@
  * Sign-out: the portal records it (`POST /api/auth/signed-out`), revokes the refresh token,
  * clears the session and sends the browser to Cognito's logout endpoint, which ends the
  * managed login session and returns to the portal's root.
+ *
+ * Sign-in goes through the same logout endpoint first (owner, 2026-12-13): managed login's
+ * own session cookie could otherwise let a user back in with no password and no MFA. The
+ * portal leaves a mark in sessionStorage, goes to the logout endpoint, and starts the
+ * sign-in when the browser comes back to its root with the mark.
  */
 
 import { User, UserManager, WebStorageStateStore } from "oidc-client-ts";
@@ -44,6 +49,35 @@ export function logoutUrl(pool: ActivePool): string {
     logout_uri: `https://${pool.host}/`,
   });
   return `${pool.loginUrl}/logout?${params.toString()}`;
+}
+
+// Set just before a sign-in leaves for Cognito's logout endpoint; read once, then removed,
+// when the browser is back. Holds the time, so that a mark left by a tab that never came
+// back does not start a sign-in much later.
+export const SIGN_IN_MARK_KEY = "assay-portal-sign-in-after-logout";
+export const SIGN_IN_MARK_MS = 120_000;
+
+/** Leave the mark. False if it could not be stored. */
+export function markSignIn(now: number = Date.now()): boolean {
+  try {
+    window.sessionStorage.setItem(SIGN_IN_MARK_KEY, String(now));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a fresh mark was there. It is removed either way. */
+export function takeSignInMark(now: number = Date.now()): boolean {
+  try {
+    const value = window.sessionStorage.getItem(SIGN_IN_MARK_KEY);
+    window.sessionStorage.removeItem(SIGN_IN_MARK_KEY);
+    if (value === null) return false;
+    const left = Number(value);
+    return Number.isFinite(left) && now - left >= 0 && now - left <= SIGN_IN_MARK_MS;
+  } catch {
+    return false;
+  }
 }
 
 /** Leave the portal for another page (Cognito's logout endpoint). */

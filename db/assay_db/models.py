@@ -22,6 +22,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Computed,
     Date,
     DateTime,
     ForeignKey,
@@ -51,6 +52,8 @@ NAMING_CONVENTION = {
 # Enumerated values from the spec. The API and workers import these.
 TENANT_KINDS = ("platform", "business")
 TENANT_STATUSES = ("provisioning", "active", "suspended", "failed")
+# A catalog model's status (migration 0028). A retired model is selected by no tenant.
+MODEL_STATUSES = ("active", "retired")
 # assay_tss.models.IsolationMode and StorageStatus.
 STORAGE_MODES = ("dedicated",)
 STORAGE_STATUSES = ("active", "offboarded")
@@ -220,6 +223,15 @@ class AiModel(Base):
             "NOT ('embed' = ANY (jobs)) OR (strict_tools IS FALSE AND long_prompt_tokens IS NULL)",
             name="embed_no_tool_settings",
         ),
+        # Migration 0028.
+        one_of("status", MODEL_STATUSES),
+        # The long-prompt prices: both or neither, and only for a model with a threshold.
+        CheckConstraint(
+            "(long_price_in IS NULL) = (long_price_out IS NULL) AND (long_price_in IS NULL OR "
+            "(long_prompt_tokens IS NOT NULL AND long_price_in >= 0 AND long_price_out >= 0))",
+            name="long_prices",
+        ),
+        UniqueConstraint("selectable_id", name="uq_ai_models_selectable_id"),
     )
 
     id: Mapped[uuid_pk]
@@ -239,6 +251,16 @@ class AiModel(Base):
     # model that has one (stack config `longPromptTokens`). The worker holds a request to
     # such a model under it. Empty: one price.
     long_prompt_tokens: Mapped[int | None]
+    # What AWS charges, per million tokens, for a call whose prompt is above that
+    # threshold (migration 0028; stack config `longPromptPriceIn`, `longPromptPriceOut`).
+    long_price_in: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    long_price_out: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    # The model's own ID while it is active, empty otherwise (migration 0028). A tenant's
+    # two selections reference it, so a selection names an active model and a selected
+    # model cannot be retired: the database refuses both, for every role.
+    selectable_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), Computed("CASE WHEN status = 'active' THEN id END", persisted=True)
+    )
 
 
 # --- Tenants and users -----------------------------------------------------------------
@@ -251,6 +273,17 @@ class Tenant(Base):
         one_of("status", TENANT_STATUSES),
         CheckConstraint("max_pages >= 1 AND max_pages <= max_pages_ceiling", name="max_pages"),
         CheckConstraint("max_pages_ceiling >= 1", name="max_pages_ceiling"),
+        # Migration 0028: each selection names an active model (`ai_models.selectable_id`).
+        ForeignKeyConstraint(
+            ["extraction_model"],
+            [f"{SCHEMA}.ai_models.selectable_id"],
+            name="fk_tenants_extraction_model_selectable",
+        ),
+        ForeignKeyConstraint(
+            ["answer_model"],
+            [f"{SCHEMA}.ai_models.selectable_id"],
+            name="fk_tenants_answer_model_selectable",
+        ),
     )
 
     # Here `id` is the tenant ID.
@@ -1002,6 +1035,11 @@ class ChatAudit(Base):
         child_of("chat_conversations", "conversation_id"),
         child_of("users", "user_id"),
         Index("ix_chat_audit_tenant_id_conversation_id", "tenant_id", "conversation_id"),
+        CheckConstraint(
+            "(db_wait_ms IS NULL OR db_wait_ms >= 0) AND (search_ms IS NULL OR search_ms >= 0) "
+            "AND (total_ms IS NULL OR total_ms >= 0)",
+            name="timings",
+        ),
     )
 
     id: Mapped[uuid_pk]
@@ -1014,6 +1052,12 @@ class ChatAudit(Base):
     )
     log_s3_key: Mapped[str | None]
     model_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.ai_models.id"))
+    # How long the question took, in whole milliseconds (migration 0030): the wait for the
+    # database at the caller check, the embedding call with the vector query, and all of it.
+    # Numbers only. Empty for a question asked before the migration.
+    db_wait_ms: Mapped[int | None]
+    search_ms: Mapped[int | None]
+    total_ms: Mapped[int | None]
 
 
 class AiUsage(Base):
@@ -1041,6 +1085,7 @@ class AiUsage(Base):
             name="usage_for",
         ),
         CheckConstraint("step IS NULL OR step ~ '^[a-z_]{1,32}$'", name="step"),
+        CheckConstraint("duration_ms IS NULL OR duration_ms >= 0", name="duration"),
         child_of("documents", "document_id"),
         child_of("chat_audit", "chat_audit_id"),
         Index("ix_ai_usage_tenant_id_document_id", "tenant_id", "document_id"),
@@ -1072,6 +1117,10 @@ class AiUsage(Base):
     at_estimated: Mapped[bool] = mapped_column(server_default=text("false"))
     # Which pipeline step made the call (migration 0014).
     step: Mapped[str | None]
+    # How long the row's call or calls took, in whole milliseconds, as the caller measured
+    # it (migration 0030). The API records it for a question's calls; the worker does not
+    # yet (it has no grant on the column).
+    duration_ms: Mapped[int | None]
 
 
 # --- Audit trail (section 7a) ----------------------------------------------------------
@@ -1207,6 +1256,176 @@ class FraudScore(Base):
     review_state: Mapped[str] = mapped_column(server_default="open")
     reviewed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     review_note: Mapped[str | None]
+
+
+# --- Document types (owner, 2026-12-07; the demo slice; migration 0026) --------------------
+#
+# A tenant's own definitions and their assignments. The tenant role reads, adds and changes
+# them and deletes nothing: a field or an ignored reason is retired, never removed. A type's
+# code never changes once made (its column is not in the tenant role's UPDATE). The worker
+# reads its bound document's type through `pipeline.worker_document_type()` alone.
+
+# Which reasons a type may ignore: assay_schemas.doctypes.IGNORABLE, frozen in migration 0026.
+DOCUMENT_TYPE_IGNORABLE = (
+    "signature_unchecked",
+    "signing_times_disagree",
+    "low_split_confidence",
+    "ungrounded_value",
+    "value_under_another_label",
+    "role_term_differs",
+    "value_beside_a_blank",
+)
+DOCUMENT_TYPE_STATUSES = ("active", "retired")
+DOCUMENT_FIELD_KINDS = ("text", "date", "amount", "number", "code", "percent")
+
+
+class DocumentType(Base):
+    __tablename__ = "document_types"
+    __table_args__ = (
+        CheckConstraint("code ~ '^[A-Z0-9]{1,10}$'", name="code"),
+        CheckConstraint("char_length(title) BETWEEN 1 AND 80", name="title"),
+        CheckConstraint("cardinality(title_hints) <= 5", name="title_hints"),
+        one_of("status", DOCUMENT_TYPE_STATUSES),
+        child_of("users", "created_by"),
+        UniqueConstraint("tenant_id", "id"),
+        UniqueConstraint("tenant_id", "code"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    code: Mapped[str]
+    title: Mapped[str]
+    title_hints: Mapped[list[str]] = mapped_column(
+        ARRAY(Text()), server_default=text("'{}'::text[]")
+    )
+    status: Mapped[str] = mapped_column(server_default="active")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[tstz_now]
+    updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DocumentTypeField(Base):
+    __tablename__ = "document_type_fields"
+    __table_args__ = (
+        CheckConstraint("char_length(name) BETWEEN 1 AND 60", name="name"),
+        one_of("kind", DOCUMENT_FIELD_KINDS),
+        CheckConstraint("hint IS NULL OR char_length(hint) <= 120", name="hint"),
+        CheckConstraint("position >= 0", name="position"),
+        child_of("document_types", "type_id"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    type_id: Mapped[uuid_col]
+    name: Mapped[str]
+    kind: Mapped[str]
+    required: Mapped[bool] = mapped_column(server_default=text("false"))
+    hint: Mapped[str | None]
+    position: Mapped[int]
+    created_at: Mapped[tstz_now]
+    # Retired, never removed: the tenant role deletes nothing.
+    retired_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DocumentTypeReason(Base):
+    """A reason for review a type ignores. Only the platform's ignorable reasons may be
+    stored: the check is the database's half of the ceiling, the code's is
+    assay_schemas.doctypes."""
+
+    __tablename__ = "document_type_reasons"
+    __table_args__ = (
+        one_of("reason", DOCUMENT_TYPE_IGNORABLE),
+        child_of("document_types", "type_id"),
+        child_of("users", "created_by"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    type_id: Mapped[uuid_col]
+    reason: Mapped[str]
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[tstz_now]
+    retired_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DocumentTypeAssignment(Base):
+    """A document's type, as its tenant's admin assigned it (or none)."""
+
+    __tablename__ = "document_type_assignments"
+    __table_args__ = (
+        child_of("documents", "document_id"),
+        child_of("document_types", "type_id"),
+        child_of("users", "assigned_by"),
+        UniqueConstraint("tenant_id", "document_id"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    document_id: Mapped[uuid_col]
+    type_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    assigned_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    assigned_at: Mapped[tstz_now]
+
+
+# --- A tenant's profile (migration 0029; owner, 2026-12-13) ----------------------------------
+
+_EMAIL = "char_length({0}) <= 254 AND {0} ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'"
+
+
+def _email_or_none(column: str) -> CheckConstraint:
+    return CheckConstraint(f"{column} IS NULL OR (" + _EMAIL.format(column) + ")", name=column)
+
+
+class TenantProfile(Base):
+    """What a tenant says of itself: one row a business tenant, keyed by the tenant.
+
+    `ein` is readable by the tenant's own role only: master roles read
+    `platform.tenant_profiles_v`, which has its last four digits (`ein_last4`) in its place.
+    The three email addresses are stored only: nothing is sent to them.
+    """
+
+    __tablename__ = "tenant_profile"
+    __table_args__ = (
+        CheckConstraint("char_length(display_name) BETWEEN 1 AND 200", name="display_name"),
+        CheckConstraint("ein IS NULL OR ein ~ '^[0-9]{2}-[0-9]{7}$'", name="ein"),
+        CheckConstraint(
+            "address_line1 IS NULL OR char_length(address_line1) BETWEEN 1 AND 100",
+            name="address_line1",
+        ),
+        CheckConstraint(
+            "address_line2 IS NULL OR char_length(address_line2) BETWEEN 1 AND 100",
+            name="address_line2",
+        ),
+        CheckConstraint("city IS NULL OR char_length(city) BETWEEN 1 AND 60", name="city"),
+        CheckConstraint("state IS NULL OR state ~ '^[A-Z]{2}$'", name="state"),
+        CheckConstraint("zip IS NULL OR zip ~ '^[0-9]{5}(-[0-9]{4})?$'", name="zip"),
+        CheckConstraint("country = 'US'", name="country"),
+        CheckConstraint("phone IS NULL OR phone ~ '^[+]1[2-9][0-9]{9}$'", name="phone"),
+        _email_or_none("primary_email"),
+        _email_or_none("billing_email"),
+        _email_or_none("alerts_email"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.tenants.id"), primary_key=True
+    )
+    display_name: Mapped[str]
+    ein: Mapped[str | None]
+    ein_last4: Mapped[str | None] = mapped_column(
+        Text(), Computed('"right"(ein, 4)', persisted=True)
+    )
+    address_line1: Mapped[str | None]
+    address_line2: Mapped[str | None]
+    city: Mapped[str | None]
+    state: Mapped[str | None]
+    zip: Mapped[str | None]
+    country: Mapped[str] = mapped_column(server_default="US")
+    phone: Mapped[str | None]
+    primary_email: Mapped[str | None]
+    billing_email: Mapped[str | None]
+    alerts_email: Mapped[str | None]
+    updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
 
 # Every table except `ai_models` carries the tenant and has forced RLS.

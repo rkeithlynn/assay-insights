@@ -29,7 +29,7 @@ from pathlib import Path
 import pulumi
 import pulumi_aws as aws
 
-from assay_infra.auth import Auth, canonical_jwks
+from assay_infra.auth import REFRESH_TOKEN_HOURS, Auth, canonical_jwks
 from assay_infra.database import Database, db_user_arn
 from assay_infra.images import WORKSPACE_MANIFESTS, ContainerImage
 from assay_infra.network import Network
@@ -74,6 +74,9 @@ TASK_VARIABLES = (
     "TEXT_MAX_PAGES",
     # The most documents one request may mark as reviewed (stack config `reviewManyMax`).
     "REVIEW_MANY_MAX",
+    # The longest a tenant session may last from its sign-in (owner, 2026-12-13): the app
+    # clients' refresh token lifetime, from the same one setting.
+    "SESSION_MAX_AGE_SECONDS",
     *JWKS_VARIABLES,
 )
 LOG_RETENTION_DAYS = 30
@@ -293,11 +296,18 @@ class ApiService(pulumi.ComponentResource):
         # Sleep (stack config `sleep`, dev only; owner, 2026-11-28): no task runs, and the
         # 5xx alarm's actions are off, because a load balancer with no target answers 503.
         sleeping: bool = False,
-        # The query (owner, 2026-12-07): the profile IDs the API may call (`apiQueryModels`),
-        # and the role's Bedrock policy for them and the embedding model, built by the
-        # program. Both or neither.
+        # The query (owner, 2026-12-07): the profile IDs the API may call (every catalog
+        # model with the `query` job; owner, 2026-12-13), and the role's Bedrock policy for
+        # them and the embedding model, built by the program. Both or neither.
         query_profile_ids: tuple[str, ...] = (),
         query_policy: pulumi.Input[str] | None = None,
+        # The most one question may cost, in US dollars (stack config `questionCostCap`;
+        # owner, 2026-12-13). Handed to the task with the query profiles.
+        question_cost_cap: str | None = None,
+        # The refresh token lifetime in hours (assay_infra.auth.REFRESH_TOKEN_HOURS): the
+        # one setting that drives both the app clients and the API's refusal of a
+        # tenant token whose sign-in is older (owner, 2026-12-13).
+        session_max_age_hours: int = REFRESH_TOKEN_HOURS,
         vector_dimensions: int | None = None,
         opts: pulumi.ResourceOptions | None = None,
     ) -> None:
@@ -499,10 +509,16 @@ class ApiService(pulumi.ComponentResource):
                 "DB_NAME": database_name,
                 "TEXT_MAX_PAGES": str(text_max_pages),
                 "REVIEW_MANY_MAX": str(review_many_max),
+                "SESSION_MAX_AGE_SECONDS": str(session_max_age_hours * 3600),
                 **(
                     {
                         "QUERY_PROFILES": ",".join(query_profile_ids),
                         "VECTOR_DIMENSIONS": str(vector_dimensions),
+                        **(
+                            {"QUESTION_COST_CAP": question_cost_cap}
+                            if question_cost_cap is not None
+                            else {}
+                        ),
                     }
                     if query_profile_ids
                     else {}

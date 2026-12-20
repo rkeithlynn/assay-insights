@@ -158,6 +158,9 @@ Build in this order. Tag every resource `app=assay-insights`, `env=dev`.
      day and sends from a generic AWS address. The application sends no email of its
      own in this deployment. Keep the email configuration in one Pulumi component so a
      later switch to SES is a config change.
+   - The invitation is the one custom message (2026-12-14): a link to the pool's own
+     portal, the username and the temporary password each ending a line of its own, and
+     what the first sign-in asks for. Section 14 has its rules.
 5. **Tenant Storage Service (TSS).** Section 6.
 6. **API.** FastAPI on ECS Fargate (one task, 0.5 vCPU, 1 GB) behind an internal
    Application Load Balancer.
@@ -310,6 +313,7 @@ everywhere. Every table below except `ai_models` has `tenant_id` and forced RLS.
 | `tenants` | `name`, `kind` (platform, business), `status` (provisioning, active, suspended, failed), `extraction_model`, `answer_model`, `identity_scoring_enabled`, `created_at` (here `id` is the tenant ID) |
 | `ai_models` | `name`, `profile_id`, `jobs` (ingest, query), `price_in`, `price_out`, `status`; platform-wide |
 | `tenant_models` | `model_id`, `job` (ingest, query), `enabled_by`, `enabled_at`; the models available to a tenant |
+| `tenant_profile` | One row a business tenant, keyed by `tenant_id` (no `id`): `display_name`, `ein`, `ein_last4` (generated), `address_line1`, `address_line2`, `city`, `state`, `zip`, `country` (`US`), `phone`, `primary_email`, `billing_email`, `alerts_email`, `updated_at`, `updated_by`. `ein` is readable by the tenant's own role only (section 14, "Tenant profile") |
 | `tenant_storage` | `mode`, `bucket`, `prefix`, `kms_key_arn`, `role_arn`, `vector_bucket`, `vector_index`, `region`, `version`, `status`; readable only by the TSS role |
 | `users` | `cognito_sub`, `email`, `name`, `role`, `status` (invited, active, disabled), `invited_by`, `last_sign_in_at` |
 | `batches` | `name`, `status` (open, closed, discarded), `opened_by`, `opened_at`, `closed_at` |
@@ -400,6 +404,14 @@ and grants; section 14 says why):
   row, bound to its one document and attempt, and cannot read it; `app_tenant` reads its
   own tenant's and writes none. **`signers` is unchanged: a stamp is never a signer row.**
   The master step view gains `stamps`, a count.
+- Migration `0030` (built 2026-12-19): **how long a question's steps took**, in whole
+  milliseconds. `chat_audit.db_wait_ms` (from the request's first database statement to
+  its answer: the database resuming), `chat_audit.search_ms` (the embedding call and the
+  vector query) and `chat_audit.total_ms` (from the request's arrival to its last write);
+  `ai_usage.duration_ms` for a model call (a question's `query` row covers both tries of
+  an answer asked twice). Each is empty or zero and above. **Numbers only.** The API
+  writes them as `app_tenant`, under its table grants; no grant changed, so the worker
+  task records no duration, and no master role, lookup role or view has any of them.
 - Also: `documents.queued_at`, `users.sessions_revoked_at`, and views in schema `platform`
   for the admin routes (among them `platform_users_v`, `ai_models_v`, `tenant_models_v`
   and `ingestion_events_v`).
@@ -443,8 +455,9 @@ row commit in the same transaction.
 | `auth` | `sign_out` | `POST /auth/signed-out` |
 | `auth` | `password_reset`, `password_changed` (by the user) | Cognito post-confirmation trigger and the change-password path |
 | `user` | `invited`, `invite_resent`, `role_changed`, `disabled`, `enabled`, `password_reset_sent`, `mfa_reset` | The API |
-| `tenant` | `created`, `provisioning_succeeded`, `provisioning_failed`, `provisioning_retried`, `suspended`, `reactivated`, `models_available_changed`, `model_selected`, `settings_changed` (identity scoring), `limits_changed` (the page limit or its ceiling: the setting's name and its value before and after) | The API and the provisioning task |
+| `tenant` | `created`, `provisioning_succeeded`, `provisioning_failed`, `provisioning_retried`, `suspended`, `reactivated`, `models_available_changed`, `model_selected`, `settings_changed` (identity scoring), `limits_changed` (the page limit or its ceiling: the setting's name and its value before and after), `profile_changed` (a tenant admin's change to its profile: the names of what changed and their values before and after, the EIN only as its last four digits), `renamed` (the legal name, by a master admin: before and after) | The API and the provisioning task |
 | `auth` | `session_started` (the sign-in's IP address and browser), `mfa_enabled` (tenant pool), `temporary_password_accepted` | `POST /auth/session-started`, `POST /auth/mfa-enabled`, the post-authentication trigger |
+| `auth` | `first_sign_in_completed` (tenant pool: an invited user's first session; the status before and after) | `POST /auth/session-started` |
 | `audit` | `exported` (an Audit history or ingestion history CSV: who, the filters, the row count) | The API |
 | `security` | `file_quarantined` (tenant, uploader, batch and document IDs, GuardDuty's threat name, the quarantine key and source version; never a file name or content) | The scan Lambda, which also publishes a security notice |
 | `document` | `reprocess_requested`, `marked_reviewed`, `companion_replace_requested` | The API (tenant admins) |
@@ -484,6 +497,9 @@ row commit in the same transaction.
   once, then answer with Sonnet 4.6 and record the swap in `chat_audit`.
 - Audit `models_available_changed` (master admin) and `model_selected` (tenant admin)
   with before and after values.
+- **Since 2026-12-13** (section 14, "Model selection"): new tenants start with Claude Haiku
+  5.5 for both jobs; a model a tenant has selected cannot be retired; every catalog model
+  with the `query` job may be chosen for AI questions; a question has a cost cap.
 
 ## 8. Ingestion pipeline
 
@@ -899,6 +915,9 @@ hides what a role can't do. Generate the portal's API client from the OpenAPI sc
 | `GET /admin/tenants/{id}/models`, `PUT /admin/tenants/{id}/models` | master-admin (GET also master-user) | Read; set the models available to a tenant per job |
 | `GET /settings/models`, `PUT /settings/models` | tenant-admin | Read available models and current selection; select the ingest and AI query models |
 | `GET /settings/limits`, `PUT /settings/limits` | tenant-admin | Read the tenant's page limit and its ceiling; set the limit, up to the ceiling |
+| `GET /settings/profile`, `PUT /settings/profile` | tenant-admin | Read and save the tenant's profile: display name, EIN (in full here and nowhere else), address, phone, three contact email addresses. The legal name is read-only |
+| `GET /admin/tenants/{id}/profile` | master-admin, master-user | A tenant's profile with the EIN's last four digits and no EIN |
+| `PUT /admin/tenants/{id}/name` | master-admin | Change a business tenant's legal name |
 | `GET /admin/tenants/{id}/limits`, `PUT /admin/tenants/{id}/limits` | master-admin (GET also master-user) | Read a tenant's page limit, its ceiling and the platform's; set the ceiling, up to the platform's (`textMaxPages`). Lowering it below the tenant's limit lowers that limit in the same change |
 | `GET /admin/audit` | master-admin, master-user | Audit history: `from`, `to`, `tenant_id`, `category` (auth, user, tenant), `actor_email`, `sort`, `page`, `format=csv` |
 | `POST /auth/signed-out` | All | Records a sign-out; the portal calls it before Cognito logout |
@@ -1097,7 +1116,105 @@ owner accepted.
 - An MFA reset or a disable ends the user's sessions at once (`sessions_revoked_at`), not
   only their refresh tokens (2026-11-23).
 - Idle timeout from stack config; cross-tab sign-out (2026-11-24).
-- No custom Cognito message templates while email uses `COGNITO_DEFAULT`.
+- **Sign-in always goes through Cognito's logout endpoint first** (owner, 2026-12-13), on
+  both portals, so a fresh sign-in always asks for the password and MFA: managed login's own
+  session cookie could otherwise let a user back in with neither. The portal leaves a mark in
+  sessionStorage (good for two minutes), goes to the logout endpoint, and starts the sign-in
+  when the browser is back at its root.
+- **The API refuses a tenant token whose sign-in (`auth_time`) is older than the refresh
+  lifetime** (owner, 2026-12-13): 401 `session_expired`, and the portal ends the session on
+  its sign-in screen. One setting drives both (`REFRESH_TOKEN_HOURS` in the program: the app
+  clients' refresh token lifetime, and the API task's `SESSION_MAX_AGE_SECONDS`). It stays
+  at 8 hours. The access token's 60 minutes and the idle timeout are unchanged.
+- **MFA is required of every tenant user** (owner, 2026-12-13; of tenant admins since step
+  3). The API refuses a tenant token without it on every route but `GET /me` and the
+  sign-in reports (`mfa_required`), and the portal then shows its setup screen. The tenant
+  pool itself requires MFA once the stack says so (`tenantMfaRequired`), after the isolation
+  run has shown the move from optional to required on the replica pool. **Set for dev on
+  2026-12-14** (owner), after all seven checks of that move passed. A user then sets up
+  an authenticator app in managed login, and that enrolment writes no `mfa_enabled` row.
+- **The token's `mfa` claim says that the session passed MFA** (2026-12-14). The
+  pre-token trigger asks the pool first: a pool that requires MFA issues no token
+  without it, so the claim is true. Only for a pool that leaves MFA optional does the
+  user's own TOTP setting decide, as before. (A user who sets up an authenticator app on
+  Cognito's own page is never listed as having TOTP on; the user's setting alone gave
+  such a user `mfa: false`, and the portal asked for a second set-up.) The trigger's role
+  reads the pool's MFA setting (`cognito-idp:GetUserPoolMfaConfig`, the tenant pool only).
+- **A lookup that fails decides nothing** (2026-12-15). The trigger remembers the pool's
+  answer in the running function for five minutes. When the pool cannot be read, a
+  remembered answer is used; with none, no token is issued and the user tries again. The
+  same for the user's own setting. So neither `true` nor `false` ever comes from a failed
+  lookup: `false` would send a user to the portal's set-up screen, and a set-up there
+  replaces the authenticator app the user has. It replaces "if `AdminGetUser` fails, `mfa`
+  is false and the sign-in still goes ahead" (step 3).
+- **The invitation is the one custom Cognito message** (owner, 2026-12-14; it replaces "no
+  custom Cognito message templates while email uses `COGNITO_DEFAULT`"). Nothing follows
+  the username or the temporary password on its line, as written and as read; the sign-in
+  address is the pool's own portal and the days are the pool's own setting. AWS's API
+  reference says a custom invitation message needs SES; the isolation run rehearses on its
+  replica, with the built-in sender, that Cognito accepts it in place and stores it as
+  written (`run_isolation.py --replica-only`, before a deploy). Verification and reset
+  codes keep Cognito's text. The wording of managed login's own pages cannot be changed.
+  - **Step 2 says what an authenticator app will name its entry** (owner, 2026-12-19): the
+    pool's own sign-in host, followed by a long ID, and that most apps let it be renamed to
+    Assay Insights. Cognito's set-up page writes that name, and nothing documented changes
+    it. The host comes from stack config; the isolation run requires each deployed pool's
+    stored invitation to name the sign-in host that pool itself reports.
+- **Development dependencies are audited too** (owner, 2026-12-19): a critical finding
+  fails; a high finding is listed. The portal's every dependency is audited with
+  `npm audit --audit-level=critical`, in CI and in the daily run; what ships in the portal
+  still fails on any finding. The Python audit has always covered the `dev` group, and
+  fails on any advisory no dated exception covers.
+- **npm holds the two-week age rule itself** (owner, 2026-12-19): `portal/.npmrc` sets
+  `min-release-age=14`. uv's `exclude-newer` is not set yet: on 2026-12-19 it would have
+  moved one locked package back a release.
+- **A tenant user's first sign-in is complete when the portal reports its session**
+  (2026-12-14): `POST /auth/session-started` makes an invited user who holds a valid token
+  `active`, with an audit row `first_sign_in_completed`. In a pool that requires MFA the
+  post-authentication trigger sends no `sign_in` for a first sign-in. A user who abandons
+  the new-password form stays Invited (2026-11-24). No migration and no grant.
+- **A pool setting that was just made is waited for by name in the isolation run**
+  (2026-12-14): never by asking a check's own call twice.
+- **Each pool's sign-in pages are served at a name of ours, and nowhere else** (owner,
+  2026-12-18, after an authenticator app named its entry after the pool's
+  `amazoncognito.com` address): a Cognito custom domain a pool (stack config
+  `tenantSignInHost`, `platformSignInHost`). **The two Cognito prefix domains went on
+  2026-12-19**, once the owner had verified sign-in at our own addresses: a pool has one
+  domain, a stack that still sets `tenantAuthDomainPrefix` or `platformAuthDomainPrefix` is
+  refused, and `check_deployment.py` fails while a pool still has a prefix domain.
+  - A second certificate lists exactly the two sign-in names; a domain is made only once
+    ACM has issued it. Each name has A and AAAA alias records to the distribution Cognito
+    manages for it.
+  - The portal's `loginUrl` and the content security policy's `connect-src` name the
+    sign-in addresses, and follow the domains themselves, so neither changes before
+    Cognito has made a pool's address.
+  - **The minimum TLS is held by checks, not by the program**: the locked `pulumi-aws` has
+    no argument for it. AWS refuses less than `TLS_V1_2_2021` for a managed login (version
+    2) domain; `check_deployment.py` and the isolation run each fail unless every domain
+    reads `TLS_V1_2_2021` or `TLS_V1_3_2025`. A test fails the day the provider gains the
+    argument, and says to set it.
+  - Known limits: sign-in can fail for up to an hour after the domains are made (AWS: "it
+    can take up to one hour to distribute your SSL certificate"); a stack that is new can
+    fail its first `pulumi up` at a sign-in domain, because Cognito needs the domain's
+    parent to have an address record and the portal's records are made later (the second
+    `pulumi up` finds it); what an authenticator app then names its entry is not documented
+    by AWS and no check can read it (seen on 2026-12-19: the sign-in host, then the user's
+    pool username, a UUID).
+  - Known: a deleted prefix can be taken by any AWS customer afterwards. Nothing of ours
+    names either any more.
+- **The isolation run reports each of its parts as a section: passed, failed, did not finish
+  or not run** (owner, 2026-12-19), and its last lines list them all.
+  - A section that raises does not stop the sections after it and is never a traceback: it
+    says the kind of error, by name, and never the error's own message (a service's message
+    can repeat a request, and a request can hold a grant's token).
+  - A probe's results are whole only when the probe's own last line is read from its log
+    and counts as many results as were read. The log is read again until then, for at most
+    two minutes after the task stopped; results that are not whole are a failed section,
+    never "0 passed, 0 failed". A log stream is read until its token repeats: an empty page
+    is not its end.
+  - IAM's policy simulator is asked again only when it throttles, with growing pauses and at
+    most six tries a decision. A decision is taken the first time it is given, and an answer
+    with no decision in it fails whatever was expected.
 
 **Pipeline (section 8)**
 
@@ -2164,6 +2281,54 @@ step 6**
 - One more route than section 10 lists: `GET /chat/conversations/{id}/messages` (the
   conversation's own user only), which reads the questions and answers back from `chat/`.
 
+**Document types, the demo slice (owner, 2026-12-07; head 2; to review after the demo)**
+
+- A tenant admin defines a document type (a code of up to 10 capital letters and digits,
+  fixed once made; a title; up to five title hints; up to 40 expected fields, each optional
+  unless required, of the kinds text, date, amount, number, code and percent) and the
+  reasons for review it ignores. Migration `0026`: four tables with forced row-level
+  security; the tenant role reads, adds and changes them and deletes nothing.
+- The admin assigns a type to a document in its pane. A suggestion is made in code by
+  matching the type's title and hints against the document's form titles and its file name;
+  no model is asked. Recognition by the type's fingerprint (the plan of 2026-12-05) is not
+  built.
+- At the worker's last step: a required field that no stored field's name or label matches
+  is a reason for review, `required_field_missing`; a reason the type ignores no longer
+  sends the document to review and is recorded as ignored in the step's event. A change
+  applies at the document's next attempt.
+- **The platform's ceiling is held in code and in the database**: only
+  `signature_unchecked`, `signing_times_disagree`, `low_split_confidence`,
+  `ungrounded_value`, `value_under_another_label`, `role_term_differs` and
+  `value_beside_a_blank` may be ignored; the never list above, and
+  `required_field_missing`, never are.
+- Expected fields do not yet change what the model is asked: extraction is as today, and
+  the type's fields are matched against what was stored. No master route; audit rows hold
+  IDs, the type's code and reason codes only.
+
+**Demo head 3: Billing, what an answer cost, the histories' range (owner, 2026-12-07)**
+
+- **Billing**, a screen for both master roles: AI usage per tenant, model and job (ingest,
+  embed, AI query; Amazon Textract by page), with calls, tokens in, tokens out, cost and
+  totals; filters Tenant and a time range; an audited CSV export with spreadsheet formulas
+  neutralised. Read through one platform view (migration `0027`,
+  `platform.ai_usage_totals_v`: tenant, day in UTC, service, model, job, calls, tokens in,
+  tokens out, cost), owned by `platform_view_owner`, SELECT for `platform_reader` only; no
+  document, attempt, chat or text. A range covers every UTC day it touches. A cost is the
+  one recorded with each call, at the catalog's prices of that day.
+- **Ask**: under each answer, for tenant admins only, the answer model's name, the tokens of
+  the answer and of the question's embedding, and the question's cost, from its own usage
+  rows.
+- **The ingestion histories and Billing start with no time range and ask for nothing until
+  Apply**; the CSV export is available once results are shown. **Since 2026-12-08 they open
+  with "Last 24 hours" chosen**, and still ask for nothing until Apply. **With the range
+  cleared, Apply says "Choose a time range." and sends no request** (held again by the
+  rendered check on all three pages since 2026-12-13).
+- **Billing's costs** (owner, 2026-12-13): a row's cost is shown to four decimal places and
+  the total's to two.
+- **Document types**: the form checks each field before Save and keeps unsaved work (a
+  click outside never closes it; Cancel, the close button and Escape ask first). Audit
+  rows name their target: a type by its code, a document by its ID, never a file name.
+
 **Envelope types and supporting files (owner, 2026-12-06)**
 
 - Envelope types are build step 7, straight after step 6; section 1 brings tenant-defined
@@ -2197,3 +2362,83 @@ step 6**
 - "Process again" applies the type's and the policy's current version to the new attempt.
 - Supporting files are linked from the companion file (version 2, section 8), not uploaded
   by a tenant admin or paired by file name (section 8a).
+
+**Model selection (owner, 2026-12-13; migration `0028`)**
+
+- **A model's status is `active` or `retired`**, held by the database. A tenant's selection
+  must name an active model, and a model that any tenant has selected cannot be retired:
+  the database refuses both, for every role (two foreign keys from `tenants` to a generated
+  column of `ai_models` that holds the model's ID only while it is active).
+- **Retiring is config's and the seed's.** An `aiModels` entry says `retired: true`;
+  `scripts/seed.py` first names every tenant that still selects such a model (tenant ID,
+  name, job) and stops if there is one; otherwise the catalog load gives the model that
+  status. There is no button and no route, and no application role writes the catalog.
+  A retired entry keeps its permissions and its spend alarm until the entry itself is
+  removed, and the catalog load stops when an active chat model has no entry: retire first,
+  remove afterwards.
+- **New tenants start with Claude Haiku 5.5 for both jobs** (`defaultIngestModel`,
+  `defaultQueryModel`). A tenant that exists keeps its selection.
+- **Every catalog model with the `query` job may be chosen for AI questions.** The API task
+  role's Bedrock permission, the Bedrock endpoint's statement for it and `QUERY_PROFILES`
+  follow the catalog; the stack setting `apiQueryModels` is gone. `InvokeModel` only, only
+  through the VPC's endpoint, no streaming call. The third-party rule is unchanged.
+- **Long prompts.** The catalog holds, for a model AWS charges more above a number of prompt
+  tokens, that number and the two higher prices (`longPromptTokens`, `longPromptPriceIn`,
+  `longPromptPriceOut`). The worker and the API each hold a request under the number, by
+  its size in bytes (a token is never shorter than a byte). A call a reply still reports
+  above it is costed at the higher prices, in both paths, and logged at ERROR.
+- **A request to answer a question has a ceiling of 128,000 bytes** (instructions, tool,
+  question and data), or less for a model with a long-prompt number.
+- **A cap per question** (`questionCostCap`, US dollars; 1.00 when a stack does not say). A
+  call's worst case is its bytes as tokens, the request's own overhead and its whole output
+  cap, at the catalog's prices. If one call at the model's ceiling, with the question's
+  embedding, could cost more than the cap, the question is refused before any model is
+  called (`question_over_cost_cap`), and the user is told why and that a tenant admin can
+  choose another model. The second try (made when a reply is not one valid tool call) is
+  made only if what was spent and its own worst case stay inside the cap. So no question
+  costs more than the cap.
+
+**Tenant profile (owner, 2026-12-13; migration `0029`)**
+
+- **A tenant has a profile**: a display name, an EIN, a United States address, a phone
+  number and three contact email addresses (primary, billing, alerts). One row a business
+  tenant in `tenant_profile`, made with the tenant under its legal name. `tenants` and its
+  grants are unchanged.
+- **Two names.** `tenants.name` is the legal name: **only a master admin changes it**
+  (`PUT /admin/tenants/{id}/name`, audited as `renamed`). The display name is the tenant
+  admin's to edit, and is what the portal shows its users (`GET /me`). Changing one never
+  changes the other.
+- **The EIN** is stored in the database as `NN-NNNNNNN`; a Social Security number's form is
+  refused by a code of its own. **It is returned in full only to that tenant's admins**
+  (`GET /settings/profile`). Master roles, every audit row and every log see at most its
+  last four digits: master roles read `platform.tenant_profiles_v`, which has no `ein`
+  column, and no role but the tenant's own has the column.
+- **Master roles see everything else of a profile** (`GET /admin/tenants/{id}/profile`), and
+  the changes in Audit history, with each value before and after.
+- **The three email addresses are stored only.** There is no mail service and no
+  confirmation link, and nothing is sent to them. Both portals say so beside them.
+- **The tenant's role** reads its own row and updates the profile's columns, by column: never
+  the key, the country or the generated last four digits. It adds and removes no row.
+  `platform_writer` inserts the row (the tenant and its display name) and can neither read
+  nor change it.
+- **Forms.** State: a United States Postal Service abbreviation. ZIP: five digits, or nine
+  with a hyphen. Phone: a United States number, stored as `+1` and ten digits however it was
+  typed. Country: `US`. Each is checked by the API and again by the database.
+- **Not built:** which notices each address may receive, sending anything, a tenant-wide
+  deletion of a profile.
+
+**Question step timings (owner, 2026-12-19; migration `0030`)**
+
+- **Every question records how long its steps took** (section 7): the wait for the
+  database, the search, the answer model's calls and the whole request. Numbers only: no
+  question text, no document content and no name is in any of them.
+- **Shown where a question's cost is shown**: to tenant admins, as a second line under an
+  answer on the Ask page ("took 3.8 s · database 0.3 s · search 0.5 s · answer model
+  3.0 s"). A tenant user gets neither line. An answer from before the migration has no
+  timing line.
+- The API's own log line for an answered question carries the same numbers, and the
+  embedding call's by itself.
+- **Master roles see none of it**: the usage totals view is unchanged.
+- **The worker's calls record no duration**: its INSERT on `ai_usage` is by column, and
+  the new column is not granted. One column grant would give the pilot item "how long
+  each AI call took" for ingest: the owner's decision.

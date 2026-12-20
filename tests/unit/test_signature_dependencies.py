@@ -4,8 +4,10 @@
 - `pyHanko` at 0.38.2 or later: 0.38.1 has an advisory about exactly what the check does.
 - Only the worker task's image has it: it is in the `worker` extra, which the Lambda image
   does not install.
-- `lxml`, which comes in with it, is held below 6.2 until 2026-12-14.
-- The hold is a bound in the extra, never a `[tool.uv]` constraint: every image installs
+- `lxml`, which comes in with it, was held below 6.2 while 6.2.1 was younger than two weeks.
+  The cap was lifted on 2026-12-13 (owner): the lock holds exactly 6.2.1, and no manifest
+  bounds it.
+- A hold is a bound in the extra, never a `[tool.uv]` constraint: every image installs
   with `uv pip install --require-hashes`, which reads such a constraint from the workspace's
   `pyproject.toml` and refuses to install (found when the worker's image was first built with
   one, 2026-12-03).
@@ -59,7 +61,7 @@ def test_everything_it_brought_in_is_locked_and_reaches_only_the_worker_extra() 
     workers = tomllib.loads((ROOT / "workers" / "pyproject.toml").read_text(encoding="utf-8"))
     base = " ".join(workers["project"]["dependencies"])
     extra = workers["project"]["optional-dependencies"]["worker"]
-    assert sorted(extra) == sorted(["pypdfium2>=5.15.2,<5.16", "pyhanko>=0.38.2,<0.39", "lxml<6.2"])
+    assert sorted(extra) == sorted(["pypdfium2>=5.15.2,<5.16", "pyhanko>=0.38.2,<0.39"])
     for name in BROUGHT_IN | {"pypdfium2"}:
         assert name not in base, name
     # No other workspace member asks for any of them, so no other image installs them
@@ -73,12 +75,14 @@ def test_everything_it_brought_in_is_locked_and_reaches_only_the_worker_extra() 
     assert '"pyhanko' not in (ROOT / "pyproject.toml").read_text(encoding="utf-8").lower()
 
 
-def test_lxml_is_held_below_6_2_by_a_bound_in_the_extra() -> None:
-    assert Version(str(locked()["lxml"]["version"])) < Version("6.2")
+def test_lxml_is_locked_at_exactly_6_2_1_and_no_manifest_bounds_it() -> None:
+    assert Version(str(locked()["lxml"]["version"])) == Version("6.2.1")
     manifest = (ROOT / "workers" / "pyproject.toml").read_text(encoding="utf-8")
-    assert '"lxml<6.2"' in manifest
-    # The day the hold can be lifted is written beside it.
-    assert "2026-12-14" in manifest
+    # The cap is gone from the extra, and no workspace manifest states a bound on lxml.
+    for path in [ROOT / "pyproject.toml", *ROOT.glob("*/pyproject.toml")]:
+        assert '"lxml' not in path.read_text(encoding="utf-8").lower(), path
+    # The day the cap was lifted is written where the bound was.
+    assert "2026-12-13" in manifest
 
 
 def test_no_workspace_manifest_has_a_uv_constraint_the_image_builds_would_refuse() -> None:

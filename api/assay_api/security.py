@@ -21,6 +21,7 @@ failed to commit.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Annotated
@@ -29,8 +30,9 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import Connection
 
+from assay_api import timing
 from assay_api.accounts import Account, AccountRefused, load_account
-from assay_api.auth import InvalidToken, Principal, TokenVerifier
+from assay_api.auth import LEEWAY_SECONDS, InvalidToken, Principal, TokenVerifier
 from assay_api.claims import PLATFORM_GROUPS, TENANT_GROUPS
 from assay_api.database import Databases
 from assay_api.settings import PoolKind
@@ -45,10 +47,16 @@ _bearer = HTTPBearer(auto_error=False)
 
 @dataclass(frozen=True)
 class Caller:
-    """A caller that passed every check, and the open transaction the check ran in."""
+    """A caller that passed every check, and the open transaction the check ran in.
+
+    `arrived` is the clock's reading (`assay_api.timing.clock`) when the request reached
+    the check, and `db_wait_ms` how long the database then took to open the session and
+    answer the account check. Numbers, for a route that records how long its work took."""
 
     account: Account
     conn: Connection
+    arrived: float | None = None
+    db_wait_ms: int | None = None
 
     @property
     def principal(self) -> Principal:
@@ -78,6 +86,28 @@ def _principal(request: Request, credentials: HTTPAuthorizationCredentials | Non
         ) from None
 
 
+def _now() -> float:
+    """The time now, in seconds since the epoch."""
+    return time.time()
+
+
+def _refuse_an_old_session(request: Request, principal: Principal) -> None:
+    """A tenant token whose sign-in (`auth_time`) is older than the refresh lifetime is
+    refused (owner, 2026-12-13): an access token issued just before a session's last
+    refresh would otherwise outlive it by up to its own lifetime. The limit is the task's
+    `SESSION_MAX_AGE_SECONDS`, which the program takes from the one setting that also
+    sets the app clients' refresh token lifetime. No limit given: none is applied."""
+    limit: int | None = getattr(request.app.state, "session_max_age_seconds", None)
+    if limit is None or principal.pool != "tenant":
+        return
+    if _now() - principal.auth_time > limit + LEEWAY_SECONDS:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="session_expired",
+            headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+        )
+
+
 def require(
     *,
     pools: frozenset[PoolKind],
@@ -90,15 +120,20 @@ def require(
         request: Request,
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
     ) -> Iterator[Caller]:
+        arrived = timing.clock()
         principal = _principal(request, credentials)
+        _refuse_an_old_session(request, principal)
         if principal.pool not in pools:
             raise _forbidden("wrong_pool")
         if principal.role not in roles:
             raise _forbidden("forbidden")
-        if principal.role == TENANT_ADMIN and not principal.mfa and not allow_without_mfa:
+        # MFA is required of every tenant user (owner, 2026-12-13; of tenant admins
+        # since build step 3). The platform pool requires it at sign-in.
+        if principal.pool == "tenant" and not principal.mfa and not allow_without_mfa:
             raise _forbidden("mfa_required")
 
         databases: Databases = request.app.state.databases
+        asked = timing.clock()
         if principal.pool == "tenant":
             if principal.tenant_id is None:  # the verifier never allows this
                 raise _forbidden("forbidden")
@@ -110,7 +145,9 @@ def require(
                 account = load_account(conn, principal)
             except AccountRefused as exc:
                 raise _forbidden(exc.reason.value) from None
-            yield Caller(account=account, conn=conn)
+            yield Caller(
+                account=account, conn=conn, arrived=arrived, db_wait_ms=timing.since(asked)
+            )
 
     setattr(dependency, ACCOUNT_CHECK_ATTRIBUTE, True)
     return dependency
