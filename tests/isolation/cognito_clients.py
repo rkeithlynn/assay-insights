@@ -87,6 +87,29 @@ reached from the VPC.
      so this is where a browser is really sent.
    Not shown by any check: what an authenticator app names its entry after a set-up on
    Cognito's page at that address. Only a real set-up shows it.
+9. **A first sign-in outside Cognito's page, rehearsed on the replica** (owner, 2026-12-20:
+   the authenticator entry is to read "Assay Insights: <email>", which only a QR code of
+   our own can do, while the pool goes on requiring MFA). A second app client, for set-up
+   only, allows the plain password flow and nothing else, with user-existence errors
+   prevented. **Replica only: no deployed pool or client has such a client.** Every sign-in
+   call is the public one, made with no credentials:
+   - the client is stored as it was made, refuses the three other programmatic flows, and
+     answers an unknown email and a wrong password alike;
+   - a new user's temporary password is answered with the new-password challenge, then the
+     set-up challenge; the app is set up from the challenge's session and the user is
+     signed in; the token names the set-up client, which the API's verifier does not accept;
+   - **the pool's rule holds on that flow**: a user with an app is asked for its code, and
+     a wrong code is refused; a user without one is never given a token;
+   - a flow that stops once the code is verified, with no final answer, has issued no
+     token, and the app is registered: the next sign-in asks for its code;
+   - a set-up abandoned after the new password resumes at the set-up challenge, the
+     temporary password is no longer accepted, and the set-up is finished from there;
+   - with `--replica-only` (it waits the client's three minutes, which a wake should not):
+     a set-up challenge older than the client's session time is refused, and the user starts
+     again at the set-up challenge.
+   Each answer is required by name. The answers for an expired session and for a flow that
+   stops early are not documented by AWS: if Cognito gives another, the check fails and
+   shows it.
 """
 
 from __future__ import annotations
@@ -899,6 +922,406 @@ def invited_user_rehearsal(
     return found
 
 
+# --- A first sign-in outside Cognito's page: the set-up client (owner, 2026-12-20) ------------
+#
+# AWS documents the path. InitiateAuth, on the `MFA_SETUP` challenge: "use the session returned
+# in this challenge from `InitiateAuth` or `AdminInitiateAuth` as an input to
+# `AssociateSoftwareToken`. Then, use the session returned by `VerifySoftwareToken` as an input
+# to `RespondToAuthChallenge` ... to complete sign-in." And the TOTP page: "Amazon Cognito
+# doesn't issue one-time tokens to an administrator-created user who signs in with the
+# InitiateAuth or AdminInitiateAuth API operations. After your user succeeds in the challenge to
+# set their initial password ... Amazon Cognito immediately challenges the user to set up MFA."
+#
+# What the replica adds: the same through the public calls on a client that allows the plain
+# password flow alone, what such a client refuses, and three things AWS's pages do not say
+# (a flow that stops after the code is verified, a set-up that is abandoned, a session that
+# has expired).
+SETUP_FLOWS = ["ALLOW_USER_PASSWORD_AUTH"]
+PASSWORD_FLOW = "USER_PASSWORD_AUTH"
+OTHER_FLOWS = ("USER_SRP_AUTH", "CUSTOM_AUTH", "USER_AUTH")
+EXISTENCE_PREVENTED = "ENABLED"
+# The least Cognito allows for a challenge's session, in minutes; and how long past it the
+# run waits before it uses a session that should have expired.
+SETUP_SESSION_MINUTES = 3
+SETUP_EXPIRY_MARGIN_SECONDS = 20.0
+WRONG_PASSWORD = "NotAuthorizedException"
+WRONG_CODE = "CodeMismatchException"
+SESSION_EXPIRED = "NotAuthorizedException"
+NOT_OFFERED = "not_offered"
+THE_SETUP_CLIENT = "the set-up client"
+
+
+def _verify_app(as_user: Any, session: str) -> tuple[str, str, str]:
+    """The first two calls of a set-up from an `MFA_SETUP` challenge, each made once: a
+    secret is asked for with the challenge's session, and its first code is verified.
+    Answers what Cognito said (`verified:SUCCESS`, or the refusal with the call it was
+    at), the session the verification returned, and the secret."""
+    call = "AssociateSoftwareToken"
+    try:
+        associated = as_user.associate_software_token(Session=session)
+        call = "VerifySoftwareToken"
+        secret = str(associated["SecretCode"])
+        verified = as_user.verify_software_token(
+            Session=associated["Session"], UserCode=totp(secret)
+        )
+    except ClientError as exc:
+        return f"refused:{exc.response.get('Error', {}).get('Code')} at {call}", "", ""
+    return f"verified:{verified.get('Status')}", str(verified.get("Session") or ""), secret
+
+
+def _wrong_code(secret: str) -> str:
+    """Six digits that are not the app's code now, nor in the window before or after."""
+    now = time.time()
+    right = {totp(secret, now + shift) for shift in (-30, 0, 30)}
+    return next(code for code in ("000000", "111111", "222222", "333333") if code not in right)
+
+
+def _token_client(tokens: dict[str, Any]) -> str | None:
+    """The `client_id` claim of an access token, read and not verified: it is our own
+    replica's token, and only which client it names is asked."""
+    token = (tokens.get("AuthenticationResult") or {}).get("AccessToken")
+    if not isinstance(token, str) or token.count(".") != 2:
+        return None
+    payload = token.split(".")[1]
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except ValueError:
+        return None
+    found = claims.get("client_id") if isinstance(claims, dict) else None
+    return found if isinstance(found, str) else None
+
+
+def _refusal(call: Callable[[], object]) -> tuple[str, str]:
+    """Cognito's answer by name, and its words."""
+    try:
+        call()
+    except ClientError as exc:
+        error = exc.response.get("Error", {})
+        return str(error.get("Code", "")) or "an error with no code", str(error.get("Message", ""))
+    return ALLOWED, ""
+
+
+def setup_client_rehearsal(
+    cognito: Any,
+    as_anyone: Any,
+    *,
+    pool_id: str,
+    portal_client_id: str,
+    real_client: dict[str, Any],
+    tenant_attribute: str,
+    session_expiry: bool = False,
+) -> list[Check]:
+    """A first sign-in made outside Cognito's page, on a set-up-only client of the replica
+    (owner, 2026-12-20). `as_anyone` makes every sign-in call with no credentials, as a
+    browser would. `session_expiry`: also wait out the client's session time and use an old
+    challenge (three minutes; only `--replica-only` asks for it). The replica ends optional,
+    as it began. Nothing of a deployed pool or client is changed."""
+    label = "replica (set-up client)"
+    found = [
+        Check(f"{label}: the pool requires MFA", ACCEPTED, _mfa_move(cognito, pool_id, MFA_ON))
+    ]
+    made = "made"
+    try:
+        setup_id = cognito.create_user_pool_client(
+            UserPoolId=pool_id,
+            ClientName="replica-of-set-up-client",
+            GenerateSecret=False,
+            ExplicitAuthFlows=SETUP_FLOWS,
+            PreventUserExistenceErrors=EXISTENCE_PREVENTED,
+            AuthSessionValidity=SETUP_SESSION_MINUTES,
+            # No more than the portal's own client may read or write.
+            ReadAttributes=real_client.get("ReadAttributes", []),
+            WriteAttributes=real_client.get("WriteAttributes", []),
+        )["UserPoolClient"]["ClientId"]
+        stored = cognito.describe_user_pool_client(UserPoolId=pool_id, ClientId=setup_id)[
+            "UserPoolClient"
+        ]
+    except ClientError as exc:
+        made = f"refused:{exc.response.get('Error', {}).get('Code')}"
+    if made != "made":
+        found.append(Check(f"{label}: it is made with the plain password flow alone", "made", made))
+        found.append(
+            Check(
+                f"{label}: the pool is optional again",
+                ACCEPTED,
+                _mfa_move(cognito, pool_id, MFA_OPTIONAL),
+            )
+        )
+        return found
+    found.append(
+        Check(
+            f"{label}: it allows the plain password flow and nothing else, with "
+            "user-existence errors prevented",
+            f"{', '.join(SETUP_FLOWS)}; existence errors {EXISTENCE_PREVENTED}; "
+            f"session {SETUP_SESSION_MINUTES} minutes",
+            f"{', '.join(sorted(stored.get('ExplicitAuthFlows') or [])) or 'no flows'}; "
+            f"existence errors {stored.get('PreventUserExistenceErrors')}; "
+            f"session {stored.get('AuthSessionValidity')} minutes",
+        )
+    )
+    nobody = f"nobody-{secrets.token_hex(6)}@example.invalid"
+    parameters: dict[str, dict[str, str]] = {
+        "USER_SRP_AUTH": {"USERNAME": nobody, "SRP_A": "a" * 512},
+        "CUSTOM_AUTH": {"USERNAME": nobody},
+        "USER_AUTH": {"USERNAME": nobody},
+    }
+    found += [
+        Check(
+            f"{label}: programmatic sign-in with {flow}",
+            FLOW_REFUSED,
+            _flow_answer(_sign_in(as_anyone, setup_id, flow, parameters[flow])),
+        )
+        for flow in OTHER_FLOWS
+    ]
+
+    def create(prefix: str) -> tuple[str, str]:
+        """An invited user: an email and its temporary password."""
+        email = f"{prefix}-{secrets.token_hex(4)}@example.invalid"
+        temporary = f"Tt1!{secrets.token_urlsafe(24)}"
+        cognito.admin_create_user(
+            UserPoolId=pool_id,
+            Username=email,
+            MessageAction="SUPPRESS",
+            TemporaryPassword=temporary,
+            UserAttributes=[
+                {"Name": "email", "Value": email},
+                {"Name": "email_verified", "Value": "true"},
+                {"Name": tenant_attribute, "Value": str(uuid.uuid4())},
+            ],
+        )
+        return email, temporary
+
+    def enter(email: str, password: str) -> tuple[str, dict[str, Any]]:
+        """The public sign-in: an email and a password, sent as they are."""
+        return _step(
+            lambda: as_anyone.initiate_auth(
+                ClientId=setup_id,
+                AuthFlow=PASSWORD_FLOW,
+                AuthParameters={"USERNAME": email, "PASSWORD": password},
+            )
+        )
+
+    def respond(name: str, session: str, **responses: str) -> dict[str, Any]:
+        answer: dict[str, Any] = as_anyone.respond_to_auth_challenge(
+            ClientId=setup_id, ChallengeName=name, Session=session, ChallengeResponses=responses
+        )
+        return answer
+
+    def to_set_up(email: str, temporary: str, password: str) -> tuple[str, str, dict[str, Any]]:
+        """A new user's first two steps: the temporary password, then the new one. Answers
+        what each step met, and the last answer."""
+        first, asked = enter(email, temporary)
+        if not asked.get("Session"):
+            return first, NOT_OFFERED, {}
+        second, setup = _step(
+            lambda: respond(
+                "NEW_PASSWORD_REQUIRED", asked["Session"], USERNAME=email, NEW_PASSWORD=password
+            )
+        )
+        return first, second, setup
+
+    def offered(step: str, answer: dict[str, Any]) -> str:
+        """The session of a set-up challenge, or nothing if the step met anything else."""
+        return str(answer.get("Session") or "") if step == "challenge:MFA_SETUP" else ""
+
+    def finish(email: str, session: str) -> tuple[str, dict[str, Any]]:
+        """The whole set-up from a set-up challenge's session, to the tokens."""
+        verified, after, _ = _verify_app(as_anyone, session)
+        if not after:
+            return verified, {}
+        return _step(lambda: respond("MFA_SETUP", after, USERNAME=email))
+
+    password = f"Aa1!{secrets.token_urlsafe(24)}"
+
+    # The user whose challenge is left to expire begins first, so that the wait at the end
+    # is only what is left of the client's session time.
+    expiring, began = "", _now()
+    expiring_setup: dict[str, Any] = {}
+    if session_expiry:
+        expiring, temporary = create("expiring")
+        _, second, expiring_setup = to_set_up(expiring, temporary, password)
+        expiring_setup = expiring_setup if offered(second, expiring_setup) else {}
+        began = _now()
+
+    # An unknown email and a wrong password: the same answer in the same words.
+    known, _ = create("known")
+    unknown_code, unknown_words = _refusal(
+        _sign_in(as_anyone, setup_id, PASSWORD_FLOW, {"USERNAME": nobody, "PASSWORD": password})
+    )
+    wrong_code, wrong_words = _refusal(
+        _sign_in(as_anyone, setup_id, PASSWORD_FLOW, {"USERNAME": known, "PASSWORD": password})
+    )
+    alike = "the same words" if unknown_words == wrong_words else "other words"
+    found.append(
+        Check(
+            f"{label}: an unknown email and a wrong password are answered alike",
+            f"{WRONG_PASSWORD}, {WRONG_PASSWORD}, the same words",
+            f"{unknown_code}, {wrong_code}, {alike}",
+        )
+    )
+
+    # 1. A new user, start to finish, by the public calls.
+    invited, temporary = create("first")
+    first, second, setup = to_set_up(invited, temporary, password)
+    found.append(
+        Check(
+            f"{label}: a new user's temporary password is answered with the new-password challenge",
+            "challenge:NEW_PASSWORD_REQUIRED",
+            first,
+        )
+    )
+    found.append(
+        Check(
+            f"{label}: then, with no token, the set-up challenge",
+            "challenge:MFA_SETUP",
+            second,
+        )
+    )
+    session = offered(second, setup)
+    verified, after, secret = _verify_app(as_anyone, session) if session else (NOT_OFFERED, "", "")
+    completed, tokens = (
+        _step(lambda: respond("MFA_SETUP", after, USERNAME=invited)) if after else (verified, {})
+    )
+    found.append(
+        Check(
+            f"{label}: the app is set up from the challenge's session and the user is signed in",
+            "signed_in",
+            completed,
+        )
+    )
+    named = _token_client(tokens)
+    found.append(
+        Check(
+            f"{label}: the token names the set-up client, which the API's verifier does not accept",
+            THE_SETUP_CLIENT,
+            THE_SETUP_CLIENT
+            if named == setup_id
+            else "the portal's client"
+            if named == portal_client_id
+            else "no token"
+            if named is None
+            else "another client",
+        )
+    )
+
+    # 2. The pool's rule on this flow: a user with an app is asked for its code.
+    again, asked = enter(invited, password) if completed == "signed_in" else (NOT_OFFERED, {})
+    found.append(
+        Check(
+            f"{label}: a user with an app is asked for its code, and given no token without it",
+            "challenge:SOFTWARE_TOKEN_MFA",
+            again,
+        )
+    )
+    found.append(
+        Check(
+            f"{label}: a wrong code is refused",
+            f"refused:{WRONG_CODE}",
+            _step(
+                lambda: respond(
+                    "SOFTWARE_TOKEN_MFA",
+                    asked["Session"],
+                    USERNAME=invited,
+                    SOFTWARE_TOKEN_MFA_CODE=_wrong_code(secret),
+                )
+            )[0]
+            if asked.get("Session") and secret
+            else NOT_OFFERED,
+        )
+    )
+
+    # 3. A flow that stops once the code is verified: no final answer is sent.
+    stopped, temporary = create("stopped")
+    _, second, setup = to_set_up(stopped, temporary, password)
+    session = offered(second, setup)
+    verified, after, _ = _verify_app(as_anyone, session) if session else (NOT_OFFERED, "", "")
+    found.append(
+        Check(
+            f"{label}: the code is verified, and the flow stops there with no token issued",
+            "verified:SUCCESS",
+            verified,
+        )
+    )
+    found.append(
+        Check(
+            f"{label}: the app is registered all the same: the next sign-in asks for its code",
+            "challenge:SOFTWARE_TOKEN_MFA",
+            enter(stopped, password)[0] if after else NOT_OFFERED,
+        )
+    )
+    found.append(
+        Check(
+            f"{label}: and that user's new password stands",
+            "CONFIRMED",
+            str(cognito.admin_get_user(UserPoolId=pool_id, Username=stopped).get("UserStatus")),
+        )
+    )
+
+    # 4. A set-up abandoned after the new password.
+    abandoned, temporary = create("abandoned")
+    to_set_up(abandoned, temporary, password)
+    found.append(
+        Check(
+            f"{label}: after an abandoned set-up the temporary password is no longer accepted",
+            f"refused:{WRONG_PASSWORD}",
+            enter(abandoned, temporary)[0],
+        )
+    )
+    resumed, setup = enter(abandoned, password)
+    found.append(
+        Check(
+            f"{label}: and the new password resumes at the set-up challenge",
+            "challenge:MFA_SETUP",
+            resumed,
+        )
+    )
+    found.append(
+        Check(
+            f"{label}: from which the set-up is finished",
+            "signed_in",
+            finish(abandoned, offered(resumed, setup))[0]
+            if offered(resumed, setup)
+            else NOT_OFFERED,
+        )
+    )
+
+    # 5. A challenge older than the client's session time (only when asked: it waits).
+    if session_expiry:
+        wait = max(0.0, SETUP_SESSION_MINUTES * 60 + SETUP_EXPIRY_MARGIN_SECONDS - (_now() - began))
+        time.sleep(wait)
+        old = str(expiring_setup.get("Session") or "")
+        found.append(
+            Check(
+                f"{label}: a set-up challenge older than the client's "
+                f"{SETUP_SESSION_MINUTES} minutes is refused",
+                SESSION_EXPIRED,
+                _answer(lambda: as_anyone.associate_software_token(Session=old))
+                if old
+                else NOT_OFFERED,
+                note=f"waited {wait:.0f} seconds",
+            )
+        )
+        restarted, setup = enter(expiring, password)
+        found.append(
+            Check(
+                f"{label}: and that user starts again at the set-up challenge and finishes",
+                "signed_in",
+                finish(expiring, offered(restarted, setup))[0]
+                if offered(restarted, setup)
+                else restarted,
+            )
+        )
+
+    found.append(
+        Check(
+            f"{label}: the pool is optional again",
+            ACCEPTED,
+            _mfa_move(cognito, pool_id, MFA_OPTIONAL),
+        )
+    )
+    return found
+
+
 def deployed_trigger(
     lambda_client: Any, *, function_name: str, tenant_pool: str, region: str, tenant_required: bool
 ) -> list[Check]:
@@ -1174,6 +1597,7 @@ def replica_attempt(
     tenant_client: str,
     name_prefix: str,
     invitation: Invitation | None = None,
+    session_expiry: bool = False,
 ) -> list[Check]:
     real_pool = cognito.describe_user_pool(UserPoolId=tenant_pool)["UserPool"]
     real_client = cognito.describe_user_pool_client(UserPoolId=tenant_pool, ClientId=tenant_client)[
@@ -1329,6 +1753,17 @@ def replica_attempt(
             client_id=client_id,
             tenant_attribute=TENANT_ATTRIBUTE,
             rule=trigger_rule(),
+        )
+        # Last of all: a first sign-in outside Cognito's page, on a set-up-only client
+        # (owner, 2026-12-20). It moves the replica to required and back once more.
+        checks += setup_client_rehearsal(
+            cognito,
+            as_user,
+            pool_id=pool_id,
+            portal_client_id=client_id,
+            real_client=real_client,
+            tenant_attribute=TENANT_ATTRIBUTE,
+            session_expiry=session_expiry,
         )
     finally:
         cognito.delete_user_pool(UserPoolId=pool_id)

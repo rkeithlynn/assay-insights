@@ -21,6 +21,10 @@ change. Where this file and the spec differ, the spec wins.
   reaches `main` this way: pushed; CI passes; the owner checks it out in the main folder
   and wakes on it; once the wake verifies it, a pull request into `main`, which the owner
   merges. `build-step-7` and `build-step-8` are merged and finished.
+  **CI runs only for a pull request and for a push to `main`**
+  (`.github/workflows/ci.yml`), so a pushed head has no CI run until its pull request
+  exists: Claude opens it as a draft when the head is pushed (#14 for `head-6`, the first;
+  for the owner to correct), and the owner marks it ready and merges it after the wake.
 - **Never run `pulumi up` or `pulumi destroy`** (or `pulumi refresh`, `pulumi state ...`,
   or anything else that changes stack state or AWS resources). Run `pulumi preview`, show
   the owner the result, and wait for the owner to run `pulumi up`.
@@ -377,6 +381,91 @@ permission).
     before; a second question to the index raises it once, not twice.
 
 **Tested, Head 6** (2026-12-20, the final tree, in the scratch worktree): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,000 passed, 0 failed** (5,957 before; 43 new tests: `tests/unit/test_query_passages.py` and `test_api_chat_drawn.py`). No existing Python assertion failed at any point. Ruff, the format check, mypy (453 files) and line endings pass. Portal, in its pinned Node container: type check, lint, **429 of 429** unit tests (414 before; `askAnswer.test.tsx`); the rendered check **188 passed, 4 skipped** (184 before; `askAnswer.e2e.ts`). A first rendered run had 186 passed and 2 failed, and a first unit run 428 and 1: the two assertions shown to the owner and then changed. **No billed call.**
+
+**4. Head A: the replica's set-up client checks** (branch `head-7`, cut from `head-6`;
+owner, 2026-12-20: "your checks 1 to 5, on the replica pool only").
+
+- **No deployed pool or client changes, and no program code**: only
+  `tests/isolation/cognito_clients.py` (`setup_client_rehearsal`), the `--replica-only`
+  switch of `scripts/run_isolation.py`, and `tests/unit/test_cognito_setup_client_checks.py`.
+  **Head B (the deployed set-up client, the portal's screen, the invitation) does not
+  start until the owner has run `--replica-only` and said go.**
+- **The set-up client, as the replica makes it:** `ALLOW_USER_PASSWORD_AUTH` and no other
+  flow; `PreventUserExistenceErrors` `ENABLED`; a challenge session of 3 minutes (the
+  least Cognito allows, so that its expiry can be seen); no secret; the portal client's
+  own read and write attributes and no more.
+- **Every sign-in call is the public one, with no credentials**: `InitiateAuth`,
+  `RespondToAuthChallenge`, `AssociateSoftwareToken` and `VerifySoftwareToken` with a
+  challenge's session. Only the fixture (the client, the users, the MFA mode) is made
+  with the owner's credentials.
+- **The checks: 19 in every run, and 2 more with `--replica-only`.**
+
+  | The owner's check | What the replica must answer |
+  | --- | --- |
+  | The client | Stored with the password flow alone, existence errors prevented, a 3-minute session. SRP, custom and `USER_AUTH` sign-ins each refused as a flow. An unknown email and a wrong password answered alike, in the same words |
+  | 1. The public calls | A new user's temporary password is answered with the new-password challenge, then the set-up challenge; the app is set up from the challenge's session and the user is signed in. The token names the set-up client, which the API's verifier does not accept |
+  | 2. The pool's rule on that flow | A user with an app is asked for its code and given no token without it; a wrong code is refused (`CodeMismatchException`). A user without one never gets a token (check 1's second step) |
+  | 3. A flow that stops after the code is verified | No token was issued; the next sign-in asks for the app's code; the user's new password stands |
+  | 4. An abandoned set-up | The temporary password is no longer accepted; the new password resumes at the set-up challenge; the set-up is finished from there |
+  | 5. An expired session (`--replica-only`) | After the client's 3 minutes and 20 seconds more, the old challenge's session is refused (`NotAuthorizedException`); the user starts again at the set-up challenge and finishes |
+
+- **Why check 5 is in `--replica-only` alone:** it waits three minutes, and every wake
+  runs the isolation suite. The wait is one sleep; nothing is asked twice.
+- **Counts to expect.** `--replica-only`: **52** (31 on 2026-12-20, and 21), in about four
+  minutes more than before. The whole isolation run: **113, 28, 201, 79 and 16** (the
+  Cognito checks were 60).
+- **Not known until the owner's run. Each is a check's own answer, by name; if Cognito
+  gives another, the check fails and shows it:**
+  - whether Cognito makes a client with the password flow alone, and stores it so;
+  - its answer to the three other flows on such a client (expected: the flow refused);
+  - that an app whose code was verified is registered when the flow stops there (AWS's
+    pages do not say; Head B's design turns on it);
+  - the error for an expired session (`NotAuthorizedException` is a guess) and for a
+    wrong code at sign-in;
+  - whether the same code can be asked for twice within its 30 seconds: no check needs it.
+- **AWS's wording on the lockout for that flow** (the "things to know" page of the
+  authentication guide, read 2026-12-20): "After five failed sign-in attempts with a
+  user's password, regardless of whether those are requested with unauthenticated or
+  IAM-authorized API operations, Amazon Cognito locks out your user for one second. The
+  lockout duration then doubles after each additional one failed attempt, up to a maximum
+  of approximately 15 minutes." And: "Attempts made during a lockout period generate a
+  `Password attempts exceeded` exception, and don't affect the duration of subsequent
+  lockout periods. ... This behavior is subject to change."
+  - It is for each user, by its wording; it names no flow, and `InitiateAuth` is among
+    AWS's "unauthenticated user operations". **No sentence says it can be configured.**
+  - Beside it, AWS's request quotas: sign-in operations 120 a second for the account and
+    Region together, and 10 a second against one user.
+  - With existence errors prevented, AWS: the password flows "return a
+    `NotAuthorizedException` with the message `Incorrect username or password`".
+  - **No replica check tries the lockout**: it depends on seconds, and AWS says it may
+    change.
+- **Existing assertions changed: none.** The module still has its two waiting loops
+  (`test_cognito_setting_waits.py`), and the replica's order is as it was; the new
+  rehearsal is its last step.
+- **Permissions: none widens.** The owner's credentials make one more app client and
+  five more users on a pool that is deleted when the run ends. The deployed clients still
+  refuse all four programmatic sign-ins, and the run still checks that.
+- **The preview for Heads 6 and A together, from asleep. Worked out from the image
+  triggers, not previewed.**
+
+  | Operation | Resources |
+  | --- | --- |
+  | Replace (4) | `assay-dev-api-image` and `assay-dev-api-task` (the question's code), `assay-dev-edge-portal-build`, `assay-dev-isolation-tests-image` (the Cognito checks are in its sources) |
+  | Update (5) | `assay-dev-api-service`, `assay-dev-isolation-tests-fn`, the two schedules, the `api-5xx` alarm's actions |
+
+  - **4 to replace, 5 to update, 376 unchanged** (385 resources). Head 6 alone: 3, 4 and
+    378. No migration (`0030`); nothing created, nothing deleted.
+  - **Stop on any of these:** a user pool or an app client on any line; a role, policy,
+    endpoint, queue, topic or key; any other image; anything created or deleted; a
+    migration.
+  - **The two heads can share one wake**: `head-7` holds both. Waking on `head-6` alone
+    deploys the Ask fixes without the new checks.
+- **After a wake on these heads:** ask a question as a tenant user and as an admin, and
+  read the "Drew on" line, the links' received dates, bold shown as bold, and the timing
+  line's last part. Then the log line's new numbers (PowerShell, one line; not tried):
+  `aws logs filter-log-events --log-group-name /aws/ecs/assay-dev-api --filter-pattern '{ $.message = "question answered" }' --start-time ([DateTimeOffset]::UtcNow.AddHours(-1).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+
+**Tested** (2026-12-20, the final trees, in scratch worktrees). Head 6's own figures are in its paragraph above, and **CI passed on Head 6, `3c14703`** (`python`, `portal`, `portal-render`; pull request #14, a draft). Head A, on `head-7`, which holds both heads: the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,026 passed, 0 failed** (6,000 at Head 6; 26 new tests, `tests/unit/test_cognito_setup_client_checks.py`). No existing assertion changed for Head A: the 118 existing tests of the Cognito checks pass as they are. Ruff, the format check, mypy (454 files) and line endings pass. The portal is not touched by Head A. **Not run by Claude: the rehearsal itself** (`run_isolation.py --replica-only` makes and deletes a pool). **No billed call**; read-only in AWS: the API's, the worker's and the storage function's logs, one Lambda metric, the stack's history, `dev_sleep.py status`, the Price List. No preview was made.
 
 **The proposals of the same day** (stale vectors, typed values and list answers, the
 order of work, the storage function's cold start, the prompt measurement): in

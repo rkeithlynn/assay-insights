@@ -2469,3 +2469,20 @@ step 6**
 - **Stored with an answer** (the tenant's bucket): each citation's received time, the
   two numbers it drew on, and each passage's chunk numbers. An answer stored before
   this has neither, and is shown without them.
+
+**The authenticator entry's name: the third way (owner, 2026-12-20; the replica checks
+built, nothing deployed)**
+
+- **The tenant pool goes on requiring MFA.** A new tenant user's first sign-in is to be
+  made on a screen of the portal's own, through Cognito's API: the temporary password,
+  the new password, then the `MFA_SETUP` challenge, where the portal asks for the secret
+  with the challenge's session and draws its own QR code ("Assay Insights: <email>").
+  Later sign-ins stay on Cognito's page. The platform pool is unchanged.
+- **A second app client of the tenant pool, used for set-up only**: the plain password
+  flow and nothing else, with user-existence errors prevented. The portal's own client
+  keeps refusing every programmatic sign-in, and the API accepts no token of the set-up
+  client.
+- **Built so far: the rehearsal on the replica pool** (`tests/isolation/cognito_clients.py`,
+  `setup_client_rehearsal`), run by every isolation run and, with one more check that
+  waits out a session, by `scripts/run_isolation.py --replica-only`. **No deployed pool
+  or client has such a client until the owner has run it and said go.**
