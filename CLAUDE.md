@@ -467,6 +467,17 @@ owner, 2026-12-20: "your checks 1 to 5, on the replica pool only").
 
 **Tested** (2026-12-20, the final trees, in scratch worktrees). Head 6's own figures are in its paragraph above, and **CI passed on Head 6, `3c14703`** (`python`, `portal`, `portal-render`; pull request #14, a draft). Head A, on `head-7`, which holds both heads: the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,026 passed, 0 failed** (6,000 at Head 6; 26 new tests, `tests/unit/test_cognito_setup_client_checks.py`). No existing assertion changed for Head A: the 118 existing tests of the Cognito checks pass as they are. Ruff, the format check, mypy (454 files) and line endings pass. The portal is not touched by Head A. **Not run by Claude: the rehearsal itself** (`run_isolation.py --replica-only` makes and deletes a pool). **No billed call**; read-only in AWS: the API's, the worker's and the storage function's logs, one Lambda metric, the stack's history, `dev_sleep.py status`, the Price List. No preview was made.
 
+**The prompt measurement (4e), run on the owner's word the same day; nothing applied.**
+**Billed: 88 calls, $0.1601 of the $0.25** (Claude Sonnet 4.6: 8 calls, $0.1130; Claude
+Haiku 5.5: 80 calls, $0.0471; made-up data only). Every reply was one valid tool call.
+With the two sentences added, every list and count answer says it covers only the
+documents in the data (22 of 22; none of 22 before), and the loans listed, the count, the
+single value and the citations did not move. The plain-text sentence is shown on one
+answer only: Haiku 5.5 wrote no markdown under either wording (40 and 40), Sonnet 4.6
+wrote bold in 1 of 4 before and none after. The selection sentence is true only for a
+tenant with more than 50 ready documents: to be sent only then. The table is at the end
+of section 4e of the proposal file.
+
 **The proposals of the same day** (stale vectors, typed values and list answers, the
 order of work, the storage function's cold start, the prompt measurement): in
 [proposals/ask-list-answers.md](proposals/ask-list-answers.md). **Nothing of them is
