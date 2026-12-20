@@ -903,6 +903,7 @@ export interface components {
             asked_at: string;
             /** Citations */
             citations: components["schemas"]["CitationOut"][];
+            drew_on?: components["schemas"]["DrewOn"] | null;
             /**
              * Id
              * Format: uuid
@@ -1182,6 +1183,8 @@ export interface components {
             file_name: string;
             /** Page */
             page: number;
+            /** Received At */
+            received_at?: string | null;
         };
         /**
          * CompanionFileOut
@@ -1649,6 +1652,18 @@ export interface components {
             /** Suggestions */
             suggestions: components["schemas"]["DocTypeSuggestion"][];
             type: components["schemas"]["DocTypeOut"] | null;
+        };
+        /**
+         * DrewOn
+         * @description What an answer drew on (owner, 2026-12-20), for every user: how many of the tenant's
+         *     ready documents the answer model was sent anything of, and how many ready documents
+         *     there were when it was asked. Two numbers.
+         */
+        DrewOn: {
+            /** Documents */
+            documents: number;
+            /** Ready Documents */
+            ready_documents: number;
         };
         /**
          * FieldEvidence

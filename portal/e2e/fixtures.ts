@@ -448,11 +448,17 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
         question: "Which loans have an annual percentage rate above 30 percent?",
         answered: true,
         answer:
-          "Two loans have an annual percentage rate above 30 percent: the loan of Maya Example at 31.90% and the loan of Priya Example at 34.50%. A third loan, at 29.99%, is just under the threshold.",
+          // The model's own two-asterisk bold, which the page shows as bold (owner, 2026-12-20).
+          "Two loans have an annual percentage rate above 30 percent: the loan of **Maya Example** at 31.90% and the loan of **Priya Example** at 34.50%. A third loan, at 29.99%, is just under the threshold.",
+        // Two documents of one file name, cited at the same page: each keeps its own link, told
+        // apart by when it was received (owner, 2026-12-20).
         citations: [
-          { document_id: "7c1f0a52-3b9d-4e6a-8f21-5d4c3b2a1e01", file_name: "01-loan-packet-with-a-long-file-name-for-the-layout-check.pdf", page: 1 },
-          { document_id: "7c1f0a52-3b9d-4e6a-8f21-5d4c3b2a1e03", file_name: "03-loan-packet.pdf", page: 2 },
+          { document_id: "7c1f0a52-3b9d-4e6a-8f21-5d4c3b2a1e01", file_name: "01-loan-packet-with-a-long-file-name-for-the-layout-check.pdf", page: 1, received_at: "2026-12-01T15:10:00Z" },
+          { document_id: "7c1f0a52-3b9d-4e6a-8f21-5d4c3b2a1e03", file_name: "03-loan-packet.pdf", page: 2, received_at: "2026-12-03T15:40:00Z" },
+          { document_id: "7c1f0a52-3b9d-4e6a-8f21-5d4c3b2a1e04", file_name: "03-loan-packet.pdf", page: 2, received_at: "2026-12-05T15:05:00Z" },
         ],
+        // What the answer drew on: for every user.
+        drew_on: { documents: 3, ready_documents: 112 },
         // What the question cost: tenant admins only, as the API answers (owner, 2026-12-07).
         usage:
           persona === "tenant-admin"
