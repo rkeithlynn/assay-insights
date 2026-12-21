@@ -228,7 +228,8 @@ production once 1 has said what the 7 seconds are.
 
 ## 4e. The two prompt changes, measured before they are applied
 
-**Approved up to 25 cents (owner, 2026-12-20), and to be told before it runs. Not run.**
+**Approved up to 25 cents (owner, 2026-12-20), told before it ran, and run the same day:
+"The result", at the end of this section. Nothing is applied.**
 
 - **The two changes** (the answer call's fixed instructions; nothing else):
   1. Plain text: "Write the answer in plain text. Use no markdown: no asterisks for
@@ -256,3 +257,58 @@ production once 1 has said what the 7 seconds are.
 - **Applied only if** the marks fall, the list answers say what they cover, and nothing
   else moves. The portal shows bold as bold either way (built), so the first change is a
   second line of defence, not the fix.
+
+### The result (2026-12-20; made-up data only; nothing applied)
+
+**Billed: 88 calls, 307,142 tokens in and 30,976 out, $0.1601 of the $0.25.** Claude Sonnet
+4.6: 8 calls, 23,754 in and 2,098 out, $0.1130. Claude Haiku 5.5: 80 calls, 283,388 in and
+28,878 out, $0.0471. One try a call, with the owner's credentials; none failed. The driver
+and the saved answers are scratch files, not in the repository.
+
+- **As sent:** the API's own request (`query.request`, the same tool and cap), with the two
+  sentences put into the instructions just before "If the data does not answer the
+  question". Three made-up blocks: eight promissory notes; a note, an earnings statement
+  and a loan application of one person; four notes.
+- **Every reply was one valid call of the tool** (88 of 88), and no citation was dropped
+  under either wording.
+
+| What was counted | Haiku 5.5, present | Haiku 5.5, new | Sonnet 4.6, present | Sonnet 4.6, new |
+| --- | --- | --- | --- | --- |
+| Answers (four questions) | 40 | 40 | 4 | 4 |
+| Answers with a markdown mark | 0 | 0 | 1 (bold, in a numbered list) | 0 |
+| List and count answers that say they cover only the documents in the data | 0 of 20 | **20 of 20** | 0 of 2 | **2 of 2** |
+| List and count answers that say no other document matches | 0 of 20 | 0 of 20 | 0 of 2 | 0 of 2 |
+| List: exactly the four loans above the amount (read by hand) | 10 of 10 | 10 of 10 | 1 of 1 | 1 of 1 |
+| Count: four | 10 of 10 | 10 of 10 | 1 of 1 | 1 of 1 |
+| Single value: the printed rate, and no sentence about coverage added | 10 of 10 | 10 of 10 | 1 of 1 | 1 of 1 |
+| The question the data does not answer: `answered` false | 10 of 10 | 10 of 10 | 1 of 1 | 1 of 1 |
+| Output tokens an answer, list; count | 568; 423 | 599; 467 | 476; 287 | 480; 302 |
+
+- **The selection sentence does what it was written for**: every list and count answer
+  says what it covers ("This answer covers only the documents in the data provided."),
+  and nothing else moved: the same loans, the same count, the same single value, the same
+  citations, about 5% to 10% more output.
+- **The plain-text sentence is shown on one answer only.** Claude Haiku 5.5 wrote no
+  markdown under the present wording in 40 answers, so there was nothing to fall. Claude
+  Sonnet 4.6, the model of the morning's test, wrote bold in its one list answer and none
+  under the new wording. Under the new wording a list was hyphen lines in 2 of 2 Sonnet
+  answers and 3 of 10 Haiku list answers (the rest were one sentence).
+- **Not shown:** that the model would otherwise claim there is no other document. It
+  claimed it in neither wording here.
+- **Seen on the way:**
+  - Under the present wording Sonnet's list put a loan that does not qualify among its
+    numbered lines, marked "does NOT qualify". Under the new wording it listed the four,
+    then the others apart.
+  - One Haiku answer of ten to the unanswerable question began "The data holds only the
+    promissory note of ...", the instruction's own words, about a block that held four
+    notes; it named the other three in its next sentence.
+  - Sonnet's answer to the unanswerable question cited nothing under the new wording
+    (one page under the present one).
+- **The limits:** one answer a question for Sonnet; small, clean blocks in which the data
+  held every document there was; no real document.
+- **One thing the wording needs before it is applied** (Claude's, for the owner's
+  decision): the selection sentence is true only when the tenant has more than 50 ready
+  documents. With 50 or fewer, every ready document is in the data, and the sentence
+  would make a complete answer sound partial. So: the plain-text sentence always, and
+  the selection sentence only in a request whose data is a selection: two fixed
+  instruction texts, chosen in code, never built from anything a tenant wrote.
