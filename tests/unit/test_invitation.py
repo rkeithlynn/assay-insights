@@ -280,7 +280,12 @@ def test_each_pool_invites_to_its_own_portal_with_its_own_days() -> Any:
             assert pool["passwordPolicy"]["temporaryPasswordValidityDays"] == 7
             days = auth.TEMPORARY_PASSWORD_DAYS
             assert days == 7
-            expected = invitation.write(url, days, host)
+            # Since 2026-12-21 (owner) the tenant pool's is the set-up invitation.
+            expected = (
+                invitation.write_setup(url, days)
+                if kind == "tenant"
+                else invitation.write(url, days, host)
+            )
             template = pool["adminCreateUserConfig"]["inviteMessageTemplate"]
             assert template == {
                 "emailMessage": expected.email_message,
@@ -290,10 +295,16 @@ def test_each_pool_invites_to_its_own_portal_with_its_own_days() -> Any:
             assert f"expires in {days} days." in template["emailMessage"]
             other = ADMIN_URL if url == URL else URL
             assert url in template["emailMessage"] and other not in template["emailMessage"]
-            # Step 2 names this pool's own sign-in host, in quotes, and not the other pool's.
             other_host = ADMIN_HOST if host == HOST else HOST
-            assert f'"{host}"' in template["emailMessage"]
             assert f'"{other_host}"' not in template["emailMessage"]
+            if kind == "tenant":
+                # Its link is the portal's set-up page, and it names no sign-in host: the
+                # page names the authenticator entry itself.
+                assert f'<a href="{url}setup">' in template["emailMessage"]
+                assert f'"{host}"' not in template["emailMessage"]
+            else:
+                # Step 2 names this pool's own sign-in host, in quotes.
+                assert f'"{host}"' in template["emailMessage"]
             # Still protected: an invitation is an update of the pool, never a new pool.
             assert pool["deletionProtection"] == "ACTIVE"
 

@@ -2484,5 +2484,27 @@ built, nothing deployed)**
   client.
 - **Built so far: the rehearsal on the replica pool** (`tests/isolation/cognito_clients.py`,
   `setup_client_rehearsal`), run by every isolation run and, with one more check that
-  waits out a session, by `scripts/run_isolation.py --replica-only`. **No deployed pool
-  or client has such a client until the owner has run it and said go.**
+  waits out a session, by `scripts/run_isolation.py --replica-only`.
+- **Built on 2026-12-21, on the owner's go of that day** (the replica run passed, 52 of
+  52):
+  - The tenant pool's set-up client: the password flow alone, no OAuth flow and no
+    callback (managed login cannot use it), no secret, existence errors prevented, a
+    challenge session of 15 minutes, tokens of the least lifetime Cognito allows.
+  - **The set-up page** (`/setup` on the tenant portal): email and password, a new
+    password where Cognito asks for one, the QR code, the first code. **It stops when the
+    code is verified.** It never answers the set-up challenge, so no token is issued, and
+    it holds none. The user then signs in on Cognito's page with the password and a code.
+  - It serves a new user, a user who chose a password and stopped (the temporary password
+    is refused by then), and a user whose app an admin reset. A user who has an app is
+    told so and sent to sign in.
+  - A challenge's session that has expired gets a fixed sentence and a restart. No
+    message of Cognito's is shown.
+  - **The tenant pool's invitation links to the set-up page** and says the app will list
+    the entry as "Assay Insights" with the user's email. The platform pool's invitation
+    is as it was (the sign-in host and a long ID). The Reset MFA dialog names the set-up
+    link.
+  - Setting up on the page writes no `mfa_enabled` audit row: the page has no token to
+    report with. Cognito's own page still sets up a user who goes there.
+  - The isolation run checks the deployed set-up client (its flows, session, tokens and
+    attributes; every other programmatic sign-in refused; the pool has those two clients
+    and no other), and rehearses a set-up after an admin's reset on the replica.

@@ -12,6 +12,8 @@ export interface PoolConfig {
   userPoolId: string;
   clientId: string;
   loginUrl: string;
+  /** The tenant pool's set-up client (owner, 2026-12-21): the set-up page's own. */
+  setupClientId?: string;
 }
 
 export interface PortalConfig {
@@ -40,6 +42,8 @@ export interface ActivePool extends PoolConfig {
   region: string;
   host: string;
   idleTimeoutMinutes: number;
+  /** The tenant portal's host, whichever portal this is: its set-up page is there. */
+  tenantHost?: string;
 }
 
 function isPool(value: unknown): value is PoolConfig {
@@ -49,7 +53,8 @@ function isPool(value: unknown): value is PoolConfig {
     typeof pool.userPoolId === "string" &&
     typeof pool.clientId === "string" &&
     typeof pool.loginUrl === "string" &&
-    pool.loginUrl.startsWith("https://")
+    pool.loginUrl.startsWith("https://") &&
+    (pool.setupClientId === undefined || (typeof pool.setupClientId === "string" && pool.setupClientId !== ""))
   );
 }
 
@@ -78,7 +83,14 @@ export function parseConfig(raw: unknown): PortalConfig {
 /** The admin host signs in against the platform pool; every other host the tenant pool. */
 export function poolFor(config: PortalConfig, host: string): ActivePool {
   const kind: PoolKind = host.toLowerCase() === config.hosts.admin.toLowerCase() ? "platform" : "tenant";
-  return { ...config.pools[kind], kind, region: config.region, host, idleTimeoutMinutes: config.idleTimeoutMinutes };
+  return {
+    ...config.pools[kind],
+    kind,
+    region: config.region,
+    host,
+    idleTimeoutMinutes: config.idleTimeoutMinutes,
+    tenantHost: config.hosts.tenant,
+  };
 }
 
 export async function loadConfig(): Promise<PortalConfig> {

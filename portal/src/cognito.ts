@@ -6,6 +6,11 @@
  * - ChangePassword (user menu), followed by `POST /api/auth/password-changed` for the audit.
  * - AssociateSoftwareToken, VerifySoftwareToken and SetUserMFAPreference: TOTP setup, which
  *   managed login does not offer when the pool's MFA is optional (the tenant pool).
+ *
+ * And, with no token at all, the set-up page's calls (owner, 2026-12-21; `setup.ts`): a first
+ * sign-in on the tenant pool's set-up client, as far as the authenticator app's first code.
+ * **Nothing here completes that sign-in or reads a token**: no call answers the `MFA_SETUP`
+ * challenge, and an answer that carries tokens is reported as such with the tokens unread.
  */
 
 export class CognitoError extends Error {
@@ -73,6 +78,83 @@ export async function verifySoftwareToken(
     AccessToken: accessToken,
     SoftwareTokenMfaSettings: { Enabled: true, PreferredMfa: true },
   });
+}
+
+/** What Cognito answered to a step of the set-up page's sign-in. Never a token. */
+export type SetupAnswer =
+  | { kind: "new-password"; session: string }
+  | { kind: "mfa-setup"; session: string }
+  // The account already has an authenticator app: Cognito asks for its code.
+  | { kind: "has-app" }
+  // Tokens were issued (a pool that does not require MFA). They are not read or kept.
+  | { kind: "signed-in" }
+  | { kind: "other" };
+
+function setupAnswer(result: Body): SetupAnswer {
+  const session = typeof result.Session === "string" ? result.Session : "";
+  if (result.ChallengeName === "NEW_PASSWORD_REQUIRED" && session) return { kind: "new-password", session };
+  if (result.ChallengeName === "MFA_SETUP" && session) return { kind: "mfa-setup", session };
+  if (result.ChallengeName === "SOFTWARE_TOKEN_MFA") return { kind: "has-app" };
+  if (result.AuthenticationResult !== undefined) return { kind: "signed-in" };
+  return { kind: "other" };
+}
+
+/** The email and a password (the temporary one, or the one already chosen), on the set-up
+ * client: the plain password flow, over TLS to Cognito, where Cognito's own page sends it. */
+export async function startSetup(
+  region: string,
+  clientId: string,
+  email: string,
+  password: string,
+): Promise<SetupAnswer> {
+  return setupAnswer(
+    await cognito(region, "InitiateAuth", {
+      ClientId: clientId,
+      AuthFlow: "USER_PASSWORD_AUTH",
+      AuthParameters: { USERNAME: email, PASSWORD: password },
+    }),
+  );
+}
+
+/** The new password, in answer to the new-password challenge. */
+export async function chooseSetupPassword(
+  region: string,
+  clientId: string,
+  session: string,
+  email: string,
+  password: string,
+): Promise<SetupAnswer> {
+  return setupAnswer(
+    await cognito(region, "RespondToAuthChallenge", {
+      ClientId: clientId,
+      ChallengeName: "NEW_PASSWORD_REQUIRED",
+      Session: session,
+      ChallengeResponses: { USERNAME: email, NEW_PASSWORD: password },
+    }),
+  );
+}
+
+/** A secret for the authenticator app, asked for with the set-up challenge's session. */
+export async function associateForSetup(
+  region: string,
+  session: string,
+): Promise<{ secret: string; session: string }> {
+  const result = await cognito(region, "AssociateSoftwareToken", { Session: session });
+  if (typeof result.SecretCode !== "string" || typeof result.Session !== "string") {
+    throw new CognitoError("NoSecret", "No secret returned");
+  }
+  return { secret: result.SecretCode, session: result.Session };
+}
+
+/** The app's first code. **The set-up ends here**: the session Cognito returns would
+ * complete the sign-in, and it is not read. */
+export async function verifyForSetup(region: string, session: string, code: string): Promise<void> {
+  const result = await cognito(region, "VerifySoftwareToken", {
+    Session: session,
+    UserCode: code,
+    FriendlyDeviceName: "Assay Insights",
+  });
+  if (result.Status !== "SUCCESS") throw new CognitoError("CodeMismatchException", "Wrong code");
 }
 
 /** The otpauth URI an authenticator app scans. */

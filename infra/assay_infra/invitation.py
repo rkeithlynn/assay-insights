@@ -19,6 +19,12 @@ The text below is the owner's. Its rules:
   page writes that name and nothing documented changes it, so the email says it beforehand.
   The host is handed in too.
 
+**Two invitations since 2026-12-21 (owner).** `write` is the one above, and is the
+platform pool's: its users set up on Cognito's own page. `write_setup` is the tenant
+pool's: its link goes to the portal's own set-up page (`SETUP_PATH`), where the
+authenticator entry is named "Assay Insights" with the user's email, so it has no
+sentence about a sign-in host. The same rules hold for both.
+
 Cognito has one email body for an invitation, and it may hold HTML; there is no separate
 plain-text version to write. The SMS message exists because the provider sends all three
 fields of an invitation template and Cognito refuses an empty one; no SMS is ever sent (the
@@ -47,6 +53,11 @@ SIGN_IN_URL = re.compile(r"https://[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?/")
 # A pool's sign-in host, as an authenticator app shows it: a host name and nothing else.
 SIGN_IN_HOST = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?")
 TAG = re.compile(r"<[^<>]{1,200}>")
+# The portal's set-up page, under its sign-in address (portal/src/setup.ts has the same
+# path; tests/unit/test_setup_client.py holds the two together).
+SETUP_PATH = "setup"
+# What the portal's set-up page names the authenticator entry (portal/src/cognito.ts).
+AUTHENTICATOR_NAME = "Assay Insights"
 
 
 @dataclass(frozen=True)
@@ -98,6 +109,47 @@ def email_message(sign_in_url: str, days: int, sign_in_host: str) -> str:
             "</ol>",
             "<p>After that, each sign-in asks for your password and a 6-digit code from the "
             "app.</p>",
+            "<p>If you did not expect this invitation, you can ignore this email.</p>",
+        ]
+    )
+
+
+def setup_url(sign_in_url: str) -> str:
+    """The portal's set-up page, for a portal whose sign-in page is at this address."""
+    if not SIGN_IN_URL.fullmatch(sign_in_url):
+        raise ValueError("the invitation's sign-in address must be https://<host>/")
+    return f"{sign_in_url}{SETUP_PATH}"
+
+
+def setup_email_message(sign_in_url: str, days: int) -> str:
+    """The tenant pool's invitation (owner, 2026-12-21): the reader sets the account up on
+    the portal's own page, and signs in afterwards. Each placeholder is the last thing on
+    its line, as in `email_message`."""
+    link = setup_url(sign_in_url)
+    if days < 1:
+        raise ValueError("the invitation's temporary password must last at least a day")
+    lasts = "1 day" if days == 1 else f"{days} days"
+    return "\n".join(
+        [
+            "<p>You have been invited to Assay Insights.</p>",
+            "<p>Set up your account here:",
+            f'<br><a href="{link}">{link}</a></p>',
+            f"<p>Email: {USERNAME}",
+            f"<br>Temporary password: {TEMPORARY}",
+            "</p>",
+            "<p>What happens on that page:</p>",
+            "<ol>",
+            "<li>You enter your email and the temporary password above, then choose a new "
+            f"password. The temporary password expires in {lasts}.</li>",
+            "<li>You set up an authenticator app on your phone (for example Microsoft "
+            "Authenticator, Google Authenticator or 1Password). The page shows a QR code to "
+            f'scan. Your app will list it as "{AUTHENTICATOR_NAME}" with your email '
+            "address.</li>",
+            "<li>You type the 6-digit code from that app. That code is not in this email.</li>",
+            "</ol>",
+            "<p>After that, you sign in here:",
+            f'<br><a href="{sign_in_url}">{sign_in_url}</a></p>',
+            "<p>Each sign-in asks for your password and a 6-digit code from the app.</p>",
             "<p>If you did not expect this invitation, you can ignore this email.</p>",
         ]
     )
@@ -158,6 +210,21 @@ def write(sign_in_url: str, days: int, sign_in_host: str) -> Invitation:
     rule."""
     invitation = Invitation(
         email_message=email_message(sign_in_url, days, sign_in_host),
+        email_subject=SUBJECT,
+        sms_message=sms_message(),
+    )
+    wrong = problems(invitation)
+    if wrong:
+        raise ValueError("the invitation breaks its rules: " + "; ".join(wrong))
+    return invitation
+
+
+def write_setup(sign_in_url: str, days: int) -> Invitation:
+    """The tenant pool's invitation (owner, 2026-12-21), for a portal whose sign-in page is at
+    this address and a pool whose temporary passwords last this many days. Raises if it would
+    break a rule."""
+    invitation = Invitation(
+        email_message=setup_email_message(sign_in_url, days),
         email_subject=SUBJECT,
         sms_message=sms_message(),
     )

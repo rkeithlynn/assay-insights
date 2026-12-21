@@ -514,6 +514,9 @@ pulumi.export("db_master_secret_arn", database.master_secret_arn)
 pulumi.export("migrate_function_name", migrations.function.name)
 pulumi.export("tenant_user_pool_id", auth.tenant.pool.id)
 pulumi.export("tenant_app_client_id", auth.tenant.client.id)
+# The tenant pool's set-up client (owner, 2026-12-21): the isolation run reads what the
+# deployed one allows.
+pulumi.export("tenant_setup_client_id", auth.tenant_setup_client.id)
 # Whether each app client is meant to have refresh-token rotation on (the isolation run
 # checks the deployed clients against these).
 pulumi.export("tenant_refresh_token_rotation", bool(config.auth.tenant_refresh_rotation))

@@ -78,6 +78,19 @@ OAUTH_SCOPES = ("openid", "email", "profile", "aws.cognito.signin.user.admin")
 # The only attribute either app client may write (security condition 1, build step 5).
 CLIENT_WRITE_ATTRIBUTES = ("name",)
 
+# The tenant pool's set-up client (owner, 2026-12-21): the portal's set-up page signs a new
+# user in with it as far as the authenticator app's first code, and no further.
+# - The plain password flow and no other. Never empty: an empty list allows SRP.
+# - A challenge's session lasts the longest Cognito allows: a person installing an app
+#   needs the time.
+# - The page never asks for a token. If the API is called directly and a sign-in is
+#   completed, the tokens last the shortest Cognito allows, and the Assay Insights API
+#   accepts none of them: it verifies the portal client's ID.
+SETUP_FLOWS = ("ALLOW_USER_PASSWORD_AUTH",)
+SETUP_SESSION_MINUTES = 15
+SETUP_TOKEN_MINUTES = 5
+SETUP_REFRESH_MINUTES = 60
+
 TRIGGER_DOCKERFILE = "api/pre-token.Dockerfile"
 TRIGGER_SOURCES = (
     "api/assay_api/__init__.py",
@@ -109,12 +122,21 @@ def sign_in_url(host: str) -> str:
 def invite_template(
     host: str,
     sign_in_host: str,
+    *,
+    setup_page: bool = False,
 ) -> aws.cognito.UserPoolAdminCreateUserConfigInviteMessageTemplateArgs:
     """A pool's invitation: the owner's text (`assay_infra.invitation`), with this portal's
-    sign-in address, the pool's own temporary-password days, and the pool's own sign-in host
-    (the name an authenticator app gives its entry). All three fields, always: the provider
-    sends each, and Cognito refuses an empty one."""
-    written = invitation.write(sign_in_url(host), TEMPORARY_PASSWORD_DAYS, sign_in_host)
+    sign-in address and the pool's own temporary-password days. All three fields, always:
+    the provider sends each, and Cognito refuses an empty one.
+
+    - `setup_page` (the tenant pool; owner, 2026-12-21): the link goes to the portal's own
+      set-up page, which names the authenticator entry itself.
+    - Otherwise (the platform pool): the reader sets up on Cognito's page, and step 2
+      names the pool's own sign-in host, which is what the app will list."""
+    if setup_page:
+        written = invitation.write_setup(sign_in_url(host), TEMPORARY_PASSWORD_DAYS)
+    else:
+        written = invitation.write(sign_in_url(host), TEMPORARY_PASSWORD_DAYS, sign_in_host)
     return aws.cognito.UserPoolAdminCreateUserConfigInviteMessageTemplateArgs(
         email_message=written.email_message,
         email_subject=written.email_subject,
@@ -236,6 +258,9 @@ class PoolSpec:
     tenant_attribute: bool
     # See AuthConfig: True, False (explicitly off) or None (never set).
     refresh_rotation: bool | None = None
+    # A second app client for the portal's set-up page, and the invitation that links to
+    # that page (the tenant pool only; owner, 2026-12-21).
+    setup_client: bool = False
 
 
 class UserPool(pulumi.ComponentResource):
@@ -302,7 +327,9 @@ class UserPool(pulumi.ComponentResource):
             admin_create_user_config=aws.cognito.UserPoolAdminCreateUserConfigArgs(
                 allow_admin_create_user_only=True,
                 # The one custom message (owner, 2026-12-14): see the module docstring.
-                invite_message_template=invite_template(spec.host, spec.sign_in_host),
+                invite_message_template=invite_template(
+                    spec.host, spec.sign_in_host, setup_page=spec.setup_client
+                ),
             ),
             password_policy=aws.cognito.UserPoolPasswordPolicyArgs(
                 minimum_length=PASSWORD_MIN_LENGTH,
@@ -414,6 +441,32 @@ class UserPool(pulumi.ComponentResource):
             write_attributes=list(CLIENT_WRITE_ATTRIBUTES),
             opts=child,
         )
+
+        # The set-up client (see SETUP_FLOWS). No OAuth flow, no callback address and no
+        # branding: managed login cannot use it. The same attributes as the portal client,
+        # and no more.
+        self.setup_client: aws.cognito.UserPoolClient | None = None
+        if spec.setup_client:
+            self.setup_client = aws.cognito.UserPoolClient(
+                f"{name}-setup-client",
+                name=f"{name}-setup",
+                user_pool_id=self.pool.id,
+                generate_secret=False,
+                allowed_oauth_flows_user_pool_client=False,
+                explicit_auth_flows=list(SETUP_FLOWS),
+                auth_session_validity=SETUP_SESSION_MINUTES,
+                access_token_validity=SETUP_TOKEN_MINUTES,
+                id_token_validity=SETUP_TOKEN_MINUTES,
+                refresh_token_validity=SETUP_REFRESH_MINUTES,
+                token_validity_units=aws.cognito.UserPoolClientTokenValidityUnitsArgs(
+                    access_token=MINUTES, id_token=MINUTES, refresh_token=MINUTES
+                ),
+                enable_token_revocation=True,
+                prevent_user_existence_errors="ENABLED",
+                read_attributes=read_attributes,
+                write_attributes=list(CLIENT_WRITE_ATTRIBUTES),
+                opts=child,
+            )
 
         self.branding = aws.cognito.ManagedLoginBranding(
             f"{name}-branding",
@@ -574,6 +627,9 @@ class Auth(pulumi.ComponentResource):
                 sign_in_host=sign_in.tenant_host,
                 tenant_attribute=True,
                 refresh_rotation=cfg.tenant_refresh_rotation,
+                # The portal's set-up page, and the invitation that links to it (owner,
+                # 2026-12-21). The platform pool has neither.
+                setup_client=True,
             ),
             repo_root=repo_root,
             auth_event_lambda_arn=auth_event_lambda_arn,
@@ -583,6 +639,9 @@ class Auth(pulumi.ComponentResource):
             opts=child,
         )
         self.pre_token.attach(f"{name}-pre-token-tenant", self.tenant.pool, account_id)
+        if self.tenant.setup_client is None:  # the spec above asks for it
+            raise ValueError("the tenant pool has no set-up client")
+        self.tenant_setup_client = self.tenant.setup_client
         self.platform = UserPool(
             f"{name}-platform",
             spec=PoolSpec(

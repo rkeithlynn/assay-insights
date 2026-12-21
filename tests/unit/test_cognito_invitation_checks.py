@@ -233,7 +233,17 @@ def test_the_script_hands_the_programs_text_over_and_can_run_the_replica_alone()
     assert "from assay_infra import invitation\n" in script
     # Three arguments since 2026-12-19: the pool's sign-in host, which step 2 names.
     assert "    return invitation.write(sign_in_url, days, sign_in_host).as_cognito()\n" in script
-    assert script.count("invitation=written_invitation,") == 2
+    # Since 2026-12-21 (owner) the tenant pool's invitation is the set-up one: the full
+    # run hands over a writer for each kind of pool, and the replica alone the tenant
+    # pool's, each once.
+    assert (
+        script.count(
+            'invitation={"tenant": written_setup_invitation, "platform": written_invitation},'
+        )
+        == 1
+    )
+    assert script.count("invitation=written_setup_invitation,") == 1
+    assert "invitation=written_invitation," not in script
     assert '"--replica-only",' in script
     # The replica alone: decided before anything deployed is asked or anything billed runs.
     main = script[script.index("def main() -> int:") :]
