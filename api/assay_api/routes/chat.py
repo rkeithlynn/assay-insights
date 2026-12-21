@@ -603,9 +603,13 @@ def ask(
     history_started = timing.clock()
     prior = _prior_turns(conn, answering.log, read, caller, conversation_id)
     history_ms = timing.since(history_started)
+    # Whether the data is a selection: fewer documents than the tenant has ready (more than
+    # `ALL_IN_PLAY_UP_TO` of them, so only the search's own are in the data). The answer's
+    # instructions then say so (owner, 2026-12-21).
+    selection = len(docs) < ready_documents
     try:
         # Within the model's ceiling in bytes: under its long-prompt threshold, if it has one.
-        data = query.fitted(model, question, query.data_block(docs, prior))
+        data = query.fitted(model, question, query.data_block(docs, prior), selection=selection)
     except query.NoRoomForData:
         raise HTTPException(
             status_code=http.HTTP_409_CONFLICT, detail="query_model_not_available"
@@ -615,8 +619,9 @@ def ask(
         strict=model.strict_tools,
         question=question,
         data=data,
+        selection=selection,
     )
-    call_worst = query.worst_case(model, query.request_bytes(question, data))
+    call_worst = query.worst_case(model, query.request_bytes(question, data, selection=selection))
     embed_cost = query.cost(embedded.input_tokens, 0, embed_model.price_in, Decimal(0))
     tokens_in = tokens_out = 0
     answer_ms = 0
@@ -779,6 +784,7 @@ def ask(
             "hits_dropped_by_reason": query.drop_counts(dropped),
             "documents_in_play": len(docs),
             "ready_documents": ready_documents,
+            "selection": selection,
             "fields": sum(len(d.fields) for d in docs),
             "citations": len(citations),
             "citations_dropped": citations_dropped,
