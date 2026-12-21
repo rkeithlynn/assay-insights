@@ -43,7 +43,7 @@ PINNED = {
     "ghcr.io/astral-sh/uv:0.13.9"
     "@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d",
     "public.ecr.aws/docker/library/python:3.14-slim"
-    "@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e",
+    "@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76",
     "public.ecr.aws/lambda/python:3.14"
     "@sha256:ac9733382b5be786342d4b61733b9ffac44c1d8868158137052ac542b20437f7",
 }

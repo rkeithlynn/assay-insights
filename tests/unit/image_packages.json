@@ -137,7 +137,7 @@
       "psycopg-binary==3.3.9",
       "psycopg==3.3.9",
       "pulumi==3.277.0",
-      "pulumi_aws==7.55.0",
+      "pulumi_aws==7.56.0",
       "pydantic==2.14.3",
       "pydantic_core==2.50.4",
       "python-dateutil==2.9.0.post0",

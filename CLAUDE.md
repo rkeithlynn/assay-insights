@@ -25,6 +25,10 @@ change. Where this file and the spec differ, the spec wins.
   (`.github/workflows/ci.yml`), so a pushed head has no CI run until its pull request
   exists: Claude opens it as a draft when the head is pushed (#14 for `head-6`, the first;
   for the owner to correct), and the owner marks it ready and merges it after the wake.
+  **Every checkout command given to the owner is the detached form** (owner, 2026-12-21):
+  `git fetch origin`, then `git checkout --detach origin/<branch>`. A branch that one of
+  Claude's scratch worktrees holds cannot be checked out by name in the main folder; a
+  refused checkout led to a wake on the wrong commit that day.
 - **Never run `pulumi up` or `pulumi destroy`** (or `pulumi refresh`, `pulumi state ...`,
   or anything else that changes stack state or AWS resources). Run `pulumi preview`, show
   the owner the result, and wait for the owner to run `pulumi up`.
@@ -113,6 +117,9 @@ change. Where this file and the spec differ, the spec wins.
   convert that text, so the form each kind is written in (a date as `2026-10-15`, an amount
   as `250000.00`) is part of the contract. The rules: "The stored form of a value" under
   "Start here"; the code: `worker/normal.py`; the test: `tests/unit/test_worker_normal.py`.
+  **Typed columns may exist as columns derived from the stored text, which stays the
+  contract** (owner, 2026-12-21). A value that cannot be read gives NULL and never refuses
+  a row. Not built yet: it comes with the migration after `0030`.
 - **Existing assertions are shown to the owner before they are changed** (owner,
   2026-11-29, and every round since). **One standing approval** (owner, 2026-11-30): a test
   file the owner asked for joins the file-set assertion in `test_make_test_files.py`
@@ -188,12 +195,13 @@ change. Where this file and the spec differ, the spec wins.
   accepted as having no fix once the scanner names one. **The periods:** findings Debian
   has no fix for, in `python:3.14-slim`: until 2027-01-11; findings of the Lambda base whose
   fix is in no AWS base yet: until 2027-01-11 (2026-12-26 at first: **one extension, by the
-  owner on 2026-12-18, and no further one without asking**); compress in the Pulumi AWS
-  provider plugin: until 2026-12-22 (`pulumi-aws` 7.56.0 is its own head on 2026-12-21).
-  **Accepted by the owner on 2026-12-18 with a fix that no published base or release
-  carries yet, each by exact ID, until 2027-01-11:** CVE-2026-150246 (`passwd`,
-  `login.defs`), and GO-2026-7037, 7038, 7051 and 7052 in the provisioning image's two
-  Pulumi binaries. **Two critical
+  owner on 2026-12-18, and no further one without asking**). **Gone with Head 8
+  (2026-12-21):** compress in the Pulumi AWS provider plugin (`pulumi-aws` 7.56.0 carries
+  the fix) and CVE-2026-150246 (`passwd`, `login.defs`: the re-pinned base carries it).
+  **Accepted by the owner with a fix that no published release carries yet, each by exact
+  ID, until 2027-01-11:** GO-2026-7037, 7038, 7051 and 7052 in the provisioning image's two
+  Pulumi binaries (2026-12-18), and GO-2026-7051 at the plugin's `golang.org/x/net` 0.63.0
+  (2026-12-21). **Two critical
   findings are accepted, as the owner's exception of 2026-12-18 for these two IDs only**:
   CVE-2026-151128 and CVE-2026-151129 in `perl-base` (the Perl module Module::Load, which no
   image holds, and nothing in any image runs Perl), until 2027-01-11. **Every image is
@@ -268,6 +276,192 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-21: Heads 6 and A verified and merged to `main`; the owner's decisions; Head 8 (`pulumi-aws` 7.56.0, the slim base re-pinned) on `head-8`; two proposals
+
+Where the section below says Heads 6 and A are not deployed, that the rehearsal's answers
+are not known, or that nothing of the proposals is decided, this is the present state.
+**Head 8 is committed on `head-8` and not deployed. The stack is asleep** (read
+2026-12-21, about 15:07 UTC: stack config `sleep` true, the API service 0 wanted and 0
+running, both schedules disabled). The head was built in a scratch worktree; the main
+folder is as the owner left it.
+
+**0. Records** (owner, 2026-12-21).
+
+- **A wake by mistake, at `c2dd2e4`**: update 105, about 12:41 UTC, from asleep: 4
+  updated, 381 unchanged, 15 seconds. Nothing new was deployed. 113, 28, 201, 60 and 16;
+  "Awake and verified".
+  - **The cause:** Git refused `git checkout head-7`, because `head-7` was checked out in
+    Claude's scratch worktree. **From now on every instruction gives the detached form**
+    (working rules).
+- **`run_isolation.py --replica-only` at `bfdb5cc`: 52 passed, 0 failed.** So each answer
+  Head A's record listed as not known is as its check expects: Cognito makes and stores a
+  client with the password flow alone; the three other flows are refused as a flow; an
+  app whose code was verified is registered when the flow stops there; an expired session
+  is refused with `NotAuthorizedException`.
+- **The wake of `bfdb5cc` (Head 6, Head A and the 4e record)**, update 106, about 14:07
+  UTC, from awake. Preview and result: 2 updated, 4 replaced, 379 unchanged, in 40
+  seconds. Migration stays `0030`. Isolation 113, 28, 201, 79 and 16; all eight sections
+  passed; "Awake and verified".
+- **Ask, four questions in one conversation** (a tenant with 136 ready documents, Claude
+  Sonnet 4.6). Seen by the owner: the "Drew on" line on every answer (10, 10, 12 and 10
+  of 136); received dates on links; search 0.4 seconds each; "storage and records" 8.1
+  seconds on the first question, then 0.9, 0.9 and 1.0. The document missed on
+  2026-12-20 was in the first answer.
+  - From the API's log line (read-only, numbers only): 35, 40, 79 and 22 of 100 hits
+    counted; 12 passages each; no question needed the larger search (`c1`'s 300); the
+    first question's 8.1 seconds held 7.6 for its storage credentials.
+  - **Two faults seen** (owner): the fourth question, a follow-up, searched on its own
+    words and drew on ten unrelated documents; and one answer named internal labels
+    ("D1, D6, D7"). Proposals: part 4 below.
+- **The merge:** #15 (`head-7` into `head-6`, 14:33 UTC), then #14 (`head-6` into
+  `main`, 15:06 UTC). **`main` is at `09211d1`.**
+
+**1. The owner's decisions** (2026-12-21).
+
+| # | What | Decision |
+| --- | --- | --- |
+| 1a | Head B, the set-up screen | **Go.** Tenant pool only, the plain password flow, a set-up-only client as on the replica. The widening is accepted: a second app client that takes a password through Cognito's API. The screen stops when the code is verified: it never completes the sign-in and never holds a token. It works for a user who abandoned set-up after the new password, and after an admin's reset. The deployed client gets the longest challenge session AWS allows, with a fixed sentence and a restart when it expires. The reset dialog says which link to follow. Head 4's sentence leaves the tenant pool's invitation and stays in the platform pool's |
+| 1b | The prompt changes (4e) | Apply them. The plain-text sentence always; the selection sentence only when the data is a selection; two fixed texts chosen in code |
+| 1c | Stale vectors (4a) | Yes, with all three widenings, on conditions: only the sweeper's kind deletes; keys come from the `chunks` table, for attempts that are not the document's content attempt, and a test holds that a content attempt's vectors are never chosen; the first deployed run only counts and logs the count for each tenant, and removal is switched on by stack config after the owner has read the counts; a cap on removals a run; the isolation run proves that no other kind deletes a vector and that the sweeper's kind is refused another tenant's index; each removal is recorded with counts and IDs only |
+| 1d | Typed values (4b) | Yes. **Typed columns may exist as columns derived from the stored text, which stays the contract** (working rules). A value that cannot be read gives NULL and never refuses a row. Measured on made-up values before it is applied, with a report of how many existing rows read. `app_worker` INSERT on `kind` is accepted. The same migration carries the `duration_ms` grant and 1c's table. The amendment to section 9 is drafted for approval before the structured path is built |
+| 1e | The storage function's first call (4d) | The free fix, in the next head that touches the function |
+| - | The order | Head 8 today. Then Head B. Then 1c and 1d. Slice 1a and envelope types wait: the owner tests list questions on their own documents after 1d and decides then |
+| - | `exclude-newer` for uv | Not in Head 8: it waits for the first lock-changing head on or after 2026-12-22 22:44 UTC |
+
+**2. Head 8** (branch `head-8`, cut from `main`; no migration, no grant, no permission).
+
+- **`pulumi-aws` 7.55.0 to 7.56.0** (uploaded 2026-12-07 at 18:40:05 UTC; taken at
+  18:40:37 UTC on 2026-12-21, two weeks old). The lock, and in
+  `tss/provision.Dockerfile` the plugin's version and its SHA-256.
+  - The plugin's archive was downloaded once and read: its SHA-1 is the one the release
+    publishes, and the SHA-256 pinned is the one computed from it, which is also the
+    digest GitHub shows for the asset.
+  - Its Python package requires what 7.55.0 required: the lock changes in that one
+    package and nothing else.
+  - Read from the plugin's binary: Go 1.27.4, `golang.org/x/net` 0.63.0,
+    `klauspost/compress` 1.20.2.
+- **`python:3.14-slim` re-pinned to the newest published digest** (`f184ac05…419f76`,
+  built 2026-12-19; `03d49e06…a2ae2e` before), in the three Dockerfiles built from it and
+  in `PINNED` of `test_image_layers.py`.
+  - The two package lists compared line for line: `login.defs` and `passwd` go from
+    1:4.17.4-2 to 1:4.17.5-0+deb13u1, and nothing else differs. Python 3.14.11 and pip
+    26.3 in both.
+  - `lambda/python:3.14`: its newest digest is still the pinned one (`ac973338…0437f7`).
+- **The acceptances: 80 entries** (82 before).
+
+  | Change | Entries |
+  | --- | --- |
+  | Removed: the base that carries the fix is taken | CVE-2026-150246, `login.defs` and `passwd` (2) |
+  | Removed: plugin 7.56.0 has compress 1.20.2 | GHSA-fpmh-frq8-7rj8 (1) |
+  | Added, on the owner's approval of 2026-12-21, until 2027-01-11 | GO-2026-7051 in `golang.org/x/net` v0.63.0, the plugin's (1) |
+  | Reworded | The five Go reasons name plugin 7.56.0 and say what 7.58.0 is built with |
+
+- **GO-2026-7051: a fixed version exists**, `golang.org/x/net` 0.64.0 (2026-12-08), and
+  Go 1.27.5 and 1.26.12 for the standard library. **No release of the provider carries
+  it**: 7.58.0, the newest (2026-12-14), is built with Go 1.27.4 and `x/net` 0.63.0. The
+  Pulumi CLI stays at 3.277.0 (`x/net` 0.62.0), whose entry stands.
+- **The existing assertions it changed** (each shown in a dialog; approved 2026-12-21):
+
+  | Where (`tests/unit/`) | Was | Is |
+  | --- | --- | --- |
+  | `test_image_layers.py`, `PINNED` | the slim digest `03d49e06…a2ae2e` | `f184ac05…419f76` |
+  | `test_image_scan_acceptances.py`, the five-classes test | `sum(a.package == COMPRESS for a in entries) == 1` | `== 0` |
+  | `image_packages.json`, the provisioning image | `pulumi_aws==7.55.0` | `pulumi_aws==7.56.0` |
+
+- **Not in it, as decided:** `exclude-newer` for uv; any ESLint, `typescript-eslint` or
+  `minimatch` version.
+- **The scan, run locally on this head** (2026-12-21; `uv run scripts/scan_images.py`,
+  the three bases and all eleven images): **it passes.** Every line
+  `ok`, all 80 entries used, no image holds the Perl module, exit 0.
+  - **Listed and not failing, two of them new to the scanner's database:**
+    `libsqlite3-0` 3.46.1-7+deb13u2, CVE-2026-119586 (as before), CVE-2026-154739 and
+    CVE-2026-154740 (high, no fix). **No version was changed for them** (owner).
+    - **Which images:** `python:3.14-slim` and the three built from it (API,
+      provisioning, worker). No Lambda image.
+    - **What they are** (Debian's tracker): heap overflows in SQLite's FTS5, reached by
+      whoever can run SQL in a SQLite database or hand it a crafted database file.
+    - **Nothing of ours loads SQLite** (checked inside the three built images,
+      2026-12-21): with every module of the project's own packages imported, neither
+      `sqlite3` nor `_sqlite3` is loaded and the library is not mapped. The files that
+      hold it are the base's library and Python's own `_sqlite3` module. Among installed
+      packages only SQLAlchemy's SQLite dialect names the module (and in the
+      provisioning image `dill` and a Windows-only file of `debugpy`); every database
+      URL of ours is PostgreSQL.
+    - **A fix is not expected soon:** Debian marks both "no-dsa (Minor issue)" for
+      trixie, and unfixed in unstable (bug 1158108). The upstream commits exist.
+- **The preview from asleep** (2026-12-21, read-only; worked out from two previews made
+  in scratch folders, this head and `main`): **11 to replace, 16 to update, 358 unchanged**
+  (385 resources).
+
+  | Operation | Resources |
+  | --- | --- |
+  | Replace (11) | The eight image builds whose tag hashes the lock (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`); the API, worker and provisioning task definitions |
+  | Update (16) | The nine functions on those images; the two state machines; the API service; the two schedules and the `api-5xx` alarm's actions (every wake); **and `assay-dev-vpc`** |
+
+  - **The VPC's line is the provider's own, and it is the one difference beyond the
+    provider and the images.** Accepted by the owner on 2026-12-21 **if it is an update,
+    never a replace, with only the one added output.** As previewed:
+
+    ```
+    ~ aws:ec2/vpc:Vpc: (update)
+        [urn=...::assay:network:Network$aws:ec2/vpc:Vpc::assay-dev-vpc]
+        [provider: ...::default_7_55_0::... => ...::default_7_56_0::[unknown]]
+      + networkFirewallAssociations: [unknown]
+    ```
+
+    - **Read-only, by the provider's own schema** (7.56.0, read from the plugin):
+      `networkFirewallAssociations` is among the VPC's `properties` (outputs) and not
+      among its `inputProperties`. The release note of 7.56.0 says "Upgrade
+      terraform-provider-aws to v6.74.0", whose changelog has "resource/aws_vpc: Add
+      `network_firewall_association` attribute", and whose source defines it `Computed:
+      true` under the comment "It is read-only."
+    - **No new AWS call reads it**: it is a field of the answer to `ec2:DescribeVpcs`, the
+      call that has always read the VPC. An update with no changed argument makes no
+      modify call and ends by reading the VPC (read from the upstream source at
+      v6.74.0, not seen running).
+  - The three Cognito trigger images, their four functions and the portal build do not
+    change (neither their sources nor the Lambda base moved).
+  - One output changes: `sleeping`. No migration (`0030`). From awake: 13 to update.
+  - **Stop on any of these:** anything else on the VPC's line; any other network
+    resource (a subnet, a route table, a security group, an endpoint); the word `replace` on the VPC; a user pool or an
+    app client; a role, policy, queue, topic or key; anything created or deleted; a
+    migration.
+  - **Not previewed: the tenant stacks.** Adding a tenant and
+    `update_tenants.py` now run plugin 7.56.0 against each tenant's stack. Whether it
+    shows a new output on a tenant's resources is seen only by a provisioning task's own
+    preview (`uv run scripts/update_tenants.py --preview`, the owner's; it applies
+    nothing). The guard refuses a tenant whose planned changes it does not know.
+- **Checks to expect at that wake: 113, 28, 201, 79 and 16** (the head adds no check),
+  each section `passed`. `--replica-only` stays 52.
+- **Dated, from here:** 2026-12-22 22:44 UTC, `exclude-newer` with the first head that
+  changes the lock anyway; 2027-01-11, every acceptance that remains.
+
+**Tested, Head 8** (2026-12-21, the final tree, in the scratch worktree): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,026 passed, 0 failed** (the count on `main`: no test was added). Ruff, the format check, mypy (454 files), line endings and the dependency audit (126 locked packages) pass. The portal is not touched. **No billed call.** Read-only in AWS: `dev_sleep.py status`, the API's "question answered" log lines, two previews. Downloaded and read: the 7.56.0 plugin's archive and schema, the new slim image, the upstream provider's changelog and VPC source, Debian's tracker pages.
+
+**3. Reported, no version changed** (owner's request, 2026-12-21).
+
+- **ESLint.** The portal has 10.15.0. 10.16.0 (2026-11-27) is over two weeks old; 10.17.0
+  (2026-12-11) is two weeks old on 2026-12-25. `typescript-eslint` is at 8.74.0; 8.75.0
+  (2026-12-07) is two weeks old since 2026-12-21, 8.76.0 on 2026-12-28. All development
+  only.
+- **The low `minimatch` finding** (GHSA-3924-r96c-gp9w, 11.0.9, development only). Its
+  fix, 11.0.10, is from 2026-11-30, and 11.0.11 from 2026-12-07: both two weeks old. The
+  lock holds 11.0.9 because nothing has re-resolved it; ESLint asks for `^11.0.5`, so
+  `npm update minimatch` under the `.npmrc`'s 14 days would take one of them with no
+  manifest change. A lock change for the portal: one head, the portal build and nothing
+  else in the preview. **Not done.**
+
+**4. Proposals of the day, nothing built and no billed call**
+
+- [proposals/ask-follow-ups-and-labels.md](proposals/ask-follow-ups-and-labels.md): a
+  follow-up question (carrying the earlier turns' cited documents into the next turn,
+  against a rewrite by a model call, with what each costs), and answers that name
+  internal labels (code replaces a label with the document's name; a prompt change with
+  its measurement, about 19 cents, not run).
+- [proposals/section-9-structured-path.md](proposals/section-9-structured-path.md): the
+  draft amendment to section 9 for 1d, for the owner's approval before the structured
+  path is built.
 
 ### 2026-12-20: Heads 4 and 5 verified and merged to `main`; Head 6 (Ask fixes) on `head-6`; Head A (the replica's set-up client) on `head-7`
 
