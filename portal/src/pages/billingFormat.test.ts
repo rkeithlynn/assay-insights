@@ -45,7 +45,7 @@ describe("how long an answer took", () => {
 
   it("says all of it, then the database, the search and the answer model, in seconds", () => {
     expect(timingText({ ...cost, total_ms: 3800, db_wait_ms: 250, search_ms: 500, answer_ms: 3000 })).toBe(
-      "took 3.8 s · database 0.3 s · search 0.5 s · answer model 3.0 s",
+      "took 3.8 s · database 0.3 s · search 0.5 s · answer model 3.0 s · storage and records 0.1 s",
     );
     expect(secondsText(0)).toBe("0.0 s");
     expect(secondsText(15400)).toBe("15.4 s");

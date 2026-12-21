@@ -3,6 +3,9 @@ demo slice of 2026-12-07, with the owner's answers of that day).
 
 1. The question is embedded and the tenant's vector index searched (vector search only;
    lexical search waits for step 8's plan), through a READ context for the token's tenant.
+   The index is asked for `TOP_K` hits, and once more for `TOP_K_MORE` when hits were
+   dropped and fewer than `MAX_PASSAGES` passages are left (owner, 2026-12-20: an earlier
+   attempt's vectors are kept, and after "Process again" they fill the nearest hits).
 2. **A search hit counts only against its `chunks` row** (owner, 2026-11-30): the row
    exists, its document is `ready`, its attempt is the document's content attempt, and the
    hit's text matches the row's digest (and its page). A hit of a document that is not
@@ -10,6 +13,9 @@ demo slice of 2026-12-07, with the owner's answers of that day).
    no row, or whose text or page differs, is dropped and raises a security notice: an ERROR
    line (which raises the API's error alarm) and a `security` audit row, with IDs and codes
    only (owner, 2026-12-07: no SNS publish from the API).
+   **Hits of one page are one passage, and a document gives at most
+   `MAX_PASSAGES_PER_DOCUMENT`** (owner, 2026-12-20): chunks of a page overlap, so two of
+   them sent apart would send part of the page twice.
 3. The answer model gets the passages and, for the documents in play, their grounded,
    unflagged fields (masked values stay masked) and their signers' names and signing times,
    no email (owner, 2026-12-07; a spec amendment to review after the demo). The documents in
@@ -43,7 +49,7 @@ import json
 import secrets
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_UP, Decimal
 from typing import Any, Protocol
 
@@ -53,8 +59,23 @@ from sqlalchemy import Connection, text
 from assay_tss.models import StorageContext
 
 MAX_QUESTION_CHARS = 2000
-TOP_K = 24
+# How many hits the index is asked for (owner, 2026-12-20). An earlier attempt's vectors
+# stay in the index, and a document that is not ready is indexed too: on 2026-12-20, 15 to
+# 23 of the nearest 24 hits were such hits and were dropped. So the index is asked for
+# `TOP_K`, and once more for `TOP_K_MORE` when hits were dropped, the first answer was
+# full, and fewer than `MAX_PASSAGES` passages are left. Never a third time.
+# The index answers at most `HITS_PER_PAGE` hits a request (AWS's limit), so `TOP_K` is one
+# request and `TOP_K_MORE` three.
+TOP_K = 100
+TOP_K_MORE = 300
+HITS_PER_PAGE = 100
 MAX_PASSAGES = 12
+# At most this many passages of one document, and this many chunks in one passage (a
+# passage is the hits of one page, merged).
+MAX_PASSAGES_PER_DOCUMENT = 2
+MAX_CHUNKS_PER_PASSAGE = 3
+# What stands between two parts of a page that do not touch.
+GAP = " [...] "
 ALL_IN_PLAY_UP_TO = 50
 MAX_FIELDS_PER_DOCUMENT = 80
 MAX_FIELD_CHARS = 300
@@ -149,22 +170,32 @@ class VectorIndex(Protocol):
 
 
 class S3VectorIndex:
-    """`QueryVectors` on the context's own index (a READ context), with metadata."""
+    """`QueryVectors` on the context's own index (a READ context), with metadata. The index
+    answers a page at a time: the pages are followed until `top_k` hits are in hand or the
+    index has no more, and never further than `top_k` could need."""
 
     def query(
         self, ctx: StorageContext, vector: Sequence[float], top_k: int
     ) -> list[Mapping[str, Any]]:
         client: Any = ctx.session().client("s3vectors", region_name=ctx.region)
-        found = client.query_vectors(
-            vectorBucketName=ctx.vector_bucket,
-            indexName=ctx.vector_index,
-            queryVector={"float32": [float(x) for x in vector]},
-            topK=top_k,
-            returnMetadata=True,
-            returnDistance=True,
-        )
-        vectors: list[Mapping[str, Any]] = list(found.get("vectors") or [])
-        return vectors
+        asked: dict[str, Any] = {
+            "vectorBucketName": ctx.vector_bucket,
+            "indexName": ctx.vector_index,
+            "queryVector": {"float32": [float(x) for x in vector]},
+            "topK": top_k,
+            "returnMetadata": True,
+            "returnDistance": True,
+        }
+        vectors: list[Mapping[str, Any]] = []
+        # A page may hold fewer than its most (its size has a limit too): two pages to spare.
+        for _ in range(top_k // HITS_PER_PAGE + 2):
+            found = client.query_vectors(**asked)
+            vectors.extend(found.get("vectors") or [])
+            token = found.get("nextToken")
+            if not token or len(vectors) >= top_k:
+                break
+            asked["nextToken"] = token
+        return vectors[:top_k]
 
 
 @dataclass(frozen=True)
@@ -174,6 +205,9 @@ class Hit:
     chunk: int
     page: int
     text: str
+    # Where the chunk lies in its page's text, from its `chunks` row (a hit that counted).
+    char_start: int | None = None
+    char_end: int | None = None
 
 
 def parse_hit(raw: Mapping[str, Any]) -> Hit | None:
@@ -218,8 +252,9 @@ def counted(
         return hits, dropped
     rows = conn.execute(
         text(
-            "SELECT c.document_id, c.attempt, c.chunk_no, c.page_no, c.text_sha256, d.status, "
-            "d.content_attempt FROM assay.chunks c JOIN assay.documents d "
+            "SELECT c.document_id, c.attempt, c.chunk_no, c.page_no, c.text_sha256, "
+            "c.char_start, c.char_end, d.status, d.content_attempt "
+            "FROM assay.chunks c JOIN assay.documents d "
             "ON d.tenant_id = c.tenant_id AND d.id = c.document_id "
             "WHERE c.document_id = ANY(:ids)"
         ),
@@ -239,11 +274,94 @@ def counted(
             reason = TEXT_DIFFERS
         elif row.page_no != hit.page:
             reason = PAGE_DIFFERS
-        if reason is None:
-            hits.append(hit)
+        if reason is None and row is not None:
+            hits.append(replace(hit, char_start=row.char_start, char_end=row.char_end))
         else:
-            dropped.append(Dropped(reason, hit.document_id, hit.attempt, hit.chunk))
+            dropped.append(Dropped(reason or MALFORMED, hit.document_id, hit.attempt, hit.chunk))
     return hits, dropped
+
+
+def drop_counts(dropped: Sequence[Dropped]) -> dict[str, int]:
+    """How many hits were dropped for each reason: codes and numbers, for the log."""
+    counts: dict[str, int] = {}
+    for d in dropped:
+        counts[d.reason] = counts.get(d.reason, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+@dataclass(frozen=True)
+class Passage:
+    """What the model is shown of one page of a document: its hits, merged. `chunks` are
+    the chunk numbers it was made from, in the page's order."""
+
+    document_id: uuid.UUID
+    attempt: int
+    page: int
+    text: str
+    chunks: tuple[int, ...]
+
+
+def _placed(hit: Hit) -> bool:
+    """Whether the hit's text is exactly the slice of its page its row names."""
+    return (
+        hit.char_start is not None
+        and hit.char_end is not None
+        and hit.char_end - hit.char_start == len(hit.text)
+    )
+
+
+def _joined(hits: Sequence[Hit]) -> str:
+    """The hits of one page as one text, in the page's order. Where two chunks overlap, the
+    overlap is written once; where they do not touch, or a chunk's place is not known, `GAP`
+    stands between them. Nothing of a hit's text is ever left out but such an overlap."""
+    ordered = sorted(hits, key=lambda h: (h.char_start is None, h.char_start or 0, h.chunk))
+    text_so_far = ordered[0].text
+    end = ordered[0].char_end if _placed(ordered[0]) else None
+    for hit in ordered[1:]:
+        if end is not None and _placed(hit) and hit.char_start is not None:
+            hit_end = hit.char_end if hit.char_end is not None else hit.char_start
+            if hit.char_start <= end:
+                if hit_end > end:
+                    text_so_far += hit.text[end - hit.char_start :]
+                    end = hit_end
+                continue
+            text_so_far += GAP + hit.text
+            end = hit_end
+        else:
+            text_so_far += GAP + hit.text
+            end = hit.char_end if _placed(hit) else None
+    return text_so_far
+
+
+def merged(hits: Sequence[Hit]) -> list[Passage]:
+    """The passages the model is sent, best first: the hits of one page of a document are
+    one passage (at most `MAX_CHUNKS_PER_PASSAGE` of them, the nearest), a document gives
+    at most `MAX_PASSAGES_PER_DOCUMENT`, and there are at most `MAX_PASSAGES`. A passage
+    ranks where its nearest hit did. So no page is sent twice."""
+    by_page: dict[tuple[uuid.UUID, int], list[Hit]] = {}
+    for hit in hits:
+        group = by_page.setdefault((hit.document_id, hit.page), [])
+        if len(group) < MAX_CHUNKS_PER_PASSAGE:
+            group.append(hit)
+    passages: list[Passage] = []
+    per_document: dict[uuid.UUID, int] = {}
+    for (document_id, page), group in by_page.items():
+        if len(passages) >= MAX_PASSAGES:
+            break
+        if per_document.get(document_id, 0) >= MAX_PASSAGES_PER_DOCUMENT:
+            continue
+        per_document[document_id] = per_document.get(document_id, 0) + 1
+        in_order = sorted(group, key=lambda h: (h.char_start is None, h.char_start or 0, h.chunk))
+        passages.append(
+            Passage(
+                document_id=document_id,
+                attempt=group[0].attempt,
+                page=page,
+                text=_joined(group),
+                chunks=tuple(h.chunk for h in in_order),
+            )
+        )
+    return passages
 
 
 # --- The documents in play ------------------------------------------------------------------
@@ -256,7 +374,10 @@ class DocumentData:
     label: str = ""
     fields: list[tuple[str, str, int | None]] = field(default_factory=list)
     signers: list[tuple[str, str | None]] = field(default_factory=list)
-    passages: list[Hit] = field(default_factory=list)
+    passages: list[Passage] = field(default_factory=list)
+    # When the document was received: shown beside its file name on a citation, so that two
+    # documents of one name can be told apart (owner, 2026-12-20).
+    received_at: dt.datetime | None = None
 
     def pages(self) -> set[int]:
         return {h.page for h in self.passages} | {p for _, _, p in self.fields if p}
@@ -273,12 +394,23 @@ def _value(value: Any, masked: bool) -> str:
     return f"(masked, ending {shown})" if masked else shown
 
 
-def documents_in_play(conn: Connection, passages: Sequence[Hit]) -> list[DocumentData]:
+def ready_documents(conn: Connection) -> int:
+    """How many of the tenant's documents an answer could draw on: ready, with content."""
+    found = conn.execute(
+        text(
+            "SELECT count(*) FROM assay.documents "
+            "WHERE status = 'ready' AND content_attempt IS NOT NULL"
+        )
+    ).scalar_one()
+    return int(found)
+
+
+def documents_in_play(conn: Connection, passages: Sequence[Passage]) -> list[DocumentData]:
     """Every ready document while the tenant has at most `ALL_IN_PLAY_UP_TO`, otherwise those
     of the passages; each with its fields, signers and passages, labelled D1, D2, ..."""
     ready = conn.execute(
         text(
-            "SELECT id, file_name FROM assay.documents WHERE status = 'ready' "
+            "SELECT id, file_name, received_at FROM assay.documents WHERE status = 'ready' "
             "AND content_attempt IS NOT NULL ORDER BY received_at, id LIMIT :most"
         ),
         {"most": ALL_IN_PLAY_UP_TO + 1},
@@ -287,12 +419,12 @@ def documents_in_play(conn: Connection, passages: Sequence[Hit]) -> list[Documen
     if len(ready) > ALL_IN_PLAY_UP_TO:
         ready = conn.execute(
             text(
-                "SELECT id, file_name FROM assay.documents WHERE status = 'ready' "
-                "AND id = ANY(:ids) ORDER BY received_at, id"
+                "SELECT id, file_name, received_at FROM assay.documents "
+                "WHERE status = 'ready' AND id = ANY(:ids) ORDER BY received_at, id"
             ),
             {"ids": sorted(wanted)},
         ).all()
-    docs = {r.id: DocumentData(r.id, r.file_name) for r in ready}
+    docs = {r.id: DocumentData(r.id, r.file_name, received_at=r.received_at) for r in ready}
     ids = sorted(docs)
     if not ids:
         return []
@@ -524,6 +656,7 @@ class Citation:
     document_id: uuid.UUID
     file_name: str
     page: int
+    received_at: dt.datetime | None = None
 
 
 def kept_citations(answer: AnswerIn, docs: Sequence[DocumentData]) -> tuple[list[Citation], int]:
@@ -540,7 +673,7 @@ def kept_citations(answer: AnswerIn, docs: Sequence[DocumentData]) -> tuple[list
             continue
         seen.add((doc.label, c.page))
         if len(kept) < MAX_CITATIONS:
-            kept.append(Citation(doc.document_id, doc.file_name, c.page))
+            kept.append(Citation(doc.document_id, doc.file_name, c.page, doc.received_at))
     return kept, dropped
 
 

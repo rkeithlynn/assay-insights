@@ -148,6 +148,16 @@
             "title": "Citations",
             "type": "array"
           },
+          "drew_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DrewOn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -926,6 +936,18 @@
           "page": {
             "title": "Page",
             "type": "integer"
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
           }
         },
         "required": [
@@ -2338,6 +2360,25 @@
           "never_ignored"
         ],
         "title": "DocumentTypeView",
+        "type": "object"
+      },
+      "DrewOn": {
+        "description": "What an answer drew on (owner, 2026-12-20), for every user: how many of the tenant's\nready documents the answer model was sent anything of, and how many ready documents\nthere were when it was asked. Two numbers.",
+        "properties": {
+          "documents": {
+            "title": "Documents",
+            "type": "integer"
+          },
+          "ready_documents": {
+            "title": "Ready Documents",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "documents",
+          "ready_documents"
+        ],
+        "title": "DrewOn",
         "type": "object"
       },
       "FieldEvidence": {

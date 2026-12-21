@@ -16,6 +16,15 @@ change. Where this file and the spec differ, the spec wins.
   cut from an up-to-date `main`. Fixes for that step go on the same branch. Push it, wait
   for CI to pass, then the owner fast-forwards `main` to it. Never commit build work
   straight to `main`.
+- **Since 2026-12-20 each head is a branch of its own, cut from `main`** (owner; `head-6`
+  is the first). Two heads that share one wake: the second is cut from the first. A head
+  reaches `main` this way: pushed; CI passes; the owner checks it out in the main folder
+  and wakes on it; once the wake verifies it, a pull request into `main`, which the owner
+  merges. `build-step-7` and `build-step-8` are merged and finished.
+  **CI runs only for a pull request and for a push to `main`**
+  (`.github/workflows/ci.yml`), so a pushed head has no CI run until its pull request
+  exists: Claude opens it as a draft when the head is pushed (#14 for `head-6`, the first;
+  for the owner to correct), and the owner marks it ready and merges it after the wake.
 - **Never run `pulumi up` or `pulumi destroy`** (or `pulumi refresh`, `pulumi state ...`,
   or anything else that changes stack state or AWS resources). Run `pulumi preview`, show
   the owner the result, and wait for the owner to run `pulumi up`.
@@ -259,6 +268,220 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-20: Heads 4 and 5 verified and merged to `main`; Head 6 (Ask fixes) on `head-6`; Head A (the replica's set-up client) on `head-7`
+
+Where the sections below say Heads 4 and 5 are not deployed, that `build-step-7` is the
+working branch, or that the timing line's parts are all there is, this is the present state.
+**Heads 6 and A are committed on their own branches and not deployed. The stack is asleep**
+(read 2026-12-20, about 12:30 UTC: stack config `sleep` true, the API service 0 wanted and
+0 running, both schedules disabled). Both were built in scratch worktrees; the main folder
+is as the owner left it (`build-step-7` at the merge commit, the sleep line changed).
+
+**0. Records** (owner, 2026-12-20).
+
+- **Before the wake, at `2d9e1cf`:** `run_isolation.py --replica-only`, 31 passed.
+- **The wake of `2d9e1cf` (Heads 4 and 5)**, update 103, about 11:31 UTC, from asleep.
+  Preview and result: 17 updated, 12 replaced, 356 unchanged, in 1 minute 2 seconds, as
+  worked out. Both user pools updated in place. Migration `0029` to `0030`. Isolation 113,
+  28, 201, 60 and 16; all eight sections passed; "Awake and verified". One log destination
+  not proven: the break-glass rule, idle.
+- **Seen while awake:** the timing line under a tenant admin's answers. A new tenant
+  user's authenticator entry read the sign-in host and a UUID, as expected.
+- **The merge.** `main` merged into `build-step-7` with CLAUDE.md the branch's, the staged
+  diff against HEAD empty. #7 merged, then #6 (on its earlier check results, before CI
+  restarted). Afterwards `origin/main` and `origin/build-step-7` showed no difference, and
+  CI on `main` (run 50627234412) passed all three jobs. **`main` is at `794d85d`.**
+- The owner slept the stack after the merge commit.
+
+**1. The owner's decisions** (2026-12-20).
+
+| What | Decision |
+| --- | --- |
+| The branch scheme | Approved. Each head is cut from `main` (working rules) |
+| `app_worker` INSERT on `ai_usage.duration_ms` | Yes, in the next migration that is made anyway |
+| The two widenings the spec's changes brought (the cases queue, the case-state lookup for `tss`) | Accepted in principle, restated with slice 1a |
+| The authenticator name | **The third way**: the tenant pool only, the plain password flow, on a second app client used for set-up only. The pool goes on requiring MFA |
+| The order | The Ask fixes, then the replica checks, then `pulumi-aws` 7.56.0 on 2026-12-21. Slice 1a waits until the owner has read the proposals |
+
+**2. What the morning's test showed** (2026-12-20, about 11:47 to 11:54 UTC; six questions
+in one conversation; from the API's own log line, numbers and codes only).
+
+- **15 to 23 of the nearest 24 hits were dropped on every question**, each quietly: a
+  document that is not ready, or a vector of an earlier attempt. One to nine passages were
+  left. No log said which of the two; it does now.
+- **The tenant has more than 50 ready documents**, so only the documents the search
+  returned were in play: 1 or 8 a question. A list question was answered from 8 documents.
+- **Eight links that read as three were eight documents**: the code keeps each document
+  and page once, and several ready documents there have one file name.
+- **The time no part named was 0.9 to 1.6 seconds**, growing with the conversation's
+  earlier turns (each was read from S3 one after the other, on a connection of its own);
+  on the first question it was 7.9 seconds, of which the storage function's first call
+  took 7.0.
+- **Stale vectors, from the worker's "indexed" lines since 2026-12-01** (the index itself
+  cannot be listed): Infinity Loans 1,010 of 2,570 written (9 documents indexed more than
+  once, one of them 16 times), and 536 more belong to 35 documents that were not ready
+  when indexed; Isolation Test A 23 of 544; MagaSpeed Bank none of 38; a third tenant 25
+  of 63; Isolation Test B has none indexed.
+
+**3. Head 6: the Ask fixes** (branch `head-6`, cut from `main`; no migration, no grant, no
+permission).
+
+| Item | As built |
+| --- | --- |
+| a1 | Two-asterisk bold is shown as bold: `inlineRuns` cuts a line into runs of text, and the page makes a `strong` element of a bold run with its text put in as text. A pair counts only with something between its marks, no space just inside either and no asterisk in it; every other asterisk stays as typed. Answers already stored are shown the same way |
+| b1 | A citation carries its document's received time (`received_at`), kept with the answer. A link reads "name (received 12 Dec 2026), page 3". **Same-named documents are never collapsed**: where the day does not tell two links apart, both say the time too |
+| b3 | `query.merged`: the hits of one page of a document are one passage (an overlap written once from the chunks' stored places, at most three chunks, a gap marked where two do not touch); **at most two passages a document**, twelve in all |
+| c1 | **`TOP_K` is 100** (24 before); **once more for 300** (`TOP_K_MORE`) when hits were dropped, the first answer was full and fewer than twelve passages are left. The index answers 100 hits a request, so 300 is three requests. If the larger question is refused, the first answer stands |
+| c2 | The log line has `hits_asked`, `hits`, `hits_counted`, `hits_dropped` and `hits_dropped_by_reason` (a code to a count) |
+| c3 | Every answer has `drew_on`: the documents in play and the tenant's ready documents, kept with the answer. Shown to every user: "Drew on 8 of 112 ready documents". **No prompt changed** |
+| d1 | The timing line ends "· storage and records 1.4 s": the total less the three measured parts, when all three were measured |
+| d2 | The log line has `credentials_ms` (both requests for storage credentials), `history_ms` (the earlier turns read) and `store_ms` (the answer's log object written) |
+| d3 | `S3ChatLog.get_many`: one S3 client for a request's reads, the objects read together (eight at once at most). The conversation's page reads its answers the same way. **The write has other credentials (a CHAT context) and its own client: two connections a question, not one** |
+
+- **What c1 adds in time: not measured, and it cannot be before the wake** (no call was
+  made; the stack is asleep and the tenant's index answers the tenant's role alone).
+  - On 2026-12-20 the vector query took 0.2 to 0.6 seconds for 24 hits (`search_ms` less
+    `embed_ms`). The first request now returns up to 100 hits with their text, about four
+    times the reply.
+  - A starved question pays three more requests: an estimate of 0.6 to 1.5 seconds, only
+    when hits were dropped and fewer than twelve passages were left.
+  - **After the wake the log shows it**: `search_ms` less `embed_ms`, beside `hits_asked`.
+- **Why 100 and 300, not one larger number.** A document processed again N times has N
+  stale copies of every passage at the same distance, so a fixed number is always too
+  small for some document. 100 is one request; 300 covers a document processed about
+  twenty times; beyond that the cure is removing the stale vectors (proposed apart).
+- **Not verified until the wake:** that the index pages a 300-hit question as AWS's limits
+  page says ("Results per page in a QueryVectors response: Up to 100"; the installed SDK
+  has `nextToken` in and out). If it refuses, the first answer stands and a warning is
+  logged by the error's kind.
+- **New on existing read paths** (no grant): `drew_on` on an answer and `received_at` on
+  a citation, to the tenant's own members, of their own tenant's documents (a document's
+  received time is on its Ingestion history row already). The model is sent neither.
+- **Stored with an answer** (the tenant's bucket, under `chat/`): each citation's
+  `received_at`, `drew_on`, and each passage's `chunks`. An answer stored before has
+  none and is served without them.
+- **The existing assertions it changed** (both shown in a dialog; approved 2026-12-20):
+
+  | Where (`portal/`) | Was | Is |
+  | --- | --- | --- |
+  | `src/pages/billingFormat.test.ts`, "says all of it, then the database, the search and the answer model, in seconds" | "took 3.8 s · database 0.3 s · search 0.5 s · answer model 3.0 s" | the same, and " · storage and records 0.1 s" |
+  | `e2e/askUsage.e2e.ts`, "a tenant admin sees what an answer cost, and a tenant user does not" | "took 4.2 s · database 0.1 s · search 0.5 s · answer model 3.4 s" | the same, and " · storage and records 0.1 s" |
+
+  **No existing Python assertion changed.** Test setup: the stand-in chat log of
+  `test_api_chat.py` gained `get_many`; the rendered check's one fixture answer gained
+  bold marks, a third citation of an existing file name, received times and `drew_on`.
+  Generated: `portal/src/api/openapi.json`, `schema.d.ts`.
+- **Known limits.**
+  - Parts shown to a tenth of a second do not always add up to the total shown.
+  - A passage of three chunks is longer than a chunk was: twelve passages can be about
+    three times the text they were. A request is still cut at the model's ceiling.
+  - Two same-named documents received in the same minute still read alike.
+  - A vector with no `chunks` row still raises a security notice when it is a hit, as
+    before; a second question to the index raises it once, not twice.
+
+**Tested, Head 6** (2026-12-20, the final tree, in the scratch worktree): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,000 passed, 0 failed** (5,957 before; 43 new tests: `tests/unit/test_query_passages.py` and `test_api_chat_drawn.py`). No existing Python assertion failed at any point. Ruff, the format check, mypy (453 files) and line endings pass. Portal, in its pinned Node container: type check, lint, **429 of 429** unit tests (414 before; `askAnswer.test.tsx`); the rendered check **188 passed, 4 skipped** (184 before; `askAnswer.e2e.ts`). A first rendered run had 186 passed and 2 failed, and a first unit run 428 and 1: the two assertions shown to the owner and then changed. **No billed call.**
+
+**4. Head A: the replica's set-up client checks** (branch `head-7`, cut from `head-6`;
+owner, 2026-12-20: "your checks 1 to 5, on the replica pool only").
+
+- **No deployed pool or client changes, and no program code**: only
+  `tests/isolation/cognito_clients.py` (`setup_client_rehearsal`), the `--replica-only`
+  switch of `scripts/run_isolation.py`, and `tests/unit/test_cognito_setup_client_checks.py`.
+  **Head B (the deployed set-up client, the portal's screen, the invitation) does not
+  start until the owner has run `--replica-only` and said go.**
+- **The set-up client, as the replica makes it:** `ALLOW_USER_PASSWORD_AUTH` and no other
+  flow; `PreventUserExistenceErrors` `ENABLED`; a challenge session of 3 minutes (the
+  least Cognito allows, so that its expiry can be seen); no secret; the portal client's
+  own read and write attributes and no more.
+- **Every sign-in call is the public one, with no credentials**: `InitiateAuth`,
+  `RespondToAuthChallenge`, `AssociateSoftwareToken` and `VerifySoftwareToken` with a
+  challenge's session. Only the fixture (the client, the users, the MFA mode) is made
+  with the owner's credentials.
+- **The checks: 19 in every run, and 2 more with `--replica-only`.**
+
+  | The owner's check | What the replica must answer |
+  | --- | --- |
+  | The client | Stored with the password flow alone, existence errors prevented, a 3-minute session. SRP, custom and `USER_AUTH` sign-ins each refused as a flow. An unknown email and a wrong password answered alike, in the same words |
+  | 1. The public calls | A new user's temporary password is answered with the new-password challenge, then the set-up challenge; the app is set up from the challenge's session and the user is signed in. The token names the set-up client, which the API's verifier does not accept |
+  | 2. The pool's rule on that flow | A user with an app is asked for its code and given no token without it; a wrong code is refused (`CodeMismatchException`). A user without one never gets a token (check 1's second step) |
+  | 3. A flow that stops after the code is verified | No token was issued; the next sign-in asks for the app's code; the user's new password stands |
+  | 4. An abandoned set-up | The temporary password is no longer accepted; the new password resumes at the set-up challenge; the set-up is finished from there |
+  | 5. An expired session (`--replica-only`) | After the client's 3 minutes and 20 seconds more, the old challenge's session is refused (`NotAuthorizedException`); the user starts again at the set-up challenge and finishes |
+
+- **Why check 5 is in `--replica-only` alone:** it waits three minutes, and every wake
+  runs the isolation suite. The wait is one sleep; nothing is asked twice.
+- **Counts to expect.** `--replica-only`: **52** (31 on 2026-12-20, and 21), in about four
+  minutes more than before. The whole isolation run: **113, 28, 201, 79 and 16** (the
+  Cognito checks were 60).
+- **Not known until the owner's run. Each is a check's own answer, by name; if Cognito
+  gives another, the check fails and shows it:**
+  - whether Cognito makes a client with the password flow alone, and stores it so;
+  - its answer to the three other flows on such a client (expected: the flow refused);
+  - that an app whose code was verified is registered when the flow stops there (AWS's
+    pages do not say; Head B's design turns on it);
+  - the error for an expired session (`NotAuthorizedException` is a guess) and for a
+    wrong code at sign-in;
+  - whether the same code can be asked for twice within its 30 seconds: no check needs it.
+- **AWS's wording on the lockout for that flow** (the "things to know" page of the
+  authentication guide, read 2026-12-20): "After five failed sign-in attempts with a
+  user's password, regardless of whether those are requested with unauthenticated or
+  IAM-authorized API operations, Amazon Cognito locks out your user for one second. The
+  lockout duration then doubles after each additional one failed attempt, up to a maximum
+  of approximately 15 minutes." And: "Attempts made during a lockout period generate a
+  `Password attempts exceeded` exception, and don't affect the duration of subsequent
+  lockout periods. ... This behavior is subject to change."
+  - It is for each user, by its wording; it names no flow, and `InitiateAuth` is among
+    AWS's "unauthenticated user operations". **No sentence says it can be configured.**
+  - Beside it, AWS's request quotas: sign-in operations 120 a second for the account and
+    Region together, and 10 a second against one user.
+  - With existence errors prevented, AWS: the password flows "return a
+    `NotAuthorizedException` with the message `Incorrect username or password`".
+  - **No replica check tries the lockout**: it depends on seconds, and AWS says it may
+    change.
+- **Existing assertions changed: none.** The module still has its two waiting loops
+  (`test_cognito_setting_waits.py`), and the replica's order is as it was; the new
+  rehearsal is its last step.
+- **Permissions: none widens.** The owner's credentials make one more app client and
+  five more users on a pool that is deleted when the run ends. The deployed clients still
+  refuse all four programmatic sign-ins, and the run still checks that.
+- **The preview for Heads 6 and A together, from asleep. Worked out from the image
+  triggers, not previewed.**
+
+  | Operation | Resources |
+  | --- | --- |
+  | Replace (4) | `assay-dev-api-image` and `assay-dev-api-task` (the question's code), `assay-dev-edge-portal-build`, `assay-dev-isolation-tests-image` (the Cognito checks are in its sources) |
+  | Update (5) | `assay-dev-api-service`, `assay-dev-isolation-tests-fn`, the two schedules, the `api-5xx` alarm's actions |
+
+  - **4 to replace, 5 to update, 376 unchanged** (385 resources). Head 6 alone: 3, 4 and
+    378. No migration (`0030`); nothing created, nothing deleted.
+  - **Stop on any of these:** a user pool or an app client on any line; a role, policy,
+    endpoint, queue, topic or key; any other image; anything created or deleted; a
+    migration.
+  - **The two heads can share one wake**: `head-7` holds both. Waking on `head-6` alone
+    deploys the Ask fixes without the new checks.
+- **After a wake on these heads:** ask a question as a tenant user and as an admin, and
+  read the "Drew on" line, the links' received dates, bold shown as bold, and the timing
+  line's last part. Then the log line's new numbers (PowerShell, one line; not tried):
+  `aws logs filter-log-events --log-group-name /aws/ecs/assay-dev-api --filter-pattern '{ $.message = "question answered" }' --start-time ([DateTimeOffset]::UtcNow.AddHours(-1).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+
+**Tested** (2026-12-20, the final trees, in scratch worktrees). Head 6's own figures are in its paragraph above, and **CI passed on Head 6, `3c14703`** (`python`, `portal`, `portal-render`; pull request #14, a draft). Head A, on `head-7`, which holds both heads: the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,026 passed, 0 failed** (6,000 at Head 6; 26 new tests, `tests/unit/test_cognito_setup_client_checks.py`). No existing assertion changed for Head A: the 118 existing tests of the Cognito checks pass as they are. Ruff, the format check, mypy (454 files) and line endings pass. The portal is not touched by Head A. **Not run by Claude: the rehearsal itself** (`run_isolation.py --replica-only` makes and deletes a pool). **No billed call**; read-only in AWS: the API's, the worker's and the storage function's logs, one Lambda metric, the stack's history, `dev_sleep.py status`, the Price List. No preview was made.
+
+**The prompt measurement (4e), run on the owner's word the same day; nothing applied.**
+**Billed: 88 calls, $0.1601 of the $0.25** (Claude Sonnet 4.6: 8 calls, $0.1130; Claude
+Haiku 5.5: 80 calls, $0.0471; made-up data only). Every reply was one valid tool call.
+With the two sentences added, every list and count answer says it covers only the
+documents in the data (22 of 22; none of 22 before), and the loans listed, the count, the
+single value and the citations did not move. The plain-text sentence is shown on one
+answer only: Haiku 5.5 wrote no markdown under either wording (40 and 40), Sonnet 4.6
+wrote bold in 1 of 4 before and none after. The selection sentence is true only for a
+tenant with more than 50 ready documents: to be sent only then. The table is at the end
+of section 4e of the proposal file.
+
+**The proposals of the same day** (stale vectors, typed values and list answers, the
+order of work, the storage function's cold start, the prompt measurement): in
+[proposals/ask-list-answers.md](proposals/ask-list-answers.md). **Nothing of them is
+built, and no billed call was made.**
 
 ### 2026-12-19, night: Head 5 (question step timings, migration `0030`) on `build-step-7`; the decisions on Head 4; the analysis API spec approved with changes; model cost per document
 

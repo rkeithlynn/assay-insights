@@ -2440,5 +2440,49 @@ step 6**
   embedding call's by itself.
 - **Master roles see none of it**: the usage totals view is unchanged.
 - **The worker's calls record no duration**: its INSERT on `ai_usage` is by column, and
-  the new column is not granted. One column grant would give the pilot item "how long
-  each AI call took" for ingest: the owner's decision.
+  the new column is not granted. **Approved (owner, 2026-12-20): `app_worker` gains
+  INSERT on `ai_usage.duration_ms` in the next migration that is made anyway.**
+
+**Ask: what an answer draws on and how it is shown (owner, 2026-12-20; no migration)**
+
+- **The index is asked for 100 hits, and once more for 300** when hits were dropped, the
+  first answer was full and fewer than 12 passages are left. An earlier attempt's vectors
+  are kept, and a document that is not ready is indexed too: both are dropped when a hit
+  is checked against its `chunks` row, and on 2026-12-20 they were 15 to 23 of the nearest
+  24. **A stopgap**: removing an earlier attempt's vectors is proposed apart.
+- **The hits of one page of a document are one passage** (their overlap written once, at
+  most three chunks), **and a document gives at most two passages**, of at most 12.
+- **Every answer says what it drew on**, for every user: how many of the tenant's ready
+  documents the model was sent anything of, and how many ready documents there were.
+  With more than 50 ready documents only the documents the search returned are in play,
+  so a list, a count or a filter is answered from those alone: the line is how a reader
+  sees that. No answer comes from the extracted fields by code yet.
+- **A citation says when its document was received.** Two documents of one file name
+  keep their own links; where the day does not tell them apart, the time is added.
+- **An answer's two-asterisk bold is shown as bold**, as elements made from text. An
+  answer is never read as HTML; no other mark is read.
+- **The timing line names the rest of the total**, "storage and records": the API's
+  requests for storage credentials, the earlier turns read, the answer's record written
+  and its database statements. The log line times the first three apart.
+- A request's stored answers are read together on one S3 client; the write has other
+  credentials and its own.
+- **Stored with an answer** (the tenant's bucket): each citation's received time, the
+  two numbers it drew on, and each passage's chunk numbers. An answer stored before
+  this has neither, and is shown without them.
+
+**The authenticator entry's name: the third way (owner, 2026-12-20; the replica checks
+built, nothing deployed)**
+
+- **The tenant pool goes on requiring MFA.** A new tenant user's first sign-in is to be
+  made on a screen of the portal's own, through Cognito's API: the temporary password,
+  the new password, then the `MFA_SETUP` challenge, where the portal asks for the secret
+  with the challenge's session and draws its own QR code ("Assay Insights: <email>").
+  Later sign-ins stay on Cognito's page. The platform pool is unchanged.
+- **A second app client of the tenant pool, used for set-up only**: the plain password
+  flow and nothing else, with user-existence errors prevented. The portal's own client
+  keeps refusing every programmatic sign-in, and the API accepts no token of the set-up
+  client.
+- **Built so far: the rehearsal on the replica pool** (`tests/isolation/cognito_clients.py`,
+  `setup_client_rehearsal`), run by every isolation run and, with one more check that
+  waits out a session, by `scripts/run_isolation.py --replica-only`. **No deployed pool
+  or client has such a client until the owner has run it and said go.**

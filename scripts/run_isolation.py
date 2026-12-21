@@ -853,7 +853,8 @@ def run_replica_only(session: boto3.Session, stack: str) -> bool:
     used and deleted, and nothing deployed is called but two reads of the tenant pool and
     its client. For a change to a pool's settings that is not deployed yet (the invitation
     email, 2026-12-14): the replica shows what Cognito does with it before a real pool is
-    changed. It uses this working tree's code. No billed call."""
+    changed. It uses this working tree's code. No billed call. It takes about four minutes:
+    one of the set-up client's checks waits until a challenge's session has expired."""
     print("\nRunning the replica pool's checks alone ...", flush=True)
     checks = cognito_clients.replica_attempt(
         session,
@@ -862,6 +863,8 @@ def run_replica_only(session: boto3.Session, stack: str) -> bool:
         tenant_client=pulumi("stack", "output", "tenant_app_client_id", stack=stack),
         name_prefix=f"assay-{stack.rsplit('/', 1)[-1]}",
         invitation=written_invitation,
+        # Only here: the set-up client's expired session, which waits three minutes.
+        session_expiry=True,
     )
     return report_cognito(checks)
 

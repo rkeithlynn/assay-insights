@@ -1,5 +1,9 @@
 # Proposal: the authenticator entry's name (2026-12-19)
 
+**Corrected on 2026-12-20: there is a third way, and the owner chose it** (the tenant pool
+only; section 7, at the end). Where sections 1 and 5 below say "two ways, and no third",
+that holds for Cognito's own page only.
+
 **Decided by the owner on 2026-12-19: option 1, for both pools.** Step 2 of both
 invitations says what the app will list (the pool's sign-in host, followed by a long ID) and
 that most apps let it be renamed; built the same day (CLAUDE.md, "Start here"). Option 2 is
@@ -288,3 +292,37 @@ you rename it to Assay Insights.` (The host is each pool's own, from stack confi
    whether our pools have the `amr` claim and what an optional pool asks of a user who set up
    on Cognito's page.
 4. The platform pool: stay required (recommended).
+
+## 7. The third way (owner, 2026-12-20): the pool stays required, and the first sign-in is made on the portal's own screen
+
+- **AWS documents it for a pool that requires MFA.**
+  - InitiateAuth, on the `MFA_SETUP` challenge: "To set up time-based one-time password
+    (TOTP) MFA, use the session returned in this challenge from `InitiateAuth` or
+    `AdminInitiateAuth` as an input to `AssociateSoftwareToken`. Then, use the session
+    returned by `VerifySoftwareToken` as an input to `RespondToAuthChallenge` or
+    `AdminRespondToAuthChallenge` with challenge name `MFA_SETUP` to complete sign-in."
+  - The TOTP page: "Amazon Cognito doesn't issue one-time tokens to an
+    administrator-created user who signs in with the InitiateAuth or AdminInitiateAuth API
+    operations. After your user succeeds in the challenge to set their initial password, or
+    if you set a permanent password for the user, Amazon Cognito immediately challenges
+    the user to set up MFA."
+  - So the sentence section 1 distrusted ("one-time access token") is about managed login
+    and self sign-up; the same page says the API path is challenged at once.
+- **Decided:** the tenant pool only; the plain password flow (`USER_PASSWORD_AUTH`), which
+  needs no cryptography in the browser and sends the temporary password over TLS to
+  Cognito, where Cognito's own page sends it; on a second app client used for set-up
+  only.
+- **The control, beside section 4's two:** "The identity provider refuses to issue a
+  token to a tenant user without a second factor; a new user enrols that factor on our
+  screen through the provider's API, which issues nothing until the code is verified."
+  The evidence is option 1's, and one more app client to describe.
+- **What it widens** (for decision again with Head B, when it is built): a sign-in flow
+  that anyone can call at Cognito's API for that one client, with Cognito's own limits
+  (the lockout wording is in CLAUDE.md, with Head A). It gives a set of credentials
+  nothing Cognito's page does not; it can be scripted.
+- **Built so far:** the rehearsal on the replica pool (Head A). Head B (the deployed
+  client, the portal's screen, the invitation's link and words) waits for the owner's run
+  of `--replica-only`.
+- **What a user who does not follow the invitation's link gets:** Cognito's own set-up,
+  and an entry that reads the sign-in host and a long ID, as today. The same after an
+  admin's reset, unless the user takes the portal's set-up screen.

@@ -87,6 +87,9 @@ class FakeLog:
     def get(self, ctx: StorageContext, key: str) -> bytes:
         return self.objects[(ctx.bucket, key)]
 
+    def get_many(self, ctx: StorageContext, wanted: Sequence[str]) -> list[bytes | None]:
+        return [self.objects.get((ctx.bucket, key)) for key in wanted]
+
 
 def tool_reply(
     answer: str, citations: list[dict[str, Any]], answered: bool = True

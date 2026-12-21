@@ -2,6 +2,11 @@
  * An answer's text as paragraphs and simple lists (owner, 2026-12-07). The model's line
  * breaks and its "- " or "1. " lines become paragraphs and list items. Everything stays text:
  * nothing of an answer is ever read as HTML, a link or an image.
+ *
+ * Words between two asterisks on each side are bold (owner, 2026-12-20: models write
+ * **bold** though they are told to answer in plain sentences). `inlineRuns` cuts a line into
+ * runs of text, each bold or not; the page makes an element of each run and puts its text
+ * in as text. No other mark is read.
  */
 
 export type Block = { kind: "p"; text: string } | { kind: "ul" | "ol"; items: string[] };
@@ -35,6 +40,40 @@ export function answerBlocks(text: string): Block[] {
   }
   endParagraph();
   return blocks;
+}
+
+export type Run = { text: string; bold: boolean };
+
+const MARK = "**";
+
+/** A line as runs of text, the words between a pair of `**` bold. A pair counts only when
+ * something stands between its marks, with no space just inside either mark and no
+ * asterisk in it; any other asterisk stays as it was typed. One pass over the line. */
+export function inlineRuns(text: string): Run[] {
+  const runs: Run[] = [];
+  let plain = "";
+  let at = 0;
+  while (at < text.length) {
+    const open = text.indexOf(MARK, at);
+    if (open < 0) break;
+    const close = text.indexOf(MARK, open + MARK.length);
+    if (close < 0) break;
+    const inner = text.slice(open + MARK.length, close);
+    if (inner !== "" && inner === inner.trim() && !inner.includes("*")) {
+      plain += text.slice(at, open);
+      if (plain) runs.push({ text: plain, bold: false });
+      plain = "";
+      runs.push({ text: inner, bold: true });
+      at = close + MARK.length;
+    } else {
+      // Not a pair: the first mark is text, and the search goes on after it.
+      plain += text.slice(at, open + MARK.length);
+      at = open + MARK.length;
+    }
+  }
+  plain += text.slice(at);
+  if (plain) runs.push({ text: plain, bold: false });
+  return runs;
 }
 
 export const NOT_ANSWERED = "The documents do not answer this question.";

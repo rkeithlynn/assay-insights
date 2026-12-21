@@ -15,6 +15,8 @@ import datetime as dt
 import json
 import logging
 import uuid
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from typing import Annotated, Any, Protocol
 
@@ -62,6 +64,18 @@ class CitationOut(BaseModel):
     document_id: uuid.UUID
     file_name: str
     page: int
+    # When the document was received, so that two documents of one file name can be told
+    # apart (owner, 2026-12-20). Nothing for an answer stored before it was kept.
+    received_at: dt.datetime | None = None
+
+
+class DrewOn(BaseModel):
+    """What an answer drew on (owner, 2026-12-20), for every user: how many of the tenant's
+    ready documents the answer model was sent anything of, and how many ready documents
+    there were when it was asked. Two numbers."""
+
+    documents: int
+    ready_documents: int
 
 
 class AnswerUsage(BaseModel):
@@ -93,6 +107,8 @@ class AnswerOut(BaseModel):
     answered: bool
     answer: str
     citations: list[CitationOut]
+    # Nothing for an answer stored before it was kept.
+    drew_on: DrewOn | None = None
     # Tenant admins only; nothing for a tenant user.
     usage: AnswerUsage | None = None
 
@@ -106,25 +122,48 @@ class ChatLog(Protocol):
 
     def put(self, ctx: StorageContext, key: str, body: bytes) -> None: ...
 
-    def get(self, ctx: StorageContext, key: str) -> bytes: ...
+    def get_many(self, ctx: StorageContext, wanted: Sequence[str]) -> list[bytes | None]:
+        """The objects under those keys, in their order; nothing for one that could not be
+        read."""
+        ...
+
+
+# The most objects read at once on one connection pool.
+READ_TOGETHER = 8
 
 
 class S3ChatLog:
+    """One S3 client for a request's reads (owner, 2026-12-20): the objects are read
+    together on it, where each used to be read after the other on a connection of its
+    own. The write has other credentials (a CHAT context) and so its own client."""
+
+    def client(self, ctx: StorageContext) -> Any:
+        return ctx.session().client("s3", region_name=ctx.region)
+
     def put(self, ctx: StorageContext, key: str, body: bytes) -> None:
         if ctx.access is not StorageAccess.CHAT or not key.startswith(keys.CHAT_PREFIX):
             raise ValueError("the chat log is written under chat/ with a CHAT context only")
-        ctx.session().client("s3", region_name=ctx.region).put_object(
+        self.client(ctx).put_object(
             Bucket=ctx.bucket, Key=key, Body=body, ContentType="application/json"
         )
 
-    def get(self, ctx: StorageContext, key: str) -> bytes:
-        body: bytes = (
-            ctx.session()
-            .client("s3", region_name=ctx.region)
-            .get_object(Bucket=ctx.bucket, Key=key)["Body"]
-            .read()
-        )
-        return body
+    def get_many(self, ctx: StorageContext, wanted: Sequence[str]) -> list[bytes | None]:
+        if not wanted:
+            return []
+        client = self.client(ctx)
+
+        def one(key: str) -> bytes | None:
+            try:
+                body: bytes = client.get_object(Bucket=ctx.bucket, Key=key)["Body"].read()
+            except Exception as exc:  # by its name only: a key or a message could hold an ID
+                log.error("a chat log could not be read", extra={"error": type(exc).__name__})
+                return None
+            return body
+
+        if len(wanted) == 1:
+            return [one(wanted[0])]
+        with ThreadPoolExecutor(max_workers=min(READ_TOGETHER, len(wanted))) as pool:
+            return list(pool.map(one, wanted))
 
 
 class Answering:
@@ -182,15 +221,28 @@ def _context(store: Any, caller: Caller, access: StorageAccess, job: str) -> Sto
     return ctx
 
 
-def _read(chat_log: ChatLog, ctx: StorageContext, key: str | None) -> dict[str, Any] | None:
-    if not key or not key.startswith(keys.CHAT_PREFIX):
-        return None
+def _read_all(
+    chat_log: ChatLog, ctx: StorageContext, wanted: Sequence[str | None]
+) -> list[dict[str, Any] | None]:
+    """The stored answers under those keys, in their order, read together; nothing for a key
+    that is not a chat key or an object that is not a stored answer."""
+    good = [k for k in wanted if k and k.startswith(keys.CHAT_PREFIX)]
     try:
-        stored = json.loads(chat_log.get(ctx, key))
+        bodies = dict(zip(good, chat_log.get_many(ctx, good), strict=True))
     except Exception as exc:
         log.error("a chat log could not be read", extra={"error": type(exc).__name__})
-        return None
-    return stored if isinstance(stored, dict) else None
+        bodies = {}
+    out: list[dict[str, Any] | None] = []
+    for key in wanted:
+        body = bodies.get(key) if key else None
+        stored: Any = None
+        if body is not None:
+            try:
+                stored = json.loads(body)
+            except ValueError:
+                log.error("a chat log could not be read", extra={"error": "ValueError"})
+        out.append(stored if isinstance(stored, dict) else None)
+    return out
 
 
 def _prior_turns(
@@ -205,8 +257,7 @@ def _prior_turns(
         {"id": conversation_id, "user": caller.account.user_id, "most": query.PRIOR_TURNS},
     ).all()
     turns: list[tuple[str, str]] = []
-    for r in reversed(rows):
-        stored = _read(chat_log, ctx, r.log_s3_key)
+    for stored in _read_all(chat_log, ctx, [r.log_s3_key for r in reversed(rows)]):
         if (
             stored
             and isinstance(stored.get("question"), str)
@@ -225,6 +276,7 @@ def _answer_out(message_id: uuid.UUID, asked_at: dt.datetime, stored: dict[str, 
                     document_id=uuid.UUID(c["document_id"]),
                     file_name=str(c["file_name"]),
                     page=int(c["page"]),
+                    received_at=_time(c.get("received_at")),
                 )
             )
         except KeyError, ValueError, TypeError:
@@ -236,7 +288,33 @@ def _answer_out(message_id: uuid.UUID, asked_at: dt.datetime, stored: dict[str, 
         answered=bool(stored.get("answered")),
         answer=str(stored.get("answer") or ""),
         citations=citations,
+        drew_on=_drew_on(stored.get("drew_on")),
     )
+
+
+def _time(value: Any) -> dt.datetime | None:
+    """A stored time, or nothing if it is not one."""
+    if not isinstance(value, str):
+        return None
+    try:
+        found = dt.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return found if found.tzinfo is not None else None
+
+
+def _count(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _drew_on(value: Any) -> DrewOn | None:
+    """The two stored numbers, or nothing if they are not two numbers."""
+    if not isinstance(value, dict):
+        return None
+    documents, ready = _count(value.get("documents")), _count(value.get("ready_documents"))
+    if documents is None or ready is None:
+        return None
+    return DrewOn(documents=documents, ready_documents=ready)
 
 
 USAGE = (
@@ -404,8 +482,8 @@ def list_messages(
     ctx = _context(store, caller, StorageAccess.READ, "chat_history")
     usages = _usages(caller, [r.id for r in rows])
     out: list[AnswerOut] = []
-    for r in rows:
-        stored = _read(answering.log, ctx, r.log_s3_key)
+    logs = _read_all(answering.log, ctx, [r.log_s3_key for r in rows])
+    for r, stored in zip(rows, logs, strict=True):
         if stored is None:
             continue
         answer = _answer_out(r.id, r.asked_at, stored)
@@ -476,8 +554,12 @@ def ask(
         )
         raise HTTPException(status_code=http.HTTP_409_CONFLICT, detail="question_over_cost_cap")
 
+    # How long each step takes, in milliseconds (owner, 2026-12-19 and 2026-12-20). Numbers
+    # only. The credentials, the earlier turns and the stored answer are timed for the log:
+    # they are most of what the answer's timing line calls "storage and records".
+    credentials_started = timing.clock()
     read = _context(store, caller, StorageAccess.READ, "chat_query")
-    # How long each step takes, in milliseconds (owner, 2026-12-19). Numbers only.
+    credentials_ms = timing.since(credentials_started)
     search_started = timing.clock()
     try:
         embedded = answering.bedrock.embed(
@@ -494,12 +576,33 @@ def ask(
         raise HTTPException(status_code=http.HTTP_502_BAD_GATEWAY, detail="answer_failed") from None
 
     hits, dropped = query.counted(conn, raw_hits)
+    passages = query.merged(hits)
+    hits_asked = query.TOP_K
+    # Asked once more, for more, when hits were dropped and too few passages are left (an
+    # earlier attempt's vectors are kept, and can fill the nearest hits). If the index
+    # refuses the larger question, the first answer stands.
+    if dropped and len(raw_hits) >= query.TOP_K and len(passages) < query.MAX_PASSAGES:
+        more_started = timing.clock()
+        try:
+            more_hits = answering.index.query(read, embedded.vector, query.TOP_K_MORE)
+        except Exception as exc:  # by its name only
+            log.warning(
+                "the vector index was not searched a second time",
+                extra={"error": type(exc).__name__},
+            )
+        else:
+            raw_hits, hits_asked = more_hits, query.TOP_K_MORE
+            hits, dropped = query.counted(conn, raw_hits)
+            passages = query.merged(hits)
+        search_ms = min(timing.MAX_MS, search_ms + timing.since(more_started))
     for d in dropped:
         if d.reason in query.SECURITY_REASONS:
             _security_notice(caller, request, conversation_id, d)
-    passages = hits[: query.MAX_PASSAGES]
     docs = query.documents_in_play(conn, passages)
+    ready_documents = query.ready_documents(conn)
+    history_started = timing.clock()
     prior = _prior_turns(conn, answering.log, read, caller, conversation_id)
+    history_ms = timing.since(history_started)
     try:
         # Within the model's ceiling in bytes: under its long-prompt threshold, if it has one.
         data = query.fitted(model, question, query.data_block(docs, prior))
@@ -574,20 +677,28 @@ def ask(
         "answered": answer.answered,
         "answer": answer.answer,
         "citations": [
-            {"document_id": str(c.document_id), "file_name": c.file_name, "page": c.page}
+            {
+                "document_id": str(c.document_id),
+                "file_name": c.file_name,
+                "page": c.page,
+                "received_at": c.received_at.isoformat() if c.received_at else None,
+            }
             for c in citations
         ],
         "passages": [
             {
                 "document_id": str(h.document_id),
                 "attempt": h.attempt,
-                "chunk": h.chunk,
+                "chunk": h.chunks[0],
+                "chunks": list(h.chunks),
                 "page": h.page,
                 "text": h.text,
             }
             for h in passages
         ],
         "documents_in_play": [str(d.document_id) for d in docs],
+        # What the answer drew on, as it was when it was asked: two numbers.
+        "drew_on": {"documents": len(docs), "ready_documents": ready_documents},
         "model": model.profile_id,
     }
     conn.execute(
@@ -637,12 +748,16 @@ def ask(
         request_ids[-1] if request_ids else None,
         answer_ms,
     )
+    credentials_started = timing.clock()
     write = _context(store, caller, StorageAccess.CHAT, "chat_log")
+    credentials_ms = min(timing.MAX_MS, credentials_ms + timing.since(credentials_started))
+    store_started = timing.clock()
     try:
         answering.log.put(write, key, json.dumps(stored, ensure_ascii=False).encode("utf-8"))
     except Exception as exc:
         log.error("the chat log could not be written", extra={"error": type(exc).__name__})
         raise HTTPException(status_code=http.HTTP_502_BAD_GATEWAY, detail="answer_failed") from None
+    store_ms = timing.since(store_started)
     # The whole of it, once the answer is stored: from the request reaching the caller check.
     total_ms = None if caller.arrived is None else timing.since(caller.arrived)
     conn.execute(
@@ -656,8 +771,14 @@ def ask(
         "question answered",
         extra={
             "passages": len(passages),
+            "hits_asked": hits_asked,
+            "hits": len(raw_hits),
+            "hits_counted": len(hits),
             "hits_dropped": len(dropped),
+            # Why hits were dropped: a code to a count.
+            "hits_dropped_by_reason": query.drop_counts(dropped),
             "documents_in_play": len(docs),
+            "ready_documents": ready_documents,
             "fields": sum(len(d.fields) for d in docs),
             "citations": len(citations),
             "citations_dropped": citations_dropped,
@@ -668,6 +789,11 @@ def ask(
             "search_ms": search_ms,
             "embed_ms": embed_ms,
             "answer_ms": answer_ms,
+            # The sub-steps the timing line does not name apart: both requests for storage
+            # credentials, the earlier turns read, and the answer's log object written.
+            "credentials_ms": credentials_ms,
+            "history_ms": history_ms,
+            "store_ms": store_ms,
             "total_ms": total_ms,
         },
     )

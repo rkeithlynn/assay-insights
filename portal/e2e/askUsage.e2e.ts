@@ -27,7 +27,8 @@ test("a tenant admin sees what an answer cost, and a tenant user does not", asyn
     // How long it took, beside the cost and for the same reader (owner, 2026-12-19).
     const timing = page.getByTestId("answer-timing");
     if (persona === "tenant-admin") {
-      await expect(timing).toHaveText("took 4.2 s · database 0.1 s · search 0.5 s · answer model 3.4 s");
+      // The rest of the total is named too (owner, 2026-12-20).
+      await expect(timing).toHaveText("took 4.2 s · database 0.1 s · search 0.5 s · answer model 3.4 s · storage and records 0.1 s");
     } else {
       await expect(timing).toHaveCount(0);
     }
