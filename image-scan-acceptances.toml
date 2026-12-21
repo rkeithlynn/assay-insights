@@ -17,23 +17,26 @@
 #   - the Lambda base, findings whose fix is in no AWS base yet:     until 2027-01-11
 #     (2026-12-26 at first; one extension by the owner on 2026-12-18, and no further one
 #     without asking)
-#   - compress, in the Pulumi AWS provider plugin:                   until 2026-12-22
+#   (compress, in the Pulumi AWS provider plugin, was accepted until 2026-12-22: plugin
+#   7.56.0, pinned on 2026-12-21, is built with the fixed version, and the entry is gone.)
 #
 # Two critical findings are accepted, by the owner's exception of 2026-12-18 to the rule of
 # 2026-12-13, for these two IDs only: CVE-2026-151128 and CVE-2026-151129 (the Perl module
 # Module::Load, which no image holds, and nothing in any image runs Perl), until 2027-01-11.
 #
 # Accepted by the owner on 2026-12-18, each by exact ID, until 2027-01-11:
-#   - CVE-2026-150246 (passwd, login.defs): Debian's fix is in no published python:3.14-slim
-#     yet, and nothing in a running container calls the account tools.
+#   - CVE-2026-150246 (passwd, login.defs): gone on 2026-12-21, with the python:3.14-slim
+#     digest that carries Debian's fix.
 #   - GO-2026-7037, 7038, 7051 and 7052 (the provisioning image's two Pulumi binaries):
 #     resource exhaustion only, and no release of either binary clears all four.
+#     On 2026-12-21 the owner accepted GO-2026-7051 for the plugin's golang.org/x/net
+#     0.63.0 as well (plugin 7.56.0), until the same day.
 #
 # The base digest rule: both bases are pinned to the newest published digest of their tag,
 # with no upgrade step in a Dockerfile. When a base moves, the entries it fixed fail the scan
 # until they are removed.
 
-# --- python:3.14-slim (the API, provisioning and worker images): no fix from Debian (60), and one Debian has fixed (2) ---
+# --- python:3.14-slim (the API, provisioning and worker images): no fix from Debian (60) ---
 
 [[accepted]]
 id = "CVE-2026-76642"
@@ -898,50 +901,6 @@ published no fixed version for trixie, so no digest of python:3.14-slim can carr
 Accepted by the owner on 2026-12-18 as an exception, for this ID only, to the rule that a \
 critical finding fails the scan."""
 
-# CVE-2026-150246: Debian has a fix, and no published python:3.14-slim carries it yet.
-
-[[accepted]]
-id = "CVE-2026-150246"
-package = "login.defs"
-version = "1:4.17.4-2"
-fix = "1:4.17.5-0+deb13u1"
-expires = 2027-01-11
-reason = """
-The flaw is in the account tools of shadow (usermod and the others): they look through the \
-whole command line for --prefix before they parse their options, so a local attacker who \
-controls a string that a root process passes to usermod can, with a symlink race, overwrite \
-the password file. Checked on 2026-12-18 inside the API, provisioning and worker images: \
-nothing in a running container calls usermod, useradd, groupadd or any other account tool. \
-Our code starts one kind of program, the sandbox's Python child, with a fixed command; no \
-Python package and neither Pulumi binary names an account tool; the API and provisioning \
-tasks do not run as root, and the worker's root process passes no outside string to any \
-program but that child. groupadd and useradd run only while an image is built, with fixed \
-arguments. Debian's fix (1:4.17.5-0+deb13u1, DSA-6714-1 of 2026-12-15) is in no published \
-digest of python:3.14-slim yet: the newest was built on 2026-12-08. The scanner lists it \
-against each package built from the same source; this is one. Accepted by the owner on \
-2026-12-18; the entry fails the scan as stale the day a base that carries the fix is pinned."""
-
-[[accepted]]
-id = "CVE-2026-150246"
-package = "passwd"
-version = "1:4.17.4-2"
-fix = "1:4.17.5-0+deb13u1"
-expires = 2027-01-11
-reason = """
-The flaw is in the account tools of shadow (usermod and the others): they look through the \
-whole command line for --prefix before they parse their options, so a local attacker who \
-controls a string that a root process passes to usermod can, with a symlink race, overwrite \
-the password file. Checked on 2026-12-18 inside the API, provisioning and worker images: \
-nothing in a running container calls usermod, useradd, groupadd or any other account tool. \
-Our code starts one kind of program, the sandbox's Python child, with a fixed command; no \
-Python package and neither Pulumi binary names an account tool; the API and provisioning \
-tasks do not run as root, and the worker's root process passes no outside string to any \
-program but that child. groupadd and useradd run only while an image is built, with fixed \
-arguments. Debian's fix (1:4.17.5-0+deb13u1, DSA-6714-1 of 2026-12-15) is in no published \
-digest of python:3.14-slim yet: the newest was built on 2026-12-08. The scanner lists it \
-against each package built from the same source; this is one. Accepted by the owner on \
-2026-12-18; the entry fails the scan as stale the day a base that carries the fix is pinned."""
-
 # --- public.ecr.aws/lambda/python:3.14 (the eight Lambda images): fixed by Amazon Linux, in no AWS base yet (14) ---
 
 [[accepted]]
@@ -1178,22 +1137,7 @@ Extended once by the owner on 2026-12-18, from 2026-12-26: the Lambda base built
 was read that day (its packages are the same) and fixed none of these. No further \
 extension without asking."""
 
-# --- The provisioning image: the Pulumi AWS provider plugin (1) ---
-
-[[accepted]]
-id = "GHSA-fpmh-frq8-7rj8"
-package = "github.com/klauspost/compress"
-version = "v1.18.7"
-fix = "1.20.2"
-expires = 2026-12-22
-reason = """
-The Pulumi AWS provider plugin baked into the provisioning image (v7.55.0) is built with \
-compress v1.18.7, which can panic on a crafted two-block frame (GO-2026-6865). In the \
-provisioning task the plugin decompresses only AWS's own responses, and a panic there fails \
-one provisioning run, which is retried. The fix is pulumi-aws 7.56.0, its own head on \
-2026-12-21 (owner, 2026-12-12)."""
-
-# --- The provisioning image: the Pulumi CLI and the AWS provider plugin, built with Go 1.27.4 (5) ---
+# --- The provisioning image: the Pulumi CLI and the AWS provider plugin, built with Go 1.27.4 (6) ---
 
 [[accepted]]
 id = "GO-2026-7037"
@@ -1205,7 +1149,8 @@ reason = """
 Excessive allocations in media type parsing in net/http, net/http/httputil and \
 mime/multipart (Go's advisory). \
 Both binaries of the provisioning image hold it, the Pulumi CLI 3.277.0 and the AWS \
-provider plugin 7.55.0, each built with Go 1.27.4 and golang.org/x/net 0.62.0. It is a \
+provider plugin 7.56.0, each built with Go 1.27.4 (the CLI with golang.org/x/net 0.62.0, \
+the plugin with 0.63.0). It is a \
 resource-exhaustion flaw: the worst it can do is slow or end one provisioning run, which is \
 retried. Checked on 2026-12-18: in the provisioning task neither binary listens to \
 anything outside the task (they serve each other on the loopback address, and the task's \
@@ -1215,7 +1160,8 @@ to Pulumi's services or the internet). No host name and no body comes from a ten
 tenant program's inputs are the tenant's ID, which the platform makes, and stack settings. \
 No release of either binary clears all four findings: the CLI 3.281.0 is the first built \
 with Go 1.27.5 and still has x/net 0.62.0, and no provider release is built with Go \
-1.27.5. Accepted by the owner on 2026-12-18."""
+1.27.5 (7.58.0, the newest on 2026-12-21, is built with 1.27.4 and x/net 0.63.0). \
+Accepted by the owner on 2026-12-18."""
 
 [[accepted]]
 id = "GO-2026-7038"
@@ -1227,7 +1173,8 @@ reason = """
 Excessive memory consumption from unused JSON errors in decoding in encoding/json (Go's \
 advisory). \
 Both binaries of the provisioning image hold it, the Pulumi CLI 3.277.0 and the AWS \
-provider plugin 7.55.0, each built with Go 1.27.4 and golang.org/x/net 0.62.0. It is a \
+provider plugin 7.56.0, each built with Go 1.27.4 (the CLI with golang.org/x/net 0.62.0, \
+the plugin with 0.63.0). It is a \
 resource-exhaustion flaw: the worst it can do is slow or end one provisioning run, which is \
 retried. Checked on 2026-12-18: in the provisioning task neither binary listens to \
 anything outside the task (they serve each other on the loopback address, and the task's \
@@ -1237,7 +1184,8 @@ to Pulumi's services or the internet). No host name and no body comes from a ten
 tenant program's inputs are the tenant's ID, which the platform makes, and stack settings. \
 No release of either binary clears all four findings: the CLI 3.281.0 is the first built \
 with Go 1.27.5 and still has x/net 0.62.0, and no provider release is built with Go \
-1.27.5. Accepted by the owner on 2026-12-18."""
+1.27.5 (7.58.0, the newest on 2026-12-21, is built with 1.27.4 and x/net 0.63.0). \
+Accepted by the owner on 2026-12-18."""
 
 [[accepted]]
 id = "GO-2026-7051"
@@ -1249,7 +1197,8 @@ reason = """
 Excessive CPU consumption in IDNA processing in net/http and golang.org/x/net/idna (Go's \
 advisory). \
 Both binaries of the provisioning image hold it, the Pulumi CLI 3.277.0 and the AWS \
-provider plugin 7.55.0, each built with Go 1.27.4 and golang.org/x/net 0.62.0. It is a \
+provider plugin 7.56.0, each built with Go 1.27.4 (the CLI with golang.org/x/net 0.62.0, \
+the plugin with 0.63.0). It is a \
 resource-exhaustion flaw: the worst it can do is slow or end one provisioning run, which is \
 retried. Checked on 2026-12-18: in the provisioning task neither binary listens to \
 anything outside the task (they serve each other on the loopback address, and the task's \
@@ -1259,7 +1208,28 @@ to Pulumi's services or the internet). No host name and no body comes from a ten
 tenant program's inputs are the tenant's ID, which the platform makes, and stack settings. \
 No release of either binary clears all four findings: the CLI 3.281.0 is the first built \
 with Go 1.27.5 and still has x/net 0.62.0, and no provider release is built with Go \
-1.27.5. Accepted by the owner on 2026-12-18."""
+1.27.5 (7.58.0, the newest on 2026-12-21, is built with 1.27.4 and x/net 0.63.0). \
+Accepted by the owner on 2026-12-18."""
+
+[[accepted]]
+id = "GO-2026-7051"
+package = "golang.org/x/net"
+version = "v0.63.0"
+fix = "0.64.0"
+expires = 2027-01-11
+reason = """
+Excessive CPU consumption in IDNA processing in net/http and golang.org/x/net/idna (Go's \
+advisory). \
+The AWS provider plugin 7.56.0 of the provisioning image holds it: it is built with Go \
+1.27.4 and golang.org/x/net 0.63.0 (the Pulumi CLI 3.277.0 has 0.62.0, which has its own \
+entry). It is a resource-exhaustion flaw: the worst it can do is slow or end one \
+provisioning run, which is retried. The checks of 2026-12-18 hold for this plugin as for \
+the one before it: in the provisioning task neither binary listens to anything outside the \
+task (they serve each other on the loopback address, and the task's security group has no \
+inbound rule), and they connect only to AWS's own endpoints through the VPC's endpoints, \
+with no update check and no plugin download. No host name and no body comes from a \
+tenant. The fix, golang.org/x/net 0.64.0 (2026-12-08), is in no provider release: 7.58.0, \
+the newest on 2026-12-21, has 0.63.0. Accepted by the owner on 2026-12-21."""
 
 [[accepted]]
 id = "GO-2026-7051"
@@ -1270,7 +1240,8 @@ expires = 2027-01-11
 reason = """
 Excessive CPU consumption in IDNA processing in net/http (Go's advisory). \
 Both binaries of the provisioning image hold it, the Pulumi CLI 3.277.0 and the AWS \
-provider plugin 7.55.0, each built with Go 1.27.4 and golang.org/x/net 0.62.0. It is a \
+provider plugin 7.56.0, each built with Go 1.27.4 (the CLI with golang.org/x/net 0.62.0, \
+the plugin with 0.63.0). It is a \
 resource-exhaustion flaw: the worst it can do is slow or end one provisioning run, which is \
 retried. Checked on 2026-12-18: in the provisioning task neither binary listens to \
 anything outside the task (they serve each other on the loopback address, and the task's \
@@ -1280,7 +1251,8 @@ to Pulumi's services or the internet). No host name and no body comes from a ten
 tenant program's inputs are the tenant's ID, which the platform makes, and stack settings. \
 No release of either binary clears all four findings: the CLI 3.281.0 is the first built \
 with Go 1.27.5 and still has x/net 0.62.0, and no provider release is built with Go \
-1.27.5. Accepted by the owner on 2026-12-18."""
+1.27.5 (7.58.0, the newest on 2026-12-21, is built with 1.27.4 and x/net 0.63.0). \
+Accepted by the owner on 2026-12-18."""
 
 [[accepted]]
 id = "GO-2026-7052"
@@ -1292,7 +1264,8 @@ reason = """
 Excessive CPU usage in ReverseProxy when forwarding many trailers in net/http/httputil \
 (Go's advisory). \
 Both binaries of the provisioning image hold it, the Pulumi CLI 3.277.0 and the AWS \
-provider plugin 7.55.0, each built with Go 1.27.4 and golang.org/x/net 0.62.0. It is a \
+provider plugin 7.56.0, each built with Go 1.27.4 (the CLI with golang.org/x/net 0.62.0, \
+the plugin with 0.63.0). It is a \
 resource-exhaustion flaw: the worst it can do is slow or end one provisioning run, which is \
 retried. Checked on 2026-12-18: in the provisioning task neither binary listens to \
 anything outside the task (they serve each other on the loopback address, and the task's \
@@ -1302,4 +1275,5 @@ to Pulumi's services or the internet). No host name and no body comes from a ten
 tenant program's inputs are the tenant's ID, which the platform makes, and stack settings. \
 No release of either binary clears all four findings: the CLI 3.281.0 is the first built \
 with Go 1.27.5 and still has x/net 0.62.0, and no provider release is built with Go \
-1.27.5. Accepted by the owner on 2026-12-18."""
+1.27.5 (7.58.0, the newest on 2026-12-21, is built with 1.27.4 and x/net 0.63.0). \
+Accepted by the owner on 2026-12-18."""

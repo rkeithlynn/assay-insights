@@ -445,7 +445,8 @@ def test_the_file_is_whole_and_every_entry_is_in_one_of_the_five_classes_the_own
             assert acceptance.id.startswith("CVE-"), acceptance.label()
             assert acceptance.fix == scan.NO_FIX, acceptance.label()
             assert acceptance.expires <= NO_FIX_UNTIL, acceptance.label()
-    assert sum(a.package == COMPRESS for a in entries) == 1
+    # The compress entry went on 2026-12-21: plugin 7.56.0 is built with the fixed version.
+    assert sum(a.package == COMPRESS for a in entries) == 0
 
 
 def test_the_file_is_at_the_root_and_an_entry_has_these_six_keys(scan: ModuleType) -> None:
