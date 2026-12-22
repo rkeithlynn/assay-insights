@@ -26,7 +26,21 @@ demo slice of 2026-12-07, with the owner's answers of that day).
    reaches the model.
 5. A citation may name a passage's page or a field's page of its document; any other is
    dropped.
-6. **A request has a ceiling in bytes, and a question a cap in dollars** (owner,
+6. **A follow-up question carries the documents the earlier answers cited** (owner,
+   2026-12-21). "Which of those loans ..." has no word that finds the loans, so the
+   documents the last `PRIOR_TURNS` answers cited join the documents in play (at most
+   `MAX_CARRIED_DOCUMENTS`, the latest turn's first), with their values and signers as they
+   are now, and stand first in the data. Never their earlier passages: only the search's own
+   hits are checked against the `chunks` rows.
+7. **A label the answer names is replaced by code** (owner, 2026-12-21). The instructions
+   say never to refer to a document by its label; where an answer does all the same, each
+   whole word that is exactly a label of this request's documents becomes that document's
+   file name, as the links under the answer write it. A label that also stands elsewhere in
+   the data or in the question as other text is left alone. The answer is stored as shown,
+   and beside it as the model gave it with which label was which document, so that the next
+   turn is shown that answer with the labels its own data uses: **no file name reaches the
+   model** (owner, 2026-12-07).
+8. **A request has a ceiling in bytes, and a question a cap in dollars** (owner,
    2026-12-13). A token is never shorter than a byte, so a request of at most
    `ceiling_bytes` has at most that many prompt tokens: for a model with a long-prompt
    threshold the ceiling is under the threshold (the worker's own share of it), so the
@@ -46,6 +60,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import re
 import secrets
 import uuid
 from collections.abc import Mapping, Sequence
@@ -95,6 +110,16 @@ MIN_DATA_BYTES = 1024
 # The model is asked once more if its reply is not one valid call of the tool.
 ANSWER_TRIES = 2
 PRIOR_TURNS = 3
+# The most documents carried into a question from the earlier turns' citations.
+MAX_CARRIED_DOCUMENTS = 20
+# A document label as a whole word: D1 to D9999, with no letter or digit on either side.
+LABEL_WORD = re.compile(r"(?<![A-Za-z0-9])D[1-9][0-9]{0,3}(?![A-Za-z0-9])")
+# What an earlier answer's label becomes when its document is not in this request's data.
+NOT_IN_DATA = "a document that is not in this data"
+# What an earlier answer's label-shaped word becomes when its answer's record does not say
+# which document it was and the word is a label of this request: it must never read as
+# this request's document.
+UNPLACED_LABEL = "a document named in an earlier answer"
 MAX_CITATIONS = 20
 # A grounded field the label guard flagged is left out (owner, 2026-12-07: unflagged only).
 FLAGGED_LABEL_CHECKS = ("another_label", "role_term_differs")
@@ -433,9 +458,14 @@ def ready_documents(conn: Connection) -> int:
     return int(found)
 
 
-def documents_in_play(conn: Connection, passages: Sequence[Passage]) -> list[DocumentData]:
+def documents_in_play(
+    conn: Connection, passages: Sequence[Passage], carried: Sequence[uuid.UUID] = ()
+) -> list[DocumentData]:
     """Every ready document while the tenant has at most `ALL_IN_PLAY_UP_TO`, otherwise those
-    of the passages; each with its fields, signers and passages, labelled D1, D2, ..."""
+    of the passages and those carried from the earlier turns (`carried_documents`); each with
+    its fields, signers and passages, labelled D1, D2, ... A carried document is read as any
+    other is: only if it is ready now, at its content attempt. The carried documents stand
+    first, in their order, then the documents of the passages."""
     ready = conn.execute(
         text(
             "SELECT id, file_name, received_at FROM assay.documents WHERE status = 'ready' "
@@ -443,7 +473,7 @@ def documents_in_play(conn: Connection, passages: Sequence[Passage]) -> list[Doc
         ),
         {"most": ALL_IN_PLAY_UP_TO + 1},
     ).all()
-    wanted = {h.document_id for h in passages}
+    wanted = {h.document_id for h in passages} | set(carried)
     if len(ready) > ALL_IN_PLAY_UP_TO:
         ready = conn.execute(
             text(
@@ -488,10 +518,159 @@ def documents_in_play(conn: Connection, passages: Sequence[Passage]) -> list[Doc
     for hit in passages:
         if hit.document_id in docs:
             docs[hit.document_id].passages.append(hit)
-    ordered = sorted(docs.values(), key=lambda d: (not d.passages, ids.index(d.document_id)))
+    first = {document_id: n for n, document_id in enumerate(carried)}
+
+    def place(d: DocumentData) -> tuple[int, int]:
+        if d.document_id in first:
+            return 0, first[d.document_id]
+        return (1 if d.passages else 2), ids.index(d.document_id)
+
+    ordered = sorted(docs.values(), key=place)
     for n, doc in enumerate(ordered, 1):
         doc.label = f"D{n}"
     return ordered
+
+
+# --- The earlier turns, and a label an answer names ------------------------------------------
+
+
+@dataclass(frozen=True)
+class PriorTurn:
+    """An earlier question of the conversation and its answer, as stored.
+
+    - `answer`: the answer as it was shown.
+    - `given` and `labels`: the answer as the model gave it, and which document each label
+      it named was. Nothing for an answer that named no label, or was stored before labels
+      were replaced.
+    - `cited`: the documents its citations name, in their order.
+    """
+
+    question: str
+    answer: str
+    cited: tuple[uuid.UUID, ...] = ()
+    given: str | None = None
+    labels: Mapping[str, uuid.UUID] = field(default_factory=dict)
+
+
+def carried_documents(turns: Sequence[PriorTurn]) -> list[uuid.UUID]:
+    """The documents the earlier turns' answers cited, the latest turn's first, each once, at
+    most `MAX_CARRIED_DOCUMENTS`. `turns` are in the conversation's order."""
+    out: list[uuid.UUID] = []
+    for turn in reversed(turns):
+        for document_id in turn.cited:
+            if document_id not in out:
+                out.append(document_id)
+    return out[:MAX_CARRIED_DOCUMENTS]
+
+
+def prior_for(turns: Sequence[PriorTurn], docs: Sequence[DocumentData]) -> list[tuple[str, str]]:
+    """The earlier turns as this request shows them. An answer that named labels is shown as
+    the model gave it, each label replaced by the label its document has in this request, or
+    by `NOT_IN_DATA`: labels are given afresh in every request, so an old one would name
+    another document. No file name is put into what the model is sent.
+
+    **No label of an earlier answer can point at another document here.** A label-shaped
+    word is one of three things: a label the answer's record places (it becomes that
+    document's label of today, or `NOT_IN_DATA`); a word the record does not place that is
+    a label of this request (`UNPLACED_LABEL`: an answer stored before labels were
+    recorded, a label of no document, a word left alone as other text); or a word that is
+    no label of this request, which stays as it is and names nothing. All in one pass over
+    the text, so two documents that changed places are not replaced twice."""
+    now = {d.document_id: d.label for d in docs}
+    taken = {d.label for d in docs if d.label}
+    shown: list[tuple[str, str]] = []
+    for turn in turns:
+        placed = turn.given is not None and bool(turn.labels)
+        labels: Mapping[str, uuid.UUID] = turn.labels if placed else {}
+        answer = turn.given if placed and turn.given is not None else turn.answer
+
+        def relabelled(found: re.Match[str], labels: Mapping[str, uuid.UUID] = labels) -> str:
+            word = found.group(0)
+            document_id = labels.get(word)
+            if document_id is not None:
+                return now.get(document_id) or NOT_IN_DATA
+            return UNPLACED_LABEL if word in taken else word
+
+        shown.append((turn.question, LABEL_WORD.sub(relabelled, answer)))
+    return shown
+
+
+def _received(at: dt.datetime, with_time: bool) -> str:
+    at = at.astimezone(dt.UTC)
+    day = f"{at.day} {at:%b} {at.year}"
+    return f"{day}, {at:%H:%M} UTC" if with_time else f"{day} UTC"
+
+
+def shown_names(docs: Sequence[DocumentData]) -> dict[str, str]:
+    """What each label's document is called in an answer: its file name, as the links under
+    the answer write it. Where two documents of the request share a name, when each was
+    received as well (in UTC, and said so), with the time where the day does not tell them
+    apart. A document with no name has no entry."""
+    by_name: dict[str, list[DocumentData]] = {}
+    for doc in docs:
+        by_name.setdefault(doc.file_name, []).append(doc)
+    names: dict[str, str] = {}
+    for doc in docs:
+        name = " ".join(doc.file_name.split())
+        if not name or not doc.label:
+            continue
+        same = by_name[doc.file_name]
+        if len(same) > 1 and doc.received_at is not None:
+            day = _received(doc.received_at, False)
+            same_day = [o for o in same if o.received_at and _received(o.received_at, False) == day]
+            name = f"{name} (received {_received(doc.received_at, len(same_day) > 1)})"
+        names[doc.label] = name
+    return names
+
+
+def other_text(
+    question: str, docs: Sequence[DocumentData], turns: Sequence[PriorTurn]
+) -> list[str]:
+    """Everything of a request but its documents' own headings: the question, the values,
+    signers and passages, and the earlier turns (an earlier answer without the labels that
+    were its own documents'). A label that stands in any of it as a word is other text there,
+    a unit "D2" in an address for one, and is never replaced in the answer."""
+    out = [question]
+    for doc in docs:
+        out.extend(f"{label} {value}" for label, value, _ in doc.fields)
+        out.extend(name for name, _ in doc.signers)
+        out.extend(p.text for p in doc.passages)
+    for turn in turns:
+        out.append(turn.question)
+        if turn.given is None or not turn.labels:
+            out.append(turn.answer)
+            continue
+        own = turn.labels
+
+        def without_own(found: re.Match[str], own: Mapping[str, uuid.UUID] = own) -> str:
+            return "" if found.group(0) in own else found.group(0)
+
+        out.append(LABEL_WORD.sub(without_own, turn.given))
+    return out
+
+
+def named(
+    answer: str, docs: Sequence[DocumentData], elsewhere: Sequence[str]
+) -> tuple[str, dict[str, uuid.UUID]]:
+    """The answer with each label of this request's documents replaced by the document's
+    name (`shown_names`), and which labels were replaced, each with its document.
+
+    Only a whole word that is exactly a label of a document of this request, and never a
+    label that also stands in `elsewhere` (`other_text`). One pass: a name put in is not
+    looked at again, so a file name that holds such a word stays as it is."""
+    names = shown_names(docs)
+    by_label = {d.label: d.document_id for d in docs}
+    taken = {found.group(0) for part in elsewhere for found in LABEL_WORD.finditer(part)}
+    replaced: dict[str, uuid.UUID] = {}
+
+    def name_of(found: re.Match[str]) -> str:
+        label = found.group(0)
+        if label in taken or label not in names:
+            return label
+        replaced[label] = by_label[label]
+        return names[label]
+
+    return LABEL_WORD.sub(name_of, answer), replaced
 
 
 # --- The request and the answer -------------------------------------------------------------

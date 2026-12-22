@@ -284,6 +284,130 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-22: heads 8, B and 4e deployed and merged; user management closed; Head 11 (Ask follow-ups, labels, the storage function's first call, the wake script's commit line) on `head-11`
+
+Where the sections below say Heads 8, B or 4e are not deployed or not merged, that the
+set-up page is to be tried after a wake, or that the follow-up and label fixes are proposals,
+this is the present state. **Head 11 is committed on `head-11` (cut from `main` at
+`4ddc970`) and not deployed.**
+
+**0. Records** (owner, 2026-12-21, evening).
+
+- **Wake of `e9e4685` (Head 8)**, from asleep. Preview: 16 to update, 11 to replace, 358
+  unchanged; the `assay-dev-vpc` line an update with only the added output. Its result was
+  not kept; the wake below covers it.
+- **`update_tenants.py --preview` at Head 8:** all six tenants show only "update aws
+  (pulumi:providers:aws) [version]". The script calls it unexpected and exits 1. No tenant
+  resource changes.
+- **`run_isolation.py --replica-only` at `e483a6f`: 58 passed, 0 failed.** So the six reset
+  checks are as each expects.
+- **Wake of `e483a6f` (Head 10: Heads B and 4e)**, update 110, about 00:21 UTC on
+  2026-12-22, from asleep. Preview and result: 1 created, 7 updated, 4 replaced, 374
+  unchanged, in 56 seconds. Created: `assay-dev-auth-tenant-setup-client`. The tenant pool
+  updated in place. Migration stays `0030`. Isolation 113, 28, 201, 94 and 16; all eight
+  sections passed; "Awake and verified".
+- **A new tenant user was invited and set up through the set-up page. It worked, and the
+  owner keeps it as it is.**
+- **Three times that day a wake was started on the wrong commit** (decision 1f, below).
+- **The merge:** #16 (`head-8` into `main`, 2026-12-21 23:15 UTC); then #17 and #18, each
+  retargeted to `main` by the owner and merged (2026-12-22 01:58 UTC). **`main` is at
+  `4ddc970`**, and its tree is `e483a6f`'s. (Both stood open against `head-8` and `head-9`
+  after #16 was merged: a pull request based on another head is not retargeted while that
+  head's branch exists.)
+- **The stack read awake** on 2026-12-22 at about 01:35 UTC (`dev_sleep.py status`).
+
+**1. The owner's decisions** (2026-12-21, evening).
+
+| # | What | Decision |
+| --- | --- | --- |
+| 1a | User management | **Closed.** No more work on the invitation, the set-up page or sign-in unless something breaks. **Open, to decide before real users: the pre-token trigger refusing every token asked for on the set-up client** (not built) |
+| 1b | Follow-up questions; labels in an answer | Fix 1 (the earlier turns' cited documents are carried) and way 1 (code replaces the label). The way 2 measurement is not run |
+| 1c | The section 9 draft | **Approved**, with: three conditions, six shown fields, 50 rows; text compared for equality only in the first version; sorting, and one row by a largest or smallest value, in the first version; signers stay outside (what one signed date a document, as a built-in field, would take is to be said, and included if small). The four things new for decision in the draft are accepted. The measurement's estimate is given before it is run |
+| 1d | `update_tenants.py` | Allow the AWS provider's version change, alone; the allowed-list change is shown first |
+| 1e | Dependencies | One small portal head: ESLint 10.16.0, `typescript-eslint` 8.75.0 and the `minimatch` fix. `exclude-newer` for uv with the first lock-changing head on or after 2026-12-22 22:44 UTC |
+| 1f | The wake script | Prints the commit and its subject as its first line, before the preview |
+| - | The order | An Ask head with no migration (1b, the storage function's first call); stale vectors and typed values with migration `0031`; the structured path after its measurement; the small items where they share a wake. Slice 1a and envelope types still wait |
+
+**2. Head 11, as built** (no migration, no grant, no permission, no portal change).
+
+| Item | As built |
+| --- | --- |
+| A follow-up question | `query.carried_documents`, `documents_in_play(conn, passages, carried)`: the documents the last three answers cited join the documents in play, the latest turn's first, at most 20 (`MAX_CARRIED_DOCUMENTS`), **and stand first in the data**. Each is read as any document in play is: only if it is ready now, at its content attempt, with its values and signers. **Never its earlier passages.** The "Drew on" line counts them; the stored answer has `documents_carried`; the log line `documents_carried` |
+| A label in an answer | `query.named`: each whole word that is exactly a label of a document of the request (`LABEL_WORD`: D1 to D9999) becomes that document's file name; where two documents of the request share a name, with "(received 12 Dec 2026 UTC)", and the time too where the day is the same. A label that also stands in the question, a value, a signer, a passage or an earlier turn as other text is left alone (`query.other_text`). The log line has `labels_replaced`, a count |
+| The storage function's first call | Every "storage context issued" line says `state_ms`, `db_ms`, `sts_ms`, `total_ms` and `first_call`. When Lambda loads the function, `handler.warm` makes the settings, the engine and the STS client and opens the database connection, waiting at most 5 seconds for it; it never fails the start-up, and logs "warmed at start-up" with numbers |
+| The wake script (1f) | `dev_sleep.py sleep` and `wake` print "Commit e483a6f (detached): <subject>" first; a second line only if tracked files other than the stack's config differ from that commit |
+
+- **No file name reaches the model, also after a label was replaced** (owner, 2026-12-07).
+  The proposal said the answer is stored as replaced so that the next turn holds no label.
+  A stored answer is shown to the next turn's model, so a replaced answer would have sent
+  file names there. **As built:** the answer is stored as shown (`answer`), and beside it
+  as the model gave it (`answer_as_given`) with which document each replaced label was
+  (`labels`). The next question shows the earlier answer as given, each of those labels
+  replaced by the label its document has in the new request, or by "a document that is not
+  in this data" (`query.prior_for`). Both keys are stored only when a label was replaced.
+- **Sleep prints its commit too**: it runs `pulumi up` on the folder as wake does.
+- **What the warm-up is and is not.** It moves the first request's fixed work into the
+  function's start-up, where Lambda does not count it in the request's own duration. **A
+  reader still waits for a cold start**; whether the 7 seconds of 2026-12-20 shrink is not
+  known until the log's new numbers are read after a wake. No new call is made: the same
+  connection, as the same database role, that the first request opened.
+- **Not built, as decided or left:** 4d's item 6 (asking for the answer's write credentials
+  while the model answers); the way 2 measurement; fix 3.
+- **Existing assertions changed: none.**
+- **Known limits.**
+  - A follow-up is answered from the carried documents' values. If what is asked is not an
+    extracted value of theirs and no passage of theirs was found, the model can say so about
+    the right documents, and no more: the structured path is for that.
+  - "The first document" or "document 3" in an answer is not a label and is not caught; a
+    lower-case "d1" is not either.
+  - **An earlier answer's label never points at another document in the next turn**
+    (owner's question, 2026-12-22; a second commit on `head-11`). As first built, a
+    label-shaped word the answer's record did not place was shown to the next turn as
+    typed: every label of an answer stored before this head ("D1, D6, D7"), a label of no
+    document, a word left alone as other text. Labels are given afresh in every request,
+    so such a word could read as that request's document. **Now** (`query.prior_for`,
+    one pass over the text): a label the record places becomes that document's label of
+    today, or "a document that is not in this data"; a word the record does not place
+    that is a label of this request becomes "a document named in an earlier answer"
+    (`UNPLACED_LABEL`); any other word stays and names nothing. Held by
+    `test_every_label_left_in_an_earlier_answer_is_the_same_documents_label_of_today`.
+    No existing assertion changed (5 new tests).
+  - Such an old answer's label still counts as other text for the present answer
+    (`query.other_text` reads the stored answer): the same label is then not replaced in
+    that turn's answer, and shows as typed. It can name no wrong document; an existing
+    test holds it, and changing it is shown to the owner first.
+  - **A label a user types in a question is the user's own text** and is sent as typed,
+    in that turn and in later ones.
+  - The received date in an answer is UTC and says so; the links under the answer use the
+    browser's own zone.
+  - A document with no file name keeps its label.
+- **The preview, worked out from the image triggers, not previewed** (`api/assay_api` and
+  `tss/assay_tss` changed; `db/assay_db` did not). **From asleep: 9 to replace, 12 to
+  update, 365 unchanged** (386 resources). From awake: 9, 9 and 368.
+
+  | Operation | Resources |
+  | --- | --- |
+  | Replace (9) | The six image builds that hold `assay_tss` or the API's code (`api`, `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`); the API, worker and provisioning task definitions |
+  | Update (12) | `assay-dev-tss`; the pipeline's four functions; `assay-dev-isolation-tests-fn`; the API service; the pipeline's and the provisioning state machines; the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+  - No migration (`0030`). Nothing created, nothing deleted. A deploy may change fewer
+    where an image builds to the digest it had.
+  - **Stop on any of these:** a user pool or an app client; a role, policy, endpoint,
+    queue, topic or key; the `ops`, `db-migrate` or a Cognito trigger image; the portal
+    build (Head 12 brings it); anything created or deleted; a migration.
+- **Checks to expect at a wake: 113, 28, 201, 94 and 16** (the head adds no check; 113 and
+  201 were read from the code again), each section `passed`.
+- **After a wake:**
+  1. A list question, then "Which of those ...?" in the same conversation, as a tenant with
+     more than 50 ready documents: the "Drew on" line counts the first answer's documents,
+     and the answer is about them.
+  2. The log line's new numbers (`documents_carried`, `labels_replaced`), by the command of
+     2026-12-20.
+  3. The storage function's first call: `aws logs filter-log-events --log-group-name /aws/lambda/assay-dev-tss --filter-pattern '{ $.message = "warmed at start-up" || $.first_call IS TRUE }' --start-time ([DateTimeOffset]::UtcNow.AddHours(-1).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+     (PowerShell, one line; not tried: nothing of this head is deployed).
+
+**Tested, Head 11** (2026-12-22, the final tree, in the scratch worktree): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,155 passed, 0 failed** (6,081 at Head 10; 74 new tests: `tests/unit/test_query_follow_ups.py`, `test_api_chat_follow_ups.py`, `test_tss_first_call.py`, `test_dev_sleep_commit.py`). No existing assertion failed at any point. Ruff, the format check, mypy (461 files) and line endings pass. The portal is not touched. **No billed call.** Read-only in AWS: `dev_sleep.py status`.
+
 ### 2026-12-21, later: the answer call's two fixed instruction texts (4e applied) on `head-10`
 
 Where the sections below say nothing of the prompt measurement is applied, or "No prompt

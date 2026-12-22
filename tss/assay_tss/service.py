@@ -30,8 +30,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -247,15 +249,40 @@ def caller_service(user_arn: str | None, callers: Mapping[str, CallerGrant]) -> 
     raise CallerNotAllowed("the calling role is not a known TSS caller")
 
 
+# What a request's parts took, in whole milliseconds, for the function's log: `db_ms` (the
+# database reads, with the connection when it had to be made) and `sts_ms` (assuming the
+# tenant's role). Numbers only.
+Timings = dict[str, int]
+
+
+def _clock() -> float:
+    return time.monotonic()
+
+
+@contextmanager
+def timed(timings: Timings | None, part: str) -> Iterator[None]:
+    """Add how long the block took to `timings[part]`; nothing if no timings are kept."""
+    started = _clock()
+    try:
+        yield
+    finally:
+        if timings is not None:
+            took = max(0, int((_clock() - started) * 1000))
+            timings[part] = timings.get(part, 0) + took
+
+
 class Resolver:
     def __init__(self, settings: ServiceSettings, reader: StorageReader, sts: STSClient) -> None:
         self._settings = settings
         self._reader = reader
         self._sts = sts
 
-    def _checked_profile(self, tenant_id: uuid.UUID) -> TenantStorageProfile:
+    def _checked_profile(
+        self, tenant_id: uuid.UUID, timings: Timings | None = None
+    ) -> TenantStorageProfile:
         s = self._settings
-        profile = self._reader.profile(tenant_id)
+        with timed(timings, "db_ms"):
+            profile = self._reader.profile(tenant_id)
         if profile is None:
             raise UnknownTenant("no storage for this tenant")
         if profile.status is not StorageStatus.ACTIVE:
@@ -277,7 +304,9 @@ class Resolver:
             raise StorageProfileInvalid(f"tenant_storage row has unexpected {', '.join(wrong)}")
         return profile
 
-    def resolve(self, request: ResolveRequest, *, caller: CallerGrant) -> StorageContext:
+    def resolve(
+        self, request: ResolveRequest, *, caller: CallerGrant, timings: Timings | None = None
+    ) -> StorageContext:
         """`caller` comes from the signing IAM role, never from the request."""
         claimed, _job = check_source_identity(request.source_identity)
         if claimed != caller.service:
@@ -287,7 +316,7 @@ class Resolver:
             raise AccessNotAllowed("worker access is issued only against an attempt grant")
         if request.access not in caller.access:
             raise AccessNotAllowed(f"{caller.service} may not ask for {request.access.value}")
-        profile = self._checked_profile(request.tenant_id)
+        profile = self._checked_profile(request.tenant_id, timings)
         return self._issue(
             profile,
             access=request.access,
@@ -295,10 +324,15 @@ class Resolver:
             policy=policies.session_policy_json(
                 request.access, profile, account_id=self._settings.account_id
             ),
+            timings=timings,
         )
 
     def resolve_worker(
-        self, request: WorkerResolveRequest, *, caller: CallerGrant
+        self,
+        request: WorkerResolveRequest,
+        *,
+        caller: CallerGrant,
+        timings: Timings | None = None,
     ) -> StorageContext:
         """Credentials for one document, for the tenant its live grant names.
 
@@ -308,12 +342,15 @@ class Resolver:
             raise AccessNotAllowed(f"{caller.service} is not the pipeline's worker")
         if keys.is_reserved(request.document_id):
             raise WorkerGrantRefused("the reserved isolation-test document ID is never processed")
-        grant = self._reader.worker_grant(
-            request.document_id, request.attempt, token_hash(request.token.get_secret_value())
-        )
+        with timed(timings, "db_ms"):
+            grant = self._reader.worker_grant(
+                request.document_id,
+                request.attempt,
+                token_hash(request.token.get_secret_value()),
+            )
         if grant is None:
             raise WorkerGrantRefused("no live grant for this document, attempt and token")
-        profile = self._checked_profile(grant.tenant_id)
+        profile = self._checked_profile(grant.tenant_id, timings)
         try:
             # The row lists every clean inbox file of the document. The worker gets the PDF's
             # upload only: a companion file's is left out (owner, 2026-11-27).
@@ -336,6 +373,7 @@ class Resolver:
             ),
             policy=policy,
             document_id=request.document_id,
+            timings=timings,
         )
 
     def _issue(
@@ -346,16 +384,18 @@ class Resolver:
         identity: str,
         policy: str,
         document_id: uuid.UUID | None = None,
+        timings: Timings | None = None,
     ) -> StorageContext:
         try:
-            response = self._sts.assume_role(
-                RoleArn=profile.role_arn,
-                RoleSessionName=f"t-{profile.tenant_id.hex[:8]}-{access.value}",
-                DurationSeconds=CREDENTIAL_SECONDS,
-                Tags=policies.session_tags(profile),  # type: ignore[arg-type]
-                SourceIdentity=identity,
-                Policy=policy,
-            )
+            with timed(timings, "sts_ms"):
+                response = self._sts.assume_role(
+                    RoleArn=profile.role_arn,
+                    RoleSessionName=f"t-{profile.tenant_id.hex[:8]}-{access.value}",
+                    DurationSeconds=CREDENTIAL_SECONDS,
+                    Tags=policies.session_tags(profile),  # type: ignore[arg-type]
+                    SourceIdentity=identity,
+                    Policy=policy,
+                )
         except ClientError as exc:
             # STS's own words go to the log, where they name the refused action. The
             # caller gets only the code.
