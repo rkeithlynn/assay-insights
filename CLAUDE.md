@@ -389,13 +389,14 @@ over the stored values of the fields it names; move the evaluation into the stat
 **The preview, the stops, the checks and the checkout are those of the section below**:
 from asleep 3 to replace (`assay-dev-api-image`, `assay-dev-api-task`,
 `assay-dev-edge-portal-build`), 4 to update, 379 unchanged; from awake 3, 1 and 382. The
-second commit changes the same API sources and the portal and nothing else, so the list is
-the same by the image triggers (not previewed again). Checks: 123, 28, 202, 94 and 16.
+second commit changes the same API sources and the portal and nothing else, and a
+read-only preview of it (2026-12-22, about 20:30 UTC, compared line by line with the
+deployed `81eb901`'s) differs in the API's image alone, as before. Checks: 123, 28, 202, 94 and 16.
 `git fetch origin`, then `git checkout --detach origin/head-17`. **After the wake, one
 more thing to look at:** a question by the signed date ("Which documents were signed in
 November?"): its line must say "had no audit trail".
 
-**Tested, the second commit** (2026-12-22, the final tree, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,360 passed, 0 failed** (6,349 before; 11 new tests and cases, in `tests/unit/test_listing.py` and `test_api_chat_listing.py`). No existing assertion failed at any point but one of this commit's own first form: an answer by another field gained the key `no_audit_trail: null`, which an existing exact comparison refused, so the key is left out where there is no count and the existing assertion stands as it was. Ruff, the format check, mypy (475 files) and line endings pass. Portal, in its pinned Node container: type check, lint, **470 of 470** unit tests (466 before); the rendered check **200 passed, 4 skipped** (198 before; the new one is a list by the signed date at both widths, and its screenshot was looked at). **Billed: the measurement above, 21 calls, $0.0174.** Read-only in AWS: `dev_sleep.py status`.
+**Tested, the second commit** (2026-12-22, the final tree, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,360 passed, 0 failed** (6,349 before; 11 new tests and cases, in `tests/unit/test_listing.py` and `test_api_chat_listing.py`). No existing assertion failed at any point but one of this commit's own first form: an answer by another field gained the key `no_audit_trail: null`, which an existing exact comparison refused, so the key is left out where there is no count and the existing assertion stands as it was. Ruff, the format check, mypy (475 files) and line endings pass. Portal, in its pinned Node container: type check, lint, **470 of 470** unit tests (466 before); the rendered check **200 passed, 4 skipped** (198 before; the new one is a list by the signed date at both widths, and its screenshot was looked at). **Billed: the measurement above, 21 calls, $0.0174.** Read-only in AWS: `dev_sleep.py status`, one preview.
 
 ### 2026-12-22, late: Head 16 deployed and merged, stale vectors removed; Head 17 (a list, a count or a filter answered by code: the narrow version) on `head-17`; the design for slice 1 of envelope types
 
