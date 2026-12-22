@@ -125,7 +125,7 @@ import struct
 import time
 import urllib.request
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -1024,7 +1024,7 @@ def setup_client_rehearsal(
     try:
         setup_id = cognito.create_user_pool_client(
             UserPoolId=pool_id,
-            ClientName="replica-of-set-up-client",
+            ClientName=SETUP_CLIENT_NAME,
             GenerateSecret=False,
             ExplicitAuthFlows=SETUP_FLOWS,
             PreventUserExistenceErrors=EXISTENCE_PREVENTED,
@@ -1322,6 +1322,169 @@ def setup_client_rehearsal(
     return found
 
 
+# --- The deployed set-up client (owner, 2026-12-21) ---------------------------------------------
+#
+# The tenant pool's second app client, which the portal's set-up page uses. What it must be is
+# what the replica's was (above), with the longest challenge session Cognito allows and the
+# shortest tokens. The numbers are the program's (assay_infra.auth.SETUP_*); a unit test holds
+# the two together, because this module is also in an image that has no infra code.
+DEPLOYED_SETUP_SESSION_MINUTES = 15
+DEPLOYED_SETUP_TOKENS = "access 5 minutes, id 5 minutes, refresh 60 minutes, revocation on"
+NO_MANAGED_LOGIN = "no OAuth flow, no callback address, no sign-out address"
+SETUP_LABEL = "tenant set-up client"
+
+
+def _validity(client: dict[str, Any]) -> str:
+    units = client.get("TokenValidityUnits") or {}
+
+    def one(name: str, key: str, unit_key: str, default: str) -> str:
+        return f"{name} {client.get(key)} {units.get(unit_key, default)}"
+
+    return (
+        f"{one('access', 'AccessTokenValidity', 'AccessToken', 'hours')}, "
+        f"{one('id', 'IdTokenValidity', 'IdToken', 'hours')}, "
+        f"{one('refresh', 'RefreshTokenValidity', 'RefreshToken', 'days')}, "
+        f"revocation {'on' if client.get('EnableTokenRevocation') else 'off'}"
+    )
+
+
+def _managed_login(client: dict[str, Any]) -> str:
+    found = []
+    if client.get("AllowedOAuthFlowsUserPoolClient") or client.get("AllowedOAuthFlows"):
+        found.append(f"OAuth flows {sorted(client.get('AllowedOAuthFlows') or [])}")
+    if client.get("CallbackURLs"):
+        found.append(f"{len(client['CallbackURLs'])} callback address(es)")
+    if client.get("LogoutURLs"):
+        found.append(f"{len(client['LogoutURLs'])} sign-out address(es)")
+    return "; ".join(found) or NO_MANAGED_LOGIN
+
+
+def _unknown_user(as_anyone: Any, client_id: str) -> str:
+    """The plain password flow for a user that does not exist: nobody is signed in and no
+    trigger runs. With user-existence errors prevented, Cognito answers as it answers a wrong
+    password."""
+    name = f"nobody-{secrets.token_hex(6)}@example.invalid"
+    try:
+        response = as_anyone.initiate_auth(
+            ClientId=client_id,
+            AuthFlow=PASSWORD_FLOW,
+            AuthParameters={"USERNAME": name, "PASSWORD": f"Aa1!{secrets.token_urlsafe(12)}"},
+        )
+    except ClientError as exc:
+        return str(exc.response.get("Error", {}).get("Code"))
+    if "AuthenticationResult" in response:
+        return "ALLOWED: tokens issued"
+    return f"ALLOWED: challenge {response.get('ChallengeName', 'unknown')}"
+
+
+def deployed_setup_client(
+    cognito: Any,
+    as_anyone: Any,
+    *,
+    pool_id: str,
+    portal_client_id: str,
+    setup_client_id: str,
+) -> list[Check]:
+    """The tenant pool's set-up client as it is deployed. Reads, and sign-in calls for a user
+    that does not exist: nothing is changed, nobody is signed in, and no trigger runs."""
+    label = SETUP_LABEL
+
+    def described(client_id: str) -> dict[str, Any]:
+        found: dict[str, Any] = cognito.describe_user_pool_client(
+            UserPoolId=pool_id, ClientId=client_id
+        )["UserPoolClient"]
+        return found
+
+    try:
+        setup, portal = described(setup_client_id), described(portal_client_id)
+    except ClientError as exc:
+        return [
+            Check(
+                f"{label}: it is one of the tenant pool's app clients",
+                "read",
+                f"not read:{exc.response.get('Error', {}).get('Code')}",
+            )
+        ]
+    checks = [
+        Check(
+            f"{label}: it allows the plain password flow and nothing else, with "
+            "user-existence errors prevented",
+            f"{', '.join(SETUP_FLOWS)}; existence errors {EXISTENCE_PREVENTED}; "
+            f"session {DEPLOYED_SETUP_SESSION_MINUTES} minutes",
+            f"{', '.join(sorted(setup.get('ExplicitAuthFlows') or [])) or 'no flows'}; "
+            f"existence errors {setup.get('PreventUserExistenceErrors')}; "
+            f"session {setup.get('AuthSessionValidity')} minutes",
+        ),
+        Check(f"{label}: managed login cannot use it", NO_MANAGED_LOGIN, _managed_login(setup)),
+        Check(
+            f"{label}: its tokens last the shortest Cognito allows",
+            DEPLOYED_SETUP_TOKENS,
+            _validity(setup),
+        ),
+        Check(
+            f"{label}: it has no secret, and reads and writes no more than the portal client",
+            "no secret; no more",
+            (
+                ("a secret" if setup.get("ClientSecret") else "no secret")
+                + "; "
+                + (
+                    "no more"
+                    if set(setup.get("ReadAttributes") or [])
+                    <= set(portal.get("ReadAttributes") or [])
+                    and sorted(setup.get("WriteAttributes") or []) == ALLOWED_WRITES
+                    else f"reads {sorted(setup.get('ReadAttributes') or [])}, "
+                    f"writes {sorted(setup.get('WriteAttributes') or [])}"
+                )
+            ),
+        ),
+    ]
+    nobody = f"nobody-{secrets.token_hex(6)}@example.invalid"
+    parameters: dict[str, dict[str, str]] = {
+        "USER_SRP_AUTH": {"USERNAME": nobody, "SRP_A": "a" * 512},
+        "CUSTOM_AUTH": {"USERNAME": nobody},
+        "USER_AUTH": {"USERNAME": nobody},
+    }
+    checks += [
+        Check(
+            f"{label}: programmatic sign-in with {flow}",
+            FLOW_REFUSED,
+            _flow_answer(_sign_in(as_anyone, setup_client_id, flow, parameters[flow])),
+        )
+        for flow in OTHER_FLOWS
+    ]
+    checks.append(
+        Check(
+            f"{label}: an email that is no user's is answered as a wrong password is",
+            WRONG_PASSWORD,
+            _unknown_user(as_anyone, setup_client_id),
+        )
+    )
+    try:
+        listed = sorted(
+            str(c.get("ClientId"))
+            for page in cognito.get_paginator("list_user_pool_clients").paginate(
+                UserPoolId=pool_id, MaxResults=60
+            )
+            for c in page.get("UserPoolClients", [])
+        )
+        others = len(set(listed) - {portal_client_id, setup_client_id})
+        clients = (
+            "the portal's and the set-up one"
+            if others == 0 and len(listed) == 2
+            else (f"{len(listed)} clients, {others} of them neither")
+        )
+    except ClientError as exc:
+        clients = f"not listed:{exc.response.get('Error', {}).get('Code')}"
+    checks.append(
+        Check(
+            "tenant pool: its app clients are the portal's and the set-up one, and no other",
+            "the portal's and the set-up one",
+            clients,
+        )
+    )
+    return checks
+
+
 def deployed_trigger(
     lambda_client: Any, *, function_name: str, tenant_pool: str, region: str, tenant_required: bool
 ) -> list[Check]:
@@ -1377,10 +1540,21 @@ def deployed_trigger(
 # (`assay_infra.invitation`, handed in by the run: this module is also in the isolation
 # Lambda's image, which has no infra code).
 Invitation = Callable[[str, int, str], dict[str, str]]
+# One writer for every pool, or one for each kind of pool ("tenant", "platform").
+Invitations = Invitation | Mapping[str, Invitation]
 AS_WRITTEN = "as_written"
 # The invitation names the pool's sign-in host (owner, 2026-12-19): a pool that reports none
 # cannot be written one.
 NO_SIGN_IN_ADDRESS = "the pool reports no sign-in address"
+
+
+def _writer(invitation: Invitations, kind: str) -> Invitation:
+    """The program's invitation for a pool of this kind: one writer for every pool, or one
+    for each kind (since 2026-12-21 the tenant pool's links to the portal's set-up page,
+    and the platform pool's does not)."""
+    if callable(invitation):
+        return invitation
+    return invitation[kind]
 
 
 def _stored_invitation(pool: dict[str, Any]) -> dict[str, str]:
@@ -1408,7 +1582,7 @@ def _compared(stored: dict[str, str], wanted: dict[str, str]) -> str:
 
 
 def deployed_invitations(
-    cognito: Any, clients: dict[str, tuple[str, str]], write: Invitation
+    cognito: Any, clients: dict[str, tuple[str, str]], write: Invitations
 ) -> list[Check]:
     """Each deployed pool's invitation is the program's, for that pool's own portal address
     and days. Reads only."""
@@ -1423,7 +1597,10 @@ def deployed_invitations(
                 f"{kind} pool: the invitation is the program's, with its portal's address "
                 "and its own days",
                 AS_WRITTEN,
-                _compared(_stored_invitation(pool), _pools_invitation(pool, client, write))
+                _compared(
+                    _stored_invitation(pool),
+                    _pools_invitation(pool, client, _writer(write, kind)),
+                )
                 if pool.get("CustomDomain")
                 else NO_SIGN_IN_ADDRESS,
             )
@@ -1587,6 +1764,128 @@ def invitation_rehearsal(cognito: Any, *, pool_id: str, invitation: dict[str, st
             _compared(_stored_invitation(pool), invitation),
         ),
     ]
+
+
+# --- After an admin's reset: the set-up client again (owner, 2026-12-21) -----------------------
+#
+# The portal's set-up page is also where a user goes after an admin reset their authenticator
+# app. The reset is the API's own (assay_api.cognito_admin.reset_mfa): the app's secret is
+# deleted and the user is signed out everywhere. The user's password stands.
+SETUP_CLIENT_NAME = "replica-of-set-up-client"
+
+
+def reset_rehearsal(
+    cognito: Any, as_anyone: Any, *, pool_id: str, tenant_attribute: str
+) -> list[Check]:
+    """A user whose authenticator app was reset sets a new one up with their own password, on
+    the set-up client the rehearsal before this one made. Every sign-in call is the public
+    one. Each call is made once. The replica ends optional, as it began."""
+    label = "replica (set-up client)"
+    found = [
+        Check(
+            f"{label}: the pool requires MFA again, for a reset",
+            ACCEPTED,
+            _mfa_move(cognito, pool_id, MFA_ON),
+        )
+    ]
+    listed = cognito.list_user_pool_clients(UserPoolId=pool_id, MaxResults=60)
+    setup_id = next(
+        (
+            str(c.get("ClientId"))
+            for c in listed.get("UserPoolClients", [])
+            if c.get("ClientName") == SETUP_CLIENT_NAME
+        ),
+        "",
+    )
+
+    def enter(email: str, password: str) -> tuple[str, dict[str, Any]]:
+        return _step(
+            lambda: as_anyone.initiate_auth(
+                ClientId=setup_id,
+                AuthFlow=PASSWORD_FLOW,
+                AuthParameters={"USERNAME": email, "PASSWORD": password},
+            )
+        )
+
+    def session_of(step: str, answer: dict[str, Any]) -> str:
+        return str(answer.get("Session") or "") if step == "challenge:MFA_SETUP" else ""
+
+    # A user with an app: a first set-up, stopped at the verified code as the page stops.
+    email = f"reset-{secrets.token_hex(4)}@example.invalid"
+    temporary, password = f"Tt1!{secrets.token_urlsafe(24)}", f"Aa1!{secrets.token_urlsafe(24)}"
+    had_app = NOT_OFFERED
+    if setup_id:
+        cognito.admin_create_user(
+            UserPoolId=pool_id,
+            Username=email,
+            MessageAction="SUPPRESS",
+            TemporaryPassword=temporary,
+            UserAttributes=[
+                {"Name": "email", "Value": email},
+                {"Name": "email_verified", "Value": "true"},
+                {"Name": tenant_attribute, "Value": str(uuid.uuid4())},
+            ],
+        )
+        first, asked = enter(email, temporary)
+        if asked.get("Session"):
+            second, setup = _step(
+                lambda: as_anyone.respond_to_auth_challenge(
+                    ClientId=setup_id,
+                    ChallengeName="NEW_PASSWORD_REQUIRED",
+                    Session=asked["Session"],
+                    ChallengeResponses={"USERNAME": email, "NEW_PASSWORD": password},
+                )
+            )
+            session = session_of(second, setup)
+            had_app = _verify_app(as_anyone, session)[0] if session else second
+        else:
+            had_app = first
+
+    def reset() -> None:
+        cognito.admin_delete_software_token(UserPoolId=pool_id, Username=email)
+        cognito.admin_user_global_sign_out(UserPoolId=pool_id, Username=email)
+
+    found.append(
+        Check(
+            f"{label}: an admin's reset of a user's app is accepted",
+            ALLOWED,
+            _answer(reset) if had_app == "verified:SUCCESS" else f"no app to reset ({had_app})",
+        )
+    )
+    ok = found[-1].ok
+    after, setup = enter(email, password) if ok else (NOT_OFFERED, {})
+    found.append(
+        Check(
+            f"{label}: after the reset the user's own password is answered with the set-up "
+            "challenge",
+            "challenge:MFA_SETUP",
+            after,
+        )
+    )
+    session = session_of(after, setup)
+    verified = _verify_app(as_anyone, session)[0] if session else NOT_OFFERED
+    found.append(
+        Check(
+            f"{label}: a new app is set up from there, as far as its verified code",
+            "verified:SUCCESS",
+            verified,
+        )
+    )
+    found.append(
+        Check(
+            f"{label}: and the next sign-in asks for the new app's code",
+            "challenge:SOFTWARE_TOKEN_MFA",
+            enter(email, password)[0] if verified == "verified:SUCCESS" else NOT_OFFERED,
+        )
+    )
+    found.append(
+        Check(
+            f"{label}: the pool is optional again, after the reset",
+            ACCEPTED,
+            _mfa_move(cognito, pool_id, MFA_OPTIONAL),
+        )
+    )
+    return found
 
 
 def replica_attempt(
@@ -1765,6 +2064,10 @@ def replica_attempt(
             tenant_attribute=TENANT_ATTRIBUTE,
             session_expiry=session_expiry,
         )
+        # And the same client after an admin's reset (owner, 2026-12-21).
+        checks += reset_rehearsal(
+            cognito, as_user, pool_id=pool_id, tenant_attribute=TENANT_ATTRIBUTE
+        )
     finally:
         cognito.delete_user_pool(UserPoolId=pool_id)
     return checks
@@ -1779,10 +2082,11 @@ def run(
     rotated: dict[str, bool],
     tenant_mfa_required: bool = False,
     pre_token_function: str | None = None,
-    invitation: Invitation | None = None,
+    invitation: Invitations | None = None,
     sign_in: dict[str, str] | None = None,
     sign_in_certificate: str | None = None,
     published: Published = published_configuration,
+    setup_client: str | None = None,
 ) -> list[Check]:
     """`rotated`: which of the two clients the stack means to have refresh-token rotation on
     (stack outputs `tenant_refresh_token_rotation` and `platform_refresh_token_rotation`).
@@ -1793,10 +2097,20 @@ def run(
     (`assay_infra.invitation`); the invitation checks run when it is given.
     `sign_in`: each pool's own sign-in host (stack outputs `tenant_sign_in_host` and
     `platform_sign_in_host`), and `sign_in_certificate` the certificate both are under (stack
-    output `sign_in_certificate_arn`); the sign-in address checks run when both are given."""
+    output `sign_in_certificate_arn`); the sign-in address checks run when both are given.
+    `setup_client`: the tenant pool's set-up client (stack output `tenant_setup_client_id`);
+    its checks run when it is given."""
     cognito = session.client("cognito-idp")
     as_anyone = session.client("cognito-idp", config=Config(signature_version=UNSIGNED))
     checks = deployed_clients(cognito, as_anyone, {"tenant": tenant, "platform": platform}, rotated)
+    if setup_client:
+        checks += deployed_setup_client(
+            cognito,
+            as_anyone,
+            pool_id=tenant[0],
+            portal_client_id=tenant[1],
+            setup_client_id=setup_client,
+        )
     checks += deployed_mfa(
         cognito, {"tenant": tenant[0], "platform": platform[0]}, tenant_mfa_required
     )
@@ -1829,6 +2143,7 @@ def run(
         tenant_pool=tenant[0],
         tenant_client=tenant[1],
         name_prefix=name_prefix,
-        invitation=invitation,
+        # The replica is of the tenant pool: it rehearses that pool's invitation.
+        invitation=None if invitation is None else _writer(invitation, "tenant"),
     )
     return checks

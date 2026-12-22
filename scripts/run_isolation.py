@@ -831,7 +831,11 @@ def run_cognito_clients(session: boto3.Session, stack: str) -> bool:
             pulumi("stack", "output", "tenant_mfa_required", stack=stack) == "true"
         ),
         pre_token_function=pulumi("stack", "output", "pre_token_function_name", stack=stack),
-        invitation=written_invitation,
+        # Each pool's own invitation: the tenant pool's links to the portal's set-up page
+        # (owner, 2026-12-21).
+        invitation={"tenant": written_setup_invitation, "platform": written_invitation},
+        # The tenant pool's set-up client, which that page uses.
+        setup_client=pulumi("stack", "output", "tenant_setup_client_id", stack=stack),
         # Each pool's own sign-in address and their certificate (owner, 2026-12-18).
         sign_in={
             kind: pulumi("stack", "output", f"{kind}_sign_in_host", stack=stack)
@@ -848,6 +852,14 @@ def written_invitation(sign_in_url: str, days: int, sign_in_host: str) -> dict[s
     return invitation.write(sign_in_url, days, sign_in_host).as_cognito()
 
 
+def written_setup_invitation(sign_in_url: str, days: int, sign_in_host: str) -> dict[str, str]:
+    """The program's invitation for the tenant pool (owner, 2026-12-21): its link goes to the
+    portal's own set-up page, so it names no sign-in host. The host is taken, as every
+    writer takes it, and not used."""
+    del sign_in_host
+    return invitation.write_setup(sign_in_url, days).as_cognito()
+
+
 def run_replica_only(session: boto3.Session, stack: str) -> bool:
     """The replica pool's checks alone (`--replica-only`): a throwaway user pool is made,
     used and deleted, and nothing deployed is called but two reads of the tenant pool and
@@ -862,7 +874,8 @@ def run_replica_only(session: boto3.Session, stack: str) -> bool:
         tenant_pool=pulumi("stack", "output", "tenant_user_pool_id", stack=stack),
         tenant_client=pulumi("stack", "output", "tenant_app_client_id", stack=stack),
         name_prefix=f"assay-{stack.rsplit('/', 1)[-1]}",
-        invitation=written_invitation,
+        # The replica is of the tenant pool.
+        invitation=written_setup_invitation,
         # Only here: the set-up client's expired session, which waits three minutes.
         session_expiry=True,
     )

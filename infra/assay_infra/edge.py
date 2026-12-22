@@ -102,6 +102,7 @@ def portal_config(
     admin_host: str,
     tenant_pool: str,
     tenant_client: str,
+    tenant_setup_client: str,
     tenant_sign_in: str,
     platform_pool: str,
     platform_client: str,
@@ -112,14 +113,21 @@ def portal_config(
 
     `loginUrl` is the pool's own sign-in address (a Cognito custom domain; owner,
     2026-12-18): the portal goes through its logout endpoint before every sign-in.
+    `setupClientId` is the tenant pool's alone (owner, 2026-12-21): the app client the
+    portal's set-up page uses, and nothing else does.
     """
 
-    def pool(pool_id: str, client: str, sign_in_host: str) -> dict[str, str]:
-        return {
+    def pool(
+        pool_id: str, client: str, sign_in_host: str, setup_client: str | None = None
+    ) -> dict[str, str]:
+        described = {
             "userPoolId": pool_id,
             "clientId": client,
             "loginUrl": f"https://{sign_in_host}",
         }
+        if setup_client is not None:
+            described["setupClientId"] = setup_client
+        return described
 
     return json.dumps(
         {
@@ -127,7 +135,7 @@ def portal_config(
             "hosts": {"tenant": tenant_host, "admin": admin_host},
             "idleTimeoutMinutes": idle_timeout_minutes,
             "pools": {
-                "tenant": pool(tenant_pool, tenant_client, tenant_sign_in),
+                "tenant": pool(tenant_pool, tenant_client, tenant_sign_in, tenant_setup_client),
                 "platform": pool(platform_pool, platform_client, platform_sign_in),
             },
         },
@@ -681,6 +689,7 @@ class Edge(pulumi.ComponentResource):
             content=pulumi.Output.all(
                 tenant_pool=auth.tenant.pool.id,
                 tenant_client=auth.tenant.client.id,
+                tenant_setup_client=auth.tenant_setup_client.id,
                 tenant_sign_in=auth.tenant.sign_in_domain.domain,
                 platform_pool=auth.platform.pool.id,
                 platform_client=auth.platform.client.id,

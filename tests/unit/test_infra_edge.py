@@ -278,6 +278,7 @@ def test_portal_config_lists_both_pools() -> None:
             admin_host="admin.t.example.test",
             tenant_pool="p1",
             tenant_client="c1",
+            tenant_setup_client="s1",
             tenant_sign_in="signin.t.example.test",
             platform_pool="p2",
             platform_client="c2",

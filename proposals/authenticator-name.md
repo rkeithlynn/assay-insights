@@ -1,5 +1,8 @@
 # Proposal: the authenticator entry's name (2026-12-19)
 
+**Built on 2026-12-21 for the tenant pool** (the set-up page and its set-up-only client;
+CLAUDE.md, "Start here"). The platform pool keeps option 1.
+
 **Corrected on 2026-12-20: there is a third way, and the owner chose it** (the tenant pool
 only; section 7, at the end). Where sections 1 and 5 below say "two ways, and no third",
 that holds for Cognito's own page only.

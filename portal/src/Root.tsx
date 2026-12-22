@@ -16,6 +16,9 @@
  * by another tab that shares it) ends on the sign-in screen with a message, whether the
  * refusal comes while the tab is open or when it is reloaded.
  *
+ * On the tenant portal, `/setup` is the set-up page (`pages/SetUp.tsx`; owner, 2026-12-21):
+ * a new user's password and authenticator app, with no session of the portal's involved.
+ *
  * While signed in, `idle.ts` watches for activity in every tab. After the configured idle
  * time it signs out exactly as the Sign out button does, recorded with the reason
  * `idle_timeout`, with a warning 2 minutes before.
@@ -26,6 +29,7 @@ import Box from "@cloudscape-design/components/box";
 import Button from "@cloudscape-design/components/button";
 import Container from "@cloudscape-design/components/container";
 import Header from "@cloudscape-design/components/header";
+import Link from "@cloudscape-design/components/link";
 import Modal from "@cloudscape-design/components/modal";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Spinner from "@cloudscape-design/components/spinner";
@@ -46,13 +50,16 @@ import {
 import { type ActivePool, loadConfig, poolFor } from "./config";
 import { messageFor, SIGN_IN_AGAIN } from "./errors";
 import { formatCountdown, inOneTab, type IdleWatch, watchIdle } from "./idle";
+import { SetUp } from "./pages/SetUp";
 import { type Session, SessionContext } from "./session";
+import { SETUP_PATH, setupClient } from "./setup";
 import { type SignOutChannel, type SignOutReason, signOutChannel } from "./signout";
 import logoUrl from "@assets/assay-insights-logo.svg";
 
 type Phase =
   | { kind: "loading" }
   | { kind: "signed-out"; note?: string }
+  | { kind: "setup"; clientId: string }
   | { kind: "refused"; message: string }
   | { kind: "error"; message: string }
   | { kind: "ready"; user: User; me: Me };
@@ -204,6 +211,16 @@ export function Root() {
           );
         });
         setStarted({ pool: active, manager, channel });
+        // The set-up page (the tenant portal only): it needs no session and reads none.
+        // Anywhere else the path means nothing, and the portal starts as usual.
+        if (window.location.pathname === SETUP_PATH) {
+          const setup = setupClient(active);
+          if (setup) {
+            if (!cancelled()) setPhase({ kind: "setup", clientId: setup });
+            return;
+          }
+          window.history.replaceState(null, "", "/");
+        }
         let user: User | null;
         let ended = false;
         const justSignedIn = window.location.pathname === CALLBACK_PATH;
@@ -272,6 +289,13 @@ export function Root() {
     if (markSignIn()) redirectTo(logoutUrl(started.pool));
     else void started.manager.signinRedirect();
   }, [started]);
+
+  // From the set-up page to the usual sign-in: the page's address goes first, so that the
+  // browser comes back to the portal's root.
+  const signInFromSetup = useCallback(() => {
+    window.history.replaceState(null, "", "/");
+    signIn();
+  }, [signIn]);
 
   const signOutFor = useCallback(
     async (reason: SignOutReason) => {
@@ -376,8 +400,20 @@ export function Root() {
             <Button variant="primary" onClick={signIn}>
               Sign in
             </Button>
+            {setupClient(pool) && (
+              <Box color="text-body-secondary">
+                New here, or setting up a new authenticator app? <Link href={SETUP_PATH}>Set up your account</Link>
+              </Box>
+            )}
           </SpaceBetween>
         </Container>
+      </Page>
+    );
+  }
+  if (phase.kind === "setup") {
+    return (
+      <Page>
+        <SetUp region={started?.pool.region ?? ""} clientId={phase.clientId} onSignIn={signInFromSetup} />
       </Page>
     );
   }

@@ -222,9 +222,16 @@ change. Where this file and the spec differ, the spec wins.
   Cognito prefix domains went on 2026-12-19** (owner, after the invite test), a stack that
   still sets `tenantAuthDomainPrefix` or `platformAuthDomainPrefix` is refused, and
   `check_deployment.py` fails while a pool still has a prefix domain. **The authenticator
-  entry's name: option 1, for both pools** (owner, 2026-12-19): step 2 of both invitations
+  entry's name. The platform pool: option 1** (owner, 2026-12-19): step 2 of its invitation
   says the app will list the pool's sign-in host followed by a long ID, and that most apps
-  let it be renamed. The pools and the set-up page are as they are.
+  let it be renamed. **The tenant pool: the third way** (owner, 2026-12-20 and 2026-12-21):
+  a new user, and a user after an admin's reset, sets the app up on the portal's own page
+  (`/setup`), through a second app client that allows the plain password flow and nothing
+  else; the entry reads "Assay Insights" with the user's email. **The page stops when the
+  code is verified: it never completes a sign-in and never holds a token.** No other client
+  and no other program code may allow the password flow, and the API accepts no token of
+  the set-up client (`tests/unit/test_setup_client.py`,
+  `test_cognito_setup_client_checks.py`).
 - **The isolation run's parts are sections: passed, failed, did not finish, or not run**
   (owner, 2026-12-19). Its last lines list them all. A section that raises never stops the
   next and is never a traceback. **A probe's results count only when its own last line
@@ -276,6 +283,195 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-21, later: Head B (the tenant pool's set-up page and its set-up-only client) on `head-9`
+
+Where the sections below say Head B does not start, that no deployed pool has a set-up
+client, or that step 2 of both invitations names the sign-in host, this is the present
+state. **Committed on `head-9` (cut from `head-8`) and not deployed. The stack is
+asleep.**
+
+**The owner's decision (2026-12-21, 1a): go**, as in the table of the section below. The
+invitation's text and the four existing assertions were shown in a dialog and approved
+the same day.
+
+**As built.**
+
+| Where | What |
+| --- | --- |
+| `infra/assay_infra/auth.py` | The tenant pool's second app client, `<pool>-setup`: `ALLOW_USER_PASSWORD_AUTH` and no other flow, no OAuth flow or callback (managed login cannot use it), no secret, existence errors prevented, a challenge session of 15 minutes (the longest AWS allows), access and ID tokens of 5 minutes (the least), a refresh token of 60 minutes (the least), revocation on, the portal client's own read attributes and `name` alone to write. The platform pool has none |
+| `infra/assay_infra/invitation.py` | `write_setup`: the tenant pool's invitation, which links to the set-up page. `write` is unchanged and is the platform pool's |
+| `infra/assay_infra/edge.py`, `infra/__main__.py` | `config.json` names the set-up client for the tenant pool (`setupClientId`); stack output `tenant_setup_client_id` |
+| `portal/src/pages/SetUp.tsx`, `setup.ts`, `cognito.ts`, `Root.tsx` | The page at `/setup` on the tenant portal, and a link to it under the tenant sign-in screen's button |
+| `portal/src/components/ResetMfaBody.tsx` | The Reset MFA dialog, in both portals, says which link the user follows: `https://<tenant host>/setup` |
+| `tests/isolation/cognito_clients.py`, `scripts/run_isolation.py` | Nine checks on the deployed set-up client, six on the replica for a set-up after an admin's reset; each pool's invitation is compared with its own writer |
+
+**The page, step by step.** Every call is Cognito's public one, made from the browser
+with no credentials.
+
+1. Email and password (`InitiateAuth`, the password flow, on the set-up client).
+   - The new-password challenge: the page asks for a new password
+     (`RespondToAuthChallenge`).
+   - The set-up challenge at once: a user who chose a password and stopped, or whose app
+     an admin reset. The temporary password is refused by then; the user's own is asked.
+   - A request for a code: the account already has an app. The page says so and sends
+     the user to sign in. It never asks for the code.
+2. The app: the page asks for a secret with the challenge's session
+   (`AssociateSoftwareToken`) and draws its own QR code, labelled "Assay Insights" with
+   the user's email.
+3. The code (`VerifySoftwareToken` with the session). **The page stops here**: it never
+   answers the set-up challenge, so no token is issued, and it reads none.
+4. "Your account is set up", and a button that begins the ordinary sign-in.
+
+- **A fixed sentence for each refusal**, and a restart for an expired session: "This
+  set-up was open for too long and has expired. Start again with your email and
+  password. If you already chose a new password, use that one. If your app already lists
+  Assay Insights from this attempt, delete that entry: you will scan a new code." No
+  message of Cognito's is shown.
+- An unknown email and a wrong password read alike.
+
+**The tenant pool's invitation, as read** (the platform pool's is as it was):
+
+> You have been invited to Assay Insights.
+>
+> Set up your account here:
+> `https://<tenant host>/setup`
+>
+> Email: {username}
+> Temporary password: {####}
+>
+> What happens on that page:
+>
+> 1. You enter your email and the temporary password above, then choose a new password.
+>    The temporary password expires in 7 days.
+> 2. You set up an authenticator app on your phone (for example Microsoft Authenticator,
+>    Google Authenticator or 1Password). The page shows a QR code to scan. Your app will
+>    list it as "Assay Insights" with your email address.
+> 3. You type the 6-digit code from that app. That code is not in this email.
+>
+> After that, you sign in here:
+> `https://<tenant host>/`
+> Each sign-in asks for your password and a 6-digit code from the app.
+>
+> If you did not expect this invitation, you can ignore this email.
+
+**The widening** (accepted by the owner on 2026-12-21; stated whole here).
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | **A second app client of the tenant pool that takes a password through Cognito's API**, with no hosted page in between. Until now no deployed client allowed any programmatic sign-in | Anyone on the internet who has a user's email and password |
+| 2 | **Whoever also has the user's authenticator code can finish that sign-in by the API** and get tokens of the set-up client: an access token of 5 minutes, and a refresh token of 60 on a client that lists no refresh flow (whether Cognito honours it there was not tried). **The API accepts none of them** (its verifier takes the portal client's tokens only). With Cognito itself such a token can do what a user's own token can: read the user's attributes, change the password, change the name, set up another app. The same person could sign in at the portal with the same password and code | The user's own factors |
+| 3 | Passwords can be tried against the API without the hosted page. What limits it is Cognito's own lockout for each user (five failed attempts, then a wait that doubles, up to about 15 minutes), which cannot be configured, and AWS's request quotas. The web ACL is not in front of Cognito's API | Anyone |
+| 4 | The set-up client's ID is public, in `config.json`, as the portal client's is | Public |
+| 5 | Read-only and new in the isolation run: `DescribeUserPoolClient` of the set-up client, `ListUserPoolClients` of the tenant pool, four sign-in attempts for a user that does not exist | The owner's credentials; anyone |
+
+- No IAM role, policy, endpoint, bucket, key, queue, grant or migration changes. The
+  portal's own client is as it was and still refuses all four programmatic sign-ins.
+- **A further narrowing, not built:** the pre-token trigger refusing every token asked
+  for on the set-up client, so that item 2 gives nothing at all. It needs the trigger to
+  know the client's ID, which the pool's own definition cannot hand it (the client is
+  made after the pool and the trigger): a permission to read the pool's clients, or a
+  second deploy step. For the owner's decision.
+
+**The existing assertions it changed** (shown in a dialog; approved 2026-12-21;
+`tests/unit/`).
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| 1 | `test_infra_auth_api.py`, `test_tenant_pool` and its helper `_assert_only_the_invitation` | The tenant pool's invitation is `invitation.write(...)`, and names its sign-in host | It is `invitation.write_setup(...)`: the link ends `/setup`, the text says 'Your app will list it as "Assay Insights" with your email', and it does not name the sign-in host. The platform pool's half is as it was |
+| 2 | `test_invitation.py`, `test_each_pool_invites_to_its_own_portal_with_its_own_days` | Both pools' text from `write` | The tenant pool's from `write_setup`, linking to `<portal>setup` |
+| 3 | `test_cognito_invitation_checks.py`, `test_the_script_hands_the_programs_text_over_and_can_run_the_replica_alone` | `invitation=written_invitation,` in both calls of the script | The whole run hands over a writer for each pool; the replica run hands over the tenant pool's |
+| 4 | `test_cognito_setup_client_checks.py`, `test_no_deployed_client_and_no_program_code_allows_the_password_flow` | The password flow is named nowhere in the program | Renamed `test_only_the_set_up_client_allows_the_password_flow`: named once, in `infra/assay_infra/auth.py`, for the set-up client |
+
+Test setup, no assertion: `test_infra_edge.py`'s call of `portal_config` gains the set-up
+client; the rendered check's tenant pool gains `setupClientId`.
+
+**The isolation run.**
+
+- **The deployed set-up client, 9 checks:** its flows, existence errors and 15-minute
+  session; that managed login cannot use it; its token lifetimes; no secret and no
+  attribute beyond the portal client's; SRP, custom and `USER_AUTH` sign-ins each refused
+  as a flow; an unknown email answered as a wrong password is; and that the tenant pool's
+  app clients are the portal's and the set-up one, and no other.
+- **The replica, 6 checks more** (`reset_rehearsal`): the pool requires MFA; an admin's
+  reset of a user's app is accepted; the user's own password is then answered with the
+  set-up challenge; a new app is set up from there as far as its verified code; the next
+  sign-in asks for the new app's code; the pool is optional again.
+- **Counts to expect: 113, 28, 201, 94 and 16** (the Cognito checks were 79).
+  `--replica-only`: **58** (52 before).
+- **Before the wake:** `uv run scripts/run_isolation.py --replica-only` from the folder
+  that holds this head. It makes and deletes a pool, changes nothing deployed and bills
+  nothing. **Not run by Claude.**
+
+**Not known until the owner's runs.**
+
+- Whether Cognito makes the deployed client with these settings (no OAuth flow, a
+  15-minute session, tokens of 5, 5 and 60 minutes). If it refuses one, the update stops
+  at the client and the pool is as it was.
+- The six reset checks' answers on the replica. Each names what Cognito said.
+- **Whether a resumed user shows Active before the set-up is finished.** When the user's
+  own password is accepted and the set-up challenge follows, Cognito may run the
+  post-authentication trigger; a `sign_in` event would then make an Invited user Active
+  and write a sign-in row, before any app exists. To read after the wake: Audit history
+  for a user who stops at the QR code.
+- Whether a wrong code leaves the challenge's session usable. If Cognito ends it, the
+  page shows its restart sentence.
+
+**Known limits.**
+
+- **Setting up on the page writes no `mfa_enabled` audit row**: the page holds no token
+  to report with. CloudTrail has the `VerifySoftwareToken` call. The first sign-in
+  afterwards is recorded as every sign-in is.
+- **Cognito's own page still sets up a user who goes there** (Sign in, not the set-up
+  link): the entry is then named for the sign-in host, as before. An invitation sent
+  before this deploy links to the portal and leads there.
+- A user who verified a code and never signs in stays Invited until the first sign-in.
+- The page is in English only, and asks for the password rules Cognito enforces; a
+  password Cognito refuses gets the fixed sentence for it.
+- The lockout is Cognito's and cannot be configured; no check tries it.
+
+**The preview, from asleep, on top of Head 8 deployed:** **1 to create, 2
+to replace, 7 to update, 376 unchanged** (386 resources). Worked out from two read-only
+previews made in scratch folders on 2026-12-21, Head 8 and the top branch (`head-10`,
+which holds this head and the prompt texts); Head B alone was not previewed.
+
+| Operation | Resources |
+| --- | --- |
+| Create (1) | `assay-dev-auth-tenant-setup-client` |
+| Replace (2) | `assay-dev-isolation-tests-image` (the Cognito checks), `assay-dev-edge-portal-build` |
+| Update (7) | `assay-dev-auth-tenant-pool` (`~adminCreateUserConfig`: the invitation's email message and nothing else, in place), `assay-dev-edge-portal-config` (`config.json` gains the set-up client's ID), `assay-dev-isolation-tests-fn`; the API service, the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+- **The client as previewed:** `explicitAuthFlows` `ALLOW_USER_PASSWORD_AUTH` alone;
+  `allowedOauthFlowsUserPoolClient` false; `authSessionValidity` 15; access and ID tokens
+  5 minutes, refresh 60 minutes; `enableTokenRevocation` true; `generateSecret` false;
+  `preventUserExistenceErrors` `ENABLED`; reads `email`, `email_verified`, `name`,
+  `custom:tenant_id`; writes `name`.
+- Two outputs change: `tenant_setup_client_id` (new) and `sleeping`. No migration.
+- **Stop on any of these:** `replace` on a user pool (both are protected); the platform
+  pool on any line; `assay-dev-auth-tenant-client` or the platform pool's client on any
+  line; a second thing created; a sign-in domain, its records or a certificate; a role,
+  policy, endpoint, queue, topic or key; anything deleted; a migration.
+- **The owner plans to wake on Head 8 first, then on the top branch**: that wake's
+  preview is in the next section's record (this list, and the API's image and task
+  definition).
+
+**After the wake** (the owner's; it is the proof of the entry's name).
+
+1. Tenant portal, as a tenant admin: invite a new user with an address not used before.
+   The email has the set-up link and the new text.
+2. Follow the link: the page asks for the email and the temporary password, then a new
+   password, then shows a QR code. **The app must list the entry as "Assay Insights"
+   with the email address.**
+3. Enter the code: "Your account is set up". Choose Sign in: Cognito's page asks for the
+   password and a code, and the portal opens. Users shows the user Active.
+4. A second new user: stop at the QR code and close the tab. Open the set-up link again:
+   the temporary password is refused, the new password leads to the QR code.
+5. Reset that user's MFA from Users: the dialog names the set-up link; the user follows
+   it with their own password and sets up a new app; the old entry's codes are refused.
+6. A user who has an app opens the set-up link and enters their password: the page says
+   the account already has an app and offers Sign in.
+
+**Tested, Head B** (2026-12-21, the final tree, in the scratch worktree): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,071 passed, 0 failed** (6,026 at Head 8; the new ones are `tests/unit/test_setup_client.py` and `test_setup_client_reset.py`). With every existing assertion untouched the first whole run had 6 failures: the four assertions above, the `portal_config` call, and a new test's own resource names. Ruff, the format check, mypy (456 files) and line endings pass. Portal, in its pinned Node container: type check, lint, **462 of 462** unit tests (429 before); the rendered check **194 passed, 4 skipped** (188 before; no existing rendered expectation changed), and the screenshots of the set-up page and the Reset MFA dialog were looked at. **Not run by Claude: the replica run** (it makes and deletes a pool). **No billed call.** Read-only in AWS: two previews.
 
 ### 2026-12-21: Heads 6 and A verified and merged to `main`; the owner's decisions; Head 8 (`pulumi-aws` 7.56.0, the slim base re-pinned) on `head-8`; two proposals
 

@@ -18,7 +18,12 @@ export const PORT = 4173;
 export const HOSTS = { tenant: `localhost:${PORT}`, admin: `127.0.0.1:${PORT}` } as const;
 const REGION = "us-east-1";
 const POOLS = {
-  tenant: { userPoolId: "us-east-1_TENANTPOOL", clientId: "tenantclient", loginUrl: "https://tenant.auth.example.test" },
+  tenant: {
+    userPoolId: "us-east-1_TENANTPOOL",
+    clientId: "tenantclient",
+    loginUrl: "https://tenant.auth.example.test",
+    setupClientId: "tenantsetupclient",
+  },
   platform: { userPoolId: "us-east-1_PLATFORMPOOL", clientId: "platformclient", loginUrl: "https://admin.auth.example.test" },
 } as const;
 

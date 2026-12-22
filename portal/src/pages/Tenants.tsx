@@ -28,6 +28,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { type AdminOut, call, type TenantOut } from "../api/client";
 import { Confirm, type ConfirmRequest } from "../components/Confirm";
+import { ResetMfaBody } from "../components/ResetMfaBody";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
@@ -178,7 +179,7 @@ function AddTenantDialog({
 }
 
 function TenantDetail({ tenant, canReset }: { tenant: TenantOut; canReset: boolean }) {
-  const { api } = useSession();
+  const { api, pool } = useSession();
   const [actionError, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -200,7 +201,7 @@ function TenantDetail({ tenant, canReset }: { tenant: TenantOut; canReset: boole
   const resetMfa = (admin: AdminOut) => {
     setConfirm({
       title: "Reset MFA",
-      body: `Remove the authenticator of ${admin.name} (${admin.email}) and sign them out everywhere? They set it up again at their next sign-in.`,
+      body: <ResetMfaBody who={`${admin.name} (${admin.email})`} host={pool.tenantHost} />,
       action: "Reset MFA",
       run: async () => {
         setBusy(true);

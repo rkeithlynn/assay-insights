@@ -484,11 +484,23 @@ def test_the_rehearsal_is_the_replicas_last_and_nothing_deployed_gets_such_a_cli
     assert "while " not in rehearsal and rehearsal.count("time.sleep(") == 1
 
 
-def test_no_deployed_client_and_no_program_code_allows_the_password_flow() -> None:
-    """Head A is the replica alone (owner, 2026-12-20): the program gives no client this
-    flow, and the run still requires both deployed clients to refuse it."""
-    for path in sorted((ROOT / "infra").rglob("*.py")):
-        assert "ALLOW_USER_PASSWORD_AUTH" not in path.read_text(encoding="utf-8"), path
+def test_only_the_set_up_client_allows_the_password_flow() -> None:
+    """Until Head B (owner, 2026-12-21) the program gave no client this flow. Now it is
+    named once, in one file, as the set-up client's flows; neither portal client's list
+    has it, and the run still requires both portal clients to refuse it."""
+    named = {
+        path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8").count(
+            "ALLOW_USER_PASSWORD_AUTH"
+        )
+        for path in sorted((ROOT / "infra").rglob("*.py"))
+        if ".venv" not in path.parts
+    }
+    assert {k: v for k, v in named.items() if v} == {"infra/assay_infra/auth.py": 1}
+    from assay_infra import auth
+
+    assert auth.SETUP_FLOWS == ("ALLOW_USER_PASSWORD_AUTH",)
+    for flows in (auth.ROTATED_FLOWS, auth.UNROTATED_FLOWS):
+        assert "ALLOW_USER_PASSWORD_AUTH" not in flows
     assert "USER_PASSWORD_AUTH" in checks.PROGRAMMATIC_FLOWS
 
 

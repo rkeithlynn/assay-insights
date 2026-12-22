@@ -144,7 +144,8 @@ def test_tenant_pool() -> Any:
         assert pool["usernameAttributes"] == ["email"]
         assert pool["adminCreateUserConfig"]["allowAdminCreateUserOnly"] is True
         assert pool["passwordPolicy"]["temporaryPasswordValidityDays"] == 7
-        _assert_only_the_invitation(pool, DNS.tenant_host, SIGN_IN.tenant_host)
+        # The tenant pool's links to the portal's set-up page (owner, 2026-12-21).
+        _assert_only_the_invitation(pool, DNS.tenant_host, SIGN_IN.tenant_host, setup_page=True)
         assert pool["accountRecoverySetting"] == {
             "recoveryMechanisms": [{"name": "verified_email", "priority": 1}]
         }
@@ -673,14 +674,22 @@ MESSAGE_INPUTS = (
 )
 
 
-def _assert_only_the_invitation(pool: dict[str, Any], host: str, sign_in_host: str) -> None:
+def _assert_only_the_invitation(
+    pool: dict[str, Any], host: str, sign_in_host: str, *, setup_page: bool = False
+) -> None:
     """The invitation is the pool's one custom message (owner, 2026-12-14): the owner's text,
     with this pool's own portal address, its own temporary-password days and (owner,
     2026-12-19) its own sign-in host, and all three fields given (the provider sends each,
     set or not, and "" fails: the failed first `pulumi up` of step 3). Until 2026-12-14 this
     helper required that there was none."""
     assert pool["emailConfiguration"]["emailSendingAccount"] == "COGNITO_DEFAULT"
-    written = invitation.write(f"https://{host}/", 7, sign_in_host)
+    # Since 2026-12-21 (owner) the tenant pool's invitation is the set-up one: its link goes
+    # to the portal's set-up page, and it names no sign-in host.
+    written = (
+        invitation.write_setup(f"https://{host}/", 7)
+        if setup_page
+        else invitation.write(f"https://{host}/", 7, sign_in_host)
+    )
     assert pool["adminCreateUserConfig"] == {
         "allowAdminCreateUserOnly": True,
         "inviteMessageTemplate": {
@@ -690,7 +699,13 @@ def _assert_only_the_invitation(pool: dict[str, Any], host: str, sign_in_host: s
         },
     }
     assert f'<a href="https://{host}/">https://{host}/</a>' in written.email_message
-    assert f'Your app will list it as "{sign_in_host}" followed' in written.email_message
+    if setup_page:
+        # The portal's own page names the entry, so the email names no sign-in host.
+        assert f'<a href="https://{host}/setup">https://{host}/setup</a>' in written.email_message
+        assert 'Your app will list it as "Assay Insights" with your email' in written.email_message
+        assert sign_in_host not in written.email_message
+    else:
+        assert f'Your app will list it as "{sign_in_host}" followed' in written.email_message
     for name in MESSAGE_INPUTS:
         assert name not in pool, name
     # Without an SMS configuration no SMS can be sent: the SMS text is stored and never used.

@@ -22,6 +22,7 @@ import { useCallback, useState } from "react";
 
 import { call, type UserOut } from "../api/client";
 import { Confirm, type ConfirmRequest } from "../components/Confirm";
+import { ResetMfaBody } from "../components/ResetMfaBody";
 import { RowActions } from "../components/RowActions";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
@@ -175,7 +176,7 @@ function InviteDialog({
 }
 
 export function Users() {
-  const { api, me } = useSession();
+  const { api, me, pool } = useSession();
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [inviting, setInviting] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -245,7 +246,7 @@ export function Users() {
       case "reset-mfa":
         setConfirm({
           title: "Reset MFA",
-          body: `Remove ${who}'s authenticator and sign them out everywhere? They set it up again at their next sign-in.`,
+          body: <ResetMfaBody who={who} host={pool.tenantHost ?? pool.host} />,
           action: "Reset MFA",
           run: () => run(() => call(api.POST("/api/users/{user_id}/reset-mfa", path)), "MFA reset."),
         });
