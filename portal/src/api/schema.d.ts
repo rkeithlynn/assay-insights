@@ -909,6 +909,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            listing?: components["schemas"]["ListingOut"] | null;
             /** Question */
             question: string;
             usage?: components["schemas"]["AnswerUsage"] | null;
@@ -1939,6 +1940,30 @@ export interface components {
         LimitIn: {
             /** Max Pages */
             max_pages: number;
+        };
+        /**
+         * ListingOut
+         * @description A list answer's own numbers and field names (owner, 2026-12-22), for every user: the
+         *     fields that were treated as the asked thing, and, of the tenant's ready documents when
+         *     it was asked, how many matched, how many had no such field, how many had a value that
+         *     could not be compared, and how many have none of the built-in forms and so are not
+         *     covered at all. Code's counts, never a model's.
+         */
+        ListingOut: {
+            /** Fields */
+            fields: string[];
+            /** Matched */
+            matched: number;
+            /** No Field */
+            no_field: number;
+            /** Not Compared */
+            not_compared: number;
+            /** Not Covered */
+            not_covered: number;
+            /** Ready Documents */
+            ready_documents: number;
+            /** Shown */
+            shown: number;
         };
         /** Me */
         Me: {

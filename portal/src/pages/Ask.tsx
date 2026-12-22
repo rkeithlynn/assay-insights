@@ -76,6 +76,24 @@ export function drewOnText(d: Answer["drew_on"]): string | null {
   return `Drew on ${n(d.documents)} of ${n(d.ready_documents)} ready ${d.ready_documents === 1 ? "document" : "documents"}`;
 }
 
+/** A list answer's own line (owner, 2026-12-22), for every user. A list, a count or a filter
+ * is answered by code from the extracted fields of every ready document: the line names the
+ * fields that were treated as the asked thing, gives the code's counts, and says how many
+ * ready documents the list does not cover at all (general forms are not covered). */
+export function listingText(l: Answer["listing"]): string | null {
+  if (!l) return null;
+  const n = (v: number) => v.toLocaleString("en-US");
+  const documents = (v: number) => `${n(v)} ${v === 1 ? "document" : "documents"}`;
+  const counts = [`${n(l.matched)} matched`, `${n(l.no_field)} had no such field`];
+  if (l.not_compared > 0) counts.push(`${n(l.not_compared)} had a value that could not be compared`);
+  const fields = l.fields.length === 1 ? "this field" : "these fields";
+  return (
+    `Searched all ${documents(l.ready_documents).replace(" ", " ready ")} by ${fields}: ${l.fields.join("; ")}. ` +
+    `${counts.join("; ")}. ` +
+    `General forms are not covered: ${n(l.not_covered)} of the ${n(l.ready_documents)} ${l.not_covered === 1 ? "has" : "have"} no built-in form.`
+  );
+}
+
 /** A cost in dollars: cents and as many places as a small amount needs, up to six. */
 export function costText(cost: string | number): string {
   const value = Number(cost);
@@ -309,7 +327,12 @@ export function Ask() {
               <SpaceBetween size="xs" key={m.id}>
                 <Box variant="strong">{m.question}</Box>
                 <AnswerText answered={m.answered} answer={m.answer} />
-                {drewOnText(m.drew_on) !== null && (
+                {listingText(m.listing) !== null && (
+                  <Box variant="small" color="text-body-secondary" data-testid="answer-listing">
+                    {listingText(m.listing)}
+                  </Box>
+                )}
+                {listingText(m.listing) === null && drewOnText(m.drew_on) !== null && (
                   <Box variant="small" color="text-body-secondary" data-testid="answer-drew-on">
                     {drewOnText(m.drew_on)}
                   </Box>

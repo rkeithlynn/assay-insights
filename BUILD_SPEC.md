@@ -885,6 +885,59 @@ Rules for faces:
    its `chunks` row: step 7 may not be built without that check.)
 2. Call the answer model with only those passages. It must cite each claim by document
    and page and reply that the documents don't answer the question when they don't.
+   **2a. A list, a count or a filter over the tenant's documents is answered from the
+   extracted fields, by code** (owner, 2026-12-21 and 2026-12-22: the narrow version;
+   section 14, "AI questions: a list answered by code").
+   1. **The model plans, and never writes a query.** The answer call carries a second
+      tool, `list_documents`. A plan is: up to three conditions, each of one or more
+      fields, a comparison and a value; at most one thing to sort by, with a direction;
+      whether only the first row of that order is wanted; and at most one sentence to
+      stand above the list. A plan may have no condition when it has a sort. A field is
+      named by an ID from a list the request carries as data (F1, F2, ...). A comparison
+      is one of: equal, not equal, above, at least, below, at most, between, has a value,
+      has no value.
+   2. **The fields are the built-in forms' own, and the signed date.** Every field of a
+      loan application, a pay stub and an identity document that is not masked; and one
+      signed date a document: the latest signing time among its audit trail's signers, as
+      a date in UTC. **A general form's fields are not covered.** The list gives each
+      field's kind, its name and how many ready documents have it. Every word of it is
+      the platform's own.
+   3. **Code runs the plan over every `ready` document of the tenant**, at each
+      document's content attempt, in the tenant's own transaction. The statements are
+      fixed: a plan supplies parameters and never a word of a statement. Only a value
+      that is grounded, not flagged (`another_label`, `role_term_differs`), not masked and
+      readable as its kind (`value_number`, `value_date`) is compared. Text and codes are
+      compared for equality only, ignoring case and spacing. Several fields in one
+      condition are the same thing in different forms: a value of any of them may meet it.
+   4. **"Has no value" is asked only of the documents that have the field's form.** A
+      document without that form is counted under "no such field" and is never a match.
+      The tool's own words say so.
+   5. **Code writes the answer**: the count, always exact, and said when rows were left
+      out; and the rows, at most 50, each under its document's name with the values of
+      the fields the plan named. For the first of an order, every document that shares
+      the first value is shown. Of the model's words only the one sentence is kept, and
+      only if it is one line with no document label and no number that the question does
+      not have.
+   6. **Every list answer says what it searched and what it did not**, for every user,
+      where any other answer says what it drew on: the fields that were treated as the
+      asked thing; of the tenant's ready documents, how many matched, how many had no
+      such field and how many had a value that could not be compared; and how many have
+      none of the built-in forms, and so are not covered at all.
+   7. **A question no field covers is not a list.** The instructions say to answer it as
+      step 2 does and never to use a field that means something else. A plan that code
+      will not run (a field that is not on the list, a comparison that does not fit the
+      field's kind, a value that does not read as that kind, more than three conditions,
+      a first row with no order) is refused by a fixed code, and the question is asked
+      once more without the list tool and answered as step 2 answers it.
+   8. **One call.** The plan is the answer call's own reply: a list question has the
+      usage row of any question and counts against the same cap. The plan's values and
+      the rows are kept with the answer under `chat/` in the tenant's bucket, and in no
+      database row and no log line; the log has the plan as codes and numbers. No master
+      role sees a plan, a row or a count.
+   9. A row cites its document and the page of the first value it shows. The documents a
+      list answer names are carried into the next question as any cited document is, and
+      the next question's model is shown that answer by labels, with no file name and no
+      value.
 3. Stream the answer to the browser as server-sent events, followed by the citations.
 4. Write the question, passages and answer to `chat/` in the tenant's bucket, a
    `chat_audit` row and an `ai_usage` row.
@@ -2458,6 +2511,37 @@ step 6**
 - **The worker's calls record no duration**: its INSERT on `ai_usage` is by column, and
   the new column is not granted. **Approved (owner, 2026-12-20): `app_worker` gains
   INSERT on `ai_usage.duration_ms` in the next migration that is made anyway.**
+
+**AI questions: a list answered by code (owner, 2026-12-21 and 2026-12-22; no migration)**
+
+- Section 9, step 2a, is the rule. It rests on the typed columns of migration `0031`
+  (`extracted_fields.kind`, `value_number`, `value_date`), which are derived from the
+  stored text; the stored text stays the contract.
+- **Why the narrow version** (three measurements on made-up documents, 2026-12-22, 480
+  calls). Over a field list of free labels (a general form's label is a model's own
+  reading of a page) the plan was right in 54 of 80 answers on the model in use, and in
+  39 of 80 in a yes-or-no form: a second label for the same thing was left out. Over the
+  built-in forms' fields and the signed date it was right in 100 of 100. So a general
+  form's fields are not covered, and every list answer says how many ready documents that
+  leaves out. **A tenant's own fields join the list when they come from definitions**
+  (envelope types).
+- **One sentence of the tool's words was not measured**: that "has no value" is asked only
+  of the documents that have the field's form, so no other condition is to be added.
+  Without it, the model in use added a condition of its own (10 of 10); the rows were
+  right, and code asks "has no value" of those documents whatever the plan adds.
+- **Known limits.**
+  - A plan is run in the API's memory, over the stored values of the fields it names for
+    every ready document of the tenant. Right for today's volume; to be moved into the
+    statement when a tenant's volume asks for it.
+  - A model can still plan a list for a question no field covers (Claude Sonnet 4.6 did
+    once of two in the measurement; the model in use never, in 20). Code cannot tell: the
+    answer's own line names the fields that were used.
+  - A follow-up about "those" carries at most 20 of a list's documents into the next
+    question.
+  - A document with a built-in form and general forms is covered in its built-in form
+    only. Text is compared for equality only: no "contains".
+  - How many documents the field list says have a field does not ask whether each value
+    reads as its kind.
 
 **Ask: what an answer draws on and how it is shown (owner, 2026-12-20; no migration)**
 

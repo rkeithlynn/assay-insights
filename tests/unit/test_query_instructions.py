@@ -135,7 +135,9 @@ def test_with_every_ready_document_in_the_data_the_answer_is_not_told_it_is_a_se
     w.bedrock.reply = lambda a: tool_reply("An answer.", [])
     body = ask(w, conversation(w), "How much?").json()
     assert body["drew_on"]["documents"] == body["drew_on"]["ready_documents"]
-    assert w.bedrock.sent[-1]["system"] == [{"text": query.SYSTEM}]
+    # The route's request carries the list tool since 2026-12-22, and so its rules: the
+    # same text otherwise (`test_listing.py` holds that).
+    assert w.bedrock.sent[-1]["system"] == [{"text": query.SYSTEM_LISTING}]
 
 
 @requires_db
@@ -149,7 +151,7 @@ def test_with_only_the_searchs_documents_in_the_data_the_answer_is_told_so(
     w.bedrock.reply = lambda a: tool_reply("An answer.", [])
     body = ask(w, conversation(w), "Which loans?").json()
     assert body["drew_on"]["documents"] < body["drew_on"]["ready_documents"]
-    assert w.bedrock.sent[-1]["system"] == [{"text": query.SYSTEM_SELECTION}]
+    assert w.bedrock.sent[-1]["system"] == [{"text": query.SYSTEM_SELECTION_LISTING}]
 
 
 @requires_db
@@ -164,4 +166,4 @@ def test_a_question_asked_once_more_is_sent_the_same_text(
     ask(w, conversation(w), "Which loans?")
     sent = w.bedrock.sent[before:]
     assert len(sent) == 2
-    assert [s["system"] for s in sent] == [[{"text": query.SYSTEM_SELECTION}]] * 2
+    assert [s["system"] for s in sent] == [[{"text": query.SYSTEM_SELECTION_LISTING}]] * 2

@@ -25,7 +25,7 @@ from fastapi import status as http
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from assay_api import query, timing
+from assay_api import listing, query, timing
 from assay_api.bedrock import Bedrock, BedrockFailed
 from assay_api.requestinfo import request_info
 from assay_api.routes.batches import StorageDep
@@ -100,6 +100,22 @@ class AnswerUsage(BaseModel):
     answer_ms: int | None = None
 
 
+class ListingOut(BaseModel):
+    """A list answer's own numbers and field names (owner, 2026-12-22), for every user: the
+    fields that were treated as the asked thing, and, of the tenant's ready documents when
+    it was asked, how many matched, how many had no such field, how many had a value that
+    could not be compared, and how many have none of the built-in forms and so are not
+    covered at all. Code's counts, never a model's."""
+
+    fields: list[str]
+    ready_documents: int
+    matched: int
+    no_field: int
+    not_compared: int
+    not_covered: int
+    shown: int
+
+
 class AnswerOut(BaseModel):
     id: uuid.UUID
     asked_at: dt.datetime
@@ -109,6 +125,8 @@ class AnswerOut(BaseModel):
     citations: list[CitationOut]
     # Nothing for an answer stored before it was kept.
     drew_on: DrewOn | None = None
+    # Only for a list, a count or a filter that code answered from the extracted fields.
+    listing: ListingOut | None = None
     # Tenant admins only; nothing for a tenant user.
     usage: AnswerUsage | None = None
 
@@ -334,6 +352,7 @@ def _answer_out(message_id: uuid.UUID, asked_at: dt.datetime, stored: dict[str, 
         answer=str(stored.get("answer") or ""),
         citations=citations,
         drew_on=_drew_on(stored.get("drew_on")),
+        listing=_listing(stored.get("listing")),
     )
 
 
@@ -360,6 +379,65 @@ def _drew_on(value: Any) -> DrewOn | None:
     if documents is None or ready is None:
         return None
     return DrewOn(documents=documents, ready_documents=ready)
+
+
+def _listing(value: Any) -> ListingOut | None:
+    """A stored list answer's numbers and field names, or nothing if they are not that."""
+    if not isinstance(value, dict) or not isinstance(value.get("counts"), dict):
+        return None
+    fields = value.get("fields")
+    counts = {
+        key: _count(value["counts"].get(key))
+        for key in ("ready", "matched", "no_field", "not_compared", "not_covered", "shown")
+    }
+    if not isinstance(fields, list) or any(v is None for v in counts.values()):
+        return None
+    return ListingOut(
+        fields=[str(f)[:200] for f in fields[:40]],
+        ready_documents=counts["ready"] or 0,
+        matched=counts["matched"] or 0,
+        no_field=counts["no_field"] or 0,
+        not_compared=counts["not_compared"] or 0,
+        not_covered=counts["not_covered"] or 0,
+        shown=counts["shown"] or 0,
+    )
+
+
+def _listed(
+    plan: listing.Plan, found: listing.Listing, question: str
+) -> tuple[str, str, dict[str, uuid.UUID], list[query.Citation]]:
+    """A list answer as code writes it: the answer as shown (the plan's one sentence if it
+    was kept, the count, and a row a document under the document's own name), the same
+    answer as the next question's model may see it (labels, no name and no value), which
+    document each of those labels is, and a citation a row."""
+    rows = [
+        query.DocumentData(r.document_id, r.file_name, label=f"D{n}", received_at=r.received_at)
+        for n, r in enumerate(found.rows, 1)
+    ]
+    names = query.shown_names(rows)
+    head = " ".join(
+        part
+        for part in (listing.kept_lead(plan.lead, question), listing.count_sentence(plan, found))
+        if part
+    )
+    lines = [
+        listing.row_line(names.get(d.label) or "A document with no name", r)
+        for d, r in zip(rows, found.rows, strict=True)
+    ]
+    shown = "\n".join([head, "", *lines]) if lines else head
+    # What a later question's model is shown of this answer: the documents by label, as far
+    # as they can be carried into it. No file name and no value (owner, 2026-12-07).
+    carried = rows[: query.MAX_CARRIED_DOCUMENTS]
+    given = head
+    if carried:
+        more = len(rows) - len(carried)
+        given += " The documents listed: " + ", ".join(d.label for d in carried)
+        given += f" and {more} more." if more else "."
+    labels = {d.label: d.document_id for d in carried}
+    citations = [
+        query.Citation(r.document_id, r.file_name, r.page, r.received_at) for r in found.rows
+    ]
+    return shown, given, labels, citations
 
 
 USAGE = (
@@ -659,21 +737,38 @@ def ask(
     # `ALL_IN_PLAY_UP_TO` of them, so only the search's own are in the data). The answer's
     # instructions then say so (owner, 2026-12-21).
     selection = len(docs) < ready_documents
-    try:
+    # The fields a list question may be planned over, with how many ready documents have
+    # each (owner, 2026-12-22): the platform's own names and numbers, first in the data.
+    fields_listed = listing.field_block(listing.field_counts(conn))
+
+    def built(offered: bool) -> tuple[dict[str, Any], Decimal]:
+        """The request and its worst case: with the list tool and the field list when
+        `offered`, and as before them when not."""
+        block = (fields_listed if offered else "") + query.data_block(docs, prior)
         # Within the model's ceiling in bytes: under its long-prompt threshold, if it has one.
-        data = query.fitted(model, question, query.data_block(docs, prior), selection=selection)
+        data = query.fitted(model, question, block, selection=selection, listing=offered)
+        sent = query.request(
+            profile_id=model.profile_id,
+            strict=model.strict_tools,
+            question=question,
+            data=data,
+            selection=selection,
+            listing=offered,
+        )
+        size = query.request_bytes(question, data, selection=selection, listing=offered)
+        return sent, query.worst_case(model, size)
+
+    try:
+        arguments, call_worst = built(True)
     except query.NoRoomForData:
         raise HTTPException(
             status_code=http.HTTP_409_CONFLICT, detail="query_model_not_available"
         ) from None
-    arguments = query.request(
-        profile_id=model.profile_id,
-        strict=model.strict_tools,
-        question=question,
-        data=data,
-        selection=selection,
-    )
-    call_worst = query.worst_case(model, query.request_bytes(question, data, selection=selection))
+    # Whether the request carries the list tool. A plan that code refuses is answered as any
+    # other question is: asked once more, without it.
+    offered = True
+    plan: listing.Plan | None = None
+    plan_refused: str | None = None
     embed_cost = query.cost(embedded.input_tokens, 0, embed_model.price_in, Decimal(0))
     tokens_in = tokens_out = 0
     answer_ms = 0
@@ -691,7 +786,7 @@ def ask(
             break
         call_started = timing.clock()
         try:
-            reply = query.parse_reply(answering.bedrock.converse(arguments))
+            reply = query.parse_reply(answering.bedrock.converse(arguments), listing=offered)
         except BedrockFailed as exc:
             log.error("the answer model's call failed", extra={"error": exc.code})
             raise HTTPException(
@@ -714,22 +809,45 @@ def ask(
             )
         if reply.request_id:
             request_ids.append(reply.request_id)
+        if reply.plan is not None:
+            try:
+                plan = listing.checked(reply.plan)
+            except listing.PlanRefused as exc:
+                # A code from a fixed set, and nothing of the plan.
+                plan_refused = exc.code
+                log.warning("a list plan was refused", extra={"refused": exc.code})
+                offered = False
+                try:
+                    arguments, call_worst = built(False)
+                except query.NoRoomForData:
+                    break
+                continue
+            break
         if reply.answer is not None:
             break
     answer = reply.answer if reply is not None else None
-    if answer is None:
-        answer = query.AnswerIn(
-            answered=False,
-            answer="The answer could not be produced. Try asking again.",
-            citations=[],
+    found: listing.Listing | None = None
+    if plan is not None:
+        # Code runs the plan over every ready document of the tenant, in this transaction,
+        # and writes the rows and the counts itself (owner, 2026-12-22).
+        found = listing.run(plan, listing.facts(conn, plan))
+        shown_answer, as_given, labels_replaced, citations = _listed(plan, found, question)
+        answer = query.AnswerIn(answered=True, answer=as_given or shown_answer, citations=[])
+        citations_dropped = 0
+    else:
+        if answer is None:
+            answer = query.AnswerIn(
+                answered=False,
+                answer="The answer could not be produced. Try asking again.",
+                citations=[],
+            )
+        citations, citations_dropped = query.kept_citations(answer, docs)
+        # A label the answer names all the same becomes its document's file name (owner,
+        # 2026-12-21). The file name is the tenant's own, shown to the tenant's own user, as
+        # on the links; the model is never sent it.
+        shown_answer, labels_replaced = query.named(
+            answer.answer, docs, query.other_text(question, docs, turns)
         )
-    citations, citations_dropped = query.kept_citations(answer, docs)
-    # A label the answer names all the same becomes its document's file name (owner,
-    # 2026-12-21). The file name is the tenant's own, shown to the tenant's own user, as on
-    # the links; the model is never sent it.
-    shown_answer, labels_replaced = query.named(
-        answer.answer, docs, query.other_text(question, docs, turns)
-    )
 
     asked_at = dt.datetime.now(dt.UTC)
     message_id = uuid.uuid4()
@@ -771,6 +889,32 @@ def ask(
         # next question shows this answer with the labels of its own data.
         stored["answer_as_given"] = answer.answer
         stored["labels"] = {label: str(doc) for label, doc in sorted(labels_replaced.items())}
+    if plan is not None and found is not None:
+        # A list answer's own record: the plan (field names, comparisons and the values as
+        # the plan wrote them), the counts, and each row. In the tenant's bucket only.
+        stored["listing"] = {
+            "fields": listing.used_fields(plan),
+            "plan": listing.stored_plan(plan),
+            "counts": {
+                "ready": found.ready,
+                "matched": found.matched,
+                "no_field": found.no_field,
+                "not_compared": found.not_compared,
+                "not_covered": found.not_covered,
+                "shown": len(found.rows),
+            },
+            "rows": [
+                {
+                    "document_id": str(r.document_id),
+                    "page": r.page,
+                    "values": [
+                        {"field": name, "value": value, "page": page}
+                        for name, value, page in r.values
+                    ],
+                }
+                for r in found.rows
+            ],
+        }
     conn.execute(
         text(
             "INSERT INTO assay.chat_audit (id, tenant_id, conversation_id, user_id, asked_at, "
@@ -849,7 +993,23 @@ def ask(
             "hits_dropped_by_reason": query.drop_counts(dropped),
             "documents_in_play": len(docs),
             "documents_carried": len(documents_carried),
-            "labels_replaced": len(labels_replaced),
+            # A label the model named, replaced by its document's name; none for a list.
+            "labels_replaced": 0 if plan is not None else len(labels_replaced),
+            # A list, a count or a filter answered by code: codes and numbers only.
+            "listed": plan is not None,
+            "plan_refused": plan_refused,
+            **(listing.log_codes(plan) if plan is not None else {}),
+            **(
+                {
+                    "list_matched": found.matched,
+                    "list_no_field": found.no_field,
+                    "list_not_compared": found.not_compared,
+                    "list_not_covered": found.not_covered,
+                    "list_rows": len(found.rows),
+                }
+                if found is not None
+                else {}
+            ),
             "ready_documents": ready_documents,
             "selection": selection,
             "fields": sum(len(d.fields) for d in docs),
