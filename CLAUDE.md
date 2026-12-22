@@ -522,9 +522,24 @@ this is the present state. **Head 11 is committed on `head-11` (cut from `main` 
     the right documents, and no more: the structured path is for that.
   - "The first document" or "document 3" in an answer is not a label and is not caught; a
     lower-case "d1" is not either.
-  - **An answer stored before this head that named a label is shown to the next turn as it
-    is**, and its label then stands as other text: the same label is not replaced in that
-    turn's answer.
+  - **An earlier answer's label never points at another document in the next turn**
+    (owner's question, 2026-12-22; a second commit on `head-11`). As first built, a
+    label-shaped word the answer's record did not place was shown to the next turn as
+    typed: every label of an answer stored before this head ("D1, D6, D7"), a label of no
+    document, a word left alone as other text. Labels are given afresh in every request,
+    so such a word could read as that request's document. **Now** (`query.prior_for`,
+    one pass over the text): a label the record places becomes that document's label of
+    today, or "a document that is not in this data"; a word the record does not place
+    that is a label of this request becomes "a document named in an earlier answer"
+    (`UNPLACED_LABEL`); any other word stays and names nothing. Held by
+    `test_every_label_left_in_an_earlier_answer_is_the_same_documents_label_of_today`.
+    No existing assertion changed (5 new tests).
+  - Such an old answer's label still counts as other text for the present answer
+    (`query.other_text` reads the stored answer): the same label is then not replaced in
+    that turn's answer, and shows as typed. It can name no wrong document; an existing
+    test holds it, and changing it is shown to the owner first.
+  - **A label a user types in a question is the user's own text** and is sent as typed,
+    in that turn and in later ones.
   - The received date in an answer is UTC and says so; the links under the answer use the
     browser's own zone.
   - A document with no file name keeps its label.
