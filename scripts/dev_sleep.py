@@ -31,6 +31,11 @@ seen to refuse its role, for at most 15 minutes, and says how long each took; if
 has not appeared by then it fails, and so does the wake. Nothing here skips that wait, and
 the deployment check runs only after it.
 
+**`sleep` and `wake` deploy this folder as it stands**, so each begins by printing the
+commit the folder is at and that commit's subject, before `pulumi up` shows its preview
+(owner, 2026-12-21, after three wakes begun on the wrong commit in one day). A second line
+follows only if tracked files other than the stack's config differ from that commit.
+
 Development only. Two guards, each enough by itself: this script refuses any stack but the
 development stack, and the Pulumi program refuses `sleep` on a stack whose config lacks
 `allowSleep` (and refuses `allowSleep` on any other stack).
@@ -67,6 +72,64 @@ SLEEP_LINE = re.compile(r'^(?P<head>\s+[\w-]+:sleep:\s*)"(?P<value>true|false)"(
 WAKE_CHECKS = ("migrate.py", "run_isolation.py", "check_deployment.py")
 SERVICE_WAIT_SECONDS = 600
 CAPACITY_METRIC = "ServerlessDatabaseCapacity"
+
+
+# The commands that run `pulumi up` on this folder, and so say first which commit it is at.
+DEPLOYING = ("sleep", "wake")
+GIT_SECONDS = 20
+
+
+def _git(*args: str) -> str | None:
+    """One git command's output in this repository, or None if git could not answer."""
+    exe = shutil.which("git")
+    if exe is None:
+        return None
+    try:
+        result = subprocess.run(  # noqa: S603  # nosec B603
+            [exe, "-C", REPO_ROOT.as_posix(), *args],
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=GIT_SECONDS,
+        )
+    except OSError, subprocess.SubprocessError:
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def commit_lines(
+    git: Callable[..., str | None] = _git, config: str = "infra/Pulumi.dev.yaml"
+) -> list[str]:
+    """What this folder would deploy: its commit and that commit's subject, as one line.
+    A second line only if tracked files other than the stack's config (whose `sleep` line
+    this script itself changes) differ from the commit: the update deploys the folder, not
+    the commit."""
+    head = (git("log", "-1", "--format=%h%x09%s") or "").strip()
+    if not head:
+        return ["Commit: could not be read (is git on PATH, and is this a checkout?)"]
+    short, _, subject = head.partition("\t")
+    branch = (git("rev-parse", "--abbrev-ref", "HEAD") or "").strip()
+    where = "detached" if branch in ("", "HEAD") else f"branch {branch}"
+    lines = [f"Commit {short} ({where}): {subject}"]
+    status = git("status", "--porcelain", "--untracked-files=no")
+    if status is None:
+        lines.append("  Whether the folder differs from that commit could not be read.")
+        return lines
+    changed = [
+        line[3:].strip().strip('"')
+        for line in status.splitlines()
+        if len(line) > 3 and line[3:].strip().strip('"') != config
+    ]
+    if changed:
+        lines.append(
+            f"  {len(changed)} tracked file{'s' if len(changed) != 1 else ''} in this folder "
+            "differ from that commit, and the update deploys the folder as it is: "
+            + ", ".join(changed[:5])
+            + (" ..." if len(changed) > 5 else "")
+        )
+    return lines
 
 
 class Refused(Exception):
@@ -370,6 +433,10 @@ def main() -> int:
     parser.add_argument("command", choices=sorted(COMMANDS))
     parser.add_argument("--stack", default=DEFAULT_STACK)
     args = parser.parse_args()
+    if args.command in DEPLOYING:
+        # First, before the preview: which commit this folder is at.
+        for line in commit_lines(config=config_file(args.stack).relative_to(REPO_ROOT).as_posix()):
+            print(line, flush=True)
     try:
         return COMMANDS[args.command](
             args.stack, RealTools(args.stack), config_file(args.stack), print

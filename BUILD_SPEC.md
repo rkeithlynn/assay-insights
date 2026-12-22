@@ -2475,6 +2475,17 @@ step 6**
   found, and that a list, a count or a total covers those documents only; it is sent
   when the documents in play are fewer than the tenant's ready documents. Nothing of a
   question, a document or a tenant's wording is in either text.
+- **A follow-up question carries the documents the earlier answers cited** (owner,
+  2026-12-21). The documents the last three answers cited join the documents in play, the
+  latest turn's first, at most 20, and stand first in the data: each as it is now, only if
+  it is `ready`, with its values and signers. Never its earlier passages: only the search's
+  own hits are checked against the `chunks` rows.
+- **A label the answer names is replaced by code** (owner, 2026-12-21): a whole word that is
+  exactly a label of a document of the request becomes that document's file name, with when
+  it was received where two share a name; a label that also stands elsewhere in the request
+  as other text is left alone. The answer is stored as shown, and beside it as the model
+  gave it with which document each label was, so that the next question is shown it with
+  the labels of its own data. **No file name reaches the model.**
 
 **The authenticator entry's name: the third way (owner, 2026-12-20; the replica checks
 built, nothing deployed)**

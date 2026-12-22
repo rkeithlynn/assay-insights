@@ -245,9 +245,39 @@ def _read_all(
     return out
 
 
+def _ids(values: Any) -> tuple[uuid.UUID, ...]:
+    """The document IDs among stored values, in their order; anything else is left out."""
+    out: list[uuid.UUID] = []
+    for value in values if isinstance(values, list) else ():
+        try:
+            out.append(uuid.UUID(str(value)))
+        except ValueError:
+            continue
+    return tuple(out)
+
+
+def _stored_labels(stored: dict[str, Any]) -> dict[str, uuid.UUID]:
+    """Which document each label an answer named was, as stored with it; nothing unless
+    every entry is a label and a document ID."""
+    raw = stored.get("labels")
+    if not isinstance(raw, dict) or not isinstance(stored.get("answer_as_given"), str):
+        return {}
+    out: dict[str, uuid.UUID] = {}
+    for label, document_id in raw.items():
+        if not (isinstance(label, str) and query.LABEL_WORD.fullmatch(label)):
+            return {}
+        try:
+            out[label] = uuid.UUID(str(document_id))
+        except ValueError:
+            return {}
+    return out
+
+
 def _prior_turns(
     conn: Any, chat_log: ChatLog, ctx: StorageContext, caller: Caller, conversation_id: uuid.UUID
-) -> list[tuple[str, str]]:
+) -> list[query.PriorTurn]:
+    """The conversation's last questions and their answers, in its order, each with the
+    documents its citations name (they are carried into the next question's data)."""
     rows = conn.execute(
         text(
             "SELECT log_s3_key FROM assay.chat_audit "
@@ -256,14 +286,29 @@ def _prior_turns(
         ),
         {"id": conversation_id, "user": caller.account.user_id, "most": query.PRIOR_TURNS},
     ).all()
-    turns: list[tuple[str, str]] = []
+    turns: list[query.PriorTurn] = []
     for stored in _read_all(chat_log, ctx, [r.log_s3_key for r in reversed(rows)]):
         if (
             stored
             and isinstance(stored.get("question"), str)
             and isinstance(stored.get("answer"), str)
         ):
-            turns.append((stored["question"], stored["answer"]))
+            citations = stored.get("citations")
+            cited = _ids(
+                [c.get("document_id") for c in citations if isinstance(c, dict)]
+                if isinstance(citations, list)
+                else []
+            )
+            labels = _stored_labels(stored)
+            turns.append(
+                query.PriorTurn(
+                    question=stored["question"],
+                    answer=stored["answer"],
+                    cited=cited,
+                    given=stored["answer_as_given"] if labels else None,
+                    labels=labels,
+                )
+            )
     return turns
 
 
@@ -598,11 +643,18 @@ def ask(
     for d in dropped:
         if d.reason in query.SECURITY_REASONS:
             _security_notice(caller, request, conversation_id, d)
-    docs = query.documents_in_play(conn, passages)
-    ready_documents = query.ready_documents(conn)
     history_started = timing.clock()
-    prior = _prior_turns(conn, answering.log, read, caller, conversation_id)
+    turns = _prior_turns(conn, answering.log, read, caller, conversation_id)
     history_ms = timing.since(history_started)
+    # A follow-up carries the documents the earlier answers cited (owner, 2026-12-21): its
+    # own words may find none of them. Each is read as it is now, and only if it is ready.
+    carried = query.carried_documents(turns)
+    docs = query.documents_in_play(conn, passages, carried)
+    in_play = {d.document_id for d in docs}
+    documents_carried = [document_id for document_id in carried if document_id in in_play]
+    ready_documents = query.ready_documents(conn)
+    # An earlier answer is shown with the labels this request's data uses.
+    prior = query.prior_for(turns, docs)
     # Whether the data is a selection: fewer documents than the tenant has ready (more than
     # `ALL_IN_PLAY_UP_TO` of them, so only the search's own are in the data). The answer's
     # instructions then say so (owner, 2026-12-21).
@@ -672,6 +724,12 @@ def ask(
             citations=[],
         )
     citations, citations_dropped = query.kept_citations(answer, docs)
+    # A label the answer names all the same becomes its document's file name (owner,
+    # 2026-12-21). The file name is the tenant's own, shown to the tenant's own user, as on
+    # the links; the model is never sent it.
+    shown_answer, labels_replaced = query.named(
+        answer.answer, docs, query.other_text(question, docs, turns)
+    )
 
     asked_at = dt.datetime.now(dt.UTC)
     message_id = uuid.uuid4()
@@ -680,7 +738,7 @@ def ask(
         "question": question,
         "asked_at": asked_at.isoformat(),
         "answered": answer.answered,
-        "answer": answer.answer,
+        "answer": shown_answer,
         "citations": [
             {
                 "document_id": str(c.document_id),
@@ -702,10 +760,17 @@ def ask(
             for h in passages
         ],
         "documents_in_play": [str(d.document_id) for d in docs],
+        # Those of them that an earlier answer's citations brought in.
+        "documents_carried": [str(document_id) for document_id in documents_carried],
         # What the answer drew on, as it was when it was asked: two numbers.
         "drew_on": {"documents": len(docs), "ready_documents": ready_documents},
         "model": model.profile_id,
     }
+    if labels_replaced:
+        # The answer as the model gave it, and which document each label it named was: the
+        # next question shows this answer with the labels of its own data.
+        stored["answer_as_given"] = answer.answer
+        stored["labels"] = {label: str(doc) for label, doc in sorted(labels_replaced.items())}
     conn.execute(
         text(
             "INSERT INTO assay.chat_audit (id, tenant_id, conversation_id, user_id, asked_at, "
@@ -783,6 +848,8 @@ def ask(
             # Why hits were dropped: a code to a count.
             "hits_dropped_by_reason": query.drop_counts(dropped),
             "documents_in_play": len(docs),
+            "documents_carried": len(documents_carried),
+            "labels_replaced": len(labels_replaced),
             "ready_documents": ready_documents,
             "selection": selection,
             "fields": sum(len(d.fields) for d in docs),
