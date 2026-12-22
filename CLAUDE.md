@@ -29,6 +29,10 @@ change. Where this file and the spec differ, the spec wins.
   `git fetch origin`, then `git checkout --detach origin/<branch>`. A branch that one of
   Claude's scratch worktrees holds cannot be checked out by name in the main folder; a
   refused checkout led to a wake on the wrong commit that day.
+  **With the stack asleep and a head that changes `infra/Pulumi.dev.yaml`, the command is
+  `git checkout -m --detach origin/<branch>`** (found 2026-12-22: asleep, the main folder's
+  copy has its `sleep` line changed, and Git refuses the plain form over it; `-m` carries
+  that line over).
 - **Never run `pulumi up` or `pulumi destroy`** (or `pulumi refresh`, `pulumi state ...`,
   or anything else that changes stack state or AWS resources). Run `pulumi preview`, show
   the owner the result, and wait for the owner to run `pulumi up`.
@@ -284,6 +288,228 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-22, night: the wakes of `5f23b52` and `557b2b4` as the owner saw them; the narrow measurement; Head 16 with removal switched on; the storage function's first call; the envelope-types brief
+
+Where the sections below say Head 15 is not deployed, that the narrow measurement is not
+run, that Head 16 leaves removal for a later head, or that the spec's scope for envelope
+types is still to be approved, this is the present state. **Head 16 is committed on
+`head-16` and not deployed. The stack is asleep** (read 2026-12-22, about 16:15 UTC: stack
+config `sleep` true, the API service 0 wanted and 0 running, both schedules disabled).
+
+**0. Records** (owner, 2026-12-22).
+
+- The stack stayed awake from update 110 until that morning.
+- **The wake of `5f23b52` (Heads 11 to 14)**, update 111, about 14:56 UTC, from awake: 13
+  updated, 12 replaced, 361 unchanged, in 1 minute 13 seconds. Migration `0030` to
+  `0031`. Isolation 119, 28, 202, 94 and 16; all eight sections passed; "Awake and
+  verified".
+- **Ask, two questions in one conversation** (a tenant with 136 ready documents). The
+  first answer said it covered only the documents in the data. The follow-up drew on 16 of
+  136 and stayed on the first answer's loans. No label in either. "Storage and records"
+  4.1 seconds on the first question (8.1 on 2026-12-21) and 0.8 on the second.
+- #19 to #22 merged; `main` matched `5f23b52`.
+- **`update_tenants.py`, preview then real, at Head 14:** six tenants, none failed, each
+  with only the provider's version; every malware protection plan `ACTIVE`. **So an update
+  targeted at a provider's URN alone works** (not verified until then).
+- **The wake of `557b2b4` (Head 15)**, update 112, from awake: 7 updated, 4 replaced, 375
+  unchanged. Migration stays `0031`. Isolation 123, 28, 202, 94 and 16; all eight sections
+  passed; "Awake and verified". The wake printed its commit line.
+- **Stale vectors counted at 15:51 UTC**, the same at three earlier sweeps: 626 in 29
+  attempts, 25 in 7, and 23 in 1 (Isolation Test A's): **674 in 37 attempts.**
+- The owner slept the stack and merged #23. **`main` is at `529956b`.**
+
+**1. The owner's answers** (2026-12-22, on the Head 16 report).
+
+| What | Decision |
+| --- | --- |
+| The narrow measurement | Yes: 172 calls on made-up documents, stopping before 50 cents |
+| The removal switch | Joined to Head 16 |
+| The other Lambda functions' log lines | **Left for now** |
+| Envelope types | A brief, no code: `proposals/envelope-types-brief.md` |
+| The owner's leanings, to test in the brief | One model with two levels (the demo's document types stay as the forms; an envelope type is an ordered set of them); a tenant's field definitions are shared across its types and carry a kind; fields by definition come before automatic recognition, working first on types an admin assigns |
+| The first tenant's envelope kinds | The owner sends them separately |
+
+**2. The narrow measurement** (made-up documents; a scratch driver; the plan tool and its
+words exist in the driver only). **Billed: 172 calls, $0.3183 of the $0.50.** Claude
+Haiku 5.5: 160 calls, 783,290 tokens in and 61,631 out. Claude Sonnet 4.6: 12 calls,
+50,094 in and 1,995 out. **The three measurements together: 480 calls, $1.1211.**
+
+- **What was sent:** 60 made-up ready documents, 40 with built-in forms and 20 of general
+  forms only; the field list with the 23 built-in fields that can be compared and the
+  signed date, and nothing of a general form; ten list questions the list can answer, two
+  it cannot (a maturity date, a late fee), four that are no list. Ten answers each on
+  Claude Haiku 5.5; one each on Claude Sonnet 4.6, without the four that are no list.
+- **Right results: 100 of 100 on Claude Haiku 5.5, 10 of 10 on Claude Sonnet 4.6.** Every
+  plan's rows were exactly the known rows: amounts, a month of dates, a rate, the signed
+  date, the longest term as a sort with no condition, one thing in two forms (both fields
+  given, 11 of 11), two conditions together, and "no value" (17 of 17 each time, where the
+  first measurement gave 30 or 20 for 10).
+- **Every reply was one call of one tool** (172 of 172). The four questions that are no
+  list went to the ordinary answer 40 times of 40.
+- **The two questions no field covers.** Claude Haiku 5.5 never used another field (20 of
+  20 went to the ordinary answer, each saying no field records the thing). **Claude Sonnet
+  4.6 did once of two:** for the maturity question it planned "has an application date",
+  under a sentence that said the list was to be filtered by a maturity worked out from
+  the date and the term. Code would have listed every application that has a date.
+- **The maturity question's ordinary answers on Claude Haiku 5.5:** all ten said the
+  documents state no maturity date and marked the question as not answered; about half
+  then estimated one from the term and the application date, for the documents in the
+  data, and said it was an estimate.
+- **The plan's one sentence:** one sentence in all 110 plans, with no number and no label
+  of its own. (The driver's own count read 9 of 10 as two sentences on one question,
+  where the employer's name in the question ends "Inc.": the count's fault, read by eye.)
+- **An extra condition of the model's own, on "no value":** for "applications that name no
+  co-applicant", Claude Haiku 5.5 added "has an applicant name" (8 of 10) or "has a loan
+  number" (2 of 10) beside the asked condition. The rows were right every time. An
+  application with no applicant name would have been left out. In the driver "no value"
+  is asked only of the documents that have the field's form, so the extra condition was
+  not needed; the built version says so in the tool's words.
+- **Size and time:** a plan was 355 output tokens at the median and 1,154 at most on
+  Claude Haiku 5.5; 1.7 seconds at the median. One call of Claude Sonnet 4.6 took 23.6
+  seconds.
+- **What it says for the build:** over fields that come from definitions the plan is
+  exact on the model in use. Two things to hold in code and in the page: a question no
+  field covers must not become a list (the page shows the fields used and the plan's
+  sentence; Claude Sonnet 4.6's one misuse would have shown there), and "no value" is
+  asked of the documents that have the field's form.
+- **Not measured:** a real document; an answer that estimates what no field holds (the
+  ordinary answer's words are not this measurement's); a tenant with many more documents
+  (the plan's size does not grow with them: code runs it).
+
+**3. Head 16 with removal switched on** (branch `head-16`; a second commit; no
+migration, no grant, no IAM, endpoint or policy change).
+
+- **The change:** `assay-platform:staleVectorRemoval: "remove"` in `infra/Pulumi.dev.yaml`
+  (`"count"` before), and `tests/unit/test_stale_vector_switch.py` (3 tests): the dev
+  stack says `remove`; the stack's two words are the sweeper's two modes; and the switch
+  changes one variable of the sweeper function and no other resource of the pipeline.
+- **No existing assertion changed.** No test pinned `count` for the dev stack.
+- **To switch it off again:** the same line back to `"count"`, as a head.
+- **No isolation test relies on a stale vector of the two test tenants** (read from the
+  tests and the probe, 2026-12-22):
+  - The three fixture vectors the isolation run keeps or writes are under the reserved
+    document ID (`{reserved}/1/000000`, `{reserved}/2/000000`) and under the probe's own
+    document. **None has a `chunks` row of a `ready` document**: the reserved ID has no
+    `documents` row at all, and the probe's documents are `processing` during a run and
+    `discarded` after it. The job chooses keys from `chunks` rows of `ready` documents
+    whose attempt is before the content attempt, and from nothing else.
+  - The probe's two "final status" checks are rolled back; nothing is kept.
+  - Every isolation test that reads or deletes a vector names one of those fixture keys.
+    None counts, lists or queries for a document's own vectors.
+  - The 23 vectors counted in Isolation Test A are of one earlier attempt of a document
+    that was processed again there by hand. No test knows of them.
+  - **The `chunks` rows stay**: nothing in the database is deleted, so the row tests are
+    untouched.
+- **What the first sweep after the wake should log** (the sweeper runs every five
+  minutes; 674 is under the cap of 2,000 a run, so one run takes all):
+  - three "stale vectors counted" lines, mode `remove`: 626 in 29, 25 in 7, 23 in 1 (what
+    was there before the run removed it);
+  - **37 "stale vectors removed" lines**, one an attempt, each with the tenant, the
+    document's ID, the attempt and how many;
+  - one "stale vectors sweep finished": mode `remove`, tenants 3, vectors 674, **removed
+    674, attempts_removed 37**.
+  - **The sweep after that: no "counted" line at all** (no tenant has any left), and
+    "stale vectors sweep finished" with tenants 0, vectors 0, removed 0. That is the three
+    counts at 0.
+- **To read them** (PowerShell, one line; the same form of search, with "stale vectors"
+  alone, was tried on 2026-12-22 on the 15:51 UTC sweep and gave its three count lines
+  and its finished line):
+  `aws logs filter-log-events --log-group-name /aws/lambda/assay-dev-pipeline-sweeper --filter-pattern '"stale vectors"' --start-time ([DateTimeOffset]::UtcNow.AddMinutes(-20).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+- **In Ask, afterwards:** the log line's `hits_dropped_by_reason` should show
+  `earlier_attempt` at or near 0 for a tenant whose documents are ready (it was 36 and 45
+  of 100 hits on the two questions of 2026-12-22). `document_not_ready` stays: vectors of
+  documents that are not ready are not removed.
+- **What a failed removal leaves behind, and how it shows.**
+
+  | What fails | What is left | How it shows |
+  | --- | --- | --- |
+  | A tenant's cleanup session is refused, or S3 Vectors refuses a removal | That attempt's vectors, as they were, and no `vector_removals` row. Attempts removed earlier in the run keep their rows. The other tenants go on | ERROR "stale vectors not removed for a tenant", with the tenant and the error's name; `assay-dev-pipeline-sweeper-errors` fires. "Sweep finished" shows `removed` under `vectors`. **Every later sweep tries again**, so the count lines keep coming with what is left |
+  | The removal was accepted and its record could not be written | The vectors are gone and the attempt has no row, so it is still counted | The same ERROR line. The next sweep removes the same keys again, which S3 Vectors accepts (the isolation run's last lines of the cleanup test hold that), and writes the row |
+  | The whole job fails before any tenant (the lookup) | Everything as it was | ERROR "the stale vectors sweep failed"; the same alarm. The sweep's own work is not affected |
+  | The function runs out of its 240 seconds | What was removed and recorded stays so | No line of ours; `assay-dev-pipeline-sweeper-failed`. The next sweep goes on |
+
+  - **Nothing a failure leaves harms a reader**: a vector of an earlier attempt was
+    already ignored by search, removed or not.
+  - **Not known until the first sweep in this mode:** the sweeper's own request for a
+    cleanup session and its own call to S3 Vectors. In mode `count` it made neither. The
+    same kind of session removed a vector through the same endpoint from the isolation
+    Lambda (the wakes of `5f23b52` and `557b2b4`).
+- **The preview** (2026-12-22, read-only, the stack asleep; two previews from scratch
+  folders, this head and the deployed `557b2b4`, compared line by line: 33 lines are the
+  same in both, the folder's own noise and the four every wake changes). What differs:
+  the `pipeline` and `pipeline-worker` images replaced for their sources, and the sweeper
+  function's `environment`: **`STALE_VECTOR_REMOVAL` `count` to `remove`, and no other
+  variable.** **From asleep: 3 to replace, 9 to update, 374 unchanged. From awake: 3, 5
+  and 378.**
+
+  | Operation | Resources |
+  | --- | --- |
+  | Replace (3) | `assay-dev-pipeline-image`, `assay-dev-pipeline-worker-image`, `assay-dev-pipeline-worker-task` |
+  | Update (9) | The pipeline's four functions (`scan`, `starter`, `steps`, `sweeper`); the pipeline's state machine; the API service, the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+  - **Stop on any of these:** any other image or task definition; a role, policy or
+    endpoint; anything created or deleted; a migration.
+- **Checks to expect: 123, 28, 202, 94 and 16** (the head adds no check; 123 and 202 read
+  from the code again).
+- **The checkout, with the stack asleep.** This head changes `infra/Pulumi.dev.yaml`, and
+  asleep the main folder's copy has the `sleep` line changed. **Git then refuses the plain
+  detached checkout** ("Your local changes to the following files would be overwritten").
+  Tried on 2026-12-22 in two throwaway worktrees: `git checkout -m --detach origin/head-16`
+  carries the `sleep` line over and takes the head's file (the two changes are 20 lines
+  apart). So: `git fetch origin`, then `git checkout -m --detach origin/head-16`.
+  **A head that changes the stack's config, checked out while asleep, needs `-m`.**
+
+**4. The storage function's first call** (owner's question; from its own log lines,
+numbers only, read-only).
+
+| The first call of an instance, 2026-12-22 (UTC) | `state_ms` | `db_ms` | `sts_ms` | `total_ms` |
+| --- | --- | --- | --- | --- |
+| 14:59:05 (the isolation run after update 111) | 0 | 8 | 92 | 101 |
+| **15:39:39 (the first question)** | **0** | **12** | **76** | **90** |
+| 15:50:21 (the isolation run after update 112) | 0 | 8 | 82 | 91 |
+
+- **The request itself took 90 ms.** The warm-up moved the rest of the function's own
+  work into its start-up, as built: "warmed at start-up" at 15:39:39 reads `state_ms`
+  1,402 and `connect_ms` 208.
+- **The API's line for that question:** `credentials_ms` 3,622 (both requests for storage
+  credentials; 162 on the second question), `store_ms` 366, `history_ms` 3. Those are the
+  4.1 seconds of "storage and records".
+- **So of about 3.5 seconds for the first request: 0.09 the request, 1.6 the function's
+  own start-up, and about 1.8 that no line of ours times**: Lambda fetching and starting
+  the container image and Python loading the code, with API Gateway and the network. The
+  whole of it is the cold start. **Lambda's own figure for it is not logged**: the
+  function's system log level is `WARN`, and the report line is `INFO`.
+- **Who meets it:** the first storage call after a deploy of that image, or after the
+  function has stood idle long enough for Lambda to take its instance back (38 minutes
+  had done it at 15:39).
+- **What would take the rest out, and what it costs** (nothing built):
+
+  | Way | Takes out | Costs |
+  | --- | --- | --- |
+  | **Provisioned concurrency of 1** for the storage function | All of it, for one caller at a time | **About $5.48 a month** an instance kept (AWS's Price List: $0.0000041667 a GB-second, at 512 MB), awake or asleep. A published version and an alias, with API Gateway pointed at the alias. **Sleep must set it to 0**: the kept instance holds a database connection, which would keep the database from pausing |
+  | A schedule that calls the function every few minutes | Most of it, usually: Lambda may still replace the instance | Almost nothing in money. **A new invoker of the storage function** (today only its API calls it), a branch that answers such a call and touches nothing, and one more schedule for sleep to disable |
+  | More memory (512 MB to 1,024 or more) | Part of the 1.6 and of the 1.8: Lambda gives CPU with memory. Not measured | One setting; cents a month at dev's volume |
+  | The API asks for its credentials as the request arrives, beside the embedding call | At most the 0.6 seconds the embedding call takes | A change in the API only |
+  | The function's system log level at `INFO` | Nothing: it would show Lambda's own start-up figure, and so what the 1.8 is | Three more log lines a call |
+
+- **Claude's view:** in dev, leave it, or try more memory with the log level, which costs
+  nothing and says what the 1.8 seconds are. Provisioned concurrency is the one way that
+  takes all of it out, and belongs with pilot, when a first question after a quiet hour
+  matters.
+
+**5. The envelope-types brief** is `proposals/envelope-types-brief.md`: R1 to R9 and the
+14 answers as recorded; the spec's scope and step; the demo's tables as built; the three
+leanings tested; a recommendation on questions 2, 3 and 5.
+
+- **A correction to the list of 2026-12-22 (item 6):** section 1's amended scope and build
+  step 7 are in BUILD_SPEC.md since 2026-12-06 (commit `8311b1d`). They were not waiting
+  for approval.
+- **Found while writing it, for the owner:** a demo field's kind may be `number` where a
+  stored field's is `integer`; and a document type's code is in audit rows that both
+  master roles read, where answer 7 of 2026-12-06 can be read either way.
+
+**Tested, Head 16 with the switch** (2026-12-22, the final tree, in the scratch worktree; `head-16` holds Heads 11 to 16). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,293 passed, 0 failed** (6,290 before the switch; 3 new tests). No existing assertion failed at any point. Ruff, the format check, mypy (472 files) and line endings pass. The portal is not touched. **Billed: the narrow measurement, 172 calls, $0.3183.** Read-only in AWS: `dev_sleep.py status`, two previews, the storage function's, the API's and the sweeper's log lines, the function's configuration, the Price List.
 
 ### 2026-12-22, evening: the owner's decisions on list answers and envelope types; Head 16 (the tenant on every pipeline function's log lines) on `head-16`
 
