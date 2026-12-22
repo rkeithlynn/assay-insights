@@ -36,7 +36,7 @@ from sqlalchemy import Engine, text
 from assay_db import batches
 from assay_schemas.pipeline import IngestJob, execution_name
 from assay_tss import keys
-from assay_workers.runtime import Settings, tenant_tx
+from assay_workers.runtime import Settings, tenant_fields, tenant_tx
 
 if TYPE_CHECKING:
     from mypy_boto3_stepfunctions import SFNClient
@@ -79,7 +79,7 @@ class Deps:
 
 
 def start_one(job: IngestJob, deps: Deps) -> str:
-    fields = {"tenant_id": str(job.tenant_id), "document_id": str(job.document_id)}
+    fields = tenant_fields(job.tenant_id, document_id=str(job.document_id))
     if keys.is_reserved(job.document_id):
         log.warning("the reserved isolation-test document ID is never processed", extra=fields)
         return "refused_reserved"

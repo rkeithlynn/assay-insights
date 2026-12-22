@@ -45,7 +45,7 @@ from sqlalchemy import Connection, text
 
 from assay_db import audit, batches
 from assay_schemas import companion
-from assay_workers.runtime import TenantStorage
+from assay_workers.runtime import TenantStorage, tenant_fields
 
 log = logging.getLogger()
 
@@ -229,13 +229,13 @@ def audit_not_applied(
     )
     log.info(
         "companion replacement did not take effect; the document is unchanged",
-        extra={
-            "tenant_id": str(tenant_id),
-            "document_id": str(file.document_id),
-            "file_id": str(file.id),
-            "action": action,
-            "reason": reason,
-        },
+        extra=tenant_fields(
+            tenant_id,
+            document_id=str(file.document_id),
+            file_id=str(file.id),
+            action=action,
+            reason=reason,
+        ),
     )
     return action
 
@@ -287,7 +287,7 @@ def apply(
     replaced after ingestion, when no attempt need be running (false). The event written
     then carries `batches.OUTSIDE_ATTEMPT`, and is not the attempt's activity.
     """
-    fields = {"tenant_id": str(tenant_id), "document_id": str(document_id)}
+    fields = tenant_fields(tenant_id, document_id=str(document_id))
     mark: dict[str, Any] = {} if in_attempt else {batches.OUTSIDE_ATTEMPT: True}
     document = conn.execute(
         text(

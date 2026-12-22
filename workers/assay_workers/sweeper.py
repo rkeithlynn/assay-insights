@@ -42,6 +42,7 @@ from assay_workers.runtime import (
     VectorCleanupSource,
     jobs_for,
     lookup_tx,
+    tenant_fields,
     tenant_tx,
 )
 
@@ -73,7 +74,7 @@ class TenantResult:
 def sweep_tenant(tenant_id: uuid.UUID, deps: Deps, now: dt.datetime) -> TenantResult:
     result = TenantResult()
     eligible: list[uuid.UUID] = []
-    fields = {"tenant_id": str(tenant_id)}
+    fields = tenant_fields(tenant_id)
 
     with tenant_tx(deps.engine, tenant_id) as conn:
         overdue = batches.overdue_files(conn, now)
@@ -166,7 +167,7 @@ def handle(deps: Deps, now: dt.datetime | None = None) -> dict[str, Any]:
             r = sweep_tenant(tenant_id, deps, now)
         except Exception:
             # One tenant's failure never stops the others; the ERROR line raises an alarm.
-            log.exception("sweep failed for a tenant", extra={"tenant_id": str(tenant_id)})
+            log.exception("sweep failed for a tenant", extra=tenant_fields(tenant_id))
             continue
         totals.timed_out += r.timed_out
         totals.not_uploaded += r.not_uploaded
