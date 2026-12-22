@@ -395,9 +395,18 @@ def session_policy(
             # Removing vectors from this tenant's one index, and the key use S3 Vectors
             # needs of its caller for any vector operation. No object, no read of a vector,
             # no write of one, no listing, no face collection.
+            # **The key is usable only through S3 Vectors** (owner, 2026-12-22): the
+            # tenant key's own policy already holds the tenant role to S3 and S3 Vectors,
+            # and this session has no S3 action; the condition says it in the session's
+            # own policy too, so it does not rest on the other two.
             statements = [
                 allow(VECTOR_DELETE, index),
-                allow(("kms:Decrypt",), key),
+                {
+                    **allow(("kms:Decrypt",), key),
+                    "Condition": {
+                        "StringEquals": {"kms:ViaService": _s3vectors_service(profile.region)}
+                    },
+                },
             ]
         case StorageAccess.WORKER:
             raise ValueError("a worker's policy names its document: use worker_session_policy")

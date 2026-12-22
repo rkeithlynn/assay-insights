@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -208,6 +209,11 @@ class TenancyConfig:
     scan_inbox_only: bool
     # The provider's default tags, repeated on every tenant resource.
     default_tags: dict[str, str]
+    # The two isolation test tenants (stack config isolationTenantIds, which
+    # scripts/run_isolation.py also reads): the only tenants the isolation runner may ask
+    # the storage service for a `vector_cleanup` session of (owner, 2026-12-22). None set:
+    # for no tenant.
+    isolation_tenant_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -871,6 +877,16 @@ def build_models(
     )
 
 
+def isolation_tenant_ids(raw: str | None) -> tuple[str, ...]:
+    """`isolationTenantIds` ("<id>,<id>") as tenant IDs in their one written form. Unset or
+    blank: none. Anything that is not a UUID stops the preview."""
+    parts = [part.strip() for part in (raw or "").split(",") if part.strip()]
+    try:
+        return tuple(str(uuid.UUID(part)) for part in parts)
+    except ValueError:
+        raise ValueError("isolationTenantIds must be tenant IDs separated by a comma") from None
+
+
 def validate_tenancy(cfg: TenancyConfig) -> TenancyConfig:
     if not _ROLE_ARN.match(cfg.break_glass_principal_arn):
         raise ValueError("breakGlassPrincipalArn must be an IAM role ARN")
@@ -880,6 +896,9 @@ def validate_tenancy(cfg: TenancyConfig) -> TenancyConfig:
         # The provisioning role's policy tells platform resources from new ones by a tag
         # that every platform resource carries.
         raise ValueError("aws:defaultTags must set at least one tag")
+    ids = cfg.isolation_tenant_ids
+    if ids and (len(ids) != 2 or ids[0] == ids[1]):
+        raise ValueError("isolationTenantIds must hold two different tenant IDs")
     return cfg
 
 
@@ -937,6 +956,7 @@ def load_config() -> PlatformConfig:
                 isolation_tests=conf.get_bool("isolationTests") or False,
                 scan_inbox_only=conf.get_bool("malwareScanInboxOnly") or False,
                 default_tags={str(k): str(v) for k, v in default_tags.items()},
+                isolation_tenant_ids=isolation_tenant_ids(conf.get("isolationTenantIds")),
             )
         ),
         alerts=validate_alerts(

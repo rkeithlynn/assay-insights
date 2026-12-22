@@ -414,7 +414,15 @@ def test_the_cleanup_sessions_policy_is_removing_vectors_of_one_index_and_nothin
             "Action": ["s3vectors:DeleteVectors"],
             "Resource": p.vector_index_arn(ACCOUNT),
         },
-        {"Effect": "Allow", "Action": ["kms:Decrypt"], "Resource": p.kms_key_arn},
+        # The key, only through S3 Vectors (owner, 2026-12-22).
+        {
+            "Effect": "Allow",
+            "Action": ["kms:Decrypt"],
+            "Resource": p.kms_key_arn,
+            "Condition": {
+                "StringEquals": {"kms:ViaService": f"s3vectors.{p.region}.amazonaws.com"}
+            },
+        },
     ]
     text = json.dumps(policy)
     for word in (

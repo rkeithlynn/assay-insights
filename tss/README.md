@@ -53,7 +53,11 @@ s3.get_object(Bucket=ctx.bucket, Key=ctx.text_key(document_id))
 | `scan`, `pipeline` (the pipeline's scan and step Lambdas) | `/resolve` | `PIPELINE` |
 | `sweeper` (the pipeline's sweeper Lambda) | `/resolve` | `PIPELINE`, `VECTOR_CLEANUP` |
 | `worker` (the pipeline's worker task) | `/resolve-worker` | `WORKER` |
-| `isolation` (the isolation test runner, development stacks only) | `/resolve` | `UPLOAD`, `READ`, `PIPELINE`, `CHAT`, `VECTOR_CLEANUP` |
+| `isolation` (the isolation test runner, development stacks only) | `/resolve` | `UPLOAD`, `READ`, `PIPELINE`, `CHAT`; `VECTOR_CLEANUP` for the two isolation test tenants only (stack config `isolationTenantIds`; owner, 2026-12-22) |
+
+A caller's entry may limit an access to named tenants (`tenants` in `TSS_CALLERS`): the
+TSS then refuses that access for any other tenant (`tenant_not_allowed`), before it looks
+a tenant up. An access with no limit is issued for any tenant.
 
 ### The worker task's route
 

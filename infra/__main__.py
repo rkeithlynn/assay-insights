@@ -172,6 +172,10 @@ if config.tenancy.isolation_tests:
         # `vector_cleanup` too, since 2026-12-21: the run shows that it removes a fixture
         # vector of its own tenant and none of the other tenant's.
         access=("pipeline", "read", "upload", "chat", "vector_cleanup"),
+        # **Only for the two isolation test tenants** (owner, 2026-12-22): the storage
+        # service refuses the runner a `vector_cleanup` session for any other tenant. Its
+        # four other accesses have no such limit in the storage service.
+        tenants={"vector_cleanup": config.tenancy.isolation_tenant_ids},
     )
 
 storage = TenantStorage(

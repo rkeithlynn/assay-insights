@@ -292,17 +292,57 @@ section is the record: read the part a task touches.
   **One wake on `head-14` covers all four** (migration `0031`); `head-12` alone is a wake
   with no migration, and `head-13` one without the stale-vectors job. The sections below
   have each head's preview and stops.
-- **The stack was awake** when this was written (`dev_sleep.py status`, about 01:35 UTC on
-  2026-12-22). The AWS sign-in expired later that day, so no preview was made.
-- **The structured path of section 9 is not built** (owner, 2026-12-22: after its
-  measurement, and the estimate first). **The estimate, as reported; nothing was run:**
-  made-up documents only (60 ready documents, built-in and general forms whose labels
-  vary; 12 questions, 8 of them list questions). Claude Haiku 5.5: each question's plan
-  call ten times and each list question's wording call ten times, 200 calls, about 15
-  cents. Claude Sonnet 4.6: each question once, 20 calls, about 40 cents. **About 220
-  calls and about 60 cents; a limit of $1.00 was proposed.**
-- **One signed date for each document, as a built-in field: small, and proposed to be
-  included.** No migration and no grant: the API already reads `signers` as `app_tenant`
+- **The stack was awake** at `e483a6f` when this was written (`dev_sleep.py status`,
+  about 01:35 and again about 14:05 UTC on 2026-12-22). A read-only preview of `head-14`
+  was made that afternoon (Head 14's section).
+- **The structured path of section 9 is not built. Its measurement ran on 2026-12-22**
+  (owner's approval that day: made-up documents, up to $1.00), **and it shows a fault to
+  decide on before anything is built.** A scratch driver, not in the repository; the
+  plan tool, its instructions and the wording call exist in the driver only.
+  - **Billed: 220 calls, $0.5381 of the $1.00.** Claude Haiku 5.5: 200 calls, 811,530
+    tokens in and 167,889 out. Claude Sonnet 4.6: 20 calls, 70,364 in and 7,530 out.
+  - **What was sent:** 60 made-up ready documents in six families that name the same
+    thing differently (48 fields in use; "Maturity Date", "Final Payment Date", "Due
+    Date", "Maturity"); the answer call with its two tools, the field list as data and ten
+    documents in play; 8 list questions and 4 others; then the wording call on each list
+    question's true rows. Ten answers each on Claude Haiku 5.5, one each on Claude Sonnet
+    4.6.
+  - **Which tool: right in 132 of 132.** Every list question called `list_documents`,
+    every other question `answer_question`, on both models.
+  - **A wrong field was never chosen** (0 of 88 plans), and every plan's comparison and
+    values were right (dates as written, "between" with both ends, the sort and "first"
+    for the longest term).
+  - **Fields that mean the asked thing were left out, on Claude Haiku 5.5:**
+
+    | Question | True matches | Plans with every field, of 10 | Right result, of 10 | What was left out |
+    | --- | --- | --- | --- | --- |
+    | Principal above an amount | 32 | 10 | 10 | - |
+    | Mature before a year | 8 | 4 | 4 | "Final Payment Date", "Due Date" |
+    | Rate of at least a percentage | 38 | 2 | 2 | "Annual Percentage Rate", "APR" |
+    | Signed in a month (the built-in signed date) | 11 | 10 | 10 | - |
+    | The longest term (sorted, first row) | 1 | 9 | 10 | several term labels, in one plan (the first row was still the right one) |
+    | A state and a principal between two amounts | 2 | 6 | 8 | "Amount Financed", "Property State" |
+    | **No maturity date recorded** | 10 | 1 | **1** | "Final Payment Date", "Due Date": **the answer was then 30 or 20, not 10** |
+    | Monthly payment below an amount | 13 | 9 | 9 | "Installment", once |
+
+    **54 of 80 results right.** Claude Sonnet 4.6: 8 of 8, with every field (one answer
+    each).
+  - **So the draft's weak point is real on the model in use.** For a filter a miss
+    lowers the count, and the count of "documents with no such field" would show it. **For
+    "has no value" a miss raises the count**: a document under another label is counted
+    as having none.
+  - **The wording call:** no row was invented, no label and no markdown in 88 answers.
+    **On Claude Haiku 5.5 the two longest lists (32 and 38 rows) were cut at the output
+    cap of 2,048 tokens in 14 of 20 answers** (its thinking counts toward the cap), and
+    the count was then missing. Every list of 13 rows or fewer was whole, with its count;
+    a "how many" answer gave the count and did not always list the rows.
+  - **Two smaller findings:** one plan of 80 had no condition at all (the longest term:
+    a sort and "first" alone), which the draft's "one to three conditions" refuses; and a
+    plan that sorts by a field some matching documents lack must keep those rows, last.
+  - **Not measured:** a real document; a tenant with 200 fields in use; a changed plan
+    shape.
+- **One signed date for each document, as a built-in field: included** (owner,
+  2026-12-22). No migration and no grant: the API already reads `signers` as `app_tenant`
   at the document's content attempt. The field is the latest `signed_at` among the
   document's signers of source `audit_trail`, compared and sorted as a date in UTC, and
   shown as said to be UTC. A document with no audit-trail signer, or none with a signed
@@ -347,10 +387,10 @@ authority.
 
 | # | What | Who |
 | --- | --- | --- |
-| 1 | The access kind `vector_cleanup`: `s3vectors:DeleteVectors` on the tenant's index, `kms:Decrypt` on its key. **It can remove any vector of that tenant**: S3 Vectors has no permission narrower than an index, so which vectors go is held by the sweeper's code | The sweeper's role, as a caller of the storage service |
+| 1 | The access kind `vector_cleanup`: `s3vectors:DeleteVectors` on the tenant's index, `kms:Decrypt` on its key **only through S3 Vectors** (below). **It can remove any vector of that tenant**: S3 Vectors has no permission narrower than an index, so which vectors go is held by the sweeper's code | The sweeper's role, as a caller of the storage service |
 | 2 | The S3 Vectors endpoint's policy admits `s3vectors:DeleteVectors` for tenant sessions (statement `TenantSessionsUseTheirIndex`). The endpoint cannot tell one kind of tenant session from another: the session's own policy does | The endpoint |
 | 3 | INSERT on `vector_removals` (in `0031`) | `app_tenant` |
-| 4 | **A second caller that may ask for `vector_cleanup`: the isolation Lambda's role**, so that the run can hold such a session in the two test tenants | The isolation runner |
+| 4 | **A second caller that may ask for `vector_cleanup`: the isolation Lambda's role, for the two isolation test tenants and for no other** (owner, 2026-12-22). The storage service holds the limit: it refuses the runner that access for any other tenant (`tenant_not_allowed`), before a tenant is looked up | The isolation runner |
 | 5 | A caller may ask for `vector_cleanup` by name at `/resolve` (`REQUESTABLE_ACCESS`), if its grant lists it. The API's, the scan function's and the steps function's grants do not | The storage service |
 
 No IAM role or policy, bucket or key policy, queue or tenant stack changes: the tenant
@@ -358,15 +398,67 @@ role's own template has named `DeleteVectors` since step 4. **The worst a fault 
 can do** is as stated on 2026-12-20: a tenant's documents drop out of search until they
 are processed again; nothing stored is lost.
 
-**The isolation run.** Expect **118, 28, 202, 94 and 16** (113 and 201 before).
+**The cleanup session's key use is held to S3 Vectors** (owner's question, 2026-12-22).
 
-- **The Lambda, 5 more** (`tests/isolation/test_storage.py`):
+- **By the tenant key's own policy, as every tenant session's is.** The key's policy lets
+  the tenant role decrypt only with `kms:ViaService` equal to S3 or S3 Vectors in the
+  Region (`TenantUsesThroughStorage`), and has no statement that hands key use to the
+  account's IAM policies. So no tenant session, of any kind, can call KMS itself.
+- **Through S3 it has nothing to decrypt**: the cleanup session's policy carries no S3
+  action at all.
+- **And now by its own policy too** (the second commit): the session policy's
+  `kms:Decrypt` statement carries `kms:ViaService` equal to S3 Vectors in the Region. No
+  other kind's session policy has such a condition of its own; theirs rest on the key's
+  policy. If S3 Vectors' use of the key did not pass that condition, the positive control
+  would be refused for the key: the worker's `PutVectors` has passed the key policy's
+  same condition since stage 4a.
+
+**The runner's limit to the two test tenants** (owner, 2026-12-22: "limited to the two
+isolation test tenants, as its other access kinds are"; a second commit on `head-14`).
+
+- **As built.** A caller's entry of `TSS_CALLERS` may limit an access to named tenants
+  (`"tenants": {"vector_cleanup": ["<id>", "<id>"]}`; `CallerGrant.tenants`). The
+  storage service refuses that access for any other tenant with 403 `tenant_not_allowed`,
+  after the access check and before any tenant is looked up or any role assumed. The
+  limit comes from the signing IAM role's own entry, never from the request.
+- **The two tenants are stack config `isolationTenantIds`**, which the Pulumi program now
+  reads (until now only `scripts/run_isolation.py` did). It must hold two different
+  tenant IDs or none; with none the runner gets `vector_cleanup` for no tenant.
+- **An entry with no limit is written and read exactly as before**: the sweeper's
+  `vector_cleanup` is for every tenant, which is its work.
+- **The owner's premise does not hold, said plainly: the runner's four other accesses
+  (`pipeline`, `read`, `upload`, `chat`) have never been limited to the two test tenants
+  by anything but the run's own event.** The storage service issues them to the runner's
+  role for whichever tenant a request names, and has since build step 4; the Lambda takes
+  its two tenants from the event `run_isolation.py` sends with the owner's credentials.
+  **Not changed.** The same mechanism would limit all five accesses in one line
+  (`tenants` for each): a narrowing, for the owner's decision. It changes one existing
+  isolation assertion, shown first: `test_unknown_tenant_gets_no_context` asks for `read`
+  for a tenant ID that is no tenant's and expects 404 `no_storage_for_tenant`; it would
+  be answered 403 `tenant_not_allowed`.
+- **The isolation run proves the refusal** (`tests/isolation/test_tss_api.py`, one test
+  more): the runner asks for `vector_cleanup` for a tenant ID that is not one of the two
+  and must be refused by the limit's own code, three times; and for each test tenant it
+  must be issued (the positive control). **The Lambda knows no third tenant's ID, so the
+  ID tried is one that is no tenant's.** The limit does not ask whether a tenant exists:
+  a unit test holds the same refusal with a third tenant's storage row in place, and that
+  the tenant is never looked up.
+- **`run_isolation.py --tenant-a ... --tenant-b ...` with tenants other than the stack's
+  two** now fails its cleanup tests by that refusal. That is the limit working.
+- **No existing assertion changed.** New: `tests/unit/test_tss_tenant_limit.py` (28
+  tests).
+
+**The isolation run.** Expect **119, 28, 202, 94 and 16** (113 and 201 before).
+
+- **The Lambda, 6 more** (`tests/isolation/test_storage.py`, and the last in
+  `test_tss_api.py`):
   - the cleanup session removes a vector of its own tenant, written for the test under a
     key of its own (`keys.isolation_fixture_cleanup_vector_key()`), and reads no vector,
     writes none, lists none, reads no index and no object (1);
   - the cleanup session is refused the other tenant's index, both ways (2);
   - an upload session and a chat session delete no vector (2). The pipeline's and a read
-    session's refusals are the existing test, unchanged; the worker's is the probe's.
+    session's refusals are the existing test, unchanged; the worker's is the probe's;
+  - the runner is refused a cleanup session for any tenant but the two test tenants (1).
 - **The probe, 1 more:** "/resolve refuses the worker (vector_cleanup)".
 - **The removal waits out one thing only, for 90 seconds at most:** the endpoint's own
   refusal, by its words. An endpoint policy that gains an allow takes minutes to be in
@@ -418,19 +510,32 @@ Each line has a tenant ID, `attempts` and `vectors`. From the worker's "indexed"
 25 for a third tenant, and none for MagaSpeed Bank; documents processed since then add to
 it.
 
-**To switch removal on** (the owner, after reading the counts): set
-`assay-platform:staleVectorRemoval: "remove"` in `infra/Pulumi.dev.yaml` and wake. That
-update is the sweeper function's one variable. At 2,000 a run every five minutes, today's
-stale vectors go in one or two runs. To switch it off again: `"count"`, and a wake.
+**Switching removal on is a small head of Claude's, after the owner has read the counts**
+(owner, 2026-12-22: "I do not edit the stack config by hand"). That head sets
+`assay-platform:staleVectorRemoval: "remove"` and nothing else; its update is the sweeper
+function's one variable. At 2,000 a run every five minutes, today's stale vectors go in
+one or two runs. Switching it off again is the same kind of head.
 
-**The preview, worked out from the triggers and not previewed** (the AWS sign-in had
-expired). **Heads 11 to 14 together, from asleep: 12 to replace, 16 to update, 358
-unchanged.** It is Head 13's list and one update more:
+**The preview** (2026-12-22, about 14:30 UTC, read-only, the stack awake at `e483a6f`;
+two previews from scratch folders, this head and the deployed commit, compared line by
+line: 23 lines are the same in both, the folder's own noise).
+**Heads 11 to 14 together, from awake: 12 to replace, 13 to update, 361 unchanged. From
+asleep: 12 to replace, 16 to update, 358 unchanged** (the two schedules and the `api-5xx`
+alarm's actions as well; worked out, since the stack was awake). What the head's preview
+has beyond the base's: the eight image builds replaced for their sources; the endpoint
+policy below; and `environment` on the storage function and the sweeper function. Nothing
+created, nothing deleted. The portal build and the three task definitions read `replace`
+in both previews (from a scratch folder they always do); for this head they are real.
+It is Head 13's list and one update more:
 
 - `assay-dev-s3vectors-endpoint-policy`, updated in place: its tenant sessions' statement
   gains `s3vectors:DeleteVectors`. **Never deleted or recreated.**
 - The storage function's and the sweeper function's variables change (`TSS_CALLERS`,
-  `STALE_VECTOR_REMOVAL`); both are on Head 13's list already, for their images.
+  `STALE_VECTOR_REMOVAL`); both are on Head 13's list already, for their images. **As
+  previewed:** the endpoint policy's four statements stay four, and one gains the one
+  action; `TSS_CALLERS` changes in two entries, the sweeper's (`vector_cleanup` added)
+  and the isolation runner's (`vector_cleanup` added, with `tenants` naming the stack's
+  two test tenants for it); the sweeper gains `STALE_VECTOR_REMOVAL` = `count`.
 - **Stop on any of these:** `replace` or `delete` on an endpoint policy; any other
   endpoint policy on any line; a role or an IAM policy; a user pool or an app client; a
   queue, topic or key; anything created or deleted; a second migration.
@@ -438,7 +543,7 @@ unchanged.** It is Head 13's list and one update more:
   sweep failed" once (the lookup does not exist before `0031`) and `sweeper-errors` fires
   once. Wake runs the migration straight after the update.
 
-**Tested, Head 14** (2026-12-22, the final tree, in the scratch worktree; `head-14` holds Heads 11 to 14). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,243 passed, 0 failed** (6,198 at Head 13; the new ones are `tests/unit/test_stale_vectors.py`, 35 tests, `test_isolation_cleanup_wait.py`, 4, and the cases the existing storage-policy tests gain for the new access kind). With every existing assertion untouched, 12 tests failed, on the four assertions above and on nothing else. Ruff, the format check, mypy (469 files) and line endings pass. The isolation collection (118) and the probe's count (202) were read from the code. The portal is not touched by this head. **Not run by Claude: anything in AWS** (the cleanup session's positive control runs in the isolation Lambda at the wake). **No billed call.** No AWS call.
+**Tested, Head 14** (2026-12-22, the final tree with both commits, in the scratch worktree; `head-14` holds Heads 11 to 14). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,280 passed, 0 failed** (6,198 at Head 13; the new ones are `tests/unit/test_stale_vectors.py`, 35 tests, `test_isolation_cleanup_wait.py`, 4, `test_tss_tenant_limit.py`, 28, and the cases the existing storage-policy tests gain for the new access kind). With every existing assertion untouched, 12 tests failed, on the four assertions above and on nothing else; the runner's tenant limit failed none. Ruff, the format check, mypy (470 files) and line endings pass. The isolation collection (119) and the probe's count (202) were read from the code. The portal is not touched by this head. **Not run by Claude: anything in AWS** (the cleanup session's positive control and the runner's refusal run in the isolation Lambda at the wake). **No billed call.** No AWS call.
 
 ### 2026-12-22: Head 13 (typed values, the worker's durations, the removals table: migration `0031`) on `head-13`
 
