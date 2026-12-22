@@ -289,6 +289,308 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-22, night, last: the owner's answers on Head 17; the "no value" sentence measured; the signed date's own count; the field count corrected
+
+Where the section below says the "no value" sentence is not measured, that the list has 23
+fields or 24 lines, or gives the answer's line for a list by the signed date, this is the
+present state. **Head 17 has a second commit on `head-17` and is not deployed. The stack is
+asleep** (read 2026-12-22, 20:24 UTC: deployed as asleep, the API service 0 wanted and 0 running, both schedules disabled).
+
+**1. The owner's answers** (2026-12-22, on the Head 17 report).
+
+| What | Decision |
+| --- | --- |
+| The "no value" sentence | Measure it as it stands, about 20 calls on made-up documents, stopping before 10 cents. The owner wakes on head 17 after the result |
+| Read path 1 (values of every ready document in a list answer) | Approved, **on the condition that a list row shows no value the same user could not already read in that document's own pane** (confirmed and held by a test: 3 below) |
+| Read paths 2, 3 and 4 | Approved |
+| Decision 1 (a plan is run in the API's memory) | Accepted. **Moving the plan's evaluation into the statement is an item for the scale review** |
+| Decision 2 (the audit row has no plan) | Accepted for this head. **With migration `0032`: propose, for the owner's decision, that the audit row records that an answer was a list, with the plan's field and comparison codes and no value** (noted in `proposals/envelope-types-slice-1.md`, section 13) |
+| Decisions 3, 4 and 5 | Accepted |
+| Decision 6 | Accepted, with one change: **when a plan names the signed date, the answer's line says how many documents have no audit trail, in those words, and not "no such field"** (4 below) |
+| Slice 1 of envelope types | The owner is reading the proposal. **No code for it yet** |
+
+**2. The "no value" sentence, measured** (made-up documents; a scratch driver; the request
+is the build's own, `query.request(listing=True)` with `listing.field_block`). **Billed: 21
+calls to Claude Haiku 5.5, 109,484 tokens in and 9,658 out, $0.0174 of the 10 cents. The
+four measurements together: 501 calls, $1.1385.**
+
+| What was counted | The second wording, without the sentence (the narrow measurement) | Head 17's words |
+| --- | --- | --- |
+| "How many applications name no co-applicant?": right rows (17 of 17) | 10 of 10 | **10 of 10** |
+| The same: a condition added beside the asked one | 10 of 10 (an applicant name in 8, a loan number in 2) | **0 of 10**: one condition, `has_no_value` on the co-applicant, every time |
+| The nine other list questions, once each | right every time | right in 9 of 9; no extra field, none missed |
+| The two questions no field covers, once each | the ordinary answer | the ordinary answer, 2 of 2 |
+| Replies that were one call of one tool | all | 21 of 21 |
+
+- **The sentence does what it was added for, and nothing was worse.** Nothing was changed.
+- Every one of the 19 plans passes the build's own check (`listing.checked`), and each
+  plan's one sentence is kept (`listing.kept_lead`).
+- **This was also the first measurement on the build's own field list**: 34 lines, eleven
+  of them with no document in the made-up set. No plan named one of those.
+- One answer each for the nine other questions: a check that nothing broke, not a rate.
+
+**3. The condition on read path 1: confirmed.**
+
+- **The pane.** `GET /documents/{id}` is for tenant admins and tenant users alike
+  (`TenantMember`). It returns every stored field of the document's content attempt, with
+  no filter by role, by grounding or by flag, and the audit trail's signers with their
+  signing times. A masked value is its last four characters there.
+- **A list row.** For a ready document of the same tenant, read as the same database role
+  in the caller's own transaction: the stored `value` of the fields the plan named, from
+  the same column and the same attempt, cut to 120 characters; and for the signed date,
+  the day in UTC of the latest signing time among those same signers. No field of the list
+  is a masked one.
+- **So a row shows nothing the same user cannot read in that document's pane.** Held by
+  `test_a_list_row_shows_no_value_the_same_user_cannot_read_in_the_documents_own_pane`
+  (both tenant roles): every value of every stored row is looked for in the same user's
+  pane of that document.
+
+**4. The signed date's own count** (the owner's change to decision 6; the second commit).
+
+- **`no_audit_trail`**, a seventh number on a list answer (`listing.Listing`, `ListingOut`,
+  the stored counts, the log line's `list_no_audit_trail`): given only when the plan names
+  the signed date. It is the part of `no_field` that lacks what was asked only because the
+  document has no audit trail. The counts still add up as before.
+- **The line.** By the signed date alone: "Searched all 136 ready documents by this field:
+  Signed date (from the e-signature audit trail). 31 matched; 54 had no audit trail.
+  General forms are not covered: ...", with no "no such field". With another field: "4
+  matched; 93 had no such field; 7 had no audit trail; ...". A list that does not name the
+  signed date reads exactly as before, and its answer has no such key.
+- **Decisions made while building it, for the owner to correct.**
+  1. **An audit trail that names no signing time does not match a comparison of the signed
+     date, and is never counted as a document with no audit trail.** (Before, such a
+     document was "no such field" for a comparison.) "Not signed" still lists it.
+  2. **With another field in the plan**, a document is counted under "no audit trail" only
+     if the audit trail is all it lacks; one that lacks the other field too is "no such
+     field".
+  3. **A document with a signing time counts as having an audit trail**, whatever its
+     parts say (the pipeline writes such a signer only from an audit-trail part).
+  4. An answer with no such count leaves the key out, so an answer by any other field is
+     byte for byte what it was.
+- **Known, not changed:** the line's last sentence ("General forms are not covered: 20 of
+  the 136 have no built-in form") also stands under a list by the signed date, where a
+  general form with an audit trail is in fact searched. The sentence is true of the fields;
+  the owner may want other words there for that one case.
+- **No existing assertion changed.** One new value on an existing read path:
+  `listing.no_audit_trail` on an answer (tenant admins and users, own tenant: a count). No
+  grant, no migration.
+
+**5. A correction to the record: the list has 33 built-in fields and the signed date, 34
+lines.** The Head 17 record said 23 and 24. That was the narrow measurement's list, which
+held only the fields its made-up documents use: 22 built-in fields and the signed date, 23
+lines (also miscounted then as "23 built-in fields"). The build lists every field of the
+three built-in forms that is not masked (16, 10 and 7). The decision was "the built-in
+forms' fields and the signed date", which is what is built; the measurement of 2 above ran
+on the 34 lines.
+
+**6. For the scale review** (owner, 2026-12-22): a plan is evaluated in the API's memory
+over the stored values of the fields it names; move the evaluation into the statement.
+
+**The preview, the stops, the checks and the checkout are those of the section below**:
+from asleep 3 to replace (`assay-dev-api-image`, `assay-dev-api-task`,
+`assay-dev-edge-portal-build`), 4 to update, 379 unchanged; from awake 3, 1 and 382. The
+second commit changes the same API sources and the portal and nothing else, and a
+read-only preview of it (2026-12-22, about 20:30 UTC, compared line by line with the
+deployed `81eb901`'s) differs in the API's image alone, as before. Checks: 123, 28, 202, 94 and 16.
+`git fetch origin`, then `git checkout --detach origin/head-17`. **After the wake, one
+more thing to look at:** a question by the signed date ("Which documents were signed in
+November?"): its line must say "had no audit trail".
+
+**Tested, the second commit** (2026-12-22, the final tree, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,360 passed, 0 failed** (6,349 before; 11 new tests and cases, in `tests/unit/test_listing.py` and `test_api_chat_listing.py`). No existing assertion failed at any point but one of this commit's own first form: an answer by another field gained the key `no_audit_trail: null`, which an existing exact comparison refused, so the key is left out where there is no count and the existing assertion stands as it was. Ruff, the format check, mypy (475 files) and line endings pass. Portal, in its pinned Node container: type check, lint, **470 of 470** unit tests (466 before); the rendered check **200 passed, 4 skipped** (198 before; the new one is a list by the signed date at both widths, and its screenshot was looked at). **Billed: the measurement above, 21 calls, $0.0174.** Read-only in AWS: `dev_sleep.py status`, one preview.
+
+### 2026-12-22, late: Head 16 deployed and merged, stale vectors removed; Head 17 (a list, a count or a filter answered by code: the narrow version) on `head-17`; the design for slice 1 of envelope types
+
+Where the sections below say Head 16 is not deployed, that removal has not run, or that the
+narrow list path is measured and not built, this is the present state. **Head 17 is
+committed on `head-17` (cut from `main` at `d9bbdb2`) and not deployed. The stack is
+asleep** (read 2026-12-22, about 18:30 UTC: stack config `sleep` true, the API service 0
+wanted and 0 running, both schedules disabled).
+
+**0. Records** (owner, 2026-12-22).
+
+- **The wake of `81eb901` (Head 16)**, update 114: 9 updated, 3 replaced, 374 unchanged, as
+  previewed. Migration stays `0031`. Isolation 123, 28, 202, 94 and 16. "Awake and
+  verified".
+- **Stale-vector removal, the first sweep at 18:07 UTC: 3 tenants, 674 vectors, 674
+  removed, 37 attempts removed.** The sweeps at 18:12, 18:17 and 18:22 UTC each finished
+  with tenants 0 and vectors 0. **So the sweeper's own cleanup session and its own call to
+  S3 Vectors work** (not known until then).
+- The owner slept the stack and merged #24. **`main` is at `d9bbdb2`** (read 2026-12-22).
+
+**1. The owner's answers** (2026-12-22, on the Head 16 report and the brief).
+
+| What | Decision |
+| --- | --- |
+| The narrow structured path | **Build it as measured.** "No value" is asked only of documents that have the field's form, and the tool's words say so. A question no field covers is not a list |
+| The storage function's first call | Left as it is in dev. **Provisioned concurrency of 1 is an item for the pilot** (filed in the pilot table) |
+| A form has a code | Yes. One rule and one namespace for forms and envelope types. Built-in forms keep reserved codes a tenant cannot take |
+| Shared field definitions; R5 as the brief reshapes it | Confirmed |
+| Answer 2 | As the brief reads it, **and a type may be chosen for a batch on the Upload screen; the document records that origin. The split still runs for it: no split call is skipped before recognition exists** |
+| Answer 4 | The sensitive mark is on the shared definition, add-only |
+| Answer 7 | **The stricter reading.** A type's code is the tenant's wording. An audit row holds the type's ID and version. The code is shown only when a tenant's own user reads the row, never to a master role |
+| Answer 13 | The limit is accepted: no override in the first version; the screen says so. **Open item: an override of a shared form's required mark for one envelope type** |
+| The platform's own field definitions | A tenant's form may use them, read-only |
+| `number` | Becomes `integer` in the definitions |
+| The first tenant's envelope kinds | From the owner. Slice 1 does not wait for them; slice 2 does |
+| The order | The narrow path as its own head; then the design for slice 1, as a proposal with no code. **Confirming the brief approved no widening** |
+
+**2. Head 17: a list, a count or a filter answered by code** (branch `head-17`; **no
+migration, no grant, no IAM, endpoint or policy change**). BUILD_SPEC.md section 9, step
+2a, is the rule (written with this head); `api/assay_api/listing.py`'s docstring is the
+authority for the code.
+
+| Where | What |
+| --- | --- |
+| `api/assay_api/listing.py` (new) | The fields a plan may name, the plan's tool and shape, what makes a plan one code will run, reading the facts, running the plan, the count's sentence and a row's line |
+| `api/assay_api/query.py` | The list rules in the instructions (four fixed texts, chosen by two booleans), the second tool in the request, a reply that is an answer or a plan |
+| `api/assay_api/routes/chat.py` | The field list first in the data; a plan run and answered by code; a refused plan asked once more without the list tool; the answer's record and the log's codes |
+| `portal/src/pages/Ask.tsx` | A list answer's own line, where "Drew on" stands for any other answer |
+
+- **One call.** The answer call carries two tools. A reply that calls `list_documents` is
+  a plan; code runs it and writes the answer. No second model call: a list question costs
+  what any question costs.
+- **The fields: 33 of the built-in forms and the signed date, 34 lines** (`listing.FIELDS`;
+  the record first said 23 and 24, which was the measurement's list: corrected below): every
+  field of a loan application, a pay stub and an identity document that is not masked, and
+  the latest signing time among the document's audit-trail signers, as a date in UTC.
+  **A general form's fields are not covered.** The list in the data is the platform's own
+  words, with a number a field: how many ready documents have it.
+- **The instructions** are the measured words (`query.PLAN_RULES`, `ONE_TOOL`), **and one
+  sentence that was not measured** (`NO_VALUE_RULE`, the owner's condition): "has_no_value
+  is asked only of the documents that have the field's form, so add no other condition to
+  say which form is meant." The same is in the comparison's own description in the tool.
+- **Code runs the plan** (`listing.facts`, `listing.run`) over every ready document of the
+  tenant, at its content attempt, in the caller's own transaction: five fixed statements,
+  the plan's field names and form types as parameters. Compared: a value that is grounded,
+  not flagged by the label guard, not masked, and readable as its kind (`value_number`,
+  `value_date`); text and codes for equality only, ignoring case and spacing.
+- **"Has no value"** is asked of the documents that have the field's form. A document with
+  a value that cannot be compared has a value. A document without the form is "no such
+  field".
+- **What an answer is:** the model's one sentence if it is kept (one line, no document
+  label, no number the question does not have), the code's count, and at most 50 rows,
+  each under its document's name with the values of the fields the plan named. A link a
+  row. **For "the first of an order", every document that shares the first value is
+  shown.**
+- **The answer's own line**, for every user (`ListingOut`; the portal's `listingText`):
+  "Searched all 136 ready documents by this field: Loan application: loan amount. 12
+  matched; 96 had no such field; 2 had a value that could not be compared. General forms
+  are not covered: 20 of the 136 have no built-in form." The counts add up: ready =
+  matched + not matched + no such field + not compared.
+- **A plan code will not run** is refused by one of ten fixed codes
+  (`listing.REFUSALS`), logged as that code, and the question is asked once more without
+  the list tool and without the field list: the request of before this head.
+- **The next question** is shown a list answer by labels, with no file name and no value
+  ("... The documents listed: D1, D2."), and carries its documents, at most 20
+  (`MAX_CARRIED_DOCUMENTS`), like any cited document.
+- **Stored with the answer** (`chat/` in the tenant's bucket): `listing`, with the fields
+  used, the plan (field names, comparisons, the values as the plan wrote them), the six
+  counts and each row. **In no database row and no log line.** The log line "question
+  answered" gains `listed`, `plan_refused` and, for a list, the plan as codes and numbers
+  (`plan_conditions`, `plan_comparisons`, `plan_kinds`, `plan_fields`, `plan_sorted`,
+  `plan_first`) and the counts (`list_matched`, `list_no_field`, `list_not_compared`,
+  `list_not_covered`, `list_rows`).
+
+**Decisions made while building, for the owner to correct.**
+
+1. **A plan is run in the API's memory**, over the stored values of the fields it names
+   for every ready document. One fixed read a table; no statement is put together from a
+   plan. Right for today's volume (about 140 ready documents in the largest tenant); to be
+   moved into the statement when a tenant's volume asks.
+2. **The audit row has no plan.** The draft said the audit row records the plan as codes.
+   `chat_audit` has no column for it, and one would be a migration: the codes are in the
+   log line, and the plan whole is with the answer.
+3. **A value that is stored and cannot be compared counts as a value** for "has no
+   value" and "has a value": such a document is "not matched" or "not compared", never a
+   match for "no value".
+4. **The first of an order shows every tie**, where the measurement's driver took one.
+5. **A row's values**: those that were compared first, at most three a field, each cut at
+   120 characters.
+6. **A sentence of the model's with a number the question does not have is dropped whole**,
+   not corrected.
+7. **The signed date's form is the audit trail**: "not signed" lists documents that have
+   an audit-trail part and nobody's signing time, and no document without one.
+8. **A list answer shows its own line in place of "Drew on"**. `drew_on` is still stored
+   with it (the documents in play).
+
+**New on existing read paths** (no grant; for the owner's decision as widenings):
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | The values of every ready document of the tenant can reach an answer, where before only the documents in play did: at most 50 rows a question, each with up to three values of each field the plan named. Never a masked value | Tenant admins and tenant users, own tenant |
+| 2 | The field list goes to the tenant's query model with every question: 34 lines of the platform's own words, and for each a count of the tenant's ready documents | The tenant's own query model |
+| 3 | `listing` on an answer: the names of the fields used and six numbers | Tenant admins and tenant users, own tenant |
+| 4 | The log line's plan codes and counts | Whoever reads the API's log; no value, no name |
+
+No master role sees a plan, a row or a count: no master route reads an answer. No new
+grant: `app_tenant` reads `extracted_fields` (the generated columns with it),
+`document_parts`, `signers` and `documents` under the table grants it holds.
+
+**Known limits** (also BUILD_SPEC.md section 14).
+
+- General forms are not covered; a document with a built-in form and general forms is
+  covered in its built-in form only.
+- **The added sentence on "no value" was measured the same day** (the section above): no
+  extra condition in 10 of 10, where there was one in 10 of 10 without it.
+- A model can still plan a list for a question no field covers (Claude Sonnet 4.6, once of
+  two). Code cannot tell; the answer's own line names the fields used.
+- A follow-up about "those" carries at most 20 of a list's documents.
+- The field list's counts do not ask whether each value reads as its kind.
+- Text is compared for equality only.
+
+**The existing assertions it changed** (shown in a dialog; approved 2026-12-22;
+`tests/unit/test_query_instructions.py`). The route's request now carries the list tool,
+and so the list rules in its instructions. `query.SYSTEM` and `query.SYSTEM_SELECTION`
+are unchanged, and a new test holds that each new text is the old one with the rules put
+in one place.
+
+| # | Test | Was | Is |
+| --- | --- | --- | --- |
+| 1 | `test_with_every_ready_document_in_the_data_the_answer_is_not_told_it_is_a_selection` | the route sent `query.SYSTEM` | `query.SYSTEM_LISTING` |
+| 2 | `test_with_only_the_searchs_documents_in_the_data_the_answer_is_told_so` | `query.SYSTEM_SELECTION` | `query.SYSTEM_SELECTION_LISTING` |
+| 3 | `test_a_question_asked_once_more_is_sent_the_same_text` | `query.SYSTEM_SELECTION`, twice | `query.SYSTEM_SELECTION_LISTING`, twice |
+
+Generated, not assertions: `portal/src/api/openapi.json`, `schema.d.ts`. No rendered-check
+expectation changed: the new screen has its own answer, served to its own page.
+
+**The preview** (2026-12-22, read-only, the stack asleep; two previews from scratch
+folders, this head and the deployed `81eb901`, compared line by line: 35 lines are the
+same in both, the folder's own noise and the four every wake changes). What differs: the
+API's image, replaced for its sources. The portal build reads `replace` in both, as from
+a scratch folder it always does; for this head it is real. **From asleep: 3 to replace, 4
+to update, 379 unchanged. From awake: 3, 1 and 382.**
+
+| Operation | Resources |
+| --- | --- |
+| Replace (3) | `assay-dev-api-image`, `assay-dev-api-task`, `assay-dev-edge-portal-build` |
+| Update (4) | `assay-dev-api-service`; the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+- **Stop on any of these:** any other image or task definition; a role, policy or
+  endpoint; anything created or deleted; a migration.
+- **Checks to expect: 123, 28, 202, 94 and 16** (the head adds no isolation check: the
+  list path's statements run as the tenant's own role, under the row security every
+  tenant table has, and a unit test against PostgreSQL holds that another tenant's
+  document is never listed or counted).
+- **The checkout: the plain detached form** (this head does not change the stack's
+  config): `git fetch origin`, then `git checkout --detach origin/head-17`.
+- **After the wake**, as a tenant with built-in forms among its ready documents: a list
+  question ("Which loan applications ask for more than ...?"); the answer's own line; a
+  question no field covers ("Which loans mature before 2030?"), which must be answered as
+  before and say what it covers. Then the log line's new codes, by the command of
+  2026-12-20.
+
+**3. The design for slice 1 of envelope types** is
+`proposals/envelope-types-slice-1.md`: the tables and grants, migration `0032` and what it
+does with the demo's rows, versions, routes, screens, audit events, tests, and **ten
+widenings, each for the owner's decision**. Six questions at its end. No code.
+
+- **Found while writing it:** Audit history already shows any detail key that ends in
+  "code" as `[redacted]`, so a master role has never seen a document type's code in a
+  row's detail. **It does see it as the row's target label** (the Target column and the
+  CSV), for the demo's first three events. The design withholds that label at read.
+
+**Tested, Head 17** (2026-12-22, the final tree, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,349 passed, 0 failed** (6,293 at Head 16; 56 new tests: `tests/unit/test_listing.py`, 41, and `test_api_chat_listing.py`, 15). With every existing assertion untouched: 6,346 passed and 3 failed, the three above and nothing else. Ruff, the format check, mypy (475 files) and line endings pass. Portal, in its pinned Node container: type check, lint, **466 of 466** unit tests (462 before); the rendered check **198 passed, 4 skipped** (194 before; the four new ones are the list answer at both widths for both tenant roles, and the screenshot was looked at). **No billed call.** Read-only in AWS: `dev_sleep.py status`, two previews.
+
 ### 2026-12-22, night: the wakes of `5f23b52` and `557b2b4` as the owner saw them; the narrow measurement; Head 16 with removal switched on; the storage function's first call; the envelope-types brief
 
 Where the sections below say Head 15 is not deployed, that the narrow measurement is not
@@ -336,8 +638,9 @@ Haiku 5.5: 160 calls, 783,290 tokens in and 61,631 out. Claude Sonnet 4.6: 12 ca
 50,094 in and 1,995 out. **The three measurements together: 480 calls, $1.1211.**
 
 - **What was sent:** 60 made-up ready documents, 40 with built-in forms and 20 of general
-  forms only; the field list with the 23 built-in fields that can be compared and the
-  signed date, and nothing of a general form; ten list questions the list can answer, two
+  forms only; the field list with the 22 built-in fields the made-up documents use and the
+  signed date (23 lines; first recorded as "23 built-in fields": corrected 2026-12-22), and
+  nothing of a general form; ten list questions the list can answer, two
   it cannot (a maturity date, a late fee), four that are no list. Ten answers each on
   Claude Haiku 5.5; one each on Claude Sonnet 4.6, without the four that are no list.
 - **Right results: 100 of 100 on Claude Haiku 5.5, 10 of 10 on Claude Sonnet 4.6.** Every
@@ -531,8 +834,8 @@ made).
 
 - **What it sends:** 60 made-up ready documents: 40 with built-in forms (loan
   applications, pay stubs, identity documents) and 20 of general forms only. The field
-  list holds the 23 built-in fields that can be compared (no masked field) and the signed
-  date, and nothing of a general form.
+  list holds the 22 built-in fields the made-up documents use (no masked field) and the
+  signed date (23 lines; corrected 2026-12-22), and nothing of a general form.
 - **Questions:** ten that the list can answer (one needs the same thing from two forms,
   one is a sort with no condition, one asks for "no value"); two that it cannot (a
   maturity date and a late fee, which no built-in field holds: the right answer is not to
@@ -14646,6 +14949,7 @@ items and known gaps" and in the build notes.
 | Pilot | **A variant of the diagnostic file without values, for sending to support** (owner, 2026-12-03). Today's file holds the panel's values and is for tenant admins only |
 | Pilot | **Create one tenant in dev** (owner, 2026-12-01): of the seven S3 Vectors calls that adding a tenant makes, six are read in the S3 Vectors endpoint's policy and have not gone through it. A new tenant shows whether the policy admits each |
 | Pilot | **Deploy order when the stack cannot be asleep: a migration is applied before the code that needs it serves a request** (owner, 2026-12-01, after migration `0017`: until it is in, the worker's field rows are refused and the tenant's document panel fails). Today `pulumi up` rolls the new code first and the migration follows, which is safe only because nothing is uploaded in between. "Deploy order for pilot", under "Open items and known gaps", has how it is to be handled. **Designed, not built** |
+| Pilot | **Provisioned concurrency of 1 for the storage function** (owner, 2026-12-22; left as it is in dev). Its first call after a quiet spell takes about 3.5 seconds, nearly all of it the function's cold start. One kept instance is about $5.48 a month at 512 MB; it needs a published version and an alias with API Gateway pointed at it, and sleep must set it to 0 (the kept instance's database connection would keep the database from pausing) |
 | Pilot | **Whether opening a document's details writes an audit row, as opening its PDF does** (owner, 2026-11-29; not for now). Since stage 3b the panel shows extracted personal values (names, dates of birth, the last four characters of ID and account numbers) |
 | Pilot | **A record written before each AI call** (filed by the owner on 2026-11-29, for their decision at pilot; not built): so that a call whose task dies before it returns still has a row, at its worst-case cost. With the usage and cost view, which is also where `ai_usage` is first compared with CloudTrail and CloudWatch. **Filed with it** (owner, 2026-12-04): a try inside the pipeline's own retry is not reserved or recorded by itself; a try that got no answer may have been billed and has no usage row |
 | Pilot | **Build the cost safeguards that are designed and not built** (below): the monthly AI budget with its hard stop, the tenant's lower limit, the attempt limit, the two views of spend |

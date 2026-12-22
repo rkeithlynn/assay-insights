@@ -71,6 +71,7 @@ from typing import Any, Protocol
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import Connection, text
 
+from assay_api import listing as lists
 from assay_tss.models import StorageContext
 
 MAX_QUESTION_CHARS = 2000
@@ -166,13 +167,43 @@ _UNANSWERED = (
     "If the data does not answer the question, set answered to false and say briefly that the "
     "documents do not answer it. Never guess, and never use knowledge from outside the data."
 )
+# When the request carries the list tool (owner, 2026-12-22; `assay_api.listing`): the
+# words measured that day, and one sentence more, which was not measured: "No value" is
+# asked only of the documents that have the field's form.
+PLAN_RULES = (
+    "A question that asks for a list, a count, a filter, or the largest, smallest, earliest or "
+    "latest over the lender's documents is not answered from the passages. For such a question "
+    "call the list_documents tool instead, once, with a plan; code then runs the plan over every "
+    "document and writes the rows and the count itself. The data lists the fields that can be "
+    "searched: each has an ID (F1, F2, ...), a kind, a name and the number of documents that "
+    "have it. Only these fields can be searched. If nothing in the list means the thing the "
+    "question asks about, do not use a field that means something else: call answer_question "
+    "and answer from the data. Where two listed fields mean the same thing in different forms, "
+    "give both IDs. A plan has up to three conditions; a question that only asks for the "
+    "largest, smallest, earliest or latest has none and gives the field to sort by, a direction "
+    "and rows first. In lead, write at most one sentence that says what the list is; put no "
+    "number in it. Write a date as YYYY-MM-DD and a number plainly, without a currency sign, a "
+    "percent sign or separators. Leave value empty for has_value and has_no_value, and value_to "
+    "empty unless the comparison is between. "
+)
+NO_VALUE_RULE = (
+    "has_no_value is asked only of the documents that have the field's form, so add no other "
+    "condition to say which form is meant. "
+)
+ONE_TOOL = "For any other question call answer_question. Call exactly one tool, once. "
 SYSTEM = _RULES + PLAIN_TEXT + _UNANSWERED
 SYSTEM_SELECTION = _RULES + PLAIN_TEXT + SELECTION + _UNANSWERED
+_LISTING = PLAN_RULES + NO_VALUE_RULE + ONE_TOOL
+SYSTEM_LISTING = _RULES + PLAIN_TEXT + _LISTING + _UNANSWERED
+SYSTEM_SELECTION_LISTING = _RULES + PLAIN_TEXT + SELECTION + _LISTING + _UNANSWERED
 
 
-def instructions(selection: bool) -> str:
-    """The fixed instructions for a request: `selection` says its data holds only the
-    documents a search found, and not every ready document of the tenant."""
+def instructions(selection: bool, listing: bool = False) -> str:
+    """The fixed instructions for a request. `selection` says its data holds only the
+    documents a search found, and not every ready document of the tenant; `listing` says
+    the request carries the list tool as well. Four constants, chosen by two booleans."""
+    if listing:
+        return SYSTEM_SELECTION_LISTING if selection else SYSTEM_LISTING
     return SYSTEM_SELECTION if selection else SYSTEM
 
 
@@ -726,23 +757,38 @@ def ceiling_bytes(model: QueryModel) -> int:
     return max(0, min(MAX_REQUEST_BYTES, under))
 
 
-def _tool_bytes() -> int:
-    schema = json.dumps(TOOL_SCHEMA, separators=(",", ":"))
-    return sum(len(part.encode("utf-8")) for part in (TOOL_NAME, TOOL_DESCRIPTION, schema))
+def _tools(listing: bool) -> list[tuple[str, str, dict[str, Any]]]:
+    """The request's tools: the answer's, and the list's when the request carries it."""
+    tools = [(TOOL_NAME, TOOL_DESCRIPTION, TOOL_SCHEMA)]
+    if listing:
+        tools.append((lists.TOOL_NAME, lists.TOOL_DESCRIPTION, lists.PLAN_SCHEMA))
+    return tools
 
 
-def request_bytes(question: str, data: str, *, selection: bool = False) -> int:
+def _tool_bytes(listing: bool = False) -> int:
+    return sum(
+        len(part.encode("utf-8"))
+        for name, description, schema in _tools(listing)
+        for part in (name, description, json.dumps(schema, separators=(",", ":")))
+    )
+
+
+def request_bytes(
+    question: str, data: str, *, selection: bool = False, listing: bool = False
+) -> int:
     """How many bytes a request with this question and this data has: the instructions, the
-    tool, and the user's message as `request` writes it."""
+    tools, and the user's message as `request` writes it."""
     body = _body("0" * MARKER_CHARS, question, data)
-    system = instructions(selection)
-    return len(system.encode("utf-8")) + _tool_bytes() + len(body.encode("utf-8"))
+    system = instructions(selection, listing)
+    return len(system.encode("utf-8")) + _tool_bytes(listing) + len(body.encode("utf-8"))
 
 
-def fitted(model: QueryModel, question: str, data: str, *, selection: bool = False) -> str:
+def fitted(
+    model: QueryModel, question: str, data: str, *, selection: bool = False, listing: bool = False
+) -> str:
     """The data, cut at a whole character so that the request stays within the model's
     ceiling. `NoRoomForData` if the ceiling leaves less than `MIN_DATA_BYTES` for it."""
-    room = ceiling_bytes(model) - request_bytes(question, "", selection=selection)
+    room = ceiling_bytes(model) - request_bytes(question, "", selection=selection, listing=listing)
     if room < MIN_DATA_BYTES:
         raise NoRoomForData
     raw = data.encode("utf-8")
@@ -805,37 +851,51 @@ def data_block(docs: Sequence[DocumentData], prior: Sequence[tuple[str, str]]) -
 
 
 def request(
-    *, profile_id: str, strict: bool, question: str, data: str, selection: bool = False
+    *,
+    profile_id: str,
+    strict: bool,
+    question: str,
+    data: str,
+    selection: bool = False,
+    listing: bool = False,
 ) -> dict[str, Any]:
     """One Converse call: fixed instructions (`instructions`); the data and the question in
-    the user's message, the data between markers made for this call. One tool, `auto`."""
+    the user's message, the data between markers made for this call. The answer's tool, and
+    with `listing` the list's as well; `auto`."""
     body = _body(_marker(data + question), question, data)
-    spec: dict[str, Any] = {
-        "name": TOOL_NAME,
-        "description": TOOL_DESCRIPTION,
-        "inputSchema": {"json": TOOL_SCHEMA},
-    }
-    if strict:
-        spec["strict"] = True
+    tools = []
+    for name, description, schema in _tools(listing):
+        spec: dict[str, Any] = {
+            "name": name,
+            "description": description,
+            "inputSchema": {"json": schema},
+        }
+        if strict:
+            spec["strict"] = True
+        tools.append({"toolSpec": spec})
     return {
         "modelId": profile_id,
-        "system": [{"text": instructions(selection)}],
+        "system": [{"text": instructions(selection, listing)}],
         "messages": [{"role": "user", "content": [{"text": body}]}],
         "inferenceConfig": {"maxTokens": MAX_OUTPUT_TOKENS},
-        "toolConfig": {"tools": [{"toolSpec": spec}], "toolChoice": {"auto": {}}},
+        "toolConfig": {"tools": tools, "toolChoice": {"auto": {}}},
     }
 
 
 @dataclass(frozen=True)
 class Reply:
+    """What a call answered: an answer, or a plan for a list (never both), or neither."""
+
     answer: AnswerIn | None
     input_tokens: int
     output_tokens: int
     request_id: str | None
+    plan: lists.PlanIn | None = None
 
 
-def parse_reply(response: Mapping[str, Any]) -> Reply:
-    """Exactly one call of the tool, valid by its class; anything else is no answer."""
+def parse_reply(response: Mapping[str, Any], *, listing: bool = False) -> Reply:
+    """Exactly one call of one tool, valid by its class; anything else is no answer. A call
+    of the list tool counts only for a request that carried it."""
     usage = response.get("usage") or {}
     raw_in, raw_out = usage.get("inputTokens"), usage.get("outputTokens")
     tokens_in = raw_in if isinstance(raw_in, int) and not isinstance(raw_in, bool) else 0
@@ -858,7 +918,18 @@ def parse_reply(response: Mapping[str, Any]) -> Reply:
             answer = AnswerIn.model_validate(calls[0].get("input"))
         except ValidationError:
             answer = None
-    return Reply(answer, tokens_in, tokens_out, request_id)
+    plan: lists.PlanIn | None = None
+    if (
+        listing
+        and response.get("stopReason") == TOOL_USE
+        and len(calls) == 1
+        and calls[0].get("name") == lists.TOOL_NAME
+    ):
+        try:
+            plan = lists.PlanIn.model_validate(calls[0].get("input"))
+        except ValidationError:
+            plan = None
+    return Reply(answer, tokens_in, tokens_out, request_id, plan)
 
 
 @dataclass(frozen=True)

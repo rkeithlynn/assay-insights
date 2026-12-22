@@ -163,6 +163,16 @@
             "title": "Id",
             "type": "string"
           },
+          "listing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ListingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "question": {
             "title": "Question",
             "type": "string"
@@ -3203,6 +3213,64 @@
           "max_pages"
         ],
         "title": "LimitIn",
+        "type": "object"
+      },
+      "ListingOut": {
+        "description": "A list answer's own numbers and field names (owner, 2026-12-22), for every user: the\nfields that were treated as the asked thing, and, of the tenant's ready documents when\nit was asked, how many matched, how many had no such field, how many had a value that\ncould not be compared, and how many have none of the built-in forms and so are not\ncovered at all. Code's counts, never a model's.\n\n`no_audit_trail` is given only when the plan named the signed date (owner, 2026-12-22):\nhow many of `no_field` lack what was asked only because they have no audit trail. The\npage says those as \"had no audit trail\", never as \"no such field\".",
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "no_audit_trail": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Audit Trail"
+          },
+          "no_field": {
+            "title": "No Field",
+            "type": "integer"
+          },
+          "not_compared": {
+            "title": "Not Compared",
+            "type": "integer"
+          },
+          "not_covered": {
+            "title": "Not Covered",
+            "type": "integer"
+          },
+          "ready_documents": {
+            "title": "Ready Documents",
+            "type": "integer"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fields",
+          "ready_documents",
+          "matched",
+          "no_field",
+          "not_compared",
+          "not_covered",
+          "shown"
+        ],
+        "title": "ListingOut",
         "type": "object"
       },
       "Me": {
