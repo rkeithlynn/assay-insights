@@ -284,6 +284,53 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-22: Head 12 (the small items: ESLint and `minimatch`, the tenant update's provider version) on `head-12`
+
+**Committed on `head-12` (cut from `head-11`) and not deployed.** No migration, no grant, no
+permission.
+
+- **1e, the portal's development dependencies** (owner, 2026-12-21), resolved in the pinned
+  Node container under the `.npmrc`'s 14 days:
+
+  | Package | Was | Is | Released |
+  | --- | --- | --- | --- |
+  | `eslint` | 10.15.0 | 10.16.0 | 2026-11-27 |
+  | `typescript-eslint` and its ten packages | 8.74.0 | 8.75.0 | 2026-12-07 17:06 UTC |
+  | `minimatch` | 11.0.9 | 11.0.11 | 2026-12-07 18:05 UTC |
+
+  - `minimatch` 11.0.11 is what `npm update minimatch` gives: the newest that is two weeks
+    old (the fix is in 11.0.10; 11.0.12 is of 2026-12-08). The lock changes in those
+    thirteen packages and nothing else; `package.json` in the two exact versions.
+  - **The audit of every dependency now finds nothing** (the low `minimatch` finding,
+    GHSA-3924-r96c-gp9w, is gone); the audit of what ships found nothing before and after.
+  - No rule was turned off and no source file changed: lint passes as it is.
+  - **`exclude-newer` for uv is not in it**: no head of 2026-12-22 changes `uv.lock`.
+- **1d, `update_tenants.py`** (owner's approval of the allowed-list change, 2026-12-22, as
+  shown). `assay_tss.provision.update.ALLOWED_CHANGES` gains one entry: an update of the
+  tenant program's own provider `aws` whose one changed property is `version`.
+  - The change's type must be `pulumi:providers:aws` and its changed properties exactly
+    `version`: an update of the provider that changes anything else, or nothing, another
+    operation on it, or another resource of that name is refused like any other change.
+    Every other resource's change is still judged by itself.
+  - The update then targets the provider's URN alone.
+  - **It runs in the provisioning image, so it works only after a wake that carries this
+    head.** Then (PowerShell, one line each):
+    `uv run scripts/update_tenants.py --preview`, which must show each of the six tenants
+    as "previewed; not applied" with the one change, and exit 0; then
+    `uv run scripts/update_tenants.py`.
+  - **Not verified:** that an update targeted at a provider's URN alone records the
+    provider's new version. If it fails, that tenant's stack is as it was and the script
+    says which tenant failed. After it, the script still reads each updated tenant's
+    malware protection plan and requires `ACTIVE` and `inbox/`.
+  - **No existing assertion changed.** New: `tests/unit/test_update_tenants_provider.py`
+    (23 tests).
+- **The preview, worked out from the triggers, on top of Head 11:** the portal build is
+  replaced (its lock is in its hash), and the six images that hold `assay_tss` are already
+  replaced by Head 11. **Heads 11 and 12 together, from asleep: 10 to replace, 12 to
+  update, 364 unchanged.** Stop on anything Head 11's list stops on, but the portal build.
+
+**Tested, Head 12** (2026-12-22, in the scratch worktree). The portal, in its pinned Node container, on the new lock: type check, lint, the unit tests (48 files, all passed) and the build; the rendered check **194 passed, 4 skipped**, as before. Python: the tenant-update tests (36 passed, 23 of them new), Ruff, the format check and mypy (462 files). **The whole Python suite was run on Head 13, which holds this head** (its paragraph has the count). **No billed call.**
+
 ### 2026-12-22: heads 8, B and 4e deployed and merged; user management closed; Head 11 (Ask follow-ups, labels, the storage function's first call, the wake script's commit line) on `head-11`
 
 Where the sections below say Heads 8, B or 4e are not deployed or not merged, that the
