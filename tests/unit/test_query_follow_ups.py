@@ -228,3 +228,67 @@ def test_an_answer_that_named_no_label_is_shown_as_it_was_stored() -> None:
 def test_a_label_the_earlier_answer_did_not_name_as_a_document_is_left_as_it_was() -> None:
     turns = [PriorTurn("q", "shown", given="D1 is in Unit D9.", labels={"D1": A})]
     assert query.prior_for(turns, docs((A, "note.pdf"))) == [("q", "D1 is in Unit D9.")]
+
+
+# --- An earlier answer's label never points at another document (owner, 2026-12-22) -------------
+
+
+def test_two_documents_that_changed_places_are_each_replaced_once() -> None:
+    """A was D1 and is D2; B was D2 and is D1. One pass: neither is replaced twice."""
+    in_play = docs((B, "b.pdf"), (A, "a.pdf"))
+    turns = [PriorTurn("q", "shown", given="D1 then D2.", labels={"D1": A, "D2": B})]
+    assert query.prior_for(turns, in_play) == [("q", "D2 then D1.")]
+
+
+def test_an_answer_stored_before_labels_were_recorded_names_no_document_of_this_request() -> None:
+    """An answer of before 2026-12-22 has its labels as text and no record of which document
+    each was ("D1, D6 and D7"). Shown as stored, each would read as this request's document
+    of that label, which is another document."""
+    in_play = docs(*[(uuid.UUID(int=n), f"doc-{n}.pdf") for n in range(1, 8)])
+    turns = [PriorTurn("Which loans?", "The loans are in D1, D6 and D7.", cited=(A,))]
+    [(_, shown)] = query.prior_for(turns, in_play)
+    assert shown == (
+        f"The loans are in {query.UNPLACED_LABEL}, {query.UNPLACED_LABEL} "
+        f"and {query.UNPLACED_LABEL}."
+    )
+    assert not query.LABEL_WORD.search(shown)
+
+
+def test_a_word_the_record_does_not_place_is_never_left_as_a_label_of_this_request() -> None:
+    """The earlier answer named D1 as a document and wrote "Unit D2" as other text. D2 is a
+    document of this request: the word may not read as it."""
+    in_play = docs((A, "a.pdf"), (B, "b.pdf"))
+    turns = [PriorTurn("q", "shown", given="D1 is in Unit D2.", labels={"D1": A})]
+    assert query.prior_for(turns, in_play) == [("q", f"D1 is in Unit {query.UNPLACED_LABEL}.")]
+    # A word that is no label of this request names nothing, and stays.
+    turns = [PriorTurn("q", "shown", given="D1 is in Unit D9.", labels={"D1": A})]
+    assert query.prior_for(turns, in_play) == [("q", "D1 is in Unit D9.")]
+
+
+@pytest.mark.parametrize("order", [(A, B, C, D), (D, C, B, A), (B, D, A, C), (C, A), (D,), ()])
+def test_every_label_left_in_an_earlier_answer_is_the_same_documents_label_of_today(
+    order: tuple[uuid.UUID, ...],
+) -> None:
+    """The rule itself, over several orders of this request's documents: a label that stands
+    in what the next question is shown of an earlier answer is today's label of the very
+    document the answer's record placed there, at the same place in the text."""
+    in_play = docs(*[(document_id, "x.pdf") for document_id in order])
+    today = {d.label: d.document_id for d in in_play}
+    record = {"D1": A, "D2": B, "D3": C}
+    given = "D1 | D2 | D3 | D4 | D5 | D17"
+    turns = [
+        PriorTurn("q", "shown", given=given, labels=record),
+        # The same words with no record at all.
+        PriorTurn("q", given),
+    ]
+    with_record, without = (answer.split(" | ") for _, answer in query.prior_for(turns, in_play))
+    for word, now in zip(given.split(" | "), with_record, strict=True):
+        if now in today:
+            assert word in record and today[now] == record[word], (word, now)
+        elif word in record:
+            assert now == query.NOT_IN_DATA
+        else:
+            assert now == (query.UNPLACED_LABEL if word in today else word)
+    for word, now in zip(given.split(" | "), without, strict=True):
+        assert now not in today
+        assert now == (query.UNPLACED_LABEL if word in today else word)
