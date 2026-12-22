@@ -285,6 +285,161 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-22: where Part 2 stands, and what was reported for the structured path
+
+- **Built and pushed, none deployed:** Head 11 (#19), Head 12 (#20), Head 13 (#21) and
+  Head 14, each cut from the one before, each with a draft pull request into `main`.
+  **One wake on `head-14` covers all four** (migration `0031`); `head-12` alone is a wake
+  with no migration, and `head-13` one without the stale-vectors job. The sections below
+  have each head's preview and stops.
+- **The stack was awake** when this was written (`dev_sleep.py status`, about 01:35 UTC on
+  2026-12-22). The AWS sign-in expired later that day, so no preview was made.
+- **The structured path of section 9 is not built** (owner, 2026-12-22: after its
+  measurement, and the estimate first). **The estimate, as reported; nothing was run:**
+  made-up documents only (60 ready documents, built-in and general forms whose labels
+  vary; 12 questions, 8 of them list questions). Claude Haiku 5.5: each question's plan
+  call ten times and each list question's wording call ten times, 200 calls, about 15
+  cents. Claude Sonnet 4.6: each question once, 20 calls, about 40 cents. **About 220
+  calls and about 60 cents; a limit of $1.00 was proposed.**
+- **One signed date for each document, as a built-in field: small, and proposed to be
+  included.** No migration and no grant: the API already reads `signers` as `app_tenant`
+  at the document's content attempt. The field is the latest `signed_at` among the
+  document's signers of source `audit_trail`, compared and sorted as a date in UTC, and
+  shown as said to be UTC. A document with no audit-trail signer, or none with a signed
+  time, has no value and is counted as such. **Never from a signature stamp, and never
+  from a certifying signature's time.** It adds one fixed branch to the statement, one
+  entry to the field list and its tests.
+- **Open, recorded for the owner's decision before real users** (1a): the pre-token
+  trigger refusing every token asked for on the set-up client.
+- **`exclude-newer` for uv is in no head of 2026-12-22**: none changes `uv.lock`.
+
+### 2026-12-22: Head 14 (stale vectors: counted first, removed only when the stack says so) on `head-14`
+
+**Committed on `head-14` (cut from `head-13`) and not deployed.** No migration of its own:
+it uses `0031`'s table and lookup. The owner's decision 1c of 2026-12-21, with its six
+conditions; the module's docstring (`workers/assay_workers/stale_vectors.py`) is the
+authority.
+
+**As built, condition by condition.**
+
+| The owner's condition | As built |
+| --- | --- |
+| Only the sweeper's kind deletes | A new access kind of the storage service, `vector_cleanup`: `s3vectors:DeleteVectors` on the tenant's one index and `kms:Decrypt` on its key, and nothing else. No other kind's session policy carries the action (tested for each). Only `stale_vectors.py` asks for such a session, and only the sweeper uses that module (a source test) |
+| Keys come from the `chunks` table, for attempts that are not the content attempt | One statement, in the tenant's own transaction: the chunk rows of `ready` documents whose attempt is **before** the document's content attempt, with no `vector_removals` row. A key is built from a row's own document, attempt and chunk number by `keys.vector_key`. No listing, no query of the index |
+| A test holds that a content attempt's vectors are never chosen | `test_a_content_attempts_vectors_are_never_chosen`, and a second line in code: `chosen` checks each attempt again before a key is made, and one that is not before its content attempt is left out with an ERROR line (`test_an_attempt_that_is_not_before_the_content_attempt_is_dropped_whatever_was_read`, six cases) |
+| The first deployed run only counts, and logs the count for each tenant; removal is switched on by stack config | Stack config `staleVectorRemoval`, `"count"` in dev and what a stack that says nothing gets. In that mode a run asks for no storage session and makes no S3 Vectors call. `"remove"` switches removal on. Any other word stops the preview, and the function at its first run |
+| A cap on removals a run | 2,000 vectors a run, over every tenant (`MAX_VECTORS_PER_RUN`; four requests to S3 Vectors). An attempt is removed whole or not in that run. An attempt larger than the whole cap is taken alone, as a run's first, so it is never left for ever |
+| The isolation run proves that no other kind deletes a vector and that the sweeper's kind is refused another tenant's index | Five more tests in the isolation Lambda and one more probe check (below) |
+| Each removal is recorded with counts and IDs only | A `vector_removals` row (tenant, document, attempt, how many, when), written once S3 Vectors has accepted the removal, and the log line "stale vectors removed" with the same. No key, no file name, no text |
+
+- **Where it runs:** at the end of every sweep (every five minutes), after the sweep's own
+  work. Its failure never fails the sweep: one ERROR line by the error's name ("the stale
+  vectors sweep failed"), which raises `sweeper-errors`. One tenant's failure never stops
+  another's ("stale vectors not removed for a tenant").
+- **A removal that fails harms nothing**: the old vectors were already ignored by search,
+  the attempt has no removal row, and the next run tries it again. Removing a key twice is
+  safe. **The `chunks` rows stay: nothing in the database is deleted.**
+- **Not chosen, on purpose:** a document that is not `ready` (processing, needs review,
+  failed, on hold); an attempt after the content attempt; a vector with no `chunks` row
+  (the isolation fixtures; an attempt superseded while it indexed).
+
+**The widening** (1 to 3 approved on 2026-12-21; 4 and 5 in a dialog on 2026-12-22).
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | The access kind `vector_cleanup`: `s3vectors:DeleteVectors` on the tenant's index, `kms:Decrypt` on its key. **It can remove any vector of that tenant**: S3 Vectors has no permission narrower than an index, so which vectors go is held by the sweeper's code | The sweeper's role, as a caller of the storage service |
+| 2 | The S3 Vectors endpoint's policy admits `s3vectors:DeleteVectors` for tenant sessions (statement `TenantSessionsUseTheirIndex`). The endpoint cannot tell one kind of tenant session from another: the session's own policy does | The endpoint |
+| 3 | INSERT on `vector_removals` (in `0031`) | `app_tenant` |
+| 4 | **A second caller that may ask for `vector_cleanup`: the isolation Lambda's role**, so that the run can hold such a session in the two test tenants | The isolation runner |
+| 5 | A caller may ask for `vector_cleanup` by name at `/resolve` (`REQUESTABLE_ACCESS`), if its grant lists it. The API's, the scan function's and the steps function's grants do not | The storage service |
+
+No IAM role or policy, bucket or key policy, queue or tenant stack changes: the tenant
+role's own template has named `DeleteVectors` since step 4. **The worst a fault or misuse
+can do** is as stated on 2026-12-20: a tenant's documents drop out of search until they
+are processed again; nothing stored is lost.
+
+**The isolation run.** Expect **118, 28, 202, 94 and 16** (113 and 201 before).
+
+- **The Lambda, 5 more** (`tests/isolation/test_storage.py`):
+  - the cleanup session removes a vector of its own tenant, written for the test under a
+    key of its own (`keys.isolation_fixture_cleanup_vector_key()`), and reads no vector,
+    writes none, lists none, reads no index and no object (1);
+  - the cleanup session is refused the other tenant's index, both ways (2);
+  - an upload session and a chat session delete no vector (2). The pipeline's and a read
+    session's refusals are the existing test, unchanged; the worker's is the probe's.
+- **The probe, 1 more:** "/resolve refuses the worker (vector_cleanup)".
+- **The removal waits out one thing only, for 90 seconds at most:** the endpoint's own
+  refusal, by its words. An endpoint policy that gains an allow takes minutes to be in
+  effect (2026-11-29), and the run's endpoint wait sees refusals only. Any other refusal
+  fails at once. **If that test still fails on the first run after the wake with a
+  message that names the VPC endpoint policy, run the isolation suite again.**
+- Each run now also writes one vector and removes it: fractions of a cent.
+
+**The four existing assertions it changed** (shown in a dialog; approved 2026-12-22;
+`tests/unit/`).
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| 1 | `test_infra_stage4a.py`, `test_the_s3_vectors_endpoint_names_who_may_do_what_word_for_word` | the tenant sessions' five actions | and `s3vectors:DeleteVectors` |
+| 2 | The same file, `test_nobody_deletes_a_vector_through_the_endpoint_and_every_statement_names_a_role` | `"DeleteVectors" not in` the policy | renamed `test_only_a_tenant_session_deletes_through_the_endpoint_and_every_statement_names_a_role`: the one statement that names the action is the tenant sessions'. Its other lines are as they were |
+| 3 | `test_tss_stage4a.py`, `test_no_session_policy_carries_delete_vectors` | every access a caller may ask for by name | every one but `vector_cleanup`; renamed `test_no_session_policy_but_the_cleanup_sessions_carries_delete_vectors` |
+| 4 | The worker probe's count, six places (`CHECKS` in `test_worker_probe.py`, and the sums in `_older_method`, `_signature`, `_stage4a`, `_stage4b`, `_stamps`) | 201 | 202 |
+
+The isolation test `test_no_session_deletes_a_vector` (pipeline and read sessions) is
+unchanged; its docstring's "nothing deletes a vector" is of 2026-11-30.
+
+**Decisions made while building, for the owner to correct.**
+
+1. **Only `ready` documents.** A document that needs review, failed or is being processed
+   keeps every attempt's vectors until it is `ready`.
+2. **"Not the content attempt" is built as "before the content attempt".** A later
+   attempt's chunk rows cannot exist (a chunk row is written with the pointer), and if one
+   did it would not be removed.
+3. **The cap is 2,000 a run, in code**, not stack config.
+4. **In mode `count` the count is logged at every sweep**, for each tenant that has stale
+   vectors: about twelve lines an hour a tenant until removal is switched on.
+5. The fixture vector of the positive control is at attempt 2 of the reserved document ID
+   (`{reserved}/2/000000`), and has no `chunks` row: the job itself can never choose it.
+
+**Not known until the wake** (each is a check's own answer).
+
+- Whether `DeleteVectors` works with `kms:Decrypt` alone in the session policy: the
+  positive control. **If it is refused for the key, stop and tell Claude**: what S3
+  Vectors needs then is a permission to show the owner first.
+- Whether removing a key that is not there answers 200 (the test's last lines).
+- **The sweeper's own path to S3 Vectors** (its network path and its session) is first
+  used when removal is switched on: in mode `count` it makes no such call. A failure then
+  is the ERROR line by name, and harms nothing.
+
+**To read the counts, after the wake** (PowerShell, one line; not tried):
+`aws logs filter-log-events --log-group-name /aws/lambda/assay-dev-pipeline-sweeper --filter-pattern '{ $.message = "stale vectors counted" }' --start-time ([DateTimeOffset]::UtcNow.AddMinutes(-15).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+Each line has a tenant ID, `attempts` and `vectors`. From the worker's "indexed" lines on
+2026-12-20 the count should be near 1,010 for Infinity Loans, 23 for Isolation Test A and
+25 for a third tenant, and none for MagaSpeed Bank; documents processed since then add to
+it.
+
+**To switch removal on** (the owner, after reading the counts): set
+`assay-platform:staleVectorRemoval: "remove"` in `infra/Pulumi.dev.yaml` and wake. That
+update is the sweeper function's one variable. At 2,000 a run every five minutes, today's
+stale vectors go in one or two runs. To switch it off again: `"count"`, and a wake.
+
+**The preview, worked out from the triggers and not previewed** (the AWS sign-in had
+expired). **Heads 11 to 14 together, from asleep: 12 to replace, 16 to update, 358
+unchanged.** It is Head 13's list and one update more:
+
+- `assay-dev-s3vectors-endpoint-policy`, updated in place: its tenant sessions' statement
+  gains `s3vectors:DeleteVectors`. **Never deleted or recreated.**
+- The storage function's and the sweeper function's variables change (`TSS_CALLERS`,
+  `STALE_VECTOR_REMOVAL`); both are on Head 13's list already, for their images.
+- **Stop on any of these:** `replace` or `delete` on an endpoint policy; any other
+  endpoint policy on any line; a role or an IAM policy; a user pool or an app client; a
+  queue, topic or key; anything created or deleted; a second migration.
+- **If a sweep runs between the update and the migration**, it logs "the stale vectors
+  sweep failed" once (the lookup does not exist before `0031`) and `sweeper-errors` fires
+  once. Wake runs the migration straight after the update.
+
+**Tested, Head 14** (2026-12-22, the final tree, in the scratch worktree; `head-14` holds Heads 11 to 14). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,243 passed, 0 failed** (6,198 at Head 13; the new ones are `tests/unit/test_stale_vectors.py`, 35 tests, `test_isolation_cleanup_wait.py`, 4, and the cases the existing storage-policy tests gain for the new access kind). With every existing assertion untouched, 12 tests failed, on the four assertions above and on nothing else. Ruff, the format check, mypy (469 files) and line endings pass. The isolation collection (118) and the probe's count (202) were read from the code. The portal is not touched by this head. **Not run by Claude: anything in AWS** (the cleanup session's positive control runs in the isolation Lambda at the wake). **No billed call.** No AWS call.
+
 ### 2026-12-22: Head 13 (typed values, the worker's durations, the removals table: migration `0031`) on `head-13`
 
 **Committed on `head-13` (cut from `head-12`) and not deployed.** Migration `0031`; its
@@ -325,7 +480,8 @@ path of section 9 is not built.
   took" is then met for ingest as it is for a question. No read path shows it yet.
 - **`vector_removals`**: one row for each attempt of a document whose vectors were removed
   (tenant, document, attempt, how many, when). Insert-only, forced row-level security. The
-  `chunks` rows stay. **Nothing writes it in this head**: the job is Head 14.
+  `chunks` rows stay. **Nothing writes it in this head**: the job is Head 14 (the section
+  above).
 - **`pipeline.stale_vector_tenants()`** (owner's approval in a dialog, 2026-12-22): the
   tenants that have vectors to remove, as tenant IDs and nothing else. The sweeper works
   one tenant at a time and sees no tenant's rows without naming it.

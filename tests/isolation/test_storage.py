@@ -49,6 +49,7 @@ from tests.isolation.conftest import (
     assert_denied,
     client,
 )
+from tests.isolation.endpoint_policies import ENDPOINT_POLICY_WORDS
 
 if TYPE_CHECKING:
     from mypy_boto3_kms import KMSClient
@@ -250,6 +251,146 @@ def test_no_session_deletes_a_vector(
             keys=[keys.isolation_fixture_vector_key()],
         )
     )
+
+
+@pytest.mark.parametrize("access", [StorageAccess.UPLOAD, StorageAccess.CHAT])
+def test_an_upload_or_chat_session_deletes_no_vector(
+    env: Env, resolve: Resolve, context_a: StorageContext, access: StorageAccess
+) -> None:
+    """With the test above, every kind of session a caller may ask for by name but the
+    sweeper's (owner, 2026-12-21): none of them removes a vector. The worker's own session
+    is tried by the worker's probe."""
+    session = resolve(env.tenant_a, access)
+    api = vectors(session.session(), session.region)
+    assert_denied(
+        lambda: api.delete_vectors(
+            vectorBucketName=context_a.vector_bucket,
+            indexName=context_a.vector_index,
+            keys=[keys.isolation_fixture_vector_key()],
+        )
+    )
+
+
+def cleanup_fixture_vector(dimensions: int) -> VectorDataTypeDef:
+    """Another direction than the fixture vector's, so that a query for that one is not
+    answered with this one."""
+    return {"float32": [0.0, 1.0] + [0.0] * (dimensions - 2)}
+
+
+# How long the cleanup session's removal waits for the S3 Vectors endpoint's policy to admit
+# it, and how often it asks. An endpoint policy that gains an allow takes minutes to be in
+# effect (seen on 2026-11-29), and the endpoint-policy wait before the run sees refusals only.
+ENDPOINT_ALLOW_SECONDS = 90.0
+ENDPOINT_ALLOW_EVERY = 10.0
+
+
+def _removed_once_the_endpoint_admits_it(
+    api: S3VectorsClient, context: StorageContext, key: str
+) -> int:
+    """Remove one vector with a cleanup session, and answer the HTTP status.
+
+    **Only the endpoint policy's own refusal is waited out**, by its words, for a bounded
+    time: the call is then made again. Any other refusal, and a refusal that is still the
+    endpoint's at the limit, is raised as it is and fails the test."""
+    deadline = time.monotonic() + ENDPOINT_ALLOW_SECONDS
+    while True:
+        try:
+            removed = api.delete_vectors(
+                vectorBucketName=context.vector_bucket, indexName=context.vector_index, keys=[key]
+            )
+        except ClientError as refused:
+            message = str(refused.response.get("Error", {}).get("Message", ""))
+            if ENDPOINT_POLICY_WORDS not in message or time.monotonic() >= deadline:
+                raise
+            time.sleep(ENDPOINT_ALLOW_EVERY)
+            continue
+        return int(removed["ResponseMetadata"]["HTTPStatusCode"])
+
+
+def _present(reader: S3VectorsClient, context: StorageContext, key: str) -> bool:
+    got = reader.get_vectors(
+        vectorBucketName=context.vector_bucket, indexName=context.vector_index, keys=[key]
+    )["vectors"]
+    return any(vector["key"] == key for vector in got)
+
+
+def test_the_cleanup_session_removes_a_vector_of_its_own_tenant_and_does_nothing_else(
+    env: Env, resolve: Resolve, context_a: StorageContext, object_key: ObjectKey
+) -> None:
+    """The sweeper's kind of session (owner, 2026-12-21). The positive control: a vector
+    written for this test, under a key of its own, is there, is removed with a
+    `vector_cleanup` session, and is then gone. And that session reads no vector, writes
+    none, lists none, reads no index and no object."""
+    key = keys.isolation_fixture_cleanup_vector_key()
+    bucket, index = context_a.vector_bucket, context_a.vector_index
+    data = cleanup_fixture_vector(env.vector_dimensions)
+    vectors(context_a.session(), context_a.region).put_vectors(
+        vectorBucketName=bucket,
+        indexName=index,
+        vectors=[
+            {
+                "key": key,
+                "data": data,
+                "metadata": {"kind": FIXTURE_VECTOR_KIND, "text": FIXTURE_VECTOR_TEXT},
+            }
+        ],
+    )
+    read = resolve(env.tenant_a, StorageAccess.READ)
+    reader = vectors(read.session(), read.region)
+    deadline = time.monotonic() + VECTOR_READ_SECONDS
+    while not _present(reader, context_a, key):
+        assert time.monotonic() < deadline, "the vector that was written was not read back"
+        time.sleep(2)
+
+    cleanup = resolve(env.tenant_a, StorageAccess.VECTOR_CLEANUP)
+    api = vectors(cleanup.session(), cleanup.region)
+    # Everything but removing is refused to it, each on a thing that exists.
+    assert_denied(lambda: api.get_index(vectorBucketName=bucket, indexName=index))
+    assert_denied(lambda: api.get_vectors(vectorBucketName=bucket, indexName=index, keys=[key]))
+    assert_denied(lambda: api.list_vectors(vectorBucketName=bucket, indexName=index, maxResults=1))
+    assert_denied(
+        lambda: api.query_vectors(
+            vectorBucketName=bucket, indexName=index, topK=1, queryVector=data
+        )
+    )
+    assert_denied(
+        lambda: api.put_vectors(
+            vectorBucketName=bucket, indexName=index, vectors=[{"key": key, "data": data}]
+        )
+    )
+    objects = s3(cleanup.session(), cleanup.region)
+    assert_denied(lambda: objects.get_object(Bucket=cleanup.bucket, Key=object_key(context_a)))
+    assert _present(reader, context_a, key), "a refused call removed the vector"
+
+    assert _removed_once_the_endpoint_admits_it(api, context_a, key) == 200
+    deadline = time.monotonic() + VECTOR_READ_SECONDS
+    while _present(reader, context_a, key):
+        assert time.monotonic() < deadline, "the vector that was removed is still read"
+        time.sleep(2)
+    # The fixture vector the other tests read was not touched.
+    assert _present(reader, context_a, keys.isolation_fixture_vector_key())
+    # Removing a key that is no longer there is no error: the same removal may be made twice.
+    again = api.delete_vectors(vectorBucketName=bucket, indexName=index, keys=[key])
+    assert again["ResponseMetadata"]["HTTPStatusCode"] == 200
+
+
+def test_the_cleanup_session_is_refused_the_other_tenants_index(
+    resolve: Resolve, pair: Pair
+) -> None:
+    """One tenant's cleanup credentials remove nothing of the other tenant's: tried on the
+    other tenant's fixture vector, which exists."""
+    cleanup = resolve(pair.own.tenant_id, StorageAccess.VECTOR_CLEANUP)
+    api = vectors(cleanup.session(), cleanup.region)
+    other = pair.other
+    assert_denied(
+        lambda: api.delete_vectors(
+            vectorBucketName=other.vector_bucket,
+            indexName=other.vector_index,
+            keys=[keys.isolation_fixture_vector_key()],
+        )
+    )
+    reader = vectors(other.session(), other.region)
+    assert _present(reader, other, keys.isolation_fixture_vector_key())
 
 
 def test_own_face_collection_is_reachable(tenant: StorageContext) -> None:

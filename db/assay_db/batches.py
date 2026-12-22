@@ -1111,6 +1111,14 @@ def tenants_with_work(conn: Connection, now: dt.datetime) -> list[uuid.UUID]:
     return sorted(r.tenant_id for r in rows)
 
 
+def stale_vector_tenants(conn: Connection) -> list[uuid.UUID]:
+    """Every tenant with vectors to remove (pipeline.stale_vector_tenants, migration 0031):
+    a ready document of its has `chunks` rows of an attempt before its content attempt, with
+    no `vector_removals` row. Tenant IDs and nothing else."""
+    rows = conn.execute(text("SELECT pipeline.stale_vector_tenants() AS tenant_id")).all()
+    return sorted(r.tenant_id for r in rows)
+
+
 def tenant_for_upload(conn: Connection, key: str) -> uuid.UUID | None:
     """The tenant of the registered upload with this inbox key (pipeline.tenant_for_upload)."""
     value = conn.execute(

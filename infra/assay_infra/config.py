@@ -108,6 +108,11 @@ class PipelineConfig:
     # keeps 100 unreserved, and a new account allows 10 in all): raise the quota first.
     scan_reserved_concurrency: int | None = None
     tss_reserved_concurrency: int | None = None
+    # Stale vectors (owner, 2026-12-21; stack config staleVectorRemoval): `count`, the
+    # default, only counts an earlier attempt's vectors and logs the count for each tenant;
+    # `remove` removes them, within a cap a run. Switched to `remove` by the owner, after
+    # the counts have been read.
+    stale_vector_removal: str = "count"
 
 
 @dataclass(frozen=True)
@@ -452,7 +457,14 @@ WORKER_MAX_PER_TENANT_RANGE = (1, 50)
 RESERVED_CONCURRENCY_RANGE = (1, 900)
 
 
+# assay_workers.stale_vectors.MODES: what the sweeper does with an earlier attempt's vectors.
+STALE_VECTOR_MODES = ("count", "remove")
+
+
 def validate_pipeline(cfg: PipelineConfig) -> PipelineConfig:
+    if cfg.stale_vector_removal not in STALE_VECTOR_MODES:
+        # A misspelt setting must never be read as "remove", nor silently as "count".
+        raise ValueError(f"staleVectorRemoval must be one of {', '.join(STALE_VECTOR_MODES)}")
     low, high = WORKER_MAX_PER_TENANT_RANGE
     if not low <= cfg.worker_max_per_tenant <= high:
         raise ValueError(f"workerMaxPerTenant must be between {low} and {high}")
@@ -938,6 +950,7 @@ def load_config() -> PlatformConfig:
                 worker_max_per_tenant=conf.require_int("workerMaxPerTenant"),
                 scan_reserved_concurrency=conf.get_int("scanReservedConcurrency"),
                 tss_reserved_concurrency=conf.get_int("tssReservedConcurrency"),
+                stale_vector_removal=(conf.get("staleVectorRemoval") or "count").strip(),
             )
         ),
         text=validate_text(

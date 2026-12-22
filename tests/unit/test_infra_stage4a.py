@@ -360,6 +360,9 @@ def test_the_s3_vectors_endpoint_names_who_may_do_what_word_for_word() -> None:
                 "s3vectors:QueryVectors",
                 "s3vectors:ListVectors",
                 "s3vectors:PutVectors",
+                # Since 2026-12-22 (owner's decision 1c of 2026-12-21): the sweeper's
+                # cleanup session removes an earlier attempt's vectors.
+                "s3vectors:DeleteVectors",
             ],
             "Resource": TENANT_INDEXES,
             "Condition": {"ArnEquals": {"aws:PrincipalArn": TENANT}},
@@ -391,10 +394,18 @@ def test_the_s3_vectors_endpoint_names_who_may_do_what_word_for_word() -> None:
     ]
 
 
-def test_nobody_deletes_a_vector_through_the_endpoint_and_every_statement_names_a_role() -> None:
+def test_only_a_tenant_session_deletes_through_the_endpoint_and_every_statement_names_a_role() -> (
+    None
+):
+    """Until 2026-12-22 nobody deleted a vector through the endpoint. Since the owner's
+    decision 1c (2026-12-21) a tenant session may: which kind of session carries the
+    action is the storage service's (`vector_cleanup` alone). The provisioning role and
+    the isolation runner's own role still may not."""
     policy = endpoint_policy()
     text = json.dumps(policy)
-    assert "DeleteVectors" not in text and "s3vectors:*" not in text
+    assert "s3vectors:*" not in text
+    deleting = [s["Sid"] for s in policy["Statement"] if "DeleteVectors" in json.dumps(s["Action"])]
+    assert deleting == ["TenantSessionsUseTheirIndex"]
     for statement in policy["Statement"]:
         assert statement["Effect"] == "Allow"
         [role] = statement["Condition"]["ArnEquals"].values()

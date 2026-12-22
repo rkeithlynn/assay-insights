@@ -35,9 +35,12 @@ from assay_tss.naming import tenant_pattern
 # What the isolation runner's own IAM policy allows it on tenant vector indexes
 # (`assay_infra.isolation.PROBE_VECTOR_ACTIONS`): each must be refused by the vector bucket.
 RUNNER_VECTOR_ACTIONS = ("s3vectors:ListVectors", "s3vectors:GetVectors", "s3vectors:QueryVectors")
-# A tenant session through the endpoint: everything a session policy may carry, and nothing
-# that deletes.
-TENANT_VECTOR_ACTIONS = (*policies.VECTOR_READ, *policies.VECTOR_PUT)
+# A tenant session through the endpoint: everything a session policy may carry. Deleting
+# is among it since 2026-12-21 (owner): one kind of session, the sweeper's
+# `vector_cleanup`, may remove an earlier attempt's vectors. The endpoint cannot tell one
+# tenant session from another (each is the tenant role); the session's own policy does, and
+# no other kind's carries the action.
+TENANT_VECTOR_ACTIONS = (*policies.VECTOR_READ, *policies.VECTOR_PUT, *policies.VECTOR_DELETE)
 LIST_VECTOR_BUCKETS = "s3vectors:ListVectorBuckets"
 # The one call the isolation runner makes to see that this policy is in effect, and the
 # resource it makes it on: no tenant's (the name fits no tenant bucket's pattern), and never

@@ -234,9 +234,55 @@ class S3Vectors:
         )
 
 
+# The most keys one `DeleteVectors` request takes (AWS: 1 to 500 explicit keys).
+DELETE_VECTORS_BATCH = 500
+
+
+class VectorRemover(Protocol):
+    def delete(self, keys: Sequence[str]) -> None: ...
+
+
+class S3VectorRemover:
+    """`DeleteVectors` on the tenant's index, by explicit keys, with a `VECTOR_CLEANUP`
+    context (owner, 2026-12-21): the sweeper's, and nothing else's. The session's policy
+    allows that one action of S3 Vectors on that one index. Removing a key that is not there
+    is no error, so the same removal may be made twice.
+
+    The index and the vector bucket are the context's own; nothing here names either, and
+    nothing here lists a vector."""
+
+    def __init__(self, ctx: StorageContext) -> None:
+        if ctx.access is not StorageAccess.VECTOR_CLEANUP:
+            raise ValueError("vectors are removed with a VECTOR_CLEANUP context only")
+        self._bucket = ctx.vector_bucket
+        self._index = ctx.vector_index
+        self._client: Any = ctx.session().client(
+            "s3vectors", region_name=ctx.region, config=AWS_CONFIG
+        )
+
+    def delete(self, keys: Sequence[str]) -> None:
+        for start in range(0, len(keys), DELETE_VECTORS_BATCH):
+            self._client.delete_vectors(
+                vectorBucketName=self._bucket,
+                indexName=self._index,
+                keys=list(keys[start : start + DELETE_VECTORS_BATCH]),
+            )
+
+
+class VectorCleanupSource(Protocol):
+    def vector_cleanup(self, tenant_id: uuid.UUID, service: str, job: str) -> VectorRemover: ...
+
+
 class TssStorageSource:
     def __init__(self, endpoint_url: str, *, region: str) -> None:
         self._client = TssClient(endpoint_url, region=region)
+
+    def vector_cleanup(self, tenant_id: uuid.UUID, service: str, job: str) -> VectorRemover:
+        """A remover for this tenant's index. Only the sweeper may ask for the access."""
+        ctx = self._client.resolve(
+            tenant_id, StorageAccess.VECTOR_CLEANUP, source_identity(service, job)
+        )
+        return S3VectorRemover(ctx)
 
     def pipeline(self, tenant_id: uuid.UUID, service: str, job: str) -> TenantStorage:
         ctx = self._client.resolve(tenant_id, StorageAccess.PIPELINE, source_identity(service, job))
