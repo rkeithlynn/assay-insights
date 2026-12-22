@@ -284,6 +284,77 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-21, later: the answer call's two fixed instruction texts (4e applied) on `head-10`
+
+Where the sections below say nothing of the prompt measurement is applied, or "No prompt
+changed", this is the present state. **Committed on `head-10` (cut from `head-9`) and
+not deployed.** No migration, no grant, no permission, no portal change.
+
+- **The owner's decision (2026-12-21, 1b):** apply the two sentences measured on
+  2026-12-20. The plain-text sentence always; the selection sentence only when the data
+  is a selection; two fixed texts chosen in code.
+- **As built** (`api/assay_api/query.py`, `routes/chat.py`):
+  - `query.SYSTEM` is the instructions with the plain-text sentence: "Write the answer in
+    plain text. Use no markdown: no asterisks for emphasis, no headings, no tables. A
+    list is lines that begin with a hyphen."
+  - `query.SYSTEM_SELECTION` is the same with one sentence more: "The data holds only the
+    documents a search found for this question, which may be a few of the lender's
+    documents. When the question asks for a list, a count, a total or every document of
+    a kind, say that the answer covers the documents in the data only, and never say that
+    no other document matches."
+  - Both sentences are the measured ones, word for word.
+  - **Which text is sent is decided in code, from two numbers**: the selection text when
+    the documents in play are fewer than the tenant's ready documents, the other when
+    every ready document is in the data. Nothing of a question, a document or a tenant's
+    wording enters either text; `query.instructions` returns one of the two constants.
+  - The request's size and the cost cap's worst case are worked out with the text that is
+    sent.
+  - The log line "question answered" gains `selection` (true or false).
+- **What changes for a reader:** with more than 50 ready documents a list or count answer
+  says it covers only the documents in the data (22 of 22 in the measurement; 0 of 22
+  before). The "Drew on" line stays. An answer already stored is as it was.
+- **Known limits.**
+  - The plain-text sentence was measured on few answers that had bold to begin with
+    (Claude Sonnet 4.6 wrote bold in 1 of 4 before and 0 of 4 after; Claude Haiku 5.5 in
+    none either way). The page still shows two-asterisk bold as bold if a model writes
+    it.
+  - A tenant with 50 ready documents or fewer has every ready document in play, and gets
+    the first text. Data that is cut to fit a model's ceiling is not counted as a
+    selection by this rule.
+  - It does nothing for a follow-up question or for internal labels in an answer: those
+    are the proposals of the same day.
+- **No existing assertion changed.** New: `tests/unit/test_query_instructions.py` (10
+  tests): the two texts differ by exactly the selection sentence; each is a constant; the
+  route sends the selection text exactly when the documents in play are fewer than the
+  ready ones; the size and the worst case use the text sent; no other module of the API
+  writes instructions for the answer.
+- **The preview, from asleep, on top of Head B deployed:** **1 to create,
+  4 to replace, 7 to update, 374 unchanged** (386 resources): this head and Head B
+  together, as the owner plans to wake (Head 8 first, then this branch). Worked out from
+  two read-only previews made in scratch folders on 2026-12-21, Head 8 and this branch.
+
+  | Operation | Resources |
+  | --- | --- |
+  | Create (1) | `assay-dev-auth-tenant-setup-client` (Head B) |
+  | Replace (4) | `assay-dev-api-image` and `assay-dev-api-task` (the answer's instructions); `assay-dev-isolation-tests-image` and `assay-dev-edge-portal-build` (Head B) |
+  | Update (7) | `assay-dev-api-service`; `assay-dev-auth-tenant-pool` (`~adminCreateUserConfig`, in place), `assay-dev-edge-portal-config` and `assay-dev-isolation-tests-fn` (Head B); the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+  - This head by itself, on top of Head B: 2 to replace (the API's image and task
+    definition) and the API service among the updates.
+  - **If this branch were woken on without Head 8 deployed first**, Head 8's own lines
+    join: 1 to create, 12 to replace, 18 to update, 355 unchanged, the VPC's line among
+    them.
+  - **Stop on any of these:** `replace` on a user pool; the platform pool, or either
+    portal app client, on any line; a second thing created; a role, policy, endpoint,
+    queue, topic or key; any image but the API's and the isolation tests'; anything
+    deleted; a migration.
+- **After the wake:** ask a list question as a tenant with more than 50 ready documents:
+  the answer says it covers the documents it was given. The log line's `selection`
+  reads true.
+
+**Tested** (2026-12-21, the final tree, in the scratch worktree; `head-10` holds Head 8,
+Head B and this): the whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,081 passed, 0 failed** (6,071 at Head B; 10 new tests). Ruff, the format check, mypy (457 files) and line endings pass. The portal is not touched by this head. **No billed call**: the sentences were measured on 2026-12-20, and nothing was measured again.
+
 ### 2026-12-21, later: Head B (the tenant pool's set-up page and its set-up-only client) on `head-9`
 
 Where the sections below say Head B does not start, that no deployed pool has a set-up

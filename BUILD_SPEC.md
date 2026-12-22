@@ -2469,6 +2469,12 @@ step 6**
 - **Stored with an answer** (the tenant's bucket): each citation's received time, the
   two numbers it drew on, and each passage's chunk numbers. An answer stored before
   this has neither, and is shown without them.
+- **The answer's instructions are one of two fixed texts, chosen in code** (owner,
+  2026-12-21; measured on made-up data on 2026-12-20). Both say to answer in plain text
+  with no markdown. The second also says that the data holds only the documents a search
+  found, and that a list, a count or a total covers those documents only; it is sent
+  when the documents in play are fewer than the tenant's ready documents. Nothing of a
+  question, a document or a tenant's wording is in either text.
 
 **The authenticator entry's name: the third way (owner, 2026-12-20; the replica checks
 built, nothing deployed)**
