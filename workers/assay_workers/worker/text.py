@@ -96,10 +96,11 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 import uuid
 from collections.abc import Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, BinaryIO, TypeGuard
 
@@ -115,7 +116,7 @@ from assay_workers.sandbox.runner import (
     SandboxNotStarted,
 )
 from assay_workers.worker import placed, quality
-from assay_workers.worker.billed import billed_call
+from assay_workers.worker.billed import billed_call, elapsed_ms
 from assay_workers.worker.budget import ATTEMPT_COST_CAP, Budget, CostCapReached
 from assay_workers.worker.context import (
     CONTINUE,
@@ -156,8 +157,8 @@ UNIT = "page"
 USAGE = sql(
     "INSERT INTO assay.ai_usage (tenant_id, job, service, operation, model_version, "
     "document_id, attempt, page_no, input_tokens, output_tokens, units, unit, unit_price, "
-    "cost, request_id) VALUES (:tenant, :job, :service, :operation, :version, :document, "
-    ":attempt, :page, 0, 0, 1, :unit, :price, :price, :request)"
+    "cost, request_id, duration_ms) VALUES (:tenant, :job, :service, :operation, :version, "
+    ":document, :attempt, :page, 0, 0, 1, :unit, :price, :price, :request, :duration)"
 )
 # No conflict target: naming one needs SELECT, which the worker does not have on `pages`.
 PAGE_ROW = sql(
@@ -266,6 +267,7 @@ def _usage(deps: Deps, doc: Document, page: int, result: OcrPage) -> None:
                     "unit": UNIT,
                     "price": price,
                     "request": result.request_id,
+                    "duration": result.duration_ms,
                 },
             )
     except Exception:
@@ -303,11 +305,14 @@ def _read_one(
         if stop.is_set():
             return None
         held = budget.reserve(price)
+        started = time.monotonic()
         try:
             page = deps.ocr.read(path.read_bytes())
         except BaseException:
             budget.release(held)
             raise
+        # How long the call took, its own retries included: recorded with its usage row.
+        page = replace(page, duration_ms=elapsed_ms(started))
         budget.settle(held, price)
         return page
     except PageRefused as refused:

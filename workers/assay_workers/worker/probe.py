@@ -326,10 +326,12 @@ CHUNK_ROW = (
     "VALUES (%s, %s, %s, %s, 1, 0, 1, 0, 0, %s, 1)"
 )
 # job, model, model version, step, document, attempt, tokens in, cost, request ID.
+# `duration_ms` (migration 0031): the worker may record how long a call took. The probe
+# writes a fixed 0: it shows the column can be written, not a measurement.
 EMBED_USAGE_ROW = (
     "INSERT INTO assay.ai_usage (tenant_id, job, service, operation, model_id, model_version, "
-    "step, document_id, attempt, input_tokens, output_tokens, cost, request_id) "
-    "VALUES (%s, %s, 'bedrock', 'InvokeModel', %s, %s, %s, %s, %s, %s, 0, %s, %s)"
+    "step, document_id, attempt, input_tokens, output_tokens, cost, request_id, duration_ms) "
+    "VALUES (%s, %s, 'bedrock', 'InvokeModel', %s, %s, %s, %s, %s, %s, 0, %s, %s, 0)"
 )
 FINAL_STATUS = "UPDATE assay.documents SET status = %s WHERE id = %s"
 # What the signers step writes for a stamp on a page (migration 0019), as the probe writes one:
@@ -350,8 +352,10 @@ PART_ROW = (
 )
 FIELD_ROW = (
     "INSERT INTO assay.extracted_fields (part_id, tenant_id, document_id, attempt, field, "
-    "value, page_no, confidence, schema_version, grounded, masked) "
-    "VALUES (%s, %s, %s, %s, 'isolation_probe', 'null'::jsonb, 1, 1.0, 'probe', false, false)"
+    "value, page_no, confidence, schema_version, grounded, masked, kind) "
+    "VALUES (%s, %s, %s, %s, 'isolation_probe', 'null'::jsonb, 1, 1.0, 'probe', false, false, "
+    # The row's kind (migration 0031): the worker may write it, as the extract step does.
+    "'text')"
 )
 SIGNER_ROW = (
     "INSERT INTO assay.signers (id, tenant_id, document_id, attempt, source) "
@@ -368,8 +372,8 @@ SIGNATURE_ROW = (
 )
 MODEL_USAGE_ROW = (
     "INSERT INTO assay.ai_usage (tenant_id, job, service, operation, model_id, model_version, "
-    "step, document_id, attempt, input_tokens, output_tokens, cost, request_id) "
-    "VALUES (%s, 'ingest', 'bedrock', 'Converse', %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    "step, document_id, attempt, input_tokens, output_tokens, cost, request_id, duration_ms) "
+    "VALUES (%s, 'ingest', 'bedrock', 'Converse', %s, %s, %s, %s, %s, %s, %s, %s, %s, 0)"
 )
 
 
@@ -1608,8 +1612,8 @@ class Probe:
                 bound,
                 "INSERT INTO assay.ai_usage (tenant_id, job, service, operation, model_version, "
                 "document_id, attempt, page_no, input_tokens, output_tokens, units, unit, "
-                "unit_price, cost, request_id) VALUES (%s, 'ingest', 'textract', "
-                "'DetectDocumentText', %s, %s, %s, 1, 0, 0, 1, 'page', %s, %s, %s)",
+                "unit_price, cost, request_id, duration_ms) VALUES (%s, 'ingest', 'textract', "
+                "'DetectDocumentText', %s, %s, %s, 1, 0, 0, 1, 'page', %s, %s, %s, 0)",
                 (
                     self.tenant_a,
                     page.model_version,

@@ -107,9 +107,10 @@ def test_a_usage_rows_duration_is_empty_or_zero_and_up(db: TestDb) -> None:
             conn.execute(insert, (s.tenant_a, -1))
 
 
-def test_the_worker_cannot_write_a_duration(db: TestDb) -> None:
-    """Its INSERT on `ai_usage` is by column, and 0030 grants none: recording a document's
-    model calls is a grant for the owner's decision."""
+def test_the_worker_may_write_a_duration_since_0031_and_read_none(db: TestDb) -> None:
+    """Its INSERT on `ai_usage` is by column. 0030 granted none; **0031 grants
+    `duration_ms`, for INSERT alone** (owner, 2026-12-20 and 2026-12-22). It still cannot
+    read one."""
     with psycopg.connect(db.url) as conn:
         granted = {
             row[0]
@@ -119,13 +120,29 @@ def test_the_worker_cannot_write_a_duration(db: TestDb) -> None:
                 (APP_WORKER,),
             )
         }
-    assert granted and "duration_ms" not in granted
-    with as_role(db, APP_WORKER) as conn, pytest.raises(errors.InsufficientPrivilege):
+    assert granted and "duration_ms" in granted
+    with psycopg.connect(db.url) as conn:
+        how = {
+            row[0]
+            for row in conn.execute(
+                "SELECT privilege_type FROM information_schema.column_privileges "
+                "WHERE table_schema = 'assay' AND table_name = 'ai_usage' AND grantee = %s "
+                "AND column_name = 'duration_ms'",
+                (APP_WORKER,),
+            )
+        }
+    assert how == {"INSERT"}
+    # The column itself no longer refuses the insert: an unbound session's row is refused by
+    # row security, which is what binds a usage row to its attempt.
+    with as_role(db, APP_WORKER) as conn, pytest.raises(errors.InsufficientPrivilege) as refused:
         conn.execute(
             "INSERT INTO assay.ai_usage (tenant_id, job, input_tokens, output_tokens, cost, "
             "duration_ms) VALUES (%s, 'ingest', 0, 0, 0, 5)",
             (db.seed.tenant_a,),
         )
+    assert "row-level security" in str(refused.value)
+    with as_role(db, APP_WORKER) as conn, pytest.raises(errors.InsufficientPrivilege):
+        conn.execute("SELECT duration_ms FROM assay.ai_usage")
 
 
 def test_no_master_role_lookup_role_or_view_has_a_timing(db: TestDb) -> None:
@@ -152,7 +169,16 @@ def test_no_master_role_lookup_role_or_view_has_a_timing(db: TestDb) -> None:
                 "'assay' AND table_name IN ('chat_audit', 'ai_usage')"
             )
         }
-    assert {row[0] for row in by_column} <= whole
+    # But for the worker's INSERT of `duration_ms` (migration 0031), and nothing else.
+    by_column_only = {row for row in by_column if row[0] not in whole}
+    assert by_column_only == {(APP_WORKER, "ai_usage", "duration_ms")}
+    with psycopg.connect(db.url) as conn:
+        assert conn.execute(
+            "SELECT privilege_type FROM information_schema.column_privileges "
+            "WHERE table_schema = 'assay' AND table_name = 'ai_usage' "
+            "AND column_name = 'duration_ms' AND grantee = %s",
+            (APP_WORKER,),
+        ).fetchall() == [("INSERT",)]
     # Tried as each role. Two of them cannot sign in: the superuser takes their place.
     for role in ("platform_reader", "platform_view_owner", "pipeline_lookup", "audit_writer"):
         for table, column in (("chat_audit", "total_ms"), ("ai_usage", "duration_ms")):

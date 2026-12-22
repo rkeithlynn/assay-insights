@@ -43,6 +43,9 @@ FUNCTIONS = {
     # Migration 0026: the grant's document's type, its required fields and the
     # reasons it ignores (owner, 2026-12-07).
     "worker_document_type": "app_worker",
+    # Migration 0031 (owner, 2026-12-22): which tenants have stale vectors to remove.
+    # Tenant IDs only, for the sweeper.
+    "stale_vector_tenants": APP_TENANT,
     "bind_worker": "app_worker",
     "worker_grant": "tss",
 }
@@ -92,7 +95,13 @@ def test_the_lookup_owner_reads_only_the_columns_the_lookups_need(db: TestDb) ->
         # document_id, attempt and worker_grants: migration 0010.
         "batch_files": {"tenant_id", "s3_key", "status", "registered_at", "document_id"},
         "batches": {"tenant_id", "status", "opened_at"},
-        "documents": {"id", "tenant_id", "status", "queued_at", "attempt"},
+        # `content_attempt` since migration 0031 (owner, 2026-12-22), for
+        # `stale_vector_tenants()`: an attempt before it has vectors to remove.
+        "documents": {"id", "tenant_id", "status", "queued_at", "attempt", "content_attempt"},
+        # Migration 0031: which attempts have chunks, and which were already removed. IDs
+        # and an attempt number: no digest, no place on a page, no count.
+        "chunks": {"tenant_id", "document_id", "attempt"},
+        "vector_removals": {"tenant_id", "document_id", "attempt"},
         # `attempt` since migration 0011: a document counts as started only if its current
         # attempt has a `start` event.
         # `status` and `text_version_id` since migration 0015 (owner, 2026-11-29), for

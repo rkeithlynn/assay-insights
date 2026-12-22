@@ -119,7 +119,8 @@ change. Where this file and the spec differ, the spec wins.
   "Start here"; the code: `worker/normal.py`; the test: `tests/unit/test_worker_normal.py`.
   **Typed columns may exist as columns derived from the stored text, which stays the
   contract** (owner, 2026-12-21). A value that cannot be read gives NULL and never refuses
-  a row. Not built yet: it comes with the migration after `0030`.
+  a row. **Built as migration `0031`** (2026-12-22, Head 13): `extracted_fields.kind`,
+  `value_number` and `value_date`.
 - **Existing assertions are shown to the owner before they are changed** (owner,
   2026-11-29, and every round since). **One standing approval** (owner, 2026-11-30): a test
   file the owner asked for joins the file-set assertion in `test_make_test_files.py`
@@ -284,6 +285,120 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-22: Head 13 (typed values, the worker's durations, the removals table: migration `0031`) on `head-13`
+
+**Committed on `head-13` (cut from `head-12`) and not deployed.** Migration `0031`; its
+docstring is the authority. The owner's decisions 1c and 1d of 2026-12-21, and the
+`duration_ms` grant of 2026-12-20. **Nothing reads the typed columns yet**: the structured
+path of section 9 is not built.
+
+- **`extracted_fields.kind`**: one of the six kinds (`text`, `date`, `amount`, `integer`,
+  `code`, `percent`), written by the worker with each row (`extract.FIELD_ROW`, from the
+  form's schema; the signers step's envelope ID is a `code`). A check holds it to the six.
+  - **Rows already stored are filled in by the migration**, from their part's form type and
+    their field's name, by lists frozen in the revision. `migrator` sees no tenant's rows,
+    so the revision gives itself two policies for that statement and its count, and drops
+    both before it ends (as `0013`, `0028` and `0029` did).
+  - A row whose form type or field no list names keeps no kind.
+- **Two generated columns, made by PostgreSQL from the stored text; nothing writes them:**
+  `value_number` (an `amount`, an `integer` or a `percent` in its stored form) and
+  `value_date` (a `date` in its stored form that is a day of the calendar).
+  - **A value that cannot be read gives NULL and never refuses a row**: a value kept as the
+    page writes it, a date that is no day (`2026-02-30`), a masked value, a value with no
+    kind. Each expression tests the text before it converts it, inside a CASE.
+  - **The stored text is not changed, and stays the contract.** `db/assay_db/typed.py` has
+    the two expressions for the models; the revision has its own frozen copy, and a test
+    holds the two alike.
+- **Measured on made-up values before it was applied** (owner's condition;
+  `test_every_made_up_value_is_read_as_expected_and_none_refuses_its_row`): 74 made-up
+  values of every kind and every way a value is kept as written. **12 read as a number, 5
+  as a date, 57 not read, and none refused its row.**
+- **How many existing rows read: the migration says so in its own log**, one line a kind
+  ("0031: stored values of kind amount: N rows, N read as a number, N read as a date, N
+  masked"): counts only. The database is private, so that log is the report. After the
+  wake (PowerShell, one line; not tried):
+  `aws logs filter-log-events --log-group-name /aws/lambda/assay-dev-db-migrate --filter-pattern '"0031: stored values"' --start-time ([DateTimeOffset]::UtcNow.AddHours(-2).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+- **The worker records how long each billed call took** (`ai_usage.duration_ms`): a model
+  call, an embedding call, a Textract page (`worker/billed.elapsed_ms`; `ask.py`,
+  `embed.py`, `text.py`). Whole milliseconds on the task's own monotonic clock, the
+  pipeline's own tries after throttling included. The pilot item "how long each AI call
+  took" is then met for ingest as it is for a question. No read path shows it yet.
+- **`vector_removals`**: one row for each attempt of a document whose vectors were removed
+  (tenant, document, attempt, how many, when). Insert-only, forced row-level security. The
+  `chunks` rows stay. **Nothing writes it in this head**: the job is Head 14.
+- **`pipeline.stale_vector_tenants()`** (owner's approval in a dialog, 2026-12-22): the
+  tenants that have vectors to remove, as tenant IDs and nothing else. The sweeper works
+  one tenant at a time and sees no tenant's rows without naming it.
+
+**New grants and read paths** (approved: 1c, 1d, the dialog of 2026-12-22).
+
+| What | Who |
+| --- | --- |
+| INSERT on `extracted_fields.kind` and on `ai_usage.duration_ms`, in rows already bound to its attempt; it reads neither | `app_worker` |
+| SELECT and INSERT on `vector_removals`, own tenant's rows; no UPDATE, no DELETE | `app_tenant` |
+| EXECUTE on `pipeline.stale_vector_tenants()` | `app_tenant` |
+| SELECT on `tenant_id`, `document_id`, `attempt` of `chunks` and of `vector_removals`, and on `documents.content_attempt`; a read policy on each of the two tables | `pipeline_lookup` |
+| The three new columns of `extracted_fields`, by the table-level grant it holds | `app_tenant` |
+
+No master role, no other lookup grant and no view in schema `platform` has `kind`,
+`value_number`, `value_date` or `vector_removals`. No IAM, endpoint, bucket, key or queue
+change. No route returns any of it.
+
+**The eight existing assertions it changed** (shown in a dialog; approved 2026-12-22;
+`tests/unit/`).
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| 1 | `pgtest.py` | `HEAD_REVISION = "0030"` | `"0031"` |
+| 2 | `test_db_security.py`, the forced-RLS test | `len(TENANT_TABLES) == 32` | `== 33` |
+| 3 | `test_db_security.py`, the privilege matrix | - | `vector_removals` leaves the tables `app_tenant` reads and writes, and is `{SELECT, INSERT}` |
+| 4 | `test_db_worker.py`, the worker's column grants | the INSERT columns of `extracted_fields` and of `ai_usage` | `extracted_fields` and `"kind"`; `ai_usage` and `"duration_ms"` |
+| 5 | `test_db_step6.py`, `FUNCTIONS` | the lookup functions | and `"stale_vector_tenants": APP_TENANT` |
+| 6 | `test_db_step6.py`, the lookup owner's columns | `documents` as it was | and `content_attempt`; `chunks` and `vector_removals` are new entries, three columns each |
+| 7 | `test_db_migration_0030.py`, `test_the_worker_cannot_write_a_duration` | the worker's INSERT of `duration_ms` is refused for the column | renamed `test_the_worker_may_write_a_duration_since_0031_and_read_none`: INSERT is granted and nothing else, an unbound session's row is refused by row security, SELECT is refused |
+| 8 | `test_db_migration_0030.py`, `test_no_master_role_lookup_role_or_view_has_a_timing` | no role but `app_tenant` has any of the four columns | the one exception: `app_worker`'s INSERT on `duration_ms` |
+
+One existing assertion kept as it is, by where the new column was put: `extract.FIELD_ROW`
+names `kind` after `part_id`, so `"quote_by_words, page_cited)" in statement` still holds.
+
+**Decisions made while building, for the owner to correct.**
+
+1. The generated columns are stored columns, so the migration writes every existing field
+   row once. At dev's volume that is nothing; on a large table it is a rewrite.
+2. A removal's record has one row an attempt (its key is tenant, document and attempt), so
+   an attempt is never recorded twice.
+3. A duration is stored as 2,000,000,000 ms at most (`billed.MAX_DURATION_MS`) and never
+   below 0, so that a clock fault never refuses a usage row.
+4. The probe's own field row carries the kind `text` and its usage rows a duration of 0:
+   fixed values. Its count is unchanged (201).
+
+**Known limits.**
+
+- **Until `0031` is in, the worker's field rows and usage rows are refused** (both name the
+  new columns). Wake runs the migration straight after the update: upload nothing, and
+  choose no "Process again", in between.
+- A row's kind is what the form's schema said when the row was written.
+- A value stored as written has no typed value, and neither has a masked one: a comparison
+  made from the typed columns leaves both out, and must say so.
+- A call's duration includes the pipeline's own tries after throttling, so a throttled
+  call reads long. It does not include the wait for one of the two slots in flight.
+
+**The preview, worked out from the triggers and not previewed** (the AWS sign-in Pulumi
+uses had expired on 2026-12-22). **Heads 11, 12 and 13 together, from asleep: 12 to
+replace, 15 to update, 359 unchanged** (386 resources). From awake: 12, 12 and 362.
+
+| Operation | Resources |
+| --- | --- |
+| Replace (12) | The eight image builds whose tag hashes `db/assay_db` (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`); the API, worker and provisioning task definitions; the portal build (Head 12) |
+| Update (15) | The nine functions on those images; the two state machines; the API service; the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+- Migration `0030` to `0031`. No output changes but `sleeping`.
+- **Stop on any of these:** a user pool or an app client; a role, policy, endpoint, queue,
+  topic or key; anything created or deleted; a second migration.
+- **Checks to expect: 113, 28, 201, 94 and 16** (this head adds no check).
+
+**Tested, Head 13** (2026-12-22, the final tree, in the scratch worktree; `head-13` holds Heads 11, 12 and 13). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,198 passed, 0 failed** (6,155 at Head 11; Head 12 added 22 tests and Head 13 the rest, `tests/unit/test_db_migration_0031.py` and `test_worker_kind_and_duration.py`). With every existing assertion untouched the database tests failed on the eight above and on nothing else. Ruff, the format check, mypy (465 files) and line endings pass. The portal is not touched by this head. **No billed call.** No AWS call.
+
 ### 2026-12-22: Head 12 (the small items: ESLint and `minimatch`, the tenant update's provider version) on `head-12`
 
 **Committed on `head-12` (cut from `head-11`) and not deployed.** No migration, no grant, no
@@ -323,13 +438,13 @@ permission.
     says which tenant failed. After it, the script still reads each updated tenant's
     malware protection plan and requires `ACTIVE` and `inbox/`.
   - **No existing assertion changed.** New: `tests/unit/test_update_tenants_provider.py`
-    (23 tests).
+    (22 tests).
 - **The preview, worked out from the triggers, on top of Head 11:** the portal build is
   replaced (its lock is in its hash), and the six images that hold `assay_tss` are already
   replaced by Head 11. **Heads 11 and 12 together, from asleep: 10 to replace, 12 to
   update, 364 unchanged.** Stop on anything Head 11's list stops on, but the portal build.
 
-**Tested, Head 12** (2026-12-22, in the scratch worktree). The portal, in its pinned Node container, on the new lock: type check, lint, the unit tests (48 files, all passed) and the build; the rendered check **194 passed, 4 skipped**, as before. Python: the tenant-update tests (36 passed, 23 of them new), Ruff, the format check and mypy (462 files). **The whole Python suite was run on Head 13, which holds this head** (its paragraph has the count). **No billed call.**
+**Tested, Head 12** (2026-12-22, in the scratch worktree). The portal, in its pinned Node container, on the new lock: type check, lint, the unit tests (48 files, all passed) and the build; the rendered check **194 passed, 4 skipped**, as before. Python: the tenant-update tests (36 passed, 22 of them new), Ruff, the format check and mypy (462 files). **The whole Python suite was run on Head 13, which holds this head** (its paragraph has the count). **No billed call.**
 
 ### 2026-12-22: heads 8, B and 4e deployed and merged; user management closed; Head 11 (Ask follow-ups, labels, the storage function's first call, the wake script's commit line) on `head-11`
 
@@ -5934,7 +6049,7 @@ the owner's readout numbers and the word to apply it.**
   **Each one left out must be a number** (a text, nothing, true or false, or a list fails
   the test; a record that lacks one fails too). The message, its arguments, every extra
   field and logging's other fields (the line number, the thread's name) are searched.
-- `tests/unit/test_ids_and_times.py` (23 tests) holds it: the four digits planted in each
+- `tests/unit/test_ids_and_times.py` (22 tests) holds it: the four digits planted in each
   of the five numbers are not found; planted in the message, an argument, an extra field,
   the line number or the thread's name they are found.
 - The catalog deploy with it: the whole Python suite there, nothing skipped,
