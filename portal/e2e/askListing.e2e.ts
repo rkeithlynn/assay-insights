@@ -68,3 +68,41 @@ for (const persona of ["tenant-admin", "tenant-user"] as const) {
     await page.screenshot({ path: `${info.project.outputDir}/screens/${persona}-ask-list-answer-${info.project.name}.png`, fullPage: true });
   });
 }
+
+const SIGNED_ANSWER = {
+  ...LIST_ANSWER,
+  id: "5d2e9c10-7a41-4b63-9c0e-1f2a3b4c5d6f",
+  question: "Which documents were signed in November 2026?",
+  answer:
+    "Documents signed in November 2026. 2 of 136 ready documents match.\n\n" +
+    "- 01-loan-packet-with-a-long-file-name-for-the-layout-check.pdf: signed 2026-11-03 (UTC)\n" +
+    "- 03-loan-packet.pdf: signed 2026-11-19 (UTC)",
+  citations: LIST_ANSWER.citations.slice(0, 2),
+  listing: {
+    fields: ["Signed date (from the e-signature audit trail)"],
+    ready_documents: 136,
+    matched: 2,
+    no_field: 54,
+    no_audit_trail: 54,
+    not_compared: 0,
+    not_covered: 20,
+    shown: 2,
+  },
+};
+
+test("tenant-user: a list by the signed date says how many documents have no audit trail", async ({ page, context }, info) => {
+  await signIn(context, "tenant-user");
+  await page.route("**/api/chat/conversations/*/messages", (route) => route.fulfill({ json: [SIGNED_ANSWER] }));
+  await open(page, "tenant-user", "/ask");
+  await page.getByRole("button", { name: /Open the conversation of/ }).click();
+  await page.getByTestId("answer").waitFor();
+  // In those words, and never as "no such field" (owner, 2026-12-22).
+  await expect(page.getByTestId("answer-listing")).toHaveText(
+    "Searched all 136 ready documents by this field: Signed date (from the e-signature audit trail). " +
+      "2 matched; 54 had no audit trail. " +
+      "General forms are not covered: 20 of the 136 have no built-in form.",
+  );
+  await expect(page.getByTestId("answer-listing")).not.toContainText("no such field");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: `${info.project.outputDir}/screens/tenant-user-ask-list-signed-${info.project.name}.png`, fullPage: true });
+});

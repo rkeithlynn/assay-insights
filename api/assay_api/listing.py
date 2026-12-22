@@ -498,8 +498,9 @@ def _meets(c: Condition, value: Value) -> bool:
 
 def _judged(c: Condition, document_id: uuid.UUID, data: Facts) -> str:
     """What one condition says of one document."""
-    has_form = any(f.form in data.forms.get(document_id, {}) for f in c.fields)
     stored = [v for f in c.fields for v in data.values.get((document_id, f.id), [])]
+    # A document that has a value of the field has the field's form, whatever its parts say.
+    has_form = bool(stored) or any(f.form in data.forms.get(document_id, {}) for f in c.fields)
     comparable = [v.value for v in stored if v.value is not None]
     if c.comparison == "has_no_value":
         # Asked only of the documents that have the field's form (owner, 2026-12-22).
@@ -514,7 +515,16 @@ def _judged(c: Condition, document_id: uuid.UUID, data: Facts) -> str:
         return NOT_MET if has_form else NO_FIELD
     if comparable:
         return MET if any(_meets(c, v) for v in comparable) else NOT_MET
-    return NOT_COMPARED if stored else NO_FIELD
+    if stored:
+        return NOT_COMPARED
+    # An audit trail that names no signing time has the signed date's form and no value: it
+    # does not match, and is never counted among the documents with no audit trail.
+    return NOT_MET if has_form and _signed_alone(c.fields) else NO_FIELD
+
+
+def _signed_alone(fields: tuple[SearchField, ...]) -> bool:
+    """Whether a condition, or a sort, asks about the signed date and nothing else."""
+    return bool(fields) and all(f.signed for f in fields)
 
 
 @dataclass(frozen=True)
@@ -531,7 +541,11 @@ class Row:
 class Listing:
     """A plan's result. The counts are over the tenant's ready documents and add up:
     `ready = matched + not_matched + no_field + not_compared`. `not_covered` is apart: the
-    ready documents with none of the built-in forms."""
+    ready documents with none of the built-in forms.
+
+    `no_audit_trail` (owner, 2026-12-22) is part of `no_field`, and is given only when the
+    plan names the signed date: the documents that lack what was asked only because they
+    have no audit trail. The answer's line says those in their own words."""
 
     rows: tuple[Row, ...]
     ready: int
@@ -539,6 +553,7 @@ class Listing:
     no_field: int
     not_compared: int
     not_covered: int
+    no_audit_trail: int | None = None
 
     @property
     def not_matched(self) -> int:
@@ -552,22 +567,30 @@ def _short(f: SearchField) -> str:
 def run(plan: Plan, data: Facts) -> Listing:
     """Run the plan over every ready document. Nothing here reads the database."""
     matched: list[tuple[uuid.UUID, str, dt.datetime | None]] = []
-    no_field = not_compared = 0
+    no_field = not_compared = no_trail = 0
     for document in data.documents:
         document_id = document[0]
-        if plan.conditions:
-            outcomes = [_judged(c, document_id, data) for c in plan.conditions]
+        asked = plan.conditions
+        if asked:
+            outcomes = [_judged(c, document_id, data) for c in asked]
         else:
-            # A sort alone: the documents that have a value to sort by.
-            alone = Condition(plan.sort, plan.sort[0].kind, "has_value")
-            outcomes = [_judged(alone, document_id, data)]
-            outcomes = [NO_FIELD if o == NOT_MET else o for o in outcomes]
+            # A sort alone: the documents that have a value to sort by. (An audit trail with
+            # no signing time has nothing to sort by, and is not a document without one.)
+            asked = (Condition(plan.sort, plan.sort[0].kind, "has_value"),)
+            outcomes = [_judged(asked[0], document_id, data)]
+            if not _signed_alone(plan.sort):
+                outcomes = [NO_FIELD if o == NOT_MET else o for o in outcomes]
         if NOT_MET in outcomes:
             continue
         if all(o == MET for o in outcomes):
             matched.append(document)
         elif NO_FIELD in outcomes:
             no_field += 1
+            # Lacking only because it has no audit trail: every condition it has no field
+            # for asks about the signed date alone.
+            lacking = [c for c, o in zip(asked, outcomes, strict=True) if o == NO_FIELD]
+            if all(_signed_alone(c.fields) for c in lacking):
+                no_trail += 1
         else:
             not_compared += 1
 
@@ -629,6 +652,7 @@ def run(plan: Plan, data: Facts) -> Listing:
         no_field=no_field,
         not_compared=not_compared,
         not_covered=len(data.documents) - covered,
+        no_audit_trail=no_trail if any(f.signed for f in shown_fields) else None,
     )
 
 

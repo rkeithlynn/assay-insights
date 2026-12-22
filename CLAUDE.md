@@ -289,6 +289,114 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-22, night, last: the owner's answers on Head 17; the "no value" sentence measured; the signed date's own count; the field count corrected
+
+Where the section below says the "no value" sentence is not measured, that the list has 23
+fields or 24 lines, or gives the answer's line for a list by the signed date, this is the
+present state. **Head 17 has a second commit on `head-17` and is not deployed. The stack is
+asleep** (read 2026-12-22, 20:24 UTC: deployed as asleep, the API service 0 wanted and 0 running, both schedules disabled).
+
+**1. The owner's answers** (2026-12-22, on the Head 17 report).
+
+| What | Decision |
+| --- | --- |
+| The "no value" sentence | Measure it as it stands, about 20 calls on made-up documents, stopping before 10 cents. The owner wakes on head 17 after the result |
+| Read path 1 (values of every ready document in a list answer) | Approved, **on the condition that a list row shows no value the same user could not already read in that document's own pane** (confirmed and held by a test: 3 below) |
+| Read paths 2, 3 and 4 | Approved |
+| Decision 1 (a plan is run in the API's memory) | Accepted. **Moving the plan's evaluation into the statement is an item for the scale review** |
+| Decision 2 (the audit row has no plan) | Accepted for this head. **With migration `0032`: propose, for the owner's decision, that the audit row records that an answer was a list, with the plan's field and comparison codes and no value** (noted in `proposals/envelope-types-slice-1.md`, section 13) |
+| Decisions 3, 4 and 5 | Accepted |
+| Decision 6 | Accepted, with one change: **when a plan names the signed date, the answer's line says how many documents have no audit trail, in those words, and not "no such field"** (4 below) |
+| Slice 1 of envelope types | The owner is reading the proposal. **No code for it yet** |
+
+**2. The "no value" sentence, measured** (made-up documents; a scratch driver; the request
+is the build's own, `query.request(listing=True)` with `listing.field_block`). **Billed: 21
+calls to Claude Haiku 5.5, 109,484 tokens in and 9,658 out, $0.0174 of the 10 cents. The
+four measurements together: 501 calls, $1.1385.**
+
+| What was counted | The second wording, without the sentence (the narrow measurement) | Head 17's words |
+| --- | --- | --- |
+| "How many applications name no co-applicant?": right rows (17 of 17) | 10 of 10 | **10 of 10** |
+| The same: a condition added beside the asked one | 10 of 10 (an applicant name in 8, a loan number in 2) | **0 of 10**: one condition, `has_no_value` on the co-applicant, every time |
+| The nine other list questions, once each | right every time | right in 9 of 9; no extra field, none missed |
+| The two questions no field covers, once each | the ordinary answer | the ordinary answer, 2 of 2 |
+| Replies that were one call of one tool | all | 21 of 21 |
+
+- **The sentence does what it was added for, and nothing was worse.** Nothing was changed.
+- Every one of the 19 plans passes the build's own check (`listing.checked`), and each
+  plan's one sentence is kept (`listing.kept_lead`).
+- **This was also the first measurement on the build's own field list**: 34 lines, eleven
+  of them with no document in the made-up set. No plan named one of those.
+- One answer each for the nine other questions: a check that nothing broke, not a rate.
+
+**3. The condition on read path 1: confirmed.**
+
+- **The pane.** `GET /documents/{id}` is for tenant admins and tenant users alike
+  (`TenantMember`). It returns every stored field of the document's content attempt, with
+  no filter by role, by grounding or by flag, and the audit trail's signers with their
+  signing times. A masked value is its last four characters there.
+- **A list row.** For a ready document of the same tenant, read as the same database role
+  in the caller's own transaction: the stored `value` of the fields the plan named, from
+  the same column and the same attempt, cut to 120 characters; and for the signed date,
+  the day in UTC of the latest signing time among those same signers. No field of the list
+  is a masked one.
+- **So a row shows nothing the same user cannot read in that document's pane.** Held by
+  `test_a_list_row_shows_no_value_the_same_user_cannot_read_in_the_documents_own_pane`
+  (both tenant roles): every value of every stored row is looked for in the same user's
+  pane of that document.
+
+**4. The signed date's own count** (the owner's change to decision 6; the second commit).
+
+- **`no_audit_trail`**, a seventh number on a list answer (`listing.Listing`, `ListingOut`,
+  the stored counts, the log line's `list_no_audit_trail`): given only when the plan names
+  the signed date. It is the part of `no_field` that lacks what was asked only because the
+  document has no audit trail. The counts still add up as before.
+- **The line.** By the signed date alone: "Searched all 136 ready documents by this field:
+  Signed date (from the e-signature audit trail). 31 matched; 54 had no audit trail.
+  General forms are not covered: ...", with no "no such field". With another field: "4
+  matched; 93 had no such field; 7 had no audit trail; ...". A list that does not name the
+  signed date reads exactly as before, and its answer has no such key.
+- **Decisions made while building it, for the owner to correct.**
+  1. **An audit trail that names no signing time does not match a comparison of the signed
+     date, and is never counted as a document with no audit trail.** (Before, such a
+     document was "no such field" for a comparison.) "Not signed" still lists it.
+  2. **With another field in the plan**, a document is counted under "no audit trail" only
+     if the audit trail is all it lacks; one that lacks the other field too is "no such
+     field".
+  3. **A document with a signing time counts as having an audit trail**, whatever its
+     parts say (the pipeline writes such a signer only from an audit-trail part).
+  4. An answer with no such count leaves the key out, so an answer by any other field is
+     byte for byte what it was.
+- **Known, not changed:** the line's last sentence ("General forms are not covered: 20 of
+  the 136 have no built-in form") also stands under a list by the signed date, where a
+  general form with an audit trail is in fact searched. The sentence is true of the fields;
+  the owner may want other words there for that one case.
+- **No existing assertion changed.** One new value on an existing read path:
+  `listing.no_audit_trail` on an answer (tenant admins and users, own tenant: a count). No
+  grant, no migration.
+
+**5. A correction to the record: the list has 33 built-in fields and the signed date, 34
+lines.** The Head 17 record said 23 and 24. That was the narrow measurement's list, which
+held only the fields its made-up documents use: 22 built-in fields and the signed date, 23
+lines (also miscounted then as "23 built-in fields"). The build lists every field of the
+three built-in forms that is not masked (16, 10 and 7). The decision was "the built-in
+forms' fields and the signed date", which is what is built; the measurement of 2 above ran
+on the 34 lines.
+
+**6. For the scale review** (owner, 2026-12-22): a plan is evaluated in the API's memory
+over the stored values of the fields it names; move the evaluation into the statement.
+
+**The preview, the stops, the checks and the checkout are those of the section below**:
+from asleep 3 to replace (`assay-dev-api-image`, `assay-dev-api-task`,
+`assay-dev-edge-portal-build`), 4 to update, 379 unchanged; from awake 3, 1 and 382. The
+second commit changes the same API sources and the portal and nothing else, so the list is
+the same by the image triggers (not previewed again). Checks: 123, 28, 202, 94 and 16.
+`git fetch origin`, then `git checkout --detach origin/head-17`. **After the wake, one
+more thing to look at:** a question by the signed date ("Which documents were signed in
+November?"): its line must say "had no audit trail".
+
+**Tested, the second commit** (2026-12-22, the final tree, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,360 passed, 0 failed** (6,349 before; 11 new tests and cases, in `tests/unit/test_listing.py` and `test_api_chat_listing.py`). No existing assertion failed at any point but one of this commit's own first form: an answer by another field gained the key `no_audit_trail: null`, which an existing exact comparison refused, so the key is left out where there is no count and the existing assertion stands as it was. Ruff, the format check, mypy (475 files) and line endings pass. Portal, in its pinned Node container: type check, lint, **470 of 470** unit tests (466 before); the rendered check **200 passed, 4 skipped** (198 before; the new one is a list by the signed date at both widths, and its screenshot was looked at). **Billed: the measurement above, 21 calls, $0.0174.** Read-only in AWS: `dev_sleep.py status`.
+
 ### 2026-12-22, late: Head 16 deployed and merged, stale vectors removed; Head 17 (a list, a count or a filter answered by code: the narrow version) on `head-17`; the design for slice 1 of envelope types
 
 Where the sections below say Head 16 is not deployed, that removal has not run, or that the
@@ -340,7 +448,8 @@ authority for the code.
 - **One call.** The answer call carries two tools. A reply that calls `list_documents` is
   a plan; code runs it and writes the answer. No second model call: a list question costs
   what any question costs.
-- **The fields: 23 of the built-in forms and the signed date** (`listing.FIELDS`): every
+- **The fields: 33 of the built-in forms and the signed date, 34 lines** (`listing.FIELDS`;
+  the record first said 23 and 24, which was the measurement's list: corrected below): every
   field of a loan application, a pay stub and an identity document that is not masked, and
   the latest signing time among the document's audit-trail signers, as a date in UTC.
   **A general form's fields are not covered.** The list in the data is the platform's own
@@ -408,7 +517,7 @@ authority for the code.
 | # | What | Who |
 | --- | --- | --- |
 | 1 | The values of every ready document of the tenant can reach an answer, where before only the documents in play did: at most 50 rows a question, each with up to three values of each field the plan named. Never a masked value | Tenant admins and tenant users, own tenant |
-| 2 | The field list goes to the tenant's query model with every question: 24 lines of the platform's own words, and for each a count of the tenant's ready documents | The tenant's own query model |
+| 2 | The field list goes to the tenant's query model with every question: 34 lines of the platform's own words, and for each a count of the tenant's ready documents | The tenant's own query model |
 | 3 | `listing` on an answer: the names of the fields used and six numbers | Tenant admins and tenant users, own tenant |
 | 4 | The log line's plan codes and counts | Whoever reads the API's log; no value, no name |
 
@@ -420,10 +529,8 @@ grant: `app_tenant` reads `extracted_fields` (the generated columns with it),
 
 - General forms are not covered; a document with a built-in form and general forms is
   covered in its built-in form only.
-- **The added sentence on "no value" is not measured.** Code asks "no value" of the right
-  documents whatever a plan adds; the sentence is there to stop the extra condition the
-  model in use added in the measurement (10 of 10). A measurement of it: about 20 calls on
-  made-up documents, about 4 cents; not run.
+- **The added sentence on "no value" was measured the same day** (the section above): no
+  extra condition in 10 of 10, where there was one in 10 of 10 without it.
 - A model can still plan a list for a question no field covers (Claude Sonnet 4.6, once of
   two). Code cannot tell; the answer's own line names the fields used.
 - A follow-up about "those" carries at most 20 of a list's documents.
@@ -530,8 +637,9 @@ Haiku 5.5: 160 calls, 783,290 tokens in and 61,631 out. Claude Sonnet 4.6: 12 ca
 50,094 in and 1,995 out. **The three measurements together: 480 calls, $1.1211.**
 
 - **What was sent:** 60 made-up ready documents, 40 with built-in forms and 20 of general
-  forms only; the field list with the 23 built-in fields that can be compared and the
-  signed date, and nothing of a general form; ten list questions the list can answer, two
+  forms only; the field list with the 22 built-in fields the made-up documents use and the
+  signed date (23 lines; first recorded as "23 built-in fields": corrected 2026-12-22), and
+  nothing of a general form; ten list questions the list can answer, two
   it cannot (a maturity date, a late fee), four that are no list. Ten answers each on
   Claude Haiku 5.5; one each on Claude Sonnet 4.6, without the four that are no list.
 - **Right results: 100 of 100 on Claude Haiku 5.5, 10 of 10 on Claude Sonnet 4.6.** Every
@@ -725,8 +833,8 @@ made).
 
 - **What it sends:** 60 made-up ready documents: 40 with built-in forms (loan
   applications, pay stubs, identity documents) and 20 of general forms only. The field
-  list holds the 23 built-in fields that can be compared (no masked field) and the signed
-  date, and nothing of a general form.
+  list holds the 22 built-in fields the made-up documents use (no masked field) and the
+  signed date (23 lines; corrected 2026-12-22), and nothing of a general form.
 - **Questions:** ten that the list can answer (one needs the same thing from two forms,
   one is a sort with no condition, one asks for "no value"); two that it cannot (a
   maturity date and a late fee, which no built-in field holds: the right answer is not to

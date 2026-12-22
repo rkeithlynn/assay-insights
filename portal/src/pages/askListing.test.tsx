@@ -50,3 +50,37 @@ describe("a list answer's own line", () => {
     expect(drewOnText({ documents: 8, ready_documents: 112 })).toBe("Drew on 8 of 112 ready documents");
   });
 });
+
+describe("a list by the signed date (owner, 2026-12-22)", () => {
+  const SIGNED = "Signed date (from the e-signature audit trail)";
+
+  it("says how many documents have no audit trail, in those words, and not no such field", () => {
+    const signed = { ...LIST, fields: [SIGNED], matched: 31, no_field: 54, no_audit_trail: 54, not_compared: 0 };
+    expect(listingText(signed)).toBe(
+      `Searched all 136 ready documents by this field: ${SIGNED}. ` +
+        "31 matched; 54 had no audit trail. " +
+        "General forms are not covered: 20 of the 136 have no built-in form.",
+    );
+    expect(listingText(signed)).not.toContain("no such field");
+  });
+
+  it("with another field, tells the two apart: the count with no audit trail is part of the other", () => {
+    const both = { ...LIST, fields: ["Loan application: loan amount", SIGNED], matched: 4, no_field: 100, no_audit_trail: 7 };
+    expect(listingText(both)).toBe(
+      `Searched all 136 ready documents by these fields: Loan application: loan amount; ${SIGNED}. ` +
+        "4 matched; 93 had no such field; 7 had no audit trail; 2 had a value that could not be compared. " +
+        "General forms are not covered: 20 of the 136 have no built-in form.",
+    );
+  });
+
+  it("says none when every document has an audit trail", () => {
+    expect(listingText({ ...LIST, fields: [SIGNED], no_field: 0, no_audit_trail: 0, not_compared: 0 })).toContain(
+      "12 matched; 0 had no audit trail. ",
+    );
+  });
+
+  it("leaves a list that does not name the signed date as it was", () => {
+    expect(listingText({ ...LIST, no_audit_trail: null })).toBe(listingText(LIST));
+    expect(listingText(LIST)).not.toContain("audit trail");
+  });
+});

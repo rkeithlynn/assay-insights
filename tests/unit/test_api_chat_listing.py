@@ -576,3 +576,94 @@ def test_the_next_question_is_shown_the_list_by_labels_and_carries_its_documents
     assert "  Value (page 2): co applicant name: Bo Testperson" in blocks["Document D1"]
     assert "  Value (page 2): loan amount: 400000.00" in blocks["Document D2"]
     assert "loan-two.pdf" not in sent and "loan-three.pdf" not in sent
+
+
+# --- The documents with no audit trail, and what a row may show (owner, 2026-12-22) --------------
+
+
+def test_a_list_by_the_signed_date_says_how_many_documents_have_no_audit_trail(
+    w: World, loans: dict[str, uuid.UUID], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="assay_api.routes.chat")
+    body = asked(
+        w,
+        "Which documents were signed on 3 November 2026?",
+        plan_reply([([SIGNED], "equal", "2026-11-03", "")]),
+    )
+    # One was signed that day. Two has an audit trail and nobody's signing time, and the
+    # module's note was signed on another day: neither matches. The other five ready
+    # documents have no audit trail.
+    assert body["listing"] == {
+        "fields": [listing.SIGNED_LABEL],
+        "ready_documents": READY,
+        "matched": 1,
+        "no_field": 5,
+        "not_compared": 0,
+        "not_covered": 2,
+        "shown": 1,
+        "no_audit_trail": 5,
+    }
+    assert stored_log(w, body["id"])["listing"]["counts"]["no_audit_trail"] == 5
+    said = next(r for r in caplog.records if r.getMessage() == "question answered")
+    assert said.__dict__["list_no_audit_trail"] == 5
+    # Read back, the answer says the same.
+    cid = conversation(w)
+    w.bedrock.reply = lambda a: plan_reply([([SIGNED], "has_no_value", "", "")])
+    unsigned = ask(w, cid, "Which documents are not signed?").json()
+    assert (unsigned["listing"]["matched"], unsigned["listing"]["no_audit_trail"]) == (1, 5)
+    [read] = w.req("GET", f"/api/chat/conversations/{cid}/messages").json()
+    assert read["listing"] == unsigned["listing"]
+
+
+def test_a_list_that_does_not_name_the_signed_date_has_no_such_count(
+    w: World, loans: dict[str, uuid.UUID]
+) -> None:
+    body = asked(w, "Which loans are over $300,000?", plan_reply(OVER))
+    assert "no_audit_trail" not in body["listing"]
+    assert "no_audit_trail" not in stored_log(w, body["id"])["listing"]["counts"]
+
+
+def test_with_another_field_the_two_counts_are_told_apart(
+    w: World, loans: dict[str, uuid.UUID]
+) -> None:
+    body = asked(
+        w,
+        "Which loans over $300,000 are signed?",
+        plan_reply([*OVER, ([SIGNED], "has_value", "", "")]),
+    )
+    # Three is over the amount and four's amount cannot be compared: each lacks the audit
+    # trail alone. The pay stub and the two general forms lack the amount too. One and six
+    # are under the amount; two has an audit trail and nobody's signing time.
+    counts = body["listing"]
+    assert (counts["matched"], counts["no_field"], counts["no_audit_trail"]) == (0, 5, 2)
+
+
+@pytest.mark.parametrize("sub", ["a-user", "a-admin"])
+def test_a_list_row_shows_no_value_the_same_user_cannot_read_in_the_documents_own_pane(
+    w: World, loans: dict[str, uuid.UUID], sub: str
+) -> None:
+    """The owner's condition on a list answer (2026-12-22). Every value a row shows is a
+    value the same user reads in that document's own pane: a stored field's value as the
+    pane has it, or the day in UTC of a signing time the pane shows."""
+    plans = [
+        plan_reply([([AMOUNT], "at_least", "1", "")], sort=[TERM], direction="descending"),
+        plan_reply([(EMPLOYERS, "has_value", "", "")]),
+        plan_reply([([CO], "has_value", "", "")]),
+        plan_reply([([SIGNED], "has_value", "", "")]),
+    ]
+    shown = 0
+    for reply in plans:
+        body = asked(w, "A made-up list question.", reply, sub)
+        for row in stored_log(w, body["id"])["listing"]["rows"]:
+            pane = w.req("GET", f"/api/documents/{row['document_id']}", sub)
+            assert pane.status_code == 200, pane.text
+            detail = pane.json()
+            readable = {" ".join(str(f["value"]).split()) for f in detail["fields"]}
+            for s in detail["signers"]:
+                if s["signed_at"] is not None:
+                    at = dt.datetime.fromisoformat(s["signed_at"]).astimezone(dt.UTC)
+                    readable.add(f"{at.date().isoformat()} (UTC)")
+            for value in row["values"]:
+                assert value["value"] in readable, (row["document_id"], value["field"])
+                shown += 1
+    assert shown >= 8

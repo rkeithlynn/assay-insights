@@ -22,7 +22,7 @@ from typing import Annotated, Any, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi import status as http
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
 from sqlalchemy import text
 
 from assay_api import listing, query, timing
@@ -105,7 +105,11 @@ class ListingOut(BaseModel):
     fields that were treated as the asked thing, and, of the tenant's ready documents when
     it was asked, how many matched, how many had no such field, how many had a value that
     could not be compared, and how many have none of the built-in forms and so are not
-    covered at all. Code's counts, never a model's."""
+    covered at all. Code's counts, never a model's.
+
+    `no_audit_trail` is given only when the plan named the signed date (owner, 2026-12-22):
+    how many of `no_field` lack what was asked only because they have no audit trail. The
+    page says those as "had no audit trail", never as "no such field"."""
 
     fields: list[str]
     ready_documents: int
@@ -114,6 +118,16 @@ class ListingOut(BaseModel):
     not_compared: int
     not_covered: int
     shown: int
+    no_audit_trail: int | None = None
+
+    @model_serializer(mode="wrap")
+    def _only_a_count_that_was_made(self, handler):  # type: ignore[no-untyped-def]
+        """A list that did not name the signed date has no such count: the key is left out,
+        so that such an answer reads exactly as it did before the count existed."""
+        out = handler(self)
+        if out.get("no_audit_trail") is None:
+            out.pop("no_audit_trail", None)
+        return out
 
 
 class AnswerOut(BaseModel):
@@ -392,6 +406,7 @@ def _listing(value: Any) -> ListingOut | None:
     }
     if not isinstance(fields, list) or any(v is None for v in counts.values()):
         return None
+    trail = _count(value["counts"].get("no_audit_trail"))
     return ListingOut(
         fields=[str(f)[:200] for f in fields[:40]],
         ready_documents=counts["ready"] or 0,
@@ -400,6 +415,8 @@ def _listing(value: Any) -> ListingOut | None:
         not_compared=counts["not_compared"] or 0,
         not_covered=counts["not_covered"] or 0,
         shown=counts["shown"] or 0,
+        # Only a list by the signed date has it; never more than `no_field`, which holds it.
+        no_audit_trail=(None if trail is None else min(trail, counts["no_field"] or 0)),
     )
 
 
@@ -902,6 +919,9 @@ def ask(
                 "not_compared": found.not_compared,
                 "not_covered": found.not_covered,
                 "shown": len(found.rows),
+                **(
+                    {} if found.no_audit_trail is None else {"no_audit_trail": found.no_audit_trail}
+                ),
             },
             "rows": [
                 {
@@ -1005,6 +1025,7 @@ def ask(
                     "list_no_field": found.no_field,
                     "list_not_compared": found.not_compared,
                     "list_not_covered": found.not_covered,
+                    "list_no_audit_trail": found.no_audit_trail,
                     "list_rows": len(found.rows),
                 }
                 if found is not None

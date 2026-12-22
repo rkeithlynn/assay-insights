@@ -545,3 +545,94 @@ def test_every_statement_is_a_constant_and_a_plan_supplies_parameters_only() -> 
         assert isinstance(call.args[0], ast.Name) and call.args[0].id in statements
     for word in ('f"SELECT', "f'SELECT", ".format(", "% ("):
         assert word not in source
+
+
+# --- The documents with no audit trail (owner, 2026-12-22) ---------------------------------------
+
+
+def test_a_list_by_the_signed_date_counts_the_documents_with_no_audit_trail() -> None:
+    """3 was signed in November; 9 has an audit trail and nobody's signing time; the other
+    seven have no audit trail, and that is the count the answer's line gives in those
+    words."""
+    found = ran(given([([SIGNED.id], "between", "2026-11-01", "2026-11-30")]))
+    assert ids(found) == [3]
+    assert (found.matched, found.not_matched, found.no_field, found.not_compared) == (1, 1, 7, 0)
+    assert found.no_audit_trail == 7
+    # "Not signed" is asked of the documents that have an audit trail: the same seven.
+    unsigned = ran(given([([SIGNED.id], "has_no_value", "", "")]))
+    assert ids(unsigned) == [9] and (unsigned.no_field, unsigned.no_audit_trail) == (7, 7)
+    signed = ran(given([([SIGNED.id], "has_value", "", "")]))
+    assert ids(signed) == [3] and (signed.not_matched, signed.no_audit_trail) == (1, 7)
+
+
+def test_an_audit_trail_with_no_signing_time_is_never_a_document_with_no_audit_trail() -> None:
+    for comparison, value in (
+        ("equal", "2026-11-03"),
+        ("above", "2026-01-01"),
+        ("below", "2030-01-01"),
+    ):
+        found = ran(given([([SIGNED.id], comparison, value, "")]))
+        # 9 does not match, and is not among the seven.
+        assert ids(found) == [3] and (found.not_matched, found.no_audit_trail) == (1, 7)
+    # A sort alone: 9 has nothing to sort by, and is still not one of them.
+    latest = ran(given(sort=[SIGNED.id], direction="descending", rows="first"))
+    assert ids(latest) == [3]
+    assert (latest.matched, latest.not_matched, latest.no_field, latest.no_audit_trail) == (
+        1,
+        1,
+        7,
+        7,
+    )
+
+
+def test_a_signing_time_with_no_audit_trail_part_is_still_a_signed_document() -> None:
+    """A document with a value of a field has that field's form, whatever its parts say."""
+    data = world()
+    data.values[(doc(5), SIGNED.id)] = [Found("2026-10-01 (UTC)", None, dt.date(2026, 10, 1))]
+    unsigned = listing.run(listing.checked(given([([SIGNED.id], "has_no_value", "", "")])), data)
+    # 5 is signed: it is neither "not signed" nor a document with no audit trail.
+    assert ids(unsigned) == [9] and (unsigned.not_matched, unsigned.no_audit_trail) == (2, 6)
+
+
+def test_a_plan_that_does_not_name_the_signed_date_has_no_such_count() -> None:
+    assert ran(given([([AMOUNT.id], "above", "300000", "")])).no_audit_trail is None
+    assert ran(given(sort=[TERM.id], direction="descending", rows="first")).no_audit_trail is None
+    assert ran(given([([CO.id], "has_no_value", "", "")])).no_audit_trail is None
+
+
+def test_with_another_field_only_a_document_that_lacks_the_audit_trail_alone_is_counted() -> None:
+    """Over 300,000 and signed in November. 3 matches. 2 is over the amount and has no audit
+    trail, and 4 has an amount that cannot be compared and no audit trail: both lack the
+    audit trail alone. 5 to 8 lack the amount too: they are "no such field". 1 is under the
+    amount, and 9 has an audit trail with no signing time: neither matches."""
+    found = ran(
+        given(
+            [
+                ([AMOUNT.id], "above", "300000", ""),
+                ([SIGNED.id], "between", "2026-11-01", "2026-11-30"),
+            ]
+        )
+    )
+    assert ids(found) == [3]
+    assert (found.matched, found.not_matched, found.no_field, found.not_compared) == (1, 2, 6, 0)
+    assert found.no_audit_trail == 2
+    # Sorted by the signed date, the plan names it too.
+    by_signed = ran(
+        given([([AMOUNT.id], "above", "300000", "")], sort=[SIGNED.id], direction="ascending")
+    )
+    assert by_signed.no_audit_trail == 0 and by_signed.no_field == 5
+
+
+def test_the_count_is_part_of_no_such_field_and_the_counts_still_add_up() -> None:
+    for plan in (
+        given([([SIGNED.id], "has_value", "", "")]),
+        given([([SIGNED.id], "has_no_value", "", "")]),
+        given([([AMOUNT.id], "at_least", "1", ""), ([SIGNED.id], "has_value", "", "")]),
+        given([([CO.id], "has_no_value", "", ""), ([SIGNED.id], "below", "2027-01-01", "")]),
+        given(sort=[SIGNED.id], direction="ascending"),
+    ):
+        found = ran(plan)
+        assert found.no_audit_trail is not None and 0 <= found.no_audit_trail <= found.no_field
+        assert (
+            found.ready == found.matched + found.not_matched + found.no_field + found.not_compared
+        )

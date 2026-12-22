@@ -922,7 +922,10 @@ Rules for faces:
       where any other answer says what it drew on: the fields that were treated as the
       asked thing; of the tenant's ready documents, how many matched, how many had no
       such field and how many had a value that could not be compared; and how many have
-      none of the built-in forms, and so are not covered at all.
+      none of the built-in forms, and so are not covered at all. **When the plan names the
+      signed date, the documents that lack it because they have no audit trail are counted
+      and said in those words, never as "no such field"** (owner, 2026-12-22). An audit
+      trail that names no signing time does not match, and is not such a document.
    7. **A question no field covers is not a list.** The instructions say to answer it as
       step 2 does and never to use a field that means something else. A plan that code
       will not run (a field that is not on the list, a comparison that does not fit the
@@ -2525,14 +2528,20 @@ step 6**
   form's fields are not covered, and every list answer says how many ready documents that
   leaves out. **A tenant's own fields join the list when they come from definitions**
   (envelope types).
-- **One sentence of the tool's words was not measured**: that "has no value" is asked only
-  of the documents that have the field's form, so no other condition is to be added.
-  Without it, the model in use added a condition of its own (10 of 10); the rows were
-  right, and code asks "has no value" of those documents whatever the plan adds.
+- **The sentence on "has no value" was measured apart** (2026-12-22, 21 calls on the
+  build's own request): "has no value" is asked only of the documents that have the
+  field's form, so no other condition is to be added. Without it, the model in use added a
+  condition of its own (10 of 10); with it, none (0 of 10), and the rows were right both
+  times. Code asks "has no value" of those documents whatever the plan adds.
+- **The list is 34 lines**: the 33 fields of the three built-in forms that are not masked,
+  and the signed date.
+- **A list row shows no value the same user cannot read in that document's own pane**
+  (owner's condition, 2026-12-22): the same stored values, of the same attempt, read as
+  the same role. Held by a test for both tenant roles.
 - **Known limits.**
   - A plan is run in the API's memory, over the stored values of the fields it names for
-    every ready document of the tenant. Right for today's volume; to be moved into the
-    statement when a tenant's volume asks for it.
+    every ready document of the tenant. Right for today's volume. **Moving it into the
+    statement is an item for the scale review** (owner, 2026-12-22).
   - A model can still plan a list for a question no field covers (Claude Sonnet 4.6 did
     once of two in the measurement; the model in use never, in 20). Code cannot tell: the
     answer's own line names the fields that were used.

@@ -84,7 +84,13 @@ export function listingText(l: Answer["listing"]): string | null {
   if (!l) return null;
   const n = (v: number) => v.toLocaleString("en-US");
   const documents = (v: number) => `${n(v)} ${v === 1 ? "document" : "documents"}`;
-  const counts = [`${n(l.matched)} matched`, `${n(l.no_field)} had no such field`];
+  // A list by the signed date (owner, 2026-12-22): the documents that lack it because they
+  // have no audit trail are said in those words, never as "no such field". They are part of
+  // `no_field`; a plan that names the signed date alone has one field and no other to lack.
+  const trail = l.no_audit_trail ?? null;
+  const counts = [`${n(l.matched)} matched`];
+  if (trail === null || l.fields.length > 1) counts.push(`${n(l.no_field - (trail ?? 0))} had no such field`);
+  if (trail !== null) counts.push(`${n(trail)} had no audit trail`);
   if (l.not_compared > 0) counts.push(`${n(l.not_compared)} had a value that could not be compared`);
   const fields = l.fields.length === 1 ? "this field" : "these fields";
   return (

@@ -1948,12 +1948,18 @@ export interface components {
          *     it was asked, how many matched, how many had no such field, how many had a value that
          *     could not be compared, and how many have none of the built-in forms and so are not
          *     covered at all. Code's counts, never a model's.
+         *
+         *     `no_audit_trail` is given only when the plan named the signed date (owner, 2026-12-22):
+         *     how many of `no_field` lack what was asked only because they have no audit trail. The
+         *     page says those as "had no audit trail", never as "no such field".
          */
         ListingOut: {
             /** Fields */
             fields: string[];
             /** Matched */
             matched: number;
+            /** No Audit Trail */
+            no_audit_trail?: number | null;
             /** No Field */
             no_field: number;
             /** Not Compared */

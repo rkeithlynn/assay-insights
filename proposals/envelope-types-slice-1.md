@@ -306,3 +306,18 @@ From reading; **the exact list comes from the build, and each is shown first.**
 - No billed call to build it. The isolation run costs what it costs today.
 - **Slice 2 needs the first tenant's envelope kinds, and a billed measurement on made-up
   files before extraction by definition is applied: told first.**
+
+## 13. Owed with migration `0032`, apart from envelope types (owner, 2026-12-22)
+
+On the Head 17 report the owner accepted that the question's audit row holds no plan, for
+that head, and asked for this to be proposed with `0032`, for decision then:
+
+- **The audit row of a question (`chat_audit`) records that the answer was a list**, with
+  the plan as codes: the IDs of the fields it named, each condition's comparison, whether
+  it sorted and whether it asked for the first of the order. **No value**: not a value the
+  plan compared with, and no row of the answer.
+- What it would take: columns on `chat_audit` (a migration), written by the API as
+  `app_tenant` under the table grant it holds. Whether a master role reads them is a
+  widening to state then; today no master role, no lookup role and no view in schema
+  `platform` reads `chat_audit` at all.
+- Nothing of it is designed further here, and nothing is built.
