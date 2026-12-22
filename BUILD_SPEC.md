@@ -2512,8 +2512,8 @@ step 6**
 - **One kind of storage session removes vectors, `vector_cleanup`**: `DeleteVectors` on
   the tenant's one index and the key use it needs, and nothing else. The sweeper's role
   may ask for it, and the isolation runner's in development stacks, **for the two
-  isolation test tenants only**: the storage service refuses the runner that access for
-  any other tenant (owner, 2026-12-22). S3 Vectors has no
+  isolation test tenants only**: the storage service refuses the runner every access
+  for any other tenant (owner, 2026-12-22). S3 Vectors has no
   permission narrower than an index, so which vectors go is held in code.
 - **The keys come from the `chunks` table, never from a listing**: the rows of `ready`
   documents whose attempt is before the document's content attempt, with no removal

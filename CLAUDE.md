@@ -285,6 +285,158 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-22, later: the wake of `5f23b52`; Head 15 (the runner's five accesses for the two test tenants only; the tenant in the sweeper's count lines); the second measurement
+
+Where the sections below say Heads 11 to 14 are not deployed, that one wake on `head-14`
+is still to come, or that the plan's yes-or-no form is not measured, this is the present
+state.
+
+**0. The wake of `5f23b52` (Heads 11 to 14), read from the stack's history and the logs**
+(read-only; the owner's own figures are in no message yet).
+
+- Stack update 111, about 14:56 UTC on 2026-12-22, from awake, at `5f23b52` with a clean
+  tree: **13 updated, 361 unchanged**, in 1 minute 15 seconds, as previewed.
+- **Migration `0030` to `0031` at 14:58:42 UTC. How the rows there were read** (the
+  migration's own log; counts over every tenant, no value):
+
+  | Kind | Rows | Read as a number | Read as a date | Masked |
+  | --- | --- | --- | --- | --- |
+  | `amount` | 1,340 | 1,340 | - | 0 |
+  | `integer` | 171 | 171 | - | 0 |
+  | `percent` | 138 | 138 | - | 0 |
+  | `date` | 1,044 | - | 1,029 | 0 |
+  | `code` | 998 | - | - | 430 |
+  | `text` | 1,726 | - | - | 0 |
+  | no kind (a form type or a field name no list has) | 47 | - | - | 0 |
+
+  **5,464 rows; none refused.** Every amount, whole number and percent reads; 15 dates of
+  1,044 do not (kept as the page writes them).
+- **One sweep ran between the update and the migration** (14:56:37 UTC) and logged "the
+  stale vectors sweep failed" once (`ProgrammingError`: the lookup did not exist yet), as
+  Head 14's record said it could. `sweeper-errors` fires once for it. Nothing else failed.
+- **The sweeper's first count, at 15:01:27 UTC** (mode `count`; nothing removed): **674
+  vectors of 37 earlier attempts, in three tenants: 626 (29 attempts), 25 (7) and 23
+  (1).** By the figures of 2026-12-20 the 23 are Isolation Test A's and the 25 a third
+  tenant's; the 626 are then Infinity Loans', where 1,010 were stale by the worker's
+  lines: only `ready` documents are counted. **Which tenant each line is, the log does
+  not say** (below).
+- **A defect of Head 14, seen in that log: the count lines carry no tenant.** The line
+  is logged with `tenant_id`, and a Lambda function's JSON log format leaves that name
+  out: the runtime client keeps it for itself (`_RESERVED_FIELDS` in
+  `awslambdaric/lambda_runtime_log_utils.py`, read at 4.2.3, the version in the images).
+  The unit tests read the log record, where the field is, so they passed. **Fixed in
+  Head 15** (2c below). **The owner reads the counts for each tenant after that head's
+  wake, and the switch-on head follows.**
+- **The same has always been true of every pipeline function's log, found on the way and
+  not changed:** the steps function's lines have their `document_id` and never their
+  `tenant_id` (40 lines of the last twenty days have the one, none the other), and the
+  scan function's and the sweeper's lines the same. A document ID finds its tenant in
+  the database; a line with only a tenant ("sweep failed for a tenant") names nobody.
+  **For the owner's decision:** the same second key on those lines.
+- Not read here: the isolation run's counts (expected 119, 28, 202, 94 and 16). They are
+  the owner's to report.
+
+**1. The owner's decisions** (2026-12-22, on the final Head 14 report).
+
+| What | Decision |
+| --- | --- |
+| The second measurement | Yes: the plan's yes-or-no form first, about 90 calls on the same made-up documents, within the $1.00 |
+| Whatever is built | **The page shows which fields were treated as the asked thing, and how many documents had no such field** |
+| A plan with a sort | May have no condition |
+| The wording call | **Code writes the rows and the count; the model words at most one sentence** |
+| The isolation runner | All five of its accesses limited to the two test tenants, as a small head; the one isolation assertion shown first |
+| Head 11's label fix; the `kms:ViaService` condition | Accepted |
+| Switching removal on | A small head of Claude's, after the owner has read the counts. The owner does not edit the stack config by hand |
+| The signed date as a built-in field | Included |
+| What the owner is weighing | Envelope types against the structured path |
+
+**2. Head 15** (branch `head-15`, cut from `head-14`; no migration, no grant, no IAM,
+endpoint or policy change). **Committed and not deployed.**
+
+- **As built:** the program limits every access of the isolation runner to the stack's two
+  test tenants (`infra/__main__.py`: `RUNNER_ACCESS`, and
+  `tenants={access: config.tenancy.isolation_tenant_ids for access in RUNNER_ACCESS}`).
+  The mechanism is Head 14's (`TSS_CALLERS` `tenants`); no code of the storage service
+  changes. The storage service then refuses the runner a session of any kind for any other
+  tenant, with 403 `tenant_not_allowed`, before a tenant is looked up.
+- **A narrowing.** Until now the runner's `pipeline`, `read`, `upload` and `chat` sessions
+  were issued for whichever tenant a request named.
+- **`uv run scripts/run_isolation.py --tenant-a ... --tenant-b ...` with tenants other
+  than the stack's `isolationTenantIds`** is then refused at its first storage call. With
+  no `isolationTenantIds` the runner gets no session at all.
+- **The three existing assertions it changed** (shown in a dialog; approved 2026-12-22):
+
+  | # | Where | Was | Is |
+  | --- | --- | --- | --- |
+  | 1 | `tests/isolation/test_tss_api.py`, `test_unknown_tenant_gets_no_context` | the runner asks for `read` for a tenant ID that is no tenant's: (404, `no_storage_for_tenant`) | renamed `test_the_runner_gets_no_context_for_a_tenant_that_is_not_a_test_tenant`, once for each of its five accesses: (403, `tenant_not_allowed`). **The 404 answer is no longer reached in the isolation run**; the unit tests keep it |
+  | 2 | `tests/unit/test_tss_tenant_limit.py`, the program test (Head 14's own) | the program has `tenants={"vector_cleanup": ...}` | it has the limit for every access in `RUNNER_ACCESS`, and that is the five |
+  | 3 | The same file, `test_the_limit_is_of_the_one_access_it_names` (4 cases) | under the runner's grant | under a grant limited in one access (`ONE_LIMIT`), named for the mechanism. New: `test_the_runner_is_refused_every_access_for_another_tenant` (5 cases, with a third tenant's storage row in place) |
+
+- **2c. The sweeper's stale-vector lines name their tenant under `tenant` as well**
+  (`stale_vectors.TENANT_KEY`), which the function's log shows: "stale vectors counted",
+  "stale vectors removed" and "stale vectors not removed for a tenant". `tenant_id`
+  stays on the record, so no existing assertion changed; one new test.
+  **To read the counts after this head's wake** (PowerShell, one line; a pattern of this
+  form found the three lines on 2026-12-22):
+  `aws logs filter-log-events --log-group-name /aws/lambda/assay-dev-pipeline-sweeper --filter-pattern '"stale vectors counted"' --start-time ([DateTimeOffset]::UtcNow.AddMinutes(-15).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+- **The isolation run: expect 123, 28, 202, 94 and 16** (119 at Head 14: the one test is
+  five cases).
+- **The preview** (read-only, about 15:25 UTC, against the stack as the wake of `5f23b52`
+  left it; from a scratch folder, read against its noise). **From awake: 4 to replace, 7
+  to update, 375 unchanged.** From asleep: 4, 11 and 371 (the API service, the two
+  schedules and the `api-5xx` alarm's actions as well; worked out).
+
+  | Operation | Resources |
+  | --- | --- |
+  | Replace (4) | `assay-dev-isolation-tests-image` (the changed test), `assay-dev-pipeline-image` and `assay-dev-pipeline-worker-image` (the sweeper's log line is in the workers' sources), `assay-dev-pipeline-worker-task` |
+  | Update (7) | `assay-dev-tss-fn` (`TSS_CALLERS`: the runner's entry names the two tenants for each of its five accesses, and nothing else of it changes); `assay-dev-isolation-tests-fn`; the pipeline's four functions; the pipeline's state machine |
+
+  - **Stop on any of these:** any other image or task definition; a role, policy or
+    endpoint; anything created or deleted; a migration.
+- **Which wake it can share.** Heads 11 to 14 are deployed, so it did not share theirs.
+  **It must be deployed before the head that switches removal on**: that head waits for
+  the owner's reading of the counts for each tenant, which this head makes readable. So
+  it is a wake of its own, about a minute; nothing else is waiting to share it.
+
+**3. The second measurement: the plan's yes-or-no form** (made-up documents; a scratch
+driver). **Billed: 88 calls, $0.2647. Both measurements: 308 calls, $0.8028 of the $1.00.**
+
+- **The form:** a condition names the kind of the thing asked about and gives one entry
+  for every listed field of that kind, true or false. The same 60 documents, 48 fields and
+  8 list questions; ten answers each on Claude Haiku 5.5, one each on Claude Sonnet 4.6.
+- **It is worse, not better.**
+
+  | | First form (a list of IDs) | Yes-or-no form |
+  | --- | --- | --- |
+  | Claude Haiku 5.5: right results | 54 of 80 | **39 of 80** |
+  | Claude Haiku 5.5: plans code could not run | 1 (no condition) | 4 (not every field of the kind was given) |
+  | Claude Sonnet 4.6: right results | 8 of 8 | **2 of 8**: five plans gave only the fields that mean the thing and left the others out, which the form refuses |
+  | A wrong field chosen | never | never |
+
+- **Why: the misses are judgements, not skipped entries.** Made to answer for every
+  field, Claude Haiku 5.5 said false for "Amount Financed" as the principal (8 of 10; never
+  missed in the first form), for "Annual Percentage Rate" and "APR" as the interest rate (9
+  of 10), for "Due Date" and "Final Payment Date" as the maturity. **Some of those
+  judgements can be defended** (an annual percentage rate is not strictly an interest
+  rate): what a general form's label means is not decided by the label.
+- **The share of misses from general-form labels** (owner's question): first form, 50 of
+  52 field choices missed were general-form labels (290 such choices, 70 of built-in
+  names); yes-or-no form, 55 of 58. The one built-in name missed: "Property state", twice
+  and then three times.
+- **The same questions over the built-in form's documents alone** (each of the first
+  form's 80 Haiku plans run again, in code, over the ten documents of the built-in form;
+  no call): **right in 80 of 80.** What that rests on: four questions have true matches
+  among those ten documents (7, 7, 10 and 3) and one is true of all ten; three have none
+  there, so they say little. **Limits of that count:** the plans were made with the
+  general-form labels in the list; three of the made-up set's ten "built-in" names are not
+  fields of today's built-in forms, and a fourth is the signed date that is only
+  proposed; no run was made with built-in fields alone in the list.
+- **So:** over names that come from definitions the structured path was exact here. Over
+  general-form labels it was wrong in about a third of the answers on the model in use,
+  and no plan shape tried fixes that.
+
+**Tested, Head 15** (2026-12-22, the final tree, in the scratch worktree; `head-15` holds Heads 11 to 15). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,286 passed, 0 failed** (6,280 at Head 14; 6 new tests and cases). With the three assertions untouched one unit test failed, the second above; the isolation assertion runs only in AWS. Ruff, the format check, mypy (470 files) and line endings pass. The isolation collection (123) was read from the code. **Billed: the second measurement, 88 calls, $0.2647.** Read-only in AWS: two previews, the stack's history, the migration's, the sweeper's and the steps function's log lines. Read from GitHub: the Lambda runtime client's log formatter.
+
 ### 2026-12-22: where Part 2 stands, and what was reported for the structured path
 
 - **Built and pushed, none deployed:** Head 11 (#19), Head 12 (#20), Head 13 (#21) and

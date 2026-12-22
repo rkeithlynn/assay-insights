@@ -166,16 +166,18 @@ tss_callers: dict[str, TssCaller] = {
     WORKER_SERVICE: TssCaller(role=pipeline_role.worker, access=("worker",)),
 }
 isolation_name = f"{prefix}-isolation-tests"
+# What the isolation runner may ask the storage service for: every access a caller may name.
+RUNNER_ACCESS = ("pipeline", "read", "upload", "chat", "vector_cleanup")
 if config.tenancy.isolation_tests:
     tss_callers[ISOLATION_SERVICE] = TssCaller(
         role=runner_role(isolation_name, account_id),
         # `vector_cleanup` too, since 2026-12-21: the run shows that it removes a fixture
         # vector of its own tenant and none of the other tenant's.
-        access=("pipeline", "read", "upload", "chat", "vector_cleanup"),
-        # **Only for the two isolation test tenants** (owner, 2026-12-22): the storage
-        # service refuses the runner a `vector_cleanup` session for any other tenant. Its
-        # four other accesses have no such limit in the storage service.
-        tenants={"vector_cleanup": config.tenancy.isolation_tenant_ids},
+        access=RUNNER_ACCESS,
+        # **Only for the two isolation test tenants, every one of its accesses** (owner,
+        # 2026-12-22): the storage service refuses the runner a session of any kind for any
+        # other tenant. Until then only the run's own event named the two tenants.
+        tenants={access: config.tenancy.isolation_tenant_ids for access in RUNNER_ACCESS},
     )
 
 storage = TenantStorage(
