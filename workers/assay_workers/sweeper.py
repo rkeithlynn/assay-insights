@@ -14,12 +14,19 @@ For each tenant with work (`pipeline.tenants_with_work`), in that tenant only:
    queued again after 15 minutes, but only while the tenant is active (owner decision 19).
 
 Jobs are sent after each tenant's transaction commits.
+
+And for every tenant that has them, whatever its other work (owner, 2026-12-21):
+
+4. **Stale vectors** (`assay_workers.stale_vectors`): the vectors of an attempt that is no
+   longer its document's content are counted, and removed only when the stack says so
+   (`STALE_VECTOR_REMOVAL`), within a cap a run. Its failure never stops the rest.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import logging
+import os
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -27,11 +34,12 @@ from typing import Any
 from sqlalchemy import Engine
 
 from assay_db import audit, batch_audit, batches
-from assay_workers import companion_data
+from assay_workers import companion_data, stale_vectors
 from assay_workers.runtime import (
     IngestQueue,
     Settings,
     StorageSource,
+    VectorCleanupSource,
     jobs_for,
     lookup_tx,
     tenant_tx,
@@ -48,6 +56,10 @@ class Deps:
     engine: Engine
     storage: StorageSource
     queue: IngestQueue
+    # Stale vectors (owner, 2026-12-21): where a session that may remove vectors comes
+    # from, and the stack's mode. Without a source, or in mode `count`, nothing is removed.
+    cleanup: VectorCleanupSource | None = None
+    stale_vectors: str = stale_vectors.MODE_COUNT
 
 
 @dataclass
@@ -162,6 +174,13 @@ def handle(deps: Deps, now: dt.datetime | None = None) -> dict[str, Any]:
         totals.queued += r.queued
     summary = {"tenants": len(tenants), **vars(totals)}
     log.info("sweep finished", extra=summary)
+    try:
+        stale = stale_vectors.sweep(deps.engine, deps.cleanup, deps.stale_vectors, now)
+    except Exception as exc:
+        # Never the sweep's own failure: the ERROR line raises the sweeper's alarm.
+        log.error("the stale vectors sweep failed", extra={"error": type(exc).__name__})
+    else:
+        log.info("stale vectors sweep finished", extra=stale)
     return summary
 
 
@@ -174,10 +193,14 @@ def _state() -> Deps:
         from assay_workers.runtime import SqsIngestQueue, TssStorageSource, app_tenant_engine
 
         settings = Settings.from_env()
+        storage = TssStorageSource(settings.tss_endpoint_url, region=settings.region)
         _deps = Deps(
             engine=app_tenant_engine(),
-            storage=TssStorageSource(settings.tss_endpoint_url, region=settings.region),
+            storage=storage,
             queue=SqsIngestQueue(settings.ingest_queue_url, region=settings.region),
+            cleanup=storage,
+            # A setting that is neither mode stops the function at its first run, by name.
+            stale_vectors=stale_vectors.mode_from(os.environ),
         )
     return _deps
 

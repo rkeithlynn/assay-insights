@@ -225,3 +225,12 @@ def isolation_fixture_vector_key() -> str:
     credentials. Not a chunk's key: `parse_vector_key` reports it as none, the reserved ID has
     no `documents` row and no `chunks` row, so no search may ever count it."""
     return f"{RESERVED_DOCUMENT_ID}/1/000000"
+
+
+def isolation_fixture_cleanup_vector_key() -> str:
+    """`{reserved}/2/000000`: the vector the isolation tests write and then remove with a
+    `vector_cleanup` session (owner, 2026-12-21), to show that the sweeper's kind of session
+    removes a vector of its own tenant. A key of its own, so that the fixture vector the
+    other tests read is never the one removed. Like it, no chunk's key: the reserved ID has
+    no `documents` row and no `chunks` row."""
+    return f"{RESERVED_DOCUMENT_ID}/2/000000"

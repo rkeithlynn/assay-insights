@@ -22,7 +22,7 @@ import functools
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pulumi
@@ -48,6 +48,9 @@ class TssCaller:
 
     role: aws.iam.Role
     access: Sequence[str]
+    # An access issued for named tenants only (assay_tss.service.CallerGrant.tenants):
+    # access -> tenant IDs. An access that is not a key is issued for any tenant.
+    tenants: Mapping[str, Sequence[str]] = field(default_factory=dict)
 
     @property
     def is_worker(self) -> bool:
@@ -69,6 +72,8 @@ def check_callers(callers: Mapping[str, TssCaller]) -> None:
     for service, caller in callers.items():
         if caller.is_worker and set(caller.access) != {WORKER_ACCESS}:
             raise ValueError(f"TSS caller {service!r}: worker access cannot be combined")
+        if not set(caller.tenants) <= set(caller.access) - {WORKER_ACCESS}:
+            raise ValueError(f"TSS caller {service!r}: a tenant limit names another access")
 
 
 def caller_grants(names: Mapping[str, str], callers: Mapping[str, TssCaller]) -> str:
@@ -76,12 +81,16 @@ def caller_grants(names: Mapping[str, str], callers: Mapping[str, TssCaller]) ->
 
     `names` maps each service to its role's name (an Output resolved by the caller).
     """
-    return _json(
-        {
-            names[service]: {"service": service, "access": sorted(set(caller.access))}
-            for service, caller in sorted(callers.items())
-        }
-    )
+    grants: dict[str, dict[str, object]] = {}
+    for service, caller in sorted(callers.items()):
+        grant: dict[str, object] = {"service": service, "access": sorted(set(caller.access))}
+        if caller.tenants:
+            # Only an entry with a limit has the key: every other entry is as it was.
+            grant["tenants"] = {
+                access: sorted(set(ids)) for access, ids in sorted(caller.tenants.items())
+            }
+        grants[names[service]] = grant
+    return _json(grants)
 
 
 DOCKERFILE = "tss/Dockerfile"

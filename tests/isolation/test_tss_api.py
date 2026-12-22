@@ -40,6 +40,25 @@ def test_unknown_tenant_gets_no_context(env: Env, tss: TssClient) -> None:
     assert (raised.value.status, raised.value.code) == (404, "no_storage_for_tenant")
 
 
+def test_the_runner_is_refused_a_cleanup_session_for_any_tenant_but_the_two_test_tenants(
+    env: Env, tss: TssClient
+) -> None:
+    """This role may ask for `vector_cleanup` for the two isolation test tenants and for no
+    other (owner, 2026-12-22). The storage service refuses by that limit's own code, before
+    it looks any tenant up: the test above, with another access, is answered that there is
+    no such tenant. This Lambda knows no third tenant's ID, so the ID is one that is no
+    tenant's; the limit does not ask whether a tenant exists (a unit test holds that with
+    a third tenant's storage row in place)."""
+    for _ in range(3):
+        with pytest.raises(TssRequestError) as raised:
+            tss.resolve(uuid.uuid4(), StorageAccess.VECTOR_CLEANUP, f"{env.service}.probe")
+        assert (raised.value.status, raised.value.code) == (403, "tenant_not_allowed")
+    # The positive control: for a test tenant it is issued.
+    for tenant in (env.tenant_a, env.tenant_b):
+        issued = tss.resolve(tenant, StorageAccess.VECTOR_CLEANUP, f"{env.service}.probe")
+        assert issued.access is StorageAccess.VECTOR_CLEANUP and issued.tenant_id == tenant
+
+
 def test_caller_cannot_use_another_services_name(env: Env, tss: TssClient) -> None:
     """The service part of the source identity comes from the caller's IAM role."""
     with pytest.raises(TssRequestError) as raised:

@@ -1309,6 +1309,9 @@ class Pipeline(pulumi.ComponentResource):
         worker_grant_seconds: int = WORKER_GRANT_SECONDS,
         # The cap on one tenant's concurrent worker tasks (stack config workerMaxPerTenant).
         worker_max_per_tenant: int = 5,
+        # What the sweeper does with an earlier attempt's vectors: `count` or `remove`
+        # (owner, 2026-12-21; assay_infra.config.STALE_VECTOR_MODES).
+        stale_vector_removal: str = "count",
         # The scan function's reserved concurrency (stack config scanReservedConcurrency):
         # the most scan results handled at once. None: no reservation. No other function
         # here gets one: their callers are synchronous, and a throttled step fails its
@@ -1425,6 +1428,9 @@ class Pipeline(pulumi.ComponentResource):
                 # The claim step: the tenant's worker slots, and how long a grant lasts.
                 variables["WORKER_MAX_PER_TENANT"] = str(worker_max_per_tenant)
                 variables["WORKER_GRANT_SECONDS"] = str(worker_grant_seconds)
+            if function == "sweeper":
+                # assay_workers.stale_vectors.MODE_VARIABLE.
+                variables["STALE_VECTOR_REMOVAL"] = stale_vector_removal
             self.log_groups[function] = log_group
             self.functions[function] = aws.lambda_.Function(
                 f"{fn_name}-fn",

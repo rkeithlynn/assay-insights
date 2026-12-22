@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -108,6 +109,11 @@ class PipelineConfig:
     # keeps 100 unreserved, and a new account allows 10 in all): raise the quota first.
     scan_reserved_concurrency: int | None = None
     tss_reserved_concurrency: int | None = None
+    # Stale vectors (owner, 2026-12-21; stack config staleVectorRemoval): `count`, the
+    # default, only counts an earlier attempt's vectors and logs the count for each tenant;
+    # `remove` removes them, within a cap a run. Switched to `remove` by the owner, after
+    # the counts have been read.
+    stale_vector_removal: str = "count"
 
 
 @dataclass(frozen=True)
@@ -203,6 +209,11 @@ class TenancyConfig:
     scan_inbox_only: bool
     # The provider's default tags, repeated on every tenant resource.
     default_tags: dict[str, str]
+    # The two isolation test tenants (stack config isolationTenantIds, which
+    # scripts/run_isolation.py also reads): the only tenants the isolation runner may ask
+    # the storage service for a `vector_cleanup` session of (owner, 2026-12-22). None set:
+    # for no tenant.
+    isolation_tenant_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -452,7 +463,14 @@ WORKER_MAX_PER_TENANT_RANGE = (1, 50)
 RESERVED_CONCURRENCY_RANGE = (1, 900)
 
 
+# assay_workers.stale_vectors.MODES: what the sweeper does with an earlier attempt's vectors.
+STALE_VECTOR_MODES = ("count", "remove")
+
+
 def validate_pipeline(cfg: PipelineConfig) -> PipelineConfig:
+    if cfg.stale_vector_removal not in STALE_VECTOR_MODES:
+        # A misspelt setting must never be read as "remove", nor silently as "count".
+        raise ValueError(f"staleVectorRemoval must be one of {', '.join(STALE_VECTOR_MODES)}")
     low, high = WORKER_MAX_PER_TENANT_RANGE
     if not low <= cfg.worker_max_per_tenant <= high:
         raise ValueError(f"workerMaxPerTenant must be between {low} and {high}")
@@ -859,6 +877,16 @@ def build_models(
     )
 
 
+def isolation_tenant_ids(raw: str | None) -> tuple[str, ...]:
+    """`isolationTenantIds` ("<id>,<id>") as tenant IDs in their one written form. Unset or
+    blank: none. Anything that is not a UUID stops the preview."""
+    parts = [part.strip() for part in (raw or "").split(",") if part.strip()]
+    try:
+        return tuple(str(uuid.UUID(part)) for part in parts)
+    except ValueError:
+        raise ValueError("isolationTenantIds must be tenant IDs separated by a comma") from None
+
+
 def validate_tenancy(cfg: TenancyConfig) -> TenancyConfig:
     if not _ROLE_ARN.match(cfg.break_glass_principal_arn):
         raise ValueError("breakGlassPrincipalArn must be an IAM role ARN")
@@ -868,6 +896,9 @@ def validate_tenancy(cfg: TenancyConfig) -> TenancyConfig:
         # The provisioning role's policy tells platform resources from new ones by a tag
         # that every platform resource carries.
         raise ValueError("aws:defaultTags must set at least one tag")
+    ids = cfg.isolation_tenant_ids
+    if ids and (len(ids) != 2 or ids[0] == ids[1]):
+        raise ValueError("isolationTenantIds must hold two different tenant IDs")
     return cfg
 
 
@@ -925,6 +956,7 @@ def load_config() -> PlatformConfig:
                 isolation_tests=conf.get_bool("isolationTests") or False,
                 scan_inbox_only=conf.get_bool("malwareScanInboxOnly") or False,
                 default_tags={str(k): str(v) for k, v in default_tags.items()},
+                isolation_tenant_ids=isolation_tenant_ids(conf.get("isolationTenantIds")),
             )
         ),
         alerts=validate_alerts(
@@ -938,6 +970,7 @@ def load_config() -> PlatformConfig:
                 worker_max_per_tenant=conf.require_int("workerMaxPerTenant"),
                 scan_reserved_concurrency=conf.get_int("scanReservedConcurrency"),
                 tss_reserved_concurrency=conf.get_int("tssReservedConcurrency"),
+                stale_vector_removal=(conf.get("staleVectorRemoval") or "count").strip(),
             )
         ),
         text=validate_text(

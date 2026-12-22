@@ -1621,7 +1621,9 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
   (4b).
 - **Superseded vectors are kept.** Nothing deletes a vector, and no session policy carries
   `DeleteVectors`, the pipeline's included. Cleanup is filed under pilot, with the design for
-  deleting a tenant's data.
+  deleting a tenant's data. **Replaced on 2026-12-21 for an earlier attempt's vectors**:
+  "Stale vectors", below. The pipeline's, the worker's and every other session still
+  delete none.
 - **A document whose indexing fails is `failed`** (`embed_failed`). It is never final with
   part of its text unindexed.
 - **The companion step runs before the claim** (4b), so nothing waits for Fargate's teardown.
@@ -2500,6 +2502,29 @@ step 6**
   as other text is left alone. The answer is stored as shown, and beside it as the model
   gave it with which document each label was, so that the next question is shown it with
   the labels of its own data. **No file name reaches the model.**
+
+**Stale vectors (owner, 2026-12-21; built 2026-12-22)**
+
+- **An earlier attempt's vectors are removed once a later attempt is the document's
+  content**, by the sweeper and by nothing else. They were already ignored by search (a
+  hit counts only at the document's content attempt); they filled the index's nearest
+  hits.
+- **One kind of storage session removes vectors, `vector_cleanup`**: `DeleteVectors` on
+  the tenant's one index and the key use it needs, and nothing else. The sweeper's role
+  may ask for it, and the isolation runner's in development stacks, **for the two
+  isolation test tenants only**: the storage service refuses the runner that access for
+  any other tenant (owner, 2026-12-22). S3 Vectors has no
+  permission narrower than an index, so which vectors go is held in code.
+- **The keys come from the `chunks` table, never from a listing**: the rows of `ready`
+  documents whose attempt is before the document's content attempt, with no removal
+  recorded. **A content attempt's vectors are never chosen.**
+- **Counting comes first.** Stack config `staleVectorRemoval` is `count` unless the
+  owner sets `remove`: in `count` a run logs the count for each tenant and removes
+  nothing. At most 2,000 vectors are removed a run, an attempt whole or not at all.
+- **Each removal is recorded with counts and IDs only** (`vector_removals`, section 7).
+  The `chunks` rows stay. A removal that fails is tried again at the next sweep.
+- **Not reached:** a vector with no `chunks` row. Finding one needs a listing, which no
+  session may make.
 
 **The authenticator entry's name: the third way (owner, 2026-12-20; the replica checks
 built, nothing deployed)**

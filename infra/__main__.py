@@ -156,7 +156,11 @@ tss_callers: dict[str, TssCaller] = {
     "api": TssCaller(role=api_role, access=("read", "upload", "chat")),  # assay_api.storage.SERVICE
     SCAN_SERVICE: TssCaller(role=pipeline_role.scan, access=PIPELINE_ACCESS),
     STEPS_SERVICE: TssCaller(role=pipeline_role.steps, access=PIPELINE_ACCESS),
-    SWEEPER_SERVICE: TssCaller(role=pipeline_role.sweeper, access=PIPELINE_ACCESS),
+    # The sweeper also removes an earlier attempt's vectors (owner, 2026-12-21): the one
+    # caller of the pipeline that may ask for `vector_cleanup`.
+    SWEEPER_SERVICE: TssCaller(
+        role=pipeline_role.sweeper, access=(*PIPELINE_ACCESS, "vector_cleanup")
+    ),
     # The worker task (build step 6, second half): its own route, /resolve-worker, against
     # an attempt grant, for one document's keys. It can never name a tenant.
     WORKER_SERVICE: TssCaller(role=pipeline_role.worker, access=("worker",)),
@@ -165,7 +169,13 @@ isolation_name = f"{prefix}-isolation-tests"
 if config.tenancy.isolation_tests:
     tss_callers[ISOLATION_SERVICE] = TssCaller(
         role=runner_role(isolation_name, account_id),
-        access=("pipeline", "read", "upload", "chat"),
+        # `vector_cleanup` too, since 2026-12-21: the run shows that it removes a fixture
+        # vector of its own tenant and none of the other tenant's.
+        access=("pipeline", "read", "upload", "chat", "vector_cleanup"),
+        # **Only for the two isolation test tenants** (owner, 2026-12-22): the storage
+        # service refuses the runner a `vector_cleanup` session for any other tenant. Its
+        # four other accesses have no such limit in the storage service.
+        tenants={"vector_cleanup": config.tenancy.isolation_tenant_ids},
     )
 
 storage = TenantStorage(
@@ -318,6 +328,7 @@ pipeline = Pipeline(
     worker_timeout_seconds=config.extract.worker_timeout_minutes * 60,
     worker_grant_seconds=config.extract.worker_grant_minutes * 60,
     worker_max_per_tenant=config.pipeline.worker_max_per_tenant,
+    stale_vector_removal=config.pipeline.stale_vector_removal,
     scan_reserved_concurrency=config.pipeline.scan_reserved_concurrency,
     aws_profile=aws_profile,
     sleeping=config.sleeping,

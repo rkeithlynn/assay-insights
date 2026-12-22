@@ -34,7 +34,7 @@ import time
 import uuid
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from botocore.exceptions import ClientError
@@ -103,6 +103,15 @@ class AccessNotAllowed(TssError):
     code = "access_not_allowed"
 
 
+class TenantNotAllowed(TssError):
+    """The caller may ask for this access for named tenants only, and this is not one of
+    them (owner, 2026-12-22). Said before any tenant is looked up, so it reads the same for
+    a tenant that exists and for one that does not."""
+
+    status = 403
+    code = "tenant_not_allowed"
+
+
 class WorkerGrantRefused(TssError):
     """No live grant matches what the worker presented. Deliberately says no more than that:
     a wrong token, an ended or expired grant, another attempt and an unknown document all
@@ -114,14 +123,24 @@ class WorkerGrantRefused(TssError):
 
 @dataclass(frozen=True)
 class CallerGrant:
-    """What one caller role may ask for: its service name and the accesses it may use."""
+    """What one caller role may ask for: its service name and the accesses it may use.
+
+    `tenants` limits an access to named tenants (owner, 2026-12-22): an access that is a
+    key of it is issued for those tenants and for no other; an access that is not a key is
+    issued for any tenant, as before. The isolation runner's `vector_cleanup` is so
+    limited, to the two test tenants."""
 
     service: str
     access: frozenset[StorageAccess]
+    tenants: Mapping[StorageAccess, frozenset[uuid.UUID]] = field(default_factory=dict)
 
 
 def parse_callers(raw: str) -> dict[str, CallerGrant]:
-    """`TSS_CALLERS`: {"<role name>": {"service": "<name>", "access": ["read", ...]}}."""
+    """`TSS_CALLERS`: {"<role name>": {"service": "<name>", "access": ["read", ...]}}.
+
+    An entry may also have `"tenants": {"<access>": ["<tenant id>", ...]}`: that access,
+    which must be one of the entry's own, is then issued for those tenants only. An empty
+    list is "for no tenant", never "for any"."""
     document = json.loads(raw)
     if not isinstance(document, dict):
         raise ValueError("TSS_CALLERS must be a JSON object of role name to grant")
@@ -130,17 +149,37 @@ def parse_callers(raw: str) -> dict[str, CallerGrant]:
         if not (
             isinstance(role, str)
             and isinstance(grant, dict)
-            and set(grant) == {"service", "access"}
+            and {"service", "access"} <= set(grant) <= {"service", "access", "tenants"}
             and isinstance(grant["service"], str)
             and isinstance(grant["access"], list)
             and grant["access"]
         ):
             raise ValueError(f"TSS_CALLERS entry for {role!r} must be {{service, access}}")
+        access = frozenset(StorageAccess(a) for a in grant["access"])
         callers[role] = CallerGrant(
             service=grant["service"],
-            access=frozenset(StorageAccess(a) for a in grant["access"]),
+            access=access,
+            tenants=_tenant_limits(role, grant.get("tenants", {}), access),
         )
     return callers
+
+
+def _tenant_limits(
+    role: str, raw: object, access: frozenset[StorageAccess]
+) -> dict[StorageAccess, frozenset[uuid.UUID]]:
+    """An entry's `tenants`, checked: a map from one of the entry's own accesses to a list
+    of tenant IDs. Anything else is refused, so that a misspelt limit never reads as none."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"TSS_CALLERS entry for {role!r}: tenants must be an object")
+    limits: dict[StorageAccess, frozenset[uuid.UUID]] = {}
+    for name, ids in raw.items():
+        limited = StorageAccess(name)
+        if limited not in access or limited is StorageAccess.WORKER:
+            raise ValueError(f"TSS_CALLERS entry for {role!r}: tenants names another access")
+        if not (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
+            raise ValueError(f"TSS_CALLERS entry for {role!r}: tenants must list tenant IDs")
+        limits[limited] = frozenset(uuid.UUID(i) for i in ids)
+    return limits
 
 
 @dataclass(frozen=True)
@@ -316,6 +355,13 @@ class Resolver:
             raise AccessNotAllowed("worker access is issued only against an attempt grant")
         if request.access not in caller.access:
             raise AccessNotAllowed(f"{caller.service} may not ask for {request.access.value}")
+        # An access limited to named tenants: refused for any other, before a tenant is
+        # looked up.
+        allowed = caller.tenants.get(request.access)
+        if allowed is not None and request.tenant_id not in allowed:
+            raise TenantNotAllowed(
+                f"{caller.service} may not ask for {request.access.value} for that tenant"
+            )
         profile = self._checked_profile(request.tenant_id, timings)
         return self._issue(
             profile,

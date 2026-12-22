@@ -72,6 +72,9 @@ config:
   # The most worker tasks one tenant's documents may have running at once (1 to 50). A
   # document waits for a slot; it never fails for lack of one.
   assay-platform:workerMaxPerTenant: "5"
+  # Stale vectors (owner, 2026-12-21): `count` only counts an earlier attempt's vectors and
+  # logs the count for each tenant. The owner sets `remove` after reading the counts.
+  assay-platform:staleVectorRemoval: "count"
   # Lambda reserved concurrency (owner decision, 2026-11-25): a cap of 50 on the scan
   # function and a guaranteed 300 for the Tenant Storage Service. Set both or neither. They
   # need an account that allows at least 750 concurrent executions (these two, a full

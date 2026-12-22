@@ -144,8 +144,15 @@ def test_the_worker_policy_cannot_be_built_without_the_account_of_its_index() ->
 # --- N2: nothing deletes a vector ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("access", REQUESTABLE_ACCESS)
-def test_no_session_policy_carries_delete_vectors(access: StorageAccess) -> None:
+@pytest.mark.parametrize(
+    "access", [a for a in REQUESTABLE_ACCESS if a is not StorageAccess.VECTOR_CLEANUP]
+)
+def test_no_session_policy_but_the_cleanup_sessions_carries_delete_vectors(
+    access: StorageAccess,
+) -> None:
+    """Since 2026-12-22 one kind of session removes vectors: the sweeper's
+    (`vector_cleanup`; owner's decision 1c of 2026-12-21), held word for word in
+    `test_stale_vectors.py`. Every other kind is as it was."""
     session = policies.session_policy(access, profile(TENANT_A), account_id=ACCOUNT)
     allowed = set().union(*(actions(s) for s in session["Statement"]))
     assert DELETE not in allowed

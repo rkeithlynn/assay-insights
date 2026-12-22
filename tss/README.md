@@ -43,14 +43,21 @@ s3.get_object(Bucket=ctx.bucket, Key=ctx.text_key(document_id))
 | `UPLOAD` | Put new objects under `inbox/` only (for presigned upload links) |
 | `READ` | Read objects under `originals/`, `derived/` and `chat/` (never `inbox/` or `quarantine/`), and query vectors |
 | `PIPELINE` | Read and write every object, by key; read and write vectors, and delete none (owner, 2026-11-30: no session policy carries `DeleteVectors`); use the face collection |
+| `CHAT` | Put new objects under `chat/` only (owner, 2026-12-07): the API's log of each question and its answer |
+| `VECTOR_CLEANUP` | Remove vectors from the tenant's index, and nothing else (owner, 2026-12-21): no read, no write, no listing, no object. The sweeper's, for the vectors of an attempt that is no longer its document's content. **It can remove any vector of that tenant** (S3 Vectors has no permission narrower than an index): which vectors go is held by the sweeper's code, from the `chunks` rows |
 | `WORKER` | One document's own keys: read its PDF's upload in the inbox (one object, `inbox/{batch}/{document ID}`; never a companion file's upload, owner 2026-11-27), read and write its original, text and fields objects. Not its stored companion file (the pipeline's companion step writes that; owner decision F, 2026-11-27). Nothing else in the bucket, no face collection. **Vectors (stage 4a; owner, 2026-11-30): it writes them to its tenant's index and does nothing else** (no read, query, list or delete, not the index's settings). That one permission is tenant-wide, not its document's: S3 Vectors has no permission narrower than an index. What bounds it is the `chunks` row of each chunk, written by the same task's database session, which is bound to one document and one attempt: a search hit counts only against its row |
 
 | Caller (service) | Route | Accesses |
 | --- | --- | --- |
-| `api` (the API's task role) | `/resolve` | `UPLOAD`, `READ` |
-| `scan`, `pipeline`, `sweeper` (the pipeline's Lambdas) | `/resolve` | `PIPELINE` |
+| `api` (the API's task role) | `/resolve` | `UPLOAD`, `READ`, `CHAT` |
+| `scan`, `pipeline` (the pipeline's scan and step Lambdas) | `/resolve` | `PIPELINE` |
+| `sweeper` (the pipeline's sweeper Lambda) | `/resolve` | `PIPELINE`, `VECTOR_CLEANUP` |
 | `worker` (the pipeline's worker task) | `/resolve-worker` | `WORKER` |
-| `isolation` (the isolation test runner, development stacks only) | `/resolve` | `UPLOAD`, `READ`, `PIPELINE` |
+| `isolation` (the isolation test runner, development stacks only) | `/resolve` | `UPLOAD`, `READ`, `PIPELINE`, `CHAT`; `VECTOR_CLEANUP` for the two isolation test tenants only (stack config `isolationTenantIds`; owner, 2026-12-22) |
+
+A caller's entry may limit an access to named tenants (`tenants` in `TSS_CALLERS`): the
+TSS then refuses that access for any other tenant (`tenant_not_allowed`), before it looks
+a tenant up. An access with no limit is issued for any tenant.
 
 ### The worker task's route
 

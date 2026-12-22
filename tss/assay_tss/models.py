@@ -59,6 +59,12 @@ class StorageAccess(StrEnum):
     # its passages and its answer there (BUILD_SPEC.md section 9). It reads them back with
     # READ.
     CHAT = "chat"
+    # Remove vectors from the tenant's index, and nothing else (owner, 2026-12-21): the
+    # sweeper's, for the vectors of an attempt that is no longer its document's content. It
+    # reads nothing, writes nothing and reaches no object. **It can remove any vector of
+    # that tenant's index**: S3 Vectors has no permission narrower than an index, so which
+    # vectors are removed is held by the sweeper's own code, from the `chunks` rows.
+    VECTOR_CLEANUP = "vector_cleanup"
 
 
 # What a caller may ask `resolve` for by name. WORKER is not among them.
@@ -67,6 +73,7 @@ REQUESTABLE_ACCESS = (
     StorageAccess.UPLOAD,
     StorageAccess.PIPELINE,
     StorageAccess.CHAT,
+    StorageAccess.VECTOR_CLEANUP,
 )
 
 
