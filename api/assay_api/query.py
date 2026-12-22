@@ -116,6 +116,10 @@ MAX_CARRIED_DOCUMENTS = 20
 LABEL_WORD = re.compile(r"(?<![A-Za-z0-9])D[1-9][0-9]{0,3}(?![A-Za-z0-9])")
 # What an earlier answer's label becomes when its document is not in this request's data.
 NOT_IN_DATA = "a document that is not in this data"
+# What an earlier answer's label-shaped word becomes when its answer's record does not say
+# which document it was and the word is a label of this request: it must never read as
+# this request's document.
+UNPLACED_LABEL = "a document named in an earlier answer"
 MAX_CITATIONS = 20
 # A grounded field the label guard flagged is left out (owner, 2026-12-07: unflagged only).
 FLAGGED_LABEL_CHECKS = ("another_label", "role_term_differs")
@@ -563,22 +567,31 @@ def prior_for(turns: Sequence[PriorTurn], docs: Sequence[DocumentData]) -> list[
     """The earlier turns as this request shows them. An answer that named labels is shown as
     the model gave it, each label replaced by the label its document has in this request, or
     by `NOT_IN_DATA`: labels are given afresh in every request, so an old one would name
-    another document. No file name is put into what the model is sent."""
+    another document. No file name is put into what the model is sent.
+
+    **No label of an earlier answer can point at another document here.** A label-shaped
+    word is one of three things: a label the answer's record places (it becomes that
+    document's label of today, or `NOT_IN_DATA`); a word the record does not place that is
+    a label of this request (`UNPLACED_LABEL`: an answer stored before labels were
+    recorded, a label of no document, a word left alone as other text); or a word that is
+    no label of this request, which stays as it is and names nothing. All in one pass over
+    the text, so two documents that changed places are not replaced twice."""
     now = {d.document_id: d.label for d in docs}
+    taken = {d.label for d in docs if d.label}
     shown: list[tuple[str, str]] = []
     for turn in turns:
-        if turn.given is None or not turn.labels:
-            shown.append((turn.question, turn.answer))
-            continue
-        labels = turn.labels
+        placed = turn.given is not None and bool(turn.labels)
+        labels: Mapping[str, uuid.UUID] = turn.labels if placed else {}
+        answer = turn.given if placed and turn.given is not None else turn.answer
 
         def relabelled(found: re.Match[str], labels: Mapping[str, uuid.UUID] = labels) -> str:
-            document_id = labels.get(found.group(0))
-            if document_id is None:
-                return found.group(0)
-            return now.get(document_id) or NOT_IN_DATA
+            word = found.group(0)
+            document_id = labels.get(word)
+            if document_id is not None:
+                return now.get(document_id) or NOT_IN_DATA
+            return UNPLACED_LABEL if word in taken else word
 
-        shown.append((turn.question, LABEL_WORD.sub(relabelled, turn.given)))
+        shown.append((turn.question, LABEL_WORD.sub(relabelled, answer)))
     return shown
 
 
