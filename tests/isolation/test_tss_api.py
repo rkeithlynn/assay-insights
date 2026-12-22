@@ -34,10 +34,28 @@ def test_unsigned_request_is_refused(env: Env) -> None:
     assert raised.value.code == 403
 
 
-def test_unknown_tenant_gets_no_context(env: Env, tss: TssClient) -> None:
+@pytest.mark.parametrize(
+    "access",
+    [
+        StorageAccess.READ,
+        StorageAccess.UPLOAD,
+        StorageAccess.PIPELINE,
+        StorageAccess.CHAT,
+        StorageAccess.VECTOR_CLEANUP,
+    ],
+)
+def test_the_runner_gets_no_context_for_a_tenant_that_is_not_a_test_tenant(
+    env: Env, tss: TssClient, access: StorageAccess
+) -> None:
+    """Every access this role may ask for is issued for the two isolation test tenants and
+    for no other (owner, 2026-12-22). The storage service refuses by that limit's own
+    code, before it looks any tenant up. Until 2026-12-22 this test asked for `read` for
+    a tenant ID that is no tenant's and was answered 404, `no_storage_for_tenant`: only
+    the run's own event kept this role to its two tenants. The unit tests hold that
+    answer for a caller with no limit."""
     with pytest.raises(TssRequestError) as raised:
-        tss.resolve(uuid.uuid4(), StorageAccess.READ, f"{env.service}.probe")
-    assert (raised.value.status, raised.value.code) == (404, "no_storage_for_tenant")
+        tss.resolve(uuid.uuid4(), access, f"{env.service}.probe")
+    assert (raised.value.status, raised.value.code) == (403, "tenant_not_allowed")
 
 
 def test_the_runner_is_refused_a_cleanup_session_for_any_tenant_but_the_two_test_tenants(
@@ -45,8 +63,7 @@ def test_the_runner_is_refused_a_cleanup_session_for_any_tenant_but_the_two_test
 ) -> None:
     """This role may ask for `vector_cleanup` for the two isolation test tenants and for no
     other (owner, 2026-12-22). The storage service refuses by that limit's own code, before
-    it looks any tenant up: the test above, with another access, is answered that there is
-    no such tenant. This Lambda knows no third tenant's ID, so the ID is one that is no
+    it looks any tenant up. This Lambda knows no third tenant's ID, so the ID is one that is no
     tenant's; the limit does not ask whether a tenant exists (a unit test holds that with
     a third tenant's storage row in place)."""
     for _ in range(3):

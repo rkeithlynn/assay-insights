@@ -566,3 +566,32 @@ def test_a_failure_of_the_stale_vectors_sweep_never_fails_the_sweep(
     [line] = lines(caplog, "the stale vectors sweep failed")
     assert (line["levelname"], line["error"]) == ("ERROR", "RuntimeError")
     assert "password" not in json.dumps({k: str(v) for k, v in line.items()})
+
+
+# --- The tenant in the function's log (seen in dev, 2026-12-22) ---------------------------
+
+
+def test_every_line_that_is_about_a_tenant_names_it_under_the_key_the_functions_log_shows(
+    db_: Db, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The first deployed run logged each tenant's count with no tenant: a Lambda function's
+    JSON log format leaves out a field named `tenant_id`. The owner reads the counts for each
+    tenant before removal is switched on, so each line also names its tenant as `tenant`."""
+    db = db_
+    # `tenant_id` is among the Lambda runtime client's reserved log fields; `tenant` is not.
+    assert stale_vectors.TENANT_KEY == "tenant"
+    document(db, "a", chunks={1: 2, 2: 2})
+    document(db, "b", chunks={1: 1, 2: 1})
+    source = Source()
+    source.fail_for[db.tenants["b"]] = RuntimeError("refused")
+    caplog.set_level(logging.INFO)
+    caplog.clear()
+    sweep(db, source, MODE_REMOVE)
+    seen = 0
+    for message in (stale_vectors.COUNTED, stale_vectors.REMOVED, stale_vectors.NOT_REMOVED):
+        for line in lines(caplog, message):
+            assert line["tenant"] == line["tenant_id"]
+            assert uuid.UUID(line["tenant"]) in (db.tenants["a"], db.tenants["b"])
+            seen += 1
+    # Two counts, one removal, one failure.
+    assert seen == 4

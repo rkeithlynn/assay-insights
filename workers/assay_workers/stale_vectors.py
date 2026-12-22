@@ -59,6 +59,8 @@ MODE_VARIABLE = "STALE_VECTOR_REMOVAL"
 MAX_VECTORS_PER_RUN = 2000
 SERVICE = "sweeper"
 
+# The key a log line names its tenant under, where the function's log shows it.
+TENANT_KEY = "tenant"
 COUNTED = "stale vectors counted"
 REMOVED = "stale vectors removed"
 NOT_REMOVED = "stale vectors not removed for a tenant"
@@ -165,7 +167,12 @@ def sweep(
         tenants = batches.stale_vector_tenants(conn)
     counted = removed = attempts_removed = 0
     for tenant_id in tenants:
-        fields = {"tenant_id": str(tenant_id)}
+        # The tenant under two keys. **A Lambda function's own JSON log format leaves out a
+        # field named `tenant_id`** (seen in dev on 2026-12-22: the first counts came with
+        # no tenant; the steps function's lines have their `document_id` and never their
+        # `tenant_id`). The runtime client keeps that name for itself (`_RESERVED_FIELDS`
+        # in its log formatter). `TENANT_KEY` is the one that is read in the function's log.
+        fields = {"tenant_id": str(tenant_id), TENANT_KEY: str(tenant_id)}
         try:
             with tenant_tx(engine, tenant_id) as conn:
                 attempts = stale_attempts(conn)

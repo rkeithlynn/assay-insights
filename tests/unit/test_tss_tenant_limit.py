@@ -38,7 +38,15 @@ RUNNER_ACCESS = frozenset(
         CLEANUP,
     }
 )
+# The isolation runner as the program grants it: every access, each for the two test
+# tenants only (owner, 2026-12-22).
 RUNNER = CallerGrant(
+    service="isolation",
+    access=RUNNER_ACCESS,
+    tenants={access: frozenset({TENANT_A, TENANT_B}) for access in RUNNER_ACCESS},
+)
+# A caller limited in one access only: the mechanism is by access.
+ONE_LIMIT = CallerGrant(
     service="isolation",
     access=RUNNER_ACCESS,
     tenants={CLEANUP: frozenset({TENANT_A, TENANT_B})},
@@ -86,12 +94,25 @@ def test_a_tenant_that_does_not_exist_is_refused_the_same_way() -> None:
 
 @pytest.mark.parametrize("access", sorted(RUNNER_ACCESS - {CLEANUP}))
 def test_the_limit_is_of_the_one_access_it_names(access: StorageAccess) -> None:
-    """The runner's four other accesses have no limit in the storage service, as before
-    this change: said plainly, because the limit is `vector_cleanup`'s alone."""
+    """The mechanism is by access: a caller limited in `vector_cleanup` alone is issued
+    its other accesses for any tenant. (The runner itself is limited in all five.)"""
     subject, reader, _ = resolver(profile(TENANT_A), profile(TENANT_B), profile(TENANT_C))
-    context = subject.resolve(ask(TENANT_C, access), caller=RUNNER)
+    context = subject.resolve(ask(TENANT_C, access), caller=ONE_LIMIT)
     assert (context.tenant_id, context.access) == (TENANT_C, access)
     assert reader.asked == [TENANT_C]
+
+
+@pytest.mark.parametrize("access", sorted(RUNNER_ACCESS))
+def test_the_runner_is_refused_every_access_for_another_tenant(access: StorageAccess) -> None:
+    """Owner, 2026-12-22: all five of the runner's accesses, for a third tenant that has
+    storage. Refused by the limit, before the tenant is looked up or a role assumed."""
+    subject, reader, sts = resolver(profile(TENANT_A), profile(TENANT_B), profile(TENANT_C))
+    with pytest.raises(service.TenantNotAllowed):
+        subject.resolve(ask(TENANT_C, access), caller=RUNNER)
+    assert reader.asked == [] and sts.calls == []
+    # And for each test tenant it is issued.
+    for tenant in (TENANT_A, TENANT_B):
+        assert subject.resolve(ask(tenant, access), caller=RUNNER).tenant_id == tenant
 
 
 def test_a_caller_with_no_limit_is_issued_the_access_for_any_tenant() -> None:
@@ -207,7 +228,7 @@ def test_only_an_entry_with_a_limit_carries_it_and_the_service_reads_it_back() -
         "vector_cleanup": sorted([str(TENANT_A), str(TENANT_B)])
     }
     read = parse_callers(written)
-    assert read["runner-role"] == RUNNER
+    assert read["runner-role"] == ONE_LIMIT
     assert read["sweeper-role"] == SWEEPER
 
 
@@ -249,11 +270,18 @@ def test_the_dev_stack_names_two_test_tenants_and_the_program_limits_the_runner_
     ids = infra_config.isolation_tenant_ids(stack["config"]["assay-platform:isolationTenantIds"])
     assert len(ids) == 2 and ids[0] != ids[1]
     program = (REPO_ROOT / "infra" / "__main__.py").read_text("utf-8")
-    assert 'tenants={"vector_cleanup": config.tenancy.isolation_tenant_ids}' in program
+    # Every access of the runner, each for the stack's two test tenants (owner,
+    # 2026-12-22; until then `vector_cleanup` alone).
+    assert (
+        "tenants={access: config.tenancy.isolation_tenant_ids for access in RUNNER_ACCESS}"
+        in program
+    )
+    assert 'RUNNER_ACCESS = ("pipeline", "read", "upload", "chat", "vector_cleanup")' in program
+    assert "access=RUNNER_ACCESS," in program
     # The runner is the one caller the program limits, and the one caller besides the
-    # sweeper that may ask for the access.
+    # sweeper that may ask for `vector_cleanup`.
     assert program.count("tenants=") == 1
-    assert program.count('"vector_cleanup"') == 3
+    assert program.count('"vector_cleanup"') == 2
 
 
 def test_the_limit_is_of_an_access_a_caller_may_ask_for_by_name() -> None:
