@@ -48,6 +48,23 @@ CHUNK = 1024 * 1024
 MISSING = frozenset({"404", "NoSuchKey", "NotFound", "403", "AccessDenied"})
 
 
+# --- Log fields ---------------------------------------------------------------------------
+
+# The key a log line names its tenant under, where a function's own log shows it. **A
+# Lambda function's JSON log format leaves out a field named `tenant_id`**: the runtime
+# client keeps that name for itself (`_RESERVED_FIELDS` in its log formatter; seen in
+# dev on 2026-12-22, when the sweeper's first counts came with no tenant, and true of
+# every pipeline function's lines since they were written).
+TENANT_KEY = "tenant"
+
+
+def tenant_fields(tenant_id: uuid.UUID, **more: Any) -> dict[str, Any]:
+    """A log line's fields that name a tenant: under `tenant_id`, as the record has always
+    had it, and under `TENANT_KEY`, which is the one a function's log shows (owner,
+    2026-12-22). An ID and nothing else of the tenant."""
+    return {"tenant_id": str(tenant_id), TENANT_KEY: str(tenant_id), **more}
+
+
 # --- Database ---------------------------------------------------------------------------
 
 

@@ -285,6 +285,100 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-22, evening: the owner's decisions on list answers and envelope types; Head 16 (the tenant on every pipeline function's log lines) on `head-16`
+
+Where the section below says the structured path waits for a decision, that Head 15 is
+not deployed, or that the other pipeline log lines are for the owner's decision, this is
+the present state.
+
+**1. The owner's decisions** (2026-12-22, on the Head 15 report).
+
+| # | Decision |
+| --- | --- |
+| 1 | **List answers: the narrow version only.** The structured path is not built over general-form labels. It is built over the built-in forms' fields and the signed date. The page says that general forms are not covered and how many ready documents that leaves out. Code writes the rows and the count. A plan may have no condition when it has a sort. **Measured first with only those fields in the list, on made-up documents, up to 50 cents, and the owner is told before it runs** |
+| 2 | **Envelope types come next after that, ahead of slice 1a** |
+| 3 | The tenant on the other pipeline log lines: yes, in the next head (this one) |
+| 4 | The owner wakes on `head-15`, sends the counts for each tenant, and then the small head that switches removal on is built |
+
+**2. The narrow measurement: planned and told, not run** (a scratch driver; no call was
+made).
+
+- **What it sends:** 60 made-up ready documents: 40 with built-in forms (loan
+  applications, pay stubs, identity documents) and 20 of general forms only. The field
+  list holds the 23 built-in fields that can be compared (no masked field) and the signed
+  date, and nothing of a general form.
+- **Questions:** ten that the list can answer (one needs the same thing from two forms,
+  one is a sort with no condition, one asks for "no value"); two that it cannot (a
+  maturity date and a late fee, which no built-in field holds: the right answer is not to
+  use another field); four that are no list.
+- **Calls: 172.** Claude Haiku 5.5: all 16 questions ten times, 160 calls, about 17
+  cents. Claude Sonnet 4.6: the 12 list questions once, 12 calls, about 23 cents. **About
+  40 cents; the driver stops before any call that could pass 50 cents.**
+- **Counted:** right results against the known rows; a wrong field chosen; what the two
+  questions that cannot be answered do; whether the plan's one sentence is one sentence
+  with no number or label of its own.
+
+**3. Head 16** (branch `head-16`, cut from `head-15`; no migration, no grant, no
+permission). **Committed and not deployed. The switch of removal joins this head once the
+owner has sent the counts, so that the two share one wake.**
+
+- **Every pipeline function's log line that names a tenant names it under `tenant` as
+  well** (`runtime.tenant_fields`, `runtime.TENANT_KEY`): the steps function's lines (6),
+  the starter's (1), the scan function's (1), the sweeper's (2), the companion step's (2)
+  and the stale-vector lines (Head 15's, now through the same helper). `tenant_id` stays
+  on the record.
+- **Why:** a Lambda function's JSON log format leaves out a field named `tenant_id` (the
+  runtime client keeps the name for itself). In the functions' logs the lines have had
+  their `document_id` and never their tenant.
+- **What changes for a reader of the logs:** a tenant ID, which each of those lines was
+  always written to carry, is now readable in the pipeline functions' log groups. An ID
+  and nothing else of the tenant. No new log line, and nothing of a document.
+- **Not in it, the same kind, for the owner's decision:** the other Lambda functions (the
+  storage function, the sign-in audit consumer, the Cognito admin functions, the seed and
+  migration functions) were not looked at line by line. The API, the worker task and the
+  provisioning task run on Fargate with their own formatters.
+- **No existing assertion changed.** New: `tests/unit/test_pipeline_log_tenant.py` (4
+  tests), one of which fails if a pipeline function builds a tenant's log field by hand
+  again.
+- **The preview, worked out from the triggers on top of Head 15 deployed, not previewed:**
+  **from awake 3 to replace, 5 to update, 378 unchanged** (the `pipeline` and
+  `pipeline-worker` images and the worker's task definition; the pipeline's four functions
+  and its state machine). From asleep: 3, 9 and 374. With the switch of removal in the same
+  head the list is the same: the sweeper function is among the four.
+- **Stop on any of these:** any other image or task definition; a role, policy or
+  endpoint; anything created or deleted; a migration.
+- **Checks to expect: 123, 28, 202, 94 and 16** (this head adds no check).
+
+**4. Envelope types: what is needed from the owner to start their design.** Nothing is
+built. The plan of 2026-12-05 (R1 to R9) and the 14 answers of 2026-12-06 are the base;
+slice 1 (the pane) is deployed.
+
+1. **Whether R1 to R9 and the 14 answers still stand as written**, after the document
+   types of the demo (head 2, migration `0026`) and today's measurement.
+2. **Document types and envelope types: one thing or two.** The demo built
+   `document_types` (a code, a title, title hints, required and optional field names,
+   ignored reasons), assigned by an admin. Either envelope types grow out of those tables,
+   or they stand beside them and the demo's types are retired. The design starts from
+   that answer.
+3. **What "a field of a type" is for list answers.** Today's measurement says a field
+   must come from a definition to be searched reliably. So: whether a type's fields are
+   searchable by their own names from the day the type is saved (the narrow path then
+   covers them), and whether two types may share a field (one "maturity date" across
+   types) or each type's fields are its own.
+4. **The first tenant's envelope kinds, in counts and kinds only:** how many kinds; for
+   each, its forms in order, pages a form, which signing platform, and whether scanned
+   copies occur. Made-up files are built from that shape; nothing of a real document goes
+   into code, tests or records.
+5. **The slices' order.** As planned: types by example with recognition and the unknown
+   filter; adding a document to a type, and versions; forms and fields with extraction by
+   definition (a billed measurement on made-up files first, told beforehand); required
+   fields; the review policy. Or another order, if fields for list answers should come
+   before recognition.
+6. **The spec:** the build step's number and section 1's amended scope, as shown on
+   2026-12-06, to be approved or corrected before the first slice.
+
+**Tested, Head 16** (2026-12-22, the final tree, in the scratch worktree; `head-16` holds Heads 11 to 16). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,290 passed, 0 failed** (6,286 at Head 15; 4 new tests). No existing assertion failed at any point. Ruff, the format check, mypy (471 files) and line endings pass. The portal is not touched. **No billed call.** No AWS call for this head.
+
 ### 2026-12-22, later: the wake of `5f23b52`; Head 15 (the runner's five accesses for the two test tenants only; the tenant in the sweeper's count lines); the second measurement
 
 Where the sections below say Heads 11 to 14 are not deployed, that one wake on `head-14`

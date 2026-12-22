@@ -63,6 +63,7 @@ from assay_workers.runtime import (
     TenantStorage,
     jobs_for,
     lookup_tx,
+    tenant_fields,
     tenant_tx,
 )
 
@@ -340,7 +341,7 @@ def handle(event: dict[str, Any], deps: Deps) -> str:
     if tenant_id is None:
         log.error("scan result for a key no upload was registered under", extra=fields)
         return "unregistered"
-    fields["tenant_id"] = str(tenant_id)
+    fields |= tenant_fields(tenant_id)
     if scan.bucket != naming.bucket_name(deps.name_prefix, tenant_id):
         log.error("scan result names a bucket that is not the upload's tenant's", extra=fields)
         return "wrong_bucket"

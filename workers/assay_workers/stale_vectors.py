@@ -47,7 +47,13 @@ from sqlalchemy import Connection, Engine, text
 
 from assay_db import batches
 from assay_tss import keys
-from assay_workers.runtime import VectorCleanupSource, lookup_tx, tenant_tx
+from assay_workers.runtime import TENANT_KEY as TENANT_KEY  # the same key, by its own name
+from assay_workers.runtime import (
+    VectorCleanupSource,
+    lookup_tx,
+    tenant_fields,
+    tenant_tx,
+)
 
 log = logging.getLogger("assay.pipeline.stale_vectors")
 
@@ -59,8 +65,6 @@ MODE_VARIABLE = "STALE_VECTOR_REMOVAL"
 MAX_VECTORS_PER_RUN = 2000
 SERVICE = "sweeper"
 
-# The key a log line names its tenant under, where the function's log shows it.
-TENANT_KEY = "tenant"
 COUNTED = "stale vectors counted"
 REMOVED = "stale vectors removed"
 NOT_REMOVED = "stale vectors not removed for a tenant"
@@ -172,7 +176,7 @@ def sweep(
         # no tenant; the steps function's lines have their `document_id` and never their
         # `tenant_id`). The runtime client keeps that name for itself (`_RESERVED_FIELDS`
         # in its log formatter). `TENANT_KEY` is the one that is read in the function's log.
-        fields = {"tenant_id": str(tenant_id), TENANT_KEY: str(tenant_id)}
+        fields = tenant_fields(tenant_id)
         try:
             with tenant_tx(engine, tenant_id) as conn:
                 attempts = stale_attempts(conn)

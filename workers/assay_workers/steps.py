@@ -60,7 +60,7 @@ from sqlalchemy import Connection, Engine, text
 from assay_db import batches, grants
 from assay_tss import keys
 from assay_workers import companion_data, progress
-from assay_workers.runtime import Settings, StorageSource, tenant_tx
+from assay_workers.runtime import Settings, StorageSource, tenant_fields, tenant_tx
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -178,7 +178,7 @@ def _record(
 def fingerprint(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
     tenant_id, document_id = _ids(event)
     attempt = _attempt(event)
-    fields = {"tenant_id": str(tenant_id), "document_id": str(document_id)}
+    fields = tenant_fields(tenant_id, document_id=str(document_id))
     with tenant_tx(deps.engine, tenant_id) as conn:
         if _current(conn, document_id, attempt) is None:
             log.info("not the document's current attempt; nothing done", extra=fields)
@@ -309,7 +309,7 @@ def claim(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
     The token goes into the execution's state, from which Step Functions passes it to the
     task. It is never logged here."""
     tenant_id, document_id = _ids(event)
-    fields = {"tenant_id": str(tenant_id), "document_id": str(document_id)}
+    fields = tenant_fields(tenant_id, document_id=str(document_id))
     with tenant_tx(deps.engine, tenant_id) as conn:
         row = _current(conn, document_id, _attempt(event))
         if row is None or row.status != "processing":
@@ -333,7 +333,7 @@ def claim(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
 def release(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
     """End the document's grant, and report whether its task ever started."""
     tenant_id, document_id = _ids(event)
-    fields = {"tenant_id": str(tenant_id), "document_id": str(document_id)}
+    fields = tenant_fields(tenant_id, document_id=str(document_id))
     with tenant_tx(deps.engine, tenant_id) as conn:
         row = conn.execute(
             text(
@@ -423,7 +423,7 @@ def failed(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
             grants.end(conn, document_id=document_id, attempt=attempt)
             log.warning(
                 "a superseded attempt failed; the document is not changed",
-                extra={"tenant_id": str(tenant_id), "document_id": str(document_id)},
+                extra=tenant_fields(tenant_id, document_id=str(document_id)),
             )
             return {"outcome": STOPPED}
         if step == progress.WORKER:
@@ -452,12 +452,7 @@ def failed(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
             final = conn.execute(
                 text("SELECT status FROM assay.documents WHERE id = :id"), {"id": document_id}
             ).scalar_one_or_none()
-    fields = {
-        "tenant_id": str(tenant_id),
-        "document_id": str(document_id),
-        "error": code,
-        "error_type": name,
-    }
+    fields = tenant_fields(tenant_id, document_id=str(document_id), error=code, error_type=name)
     if changed is None:
         # The document was no longer `processing`: the worker task had already given it its
         # status (stage 4b: the task's last write is the final status) and something failed
@@ -477,7 +472,7 @@ def failed(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
 def companion(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
     """Store the companion file's values for this attempt (`companion_data.apply`)."""
     tenant_id, document_id = _ids(event)
-    fields = {"tenant_id": str(tenant_id), "document_id": str(document_id)}
+    fields = tenant_fields(tenant_id, document_id=str(document_id))
     with tenant_tx(deps.engine, tenant_id) as conn:
         row = _current(conn, document_id, _attempt(event))
         if row is None or row.status != "processing":
