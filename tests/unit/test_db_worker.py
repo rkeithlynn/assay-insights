@@ -589,6 +589,8 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             # (tests/unit/test_db_worker_stage3.py).
             "model_id",
             "step",
+            # Migration 0031 (owner, 2026-12-20): how long the call took.
+            "duration_ms",
         },
         # Migration 0014 (P6): what steps 6 to 8 write, insert-only. It can read none of the
         # five tables, so it makes the IDs of parts and signers itself.
@@ -635,6 +637,9 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             # from its page, in numbers and fixed codes.
             "not_grounded_evidence",
             "label_check",
+            # Migration 0031 (owner, 2026-12-21): what kind of value the row holds. The
+            # database reads the typed value from the stored text by it.
+            "kind",
         },
         ("signing_events", "INSERT"): {
             "tenant_id",

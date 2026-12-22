@@ -412,6 +412,20 @@ and grants; section 14 says why):
   an answer asked twice). Each is empty or zero and above. **Numbers only.** The API
   writes them as `app_tenant`, under its table grants; no grant changed, so the worker
   task records no duration, and no master role, lookup role or view has any of them.
+- Migration `0031` (built 2026-12-22; owner, 2026-12-20 and 2026-12-21): **typed values
+  beside the stored text, which stays the contract.** `extracted_fields.kind` (one of
+  `text`, `date`, `amount`, `integer`, `code`, `percent`; written by the worker with the
+  row, and filled in for the rows there were from their form type and field name), and
+  two generated columns PostgreSQL makes from the text: `value_number` (an amount, a
+  whole number or a percent in its stored form) and `value_date` (a date in its stored
+  form that is a day of the calendar). **A value that cannot be read gives NULL and never
+  refuses a row**: a value kept as the page writes it, a masked value, a row with no
+  kind. `app_worker` may INSERT `kind`, and `ai_usage.duration_ms` for its own calls;
+  it reads neither. **`vector_removals`**: one row for each attempt of a document whose
+  vectors were removed from the tenant's index (tenant, document, attempt, how many,
+  when); `app_tenant` reads and adds its own tenant's rows and changes or deletes none.
+  `pipeline.stale_vector_tenants()` answers the sweeper with the tenants that have such
+  vectors, as IDs only. No master role, and no view in schema `platform`, has any of it.
 - Also: `documents.queued_at`, `users.sessions_revoked_at`, and views in schema `platform`
   for the admin routes (among them `platform_users_v`, `ai_models_v`, `tenant_models_v`
   and `ingestion_events_v`).

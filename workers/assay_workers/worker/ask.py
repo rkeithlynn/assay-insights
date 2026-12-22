@@ -61,6 +61,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets
+import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -73,7 +74,7 @@ from sqlalchemy import text as sql
 
 from assay_schemas.evidence import REFUSED_CODES
 from assay_workers.worker import model
-from assay_workers.worker.billed import billed_call
+from assay_workers.worker.billed import billed_call, elapsed_ms
 from assay_workers.worker.budget import (
     REQUEST_OVERHEAD_TOKENS,
     Budget,
@@ -129,9 +130,10 @@ DATA_RULES = (
 
 USAGE = sql(
     "INSERT INTO assay.ai_usage (tenant_id, job, service, operation, model_id, model_version, "
-    "step, document_id, attempt, page_no, input_tokens, output_tokens, cost, request_id) "
+    "step, document_id, attempt, page_no, input_tokens, output_tokens, cost, request_id, "
+    "duration_ms) "
     "VALUES (:tenant, :job, :service, :operation, :model, :version, :step, :document, "
-    ":attempt, :page, :tokens_in, :tokens_out, :cost, :request)"
+    ":attempt, :page, :tokens_in, :tokens_out, :cost, :request, :duration)"
 )
 
 
@@ -467,6 +469,8 @@ class Answer[T]:
 class _Sent:
     reply: Reply
     worst: Decimal
+    # How long the call took, in whole milliseconds.
+    duration_ms: int = 0
 
 
 def _input_bytes(question: Question[Any]) -> int:
@@ -489,6 +493,7 @@ def _send(deps: Deps, budget: Budget, wm: WorkerModel, question: Question[Any]) 
         )
     except CostCapReached:
         return None
+    started = time.monotonic()
     try:
         reply = deps.models.converse(
             profile_id=wm.profile_id,
@@ -502,7 +507,7 @@ def _send(deps: Deps, budget: Budget, wm: WorkerModel, question: Question[Any]) 
         # Not billed: the call was refused or never answered.
         budget.release(worst)
         raise
-    return _Sent(reply=reply, worst=worst)
+    return _Sent(reply=reply, worst=worst, duration_ms=elapsed_ms(started))
 
 
 def _record(
@@ -524,6 +529,7 @@ def _record(
         "tokens_out": sent.reply.output_tokens,
         "cost": model.cost(sent.reply, wm),
         "request": sent.reply.request_id,
+        "duration": sent.duration_ms,
     }
     # Counted in the worker's own total, whether or not the row below can be written.
     billed_call(

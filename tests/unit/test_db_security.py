@@ -70,6 +70,9 @@ APP_TENANT_READ_WRITE = frozenset(TENANT_TABLES) - {
     # Migration 0029: read, and UPDATE by column only; no row added or removed
     # (tests/unit/test_db_migration_0029.py).
     "tenant_profile",
+    # Migration 0031: read and add only. A removal's record is never changed
+    # (tests/unit/test_db_migration_0031.py).
+    "vector_removals",
 }
 
 SEL, INS, UPD, DEL = "SELECT", "INSERT", "UPDATE", "DELETE"
@@ -94,6 +97,9 @@ EXPECTED_PRIVILEGES: dict[str, dict[str, set[str]]] = {
         # Migration 0029: UPDATE is by column (never the key, the country or the generated
         # last four digits), so it is no table-level privilege. No INSERT.
         "tenant_profile": {SEL},
+        # Migration 0031 (owner, 2026-12-21): the sweeper adds a row for each attempt whose
+        # stale vectors it removed. No UPDATE, no DELETE.
+        "vector_removals": {SEL, INS},
     },
     # The pipeline's worker task (migration 0010): otherwise column-level only, and bound to
     # one document by its policies (tests/unit/test_db_worker.py).
@@ -160,8 +166,9 @@ def test_every_table_except_ai_models_has_tenant_id_and_forced_rls(db: TestDb) -
         ).fetchall()
     tables = {r[0]: r[1:] for r in rows}
     assert set(tables) == {*TENANT_TABLES, "ai_models"}
-    # 32 since migration 0029 (`tenant_profile`; owner, 2026-12-13). 31 since 0026.
-    assert len(TENANT_TABLES) == 32
+    # 33 since migration 0031 (`vector_removals`; owner, 2026-12-21). 32 since 0029
+    # (`tenant_profile`; owner, 2026-12-13). 31 since 0026.
+    assert len(TENANT_TABLES) == 33
     for name, (rls, forced, has_tenant_id, policies) in tables.items():
         if name == "ai_models":
             assert not has_tenant_id

@@ -65,6 +65,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
@@ -75,7 +76,7 @@ from sqlalchemy import text as sql
 
 from assay_schemas import doctypes
 from assay_workers.worker import ask, chunking, embedding
-from assay_workers.worker.billed import billed_call
+from assay_workers.worker.billed import billed_call, elapsed_ms
 from assay_workers.worker.budget import ATTEMPT_COST_CAP, CostCapReached, worst_case
 from assay_workers.worker.context import (
     CONTINUE,
@@ -232,6 +233,7 @@ def _record(
     *,
     input_tokens: int,
     request_id: str | None,
+    duration_ms: int,
 ) -> None:
     """The call returned: it was billed. Its usage row, before anything is made of the reply."""
     cost = embedding.cost(input_tokens, model)
@@ -250,6 +252,7 @@ def _record(
         "tokens_out": 0,
         "cost": cost,
         "request": request_id,
+        "duration": duration_ms,
     }
     # Counted in the worker's own total, whether or not the row below can be written.
     billed_call(service=embedding.SERVICE, operation=embedding.OPERATION, step=STEP, cost=cost)
@@ -292,6 +295,7 @@ def _embedded(
             price_out=Decimal(0),
         )
     )
+    started = time.monotonic()
     try:
         got = deps.embedder.embed(
             model_id=model.bedrock_model_id, text=text, dimensions=deps.embed.dimensions
@@ -307,6 +311,7 @@ def _embedded(
                 page,
                 input_tokens=failure.input_tokens,
                 request_id=failure.request_id,
+                duration_ms=elapsed_ms(started),
             )
         else:
             budget.release(worst)
@@ -315,7 +320,15 @@ def _embedded(
         budget.release(worst)
         raise
     budget.settle(worst, embedding.cost(got.input_tokens, model))
-    _record(deps, doc, model, page, input_tokens=got.input_tokens, request_id=got.request_id)
+    _record(
+        deps,
+        doc,
+        model,
+        page,
+        input_tokens=got.input_tokens,
+        request_id=got.request_id,
+        duration_ms=elapsed_ms(started),
+    )
     return got.vector, got.input_tokens
 
 

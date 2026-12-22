@@ -197,12 +197,14 @@ REFERENCE_NUMBER = "reference_number"
 # model gave, where code set another (migration 0021). `not_grounded_evidence`: how a value
 # that is not grounded differs from its page, in numbers and codes (migration 0023).
 FIELD_ROW = sql(
-    "INSERT INTO assay.extracted_fields (tenant_id, document_id, attempt, part_id, field, "
+    # `kind`: what kind of value the row holds, by the form's schema (migration 0031).
+    "INSERT INTO assay.extracted_fields (tenant_id, document_id, attempt, part_id, kind, field, "
     "value, page_no, confidence, schema_version, model_version, grounded, text_layer_match, "
     "masked, grounded_by, parts_disagreed, label_check, not_grounded_why, not_grounded_evidence, "
     "quote_by_words, page_cited) "
     "VALUES (:tenant, :document, "
-    ":attempt, :part, :field, CAST(:value AS jsonb), :page, :confidence, :schema, :version, "
+    ":attempt, :part, :kind, :field, CAST(:value AS jsonb), :page, :confidence, :schema, "
+    ":version, "
     ":grounded, :layer, :masked, :by, :disagreed, :label_check, :why, "
     "CAST(:evidence AS jsonb), "
     ":by_words, :cited)"
@@ -981,6 +983,9 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
             # How a value that is not grounded differs from its page: numbers and fixed
             # codes, made through `FieldEvidence`. Never a quote, never a value.
             "evidence": None if f.grounded or f.evidence is None else json.dumps(f.evidence),
+            # What kind of value it is, by the form's own schema (migration 0031): what the
+            # database reads the typed value from. Nothing for a name the schema lacks.
+            "kind": FORMS[part.form_type].kinds.get(f.name),
         }
         for part, fields in results
         for f in fields

@@ -39,6 +39,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, INET, JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from assay_db import typed
+
 SCHEMA = "assay"
 
 NAMING_CONVENTION = {
@@ -671,6 +673,33 @@ class Page(Base):
     search_tsv: Mapped[Any | None] = mapped_column(TSVECTOR)
 
 
+class VectorRemoval(Base):
+    """An attempt of a document whose vectors were removed from the tenant's index, after a
+    later attempt became the document's content (owner, 2026-12-21; migration 0031).
+
+    Numbers and IDs only. Insert-only: the sweeper adds a row once S3 Vectors has accepted
+    the removal, and nothing changes or deletes one. The attempt's `chunks` rows stay.
+    """
+
+    __tablename__ = "vector_removals"
+    __table_args__ = (
+        CheckConstraint("attempt >= 1", name="attempt"),
+        CheckConstraint("vectors >= 1", name="vectors"),
+        child_of("documents", "document_id"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.tenants.id"), primary_key=True
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    attempt: Mapped[int] = mapped_column(primary_key=True)
+    # How many vectors were removed: the attempt's `chunks` rows.
+    vectors: Mapped[int]
+    removed_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
+
+
 class Chunk(Base):
     """One chunk of a page's text, as one attempt embedded it (stage 4; migration 0016).
 
@@ -953,6 +982,7 @@ class ExtractedField(Base):
             "(grounded IS FALSE AND jsonb_typeof(not_grounded_evidence) = 'object')",
             name="not_grounded_evidence",
         ),
+        CheckConstraint(typed.KIND_CHECK, name="kind"),
         child_of("document_parts", "part_id"),
         child_of("documents", "document_id"),
         same_attempt("document_parts", "part_id", "fk_extracted_fields_part_of_same_attempt"),
@@ -1008,6 +1038,18 @@ class ExtractedField(Base):
     # in numbers and fixed codes (`assay_schemas.evidence.FieldEvidence`). No quote and no
     # value. NULL: grounded, or written before the column.
     not_grounded_evidence: Mapped[json_doc | None]
+    # What kind of value the row holds (migration 0031): one of the six kinds, written by
+    # the worker with the row. NULL: a field no list names.
+    kind: Mapped[str | None]
+    # The value as a number or a date, made by PostgreSQL from the stored text, which stays
+    # the contract (owner, 2026-12-21; `assay_db.typed`). NULL: a value that cannot be read
+    # as its kind, a masked value, or another kind. Nothing writes either.
+    value_number: Mapped[Decimal | None] = mapped_column(
+        Numeric(), Computed(typed.VALUE_NUMBER, persisted=True)
+    )
+    value_date: Mapped[dt.date | None] = mapped_column(
+        Date(), Computed(typed.VALUE_DATE, persisted=True)
+    )
 
 
 # --- AI questions ----------------------------------------------------------------------

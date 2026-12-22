@@ -105,6 +105,9 @@ class OcrPage:
     # Textract's own name for the model that read it, and the request's ID.
     model_version: str | None
     request_id: str | None
+    # How long the call took, in whole milliseconds, as its caller measured it. Set by the
+    # text step, which makes the call; nothing of Textract's.
+    duration_ms: int | None = None
 
 
 class Ocr(Protocol):

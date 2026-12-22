@@ -13,6 +13,7 @@ tenant or document. The cost is written as a plain JSON number (`logs.Number`).
 from __future__ import annotations
 
 import logging
+import time
 from decimal import Decimal
 
 from assay_workers.worker.logs import Number
@@ -21,6 +22,16 @@ log = logging.getLogger("assay.worker")
 
 # The message a metric filter matches. Change it with the filter (a test holds the two).
 BILLED_CALL = "billed call"
+# The most a call's duration is recorded as: the column is a whole number of milliseconds.
+MAX_DURATION_MS = 2_000_000_000
+
+
+def elapsed_ms(started: float) -> int:
+    """Whole milliseconds since `started` (a `time.monotonic()` reading): how long a billed
+    call took, as its caller measured it, the client's own retries and waits included
+    (owner, 2026-12-20; `ai_usage.duration_ms`, migration 0031). Never negative, and it
+    fits its column."""
+    return max(0, min(MAX_DURATION_MS, int((time.monotonic() - started) * 1000)))
 
 
 def billed_call(*, service: str, operation: str, step: str, cost: Decimal) -> None:

@@ -185,8 +185,9 @@ EVENT_ROW = sql(
 FIELD_ROW = sql(
     "INSERT INTO assay.extracted_fields (tenant_id, document_id, attempt, part_id, field, "
     "value, page_no, confidence, schema_version, model_version, grounded, text_layer_match, "
-    "masked) VALUES (:tenant, :document, :attempt, :part, :field, CAST(:value AS jsonb), "
-    ":page, :confidence, :schema, :version, :grounded, :layer, :masked)"
+    "masked, kind) VALUES (:tenant, :document, :attempt, :part, :field, "
+    "CAST(:value AS jsonb), :page, :confidence, :schema, :version, :grounded, :layer, :masked, "
+    ":kind)"
 )
 SIGNATURE_ROW = sql(
     "INSERT INTO assay.signature_check (tenant_id, document_id, attempt, intact, envelope_id, "
@@ -554,6 +555,8 @@ def signers(doc: Document, deps: Deps, source: Source) -> str:
                 "grounded": on_page is not None,
                 "layer": None,
                 "masked": False,
+                # An identifier (migration 0031): kept as the trail writes it.
+                "kind": CODE,
             }
         )
 
