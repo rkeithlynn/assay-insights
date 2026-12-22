@@ -12,6 +12,13 @@ exactly two:
 - create `bucket-cors` (the bucket's CORS rule for the tenant portal's origin);
 - update `malware-protection`, its protected resource only (scan `inbox/` only).
 
+And one more since 2026-12-21 (owner, after the locked `pulumi-aws` moved from 7.55.0 to
+7.56.0 and every tenant's preview showed its provider's version and nothing else):
+
+- update `aws`, the tenant program's own AWS provider, its `version` only. The change must
+  be of the provider's own type, and `version` must be its one changed property: an update
+  of the provider that changes anything else, or nothing, is refused like any other.
+
 Any other planned change (another resource, a replacement, a deletion, a drifted setting)
 refuses that tenant: the changes are logged and nothing is applied. When every change is
 allowed, `up` runs with `--target` set to exactly those resources, so nothing else can change
@@ -39,9 +46,15 @@ log = logging.getLogger("assay_tss.provision.update")
 
 # (resource, operation) -> the inputs that may change (None: any, for a resource created).
 # Change this together with the tenant stack program.
+# The tenant program's own AWS provider (`assay_tss.provision.program`), and its type.
+PROVIDER = "aws"
+PROVIDER_TYPE = "pulumi:providers:aws"
+PROVIDER_VERSION = "version"
 ALLOWED_CHANGES: Mapping[tuple[str, str], frozenset[str] | None] = {
     ("bucket-cors", "create"): None,
     ("malware-protection", "update"): frozenset({"protectedResource"}),
+    # The provider's version, alone, when the locked `pulumi-aws` moves (owner, 2026-12-21).
+    (PROVIDER, "update"): frozenset({PROVIDER_VERSION}),
 }
 # Output-only properties a provider recomputes on an update, by resource. One is allowed in
 # a diff only if the program does not send it as an input and the provider's detailed diff
@@ -91,11 +104,21 @@ def _output_only(change: PlannedChange, key: str) -> bool:
     return key in allowed and key not in change.inputs and key not in change.input_diffs
 
 
+def _provider_version_alone(change: PlannedChange) -> bool:
+    """The provider's own update, of its `version` and of nothing else: not another
+    resource that happens to be named as it is, not an update that changes nothing, and not
+    one that changes a second property."""
+    return change.type == PROVIDER_TYPE and tuple(change.diffs) == (PROVIDER_VERSION,)
+
+
 def unexpected(changes: Sequence[PlannedChange]) -> list[PlannedChange]:
     out = []
     for change in changes:
         key = (change.name, change.op)
         if key not in ALLOWED_CHANGES:
+            out.append(change)
+            continue
+        if key == (PROVIDER, "update") and not _provider_version_alone(change):
             out.append(change)
             continue
         allowed = ALLOWED_CHANGES[key]

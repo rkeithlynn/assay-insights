@@ -12,7 +12,9 @@ command and waits for it. For each active business tenant (or each `--tenant`), 
 previews its stack (`assay-tenant/<tenant_id>`) as the provisioning role and applies only if
 every planned change is one `assay_tss.provision.update.ALLOWED_CHANGES` lists. Build step 6
 allows exactly two: create the bucket's CORS rule, and update the malware protection plan's
-protected resource (scan `inbox/` only). The update then targets exactly those resources.
+protected resource (scan `inbox/` only). Since 2026-12-21 it also allows the tenant
+program's own AWS provider to move to the locked `pulumi-aws` version, that one property and
+nothing else. The update then targets exactly those resources.
 Any other planned change refuses that tenant, prints the change and applies nothing. The
 plan's `status` may also show in the diff: it is an output the provider recomputes on every
 update, and it is allowed only as that (`update.ALLOWED_OUTPUTS`).
