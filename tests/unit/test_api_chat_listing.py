@@ -315,6 +315,10 @@ def test_a_list_question_is_answered_by_code_over_every_ready_document(
         "not_compared": 1,
         "not_covered": 2,
         "shown": 2,
+        "not_matched": 2,
+        "conditions": ["Loan application: loan amount is above 300000"],
+        "sorted_by": None,
+        "first_only": False,
     }
 
 
@@ -440,8 +444,8 @@ def test_a_sort_alone_gives_the_first_of_the_order_with_every_tie(
         plan_reply([], sort=[TERM], direction="descending", rows="first", lead="The longest term."),
     )
     assert body["answer"] == (
-        "The longest term. Of 3 ready documents that have one, the largest loan term months: "
-        "2 documents share it.\n\n"
+        "The longest term. Of 3 ready documents that have one, the largest by Loan application: "
+        "loan term months: 2 documents share it.\n\n"
         "- loan-one.pdf: loan term months 360\n- loan-three.pdf: loan term months 360"
     )
     assert body["listing"]["shown"] == 2 and body["listing"]["matched"] == 3
@@ -602,6 +606,10 @@ def test_a_list_by_the_signed_date_says_how_many_documents_have_no_audit_trail(
         "not_covered": 2,
         "shown": 1,
         "no_audit_trail": 5,
+        "not_matched": 2,
+        "conditions": [f"{listing.SIGNED_LABEL} is 2026-11-03"],
+        "sorted_by": None,
+        "first_only": False,
     }
     assert stored_log(w, body["id"])["listing"]["counts"]["no_audit_trail"] == 5
     said = next(r for r in caplog.records if r.getMessage() == "question answered")
@@ -667,3 +675,104 @@ def test_a_list_row_shows_no_value_the_same_user_cannot_read_in_the_documents_ow
                 assert value["value"] in readable, (row["document_id"], value["field"])
                 shown += 1
     assert shown >= 8
+
+
+# --- What ran, and numbers that add up (owner, 2026-12-22) ---------------------------------------
+
+
+def test_the_line_says_what_ran_whatever_the_models_sentence_says(
+    w: World, loans: dict[str, uuid.UUID]
+) -> None:
+    """Seen on 2026-12-22: a sentence that read "signed in November (any year)" above a list
+    for one November. The sentence is the model's and is still shown; the answer's own
+    numbers come with every condition that ran, in the code's words."""
+    lead = "Documents signed in November (any year)."
+    body = asked(
+        w,
+        "Which documents were signed in November?",
+        plan_reply(
+            [([SIGNED], "between", "2026-11-01", "2026-11-30")],
+            sort=[SIGNED],
+            direction="descending",
+            lead=lead,
+        ),
+    )
+    assert body["answer"].startswith(lead + " 2 of 8 ready documents match.")
+    assert f" Sorted by {listing.SIGNED_LABEL}, latest first." in body["answer"]
+    said = body["listing"]
+    assert said["conditions"] == [
+        f"{listing.SIGNED_LABEL} is from 2026-11-01 to 2026-11-30, both days included"
+    ]
+    assert said["sorted_by"] == f"{listing.SIGNED_LABEL}, latest first"
+    assert said["first_only"] is False
+    assert "any year" not in json.dumps(said)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        plan_reply(OVER),
+        plan_reply([([SIGNED], "has_value", "", "")]),
+        plan_reply([([SIGNED], "has_no_value", "", "")]),
+        plan_reply([([CO], "has_no_value", "", "")]),
+        plan_reply([(EMPLOYERS, "equal", EMPLOYER, "")]),
+        plan_reply([*OVER, ([SIGNED], "has_value", "", "")]),
+        plan_reply([], sort=[TERM], direction="descending", rows="first"),
+        plan_reply([], sort=[SIGNED], direction="ascending"),
+    ],
+)
+def test_the_numbers_of_a_list_answer_add_up_to_the_ready_documents(
+    w: World, loans: dict[str, uuid.UUID], reply: Mapping[str, Any]
+) -> None:
+    counts = asked(w, "A made-up list question.", reply)["listing"]
+    assert counts["ready_documents"] == READY
+    assert (
+        counts["matched"] + counts["not_matched"] + counts["no_field"] + counts["not_compared"]
+    ) == READY
+    assert counts["not_matched"] >= 0 and counts["conditions"] is not None
+
+
+def test_a_sort_alone_is_said_as_no_condition_an_order_and_its_first(
+    w: World, loans: dict[str, uuid.UUID]
+) -> None:
+    body = asked(
+        w,
+        "Which application has the longest term?",
+        plan_reply([], sort=[TERM], direction="descending", rows="first"),
+    )
+    said = body["listing"]
+    assert (said["conditions"], said["first_only"]) == ([], True)
+    assert said["sorted_by"] == "Loan application: loan term months, largest first"
+    # Read back, the answer says the same: the words are made from the plan kept with it.
+    cid = conversation(w)
+    w.bedrock.reply = lambda a: plan_reply([(EMPLOYERS, "equal", EMPLOYER, "")])
+    asked_again = ask(w, cid, "Which documents name the employer?").json()
+    [read] = w.req("GET", f"/api/chat/conversations/{cid}/messages").json()
+    assert read["listing"] == asked_again["listing"]
+    assert read["listing"]["conditions"] == [
+        "Loan application: employer name or Pay stub: employer name is "
+        f'"{EMPLOYER}" (case and spacing ignored)'
+    ]
+
+
+def test_a_stored_answer_whose_plan_cannot_be_read_says_no_condition_and_keeps_its_numbers() -> (
+    None
+):
+    from assay_api.routes.chat import _listing
+
+    counts = {
+        "ready": 9,
+        "matched": 2,
+        "no_field": 5,
+        "not_compared": 1,
+        "not_covered": 3,
+        "shown": 2,
+    }
+    out = _listing(
+        {"fields": ["Loan application: loan amount"], "counts": counts, "plan": {"x": 1}}
+    )
+    assert out is not None and out.conditions is None and out.sorted_by is None
+    assert (out.not_matched, out.first_only) == (1, False)
+    # Numbers that do not add up never give a negative count.
+    broken = _listing({"fields": [], "counts": counts | {"matched": 9}, "plan": None})
+    assert broken is not None and broken.not_matched == 0

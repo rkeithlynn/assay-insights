@@ -669,31 +669,39 @@ def used_fields(plan: Plan) -> list[str]:
     return out
 
 
-def _extreme(plan: Plan) -> str:
-    kind = plan.sort[0].kind
+def _extreme_of(kind: str, descending: bool) -> str:
     if kind == extraction.DATE:
-        return "latest" if plan.descending else "earliest"
+        return "latest" if descending else "earliest"
     if kind in NUMBERS:
-        return "largest" if plan.descending else "smallest"
-    return "last" if plan.descending else "first"
+        return "largest" if descending else "smallest"
+    return "last" if descending else "first"
+
+
+def _extreme(plan: Plan) -> str:
+    return _extreme_of(plan.sort[0].kind, plan.descending)
+
+
+def _sorted_by(plan: Plan) -> str:
+    """The field a plan sorts by, named in full (owner, 2026-12-22): its name on the list."""
+    return " or ".join(f.label for f in plan.sort)
 
 
 def count_sentence(plan: Plan, found: Listing) -> str:
     """The count, in the code's own words: exact, and said when rows were left out."""
     if plan.first:
-        name = _short(plan.sort[0])
+        name = _sorted_by(plan)
         if not found.rows:
             return f"No ready document has a value to compare for {name}."
         among = "matching documents" if plan.conditions else "ready documents that have one"
         tied = f" {len(found.rows)} documents share it." if len(found.rows) > 1 else ""
-        return f"Of {found.matched} {among}, the {_extreme(plan)} {name}:{tied}"
+        return f"Of {found.matched} {among}, the {_extreme(plan)} by {name}:{tied}"
     one = found.matched == 1
     sentence = (
         f"{found.matched} of {found.ready} ready document{'' if found.ready == 1 else 's'} "
         f"match{'es' if one else ''}."
     )
     if plan.sort and found.rows:
-        sentence += f" Sorted by {_short(plan.sort[0])}, {_extreme(plan)} first."
+        sentence += f" Sorted by {_sorted_by(plan)}, {_extreme(plan)} first."
     if len(found.rows) < found.matched:
         sentence += f" The first {len(found.rows)} are listed."
     return sentence
@@ -728,6 +736,115 @@ def stored_plan(plan: Plan) -> dict[str, Any]:
         ),
         "first": plan.first,
     }
+
+
+# --- What a plan did, in the code's own words ---------------------------------------------------
+
+BY_LABEL: Mapping[str, SearchField] = {f.label: f for f in FIELDS}
+# The most characters of a text value a condition's words show.
+MAX_SAID_CHARS = 80
+# Each comparison of one value as the code says it: for a number or a text, and for a date.
+SAID: Mapping[str, tuple[str, str]] = {
+    "equal": ("is", "is"),
+    "not_equal": ("is not", "is not"),
+    "above": ("is above", "is after"),
+    "at_least": ("is at least", "is on or after"),
+    "below": ("is below", "is before"),
+    "at_most": ("is at most", "is on or before"),
+}
+SAID_WITHOUT_A_VALUE: Mapping[str, str] = {
+    "has_value": "has a value",
+    "has_no_value": "has no value",
+}
+
+
+@dataclass(frozen=True)
+class PlanWords:
+    """What a plan did, said by code (owner, 2026-12-22): each condition that ran, with its
+    field, its comparison and its value; and the order, if it had one. Nothing here is a
+    model's wording: a value is the plan's own, which code read as a number, a date or a
+    text before it ran."""
+
+    conditions: tuple[str, ...]
+    sorted_by: str | None
+    first_only: bool
+
+
+def _said_fields(labels: Any) -> tuple[SearchField, ...] | None:
+    if not isinstance(labels, list) or not labels:
+        return None
+    found = [BY_LABEL.get(label) if isinstance(label, str) else None for label in labels]
+    if any(f is None for f in found):
+        return None
+    return tuple(f for f in found if f is not None)
+
+
+def _said_value(kind: str, written: Any) -> str | None:
+    """A plan's value as the words show it: a number or a date exactly as code read it, a
+    text in quotation marks. Nothing if code would not have read it."""
+    if not isinstance(written, str):
+        return None
+    try:
+        read = _read(kind, written)
+    except PlanRefused:
+        return None
+    if isinstance(read, Decimal):
+        return written.strip()
+    if isinstance(read, dt.date):
+        return read.isoformat()
+    shown = " ".join(written.split())[:MAX_SAID_CHARS]
+    return f'"{shown}" (case and spacing ignored)'
+
+
+def plan_words(stored: Any) -> PlanWords | None:
+    """The words for a plan as `stored_plan` keeps it, or nothing if it is not such a plan.
+    Made from the stored plan, so that an answer read back later says exactly what ran."""
+    if not isinstance(stored, dict) or not isinstance(stored.get("conditions"), list):
+        return None
+    conditions: list[str] = []
+    for c in stored["conditions"]:
+        if not isinstance(c, dict):
+            return None
+        fields = _said_fields(c.get("fields"))
+        comparison = c.get("comparison")
+        if fields is None or not isinstance(comparison, str):
+            return None
+        kind = fields[0].kind
+        a_date = kind == extraction.DATE
+        named = " or ".join(f.label for f in fields)
+        if comparison in SAID_WITHOUT_A_VALUE:
+            conditions.append(f"{named} {SAID_WITHOUT_A_VALUE[comparison]}")
+            continue
+        low = _said_value(kind, c.get("value"))
+        if low is None:
+            return None
+        if comparison in SAID:
+            conditions.append(f"{named} {SAID[comparison][1 if a_date else 0]} {low}")
+        elif comparison == "between":
+            high = _said_value(kind, c.get("value_to"))
+            if high is None:
+                return None
+            conditions.append(
+                f"{named} is from {low} to {high}, both days included"
+                if a_date
+                else f"{named} is between {low} and {high}, both included"
+            )
+        else:
+            return None
+    sorted_by: str | None = None
+    sort = stored.get("sort")
+    if sort is not None:
+        if not isinstance(sort, dict) or sort.get("direction") not in ("ascending", "descending"):
+            return None
+        fields = _said_fields(sort.get("fields"))
+        if fields is None:
+            return None
+        extreme = _extreme_of(fields[0].kind, sort["direction"] == "descending")
+        sorted_by = f"{' or '.join(f.label for f in fields)}, {extreme} first"
+    first = stored.get("first") is True
+    if (first and sorted_by is None) or (not conditions and sorted_by is None):
+        return None
+    return PlanWords(tuple(conditions), sorted_by, first)
 
 
 def log_codes(plan: Plan) -> dict[str, Any]:

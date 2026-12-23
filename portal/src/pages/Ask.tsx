@@ -88,15 +88,33 @@ export function listingText(l: Answer["listing"]): string | null {
   // have no audit trail are said in those words, never as "no such field". They are part of
   // `no_field`; a plan that names the signed date alone has one field and no other to lack.
   const trail = l.no_audit_trail ?? null;
-  const counts = [`${n(l.matched)} matched`];
+  // The numbers add up to the ready documents (owner, 2026-12-22): matched, did not match,
+  // lacked the field, could not be compared.
+  const counts = [`${n(l.matched)} matched`, `${n(l.not_matched)} did not match`];
   if (trail === null || l.fields.length > 1) counts.push(`${n(l.no_field - (trail ?? 0))} had no such field`);
   if (trail !== null) counts.push(`${n(trail)} had no audit trail`);
   if (l.not_compared > 0) counts.push(`${n(l.not_compared)} had a value that could not be compared`);
   const fields = l.fields.length === 1 ? "this field" : "these fields";
+  // What ran, in the code's own words (owner, 2026-12-22): every condition with its field,
+  // its comparison and its value, and the order. Nothing here is the model's sentence.
+  const ran: string[] = [];
+  const conditions = l.conditions ?? null;
+  if (conditions !== null) {
+    if (conditions.length === 0) ran.push("No condition.");
+    else if (conditions.length === 1) ran.push(`Condition: ${conditions[0]}.`);
+    else ran.push(`Conditions, every one of which a document had to meet: ${conditions.join("; ")}.`);
+  }
+  if (l.sorted_by) ran.push(`Sorted by ${l.sorted_by}.`);
+  if (l.first_only) ran.push("Only the first of that order is listed, with every document that shares it.");
   return (
     `Searched all ${documents(l.ready_documents).replace(" ", " ready ")} by ${fields}: ${l.fields.join("; ")}. ` +
+    (ran.length > 0 ? `${ran.join(" ")} ` : "") +
     `${counts.join("; ")}. ` +
-    `General forms are not covered: ${n(l.not_covered)} of the ${n(l.ready_documents)} ${l.not_covered === 1 ? "has" : "have"} no built-in form.`
+    // By the signed date alone every ready document is searched, a general form too: the
+    // sentence about general forms would not be true of it (owner, 2026-12-22).
+    (trail !== null && l.fields.length === 1
+      ? "The signed date is read from any document's audit trail, a general form's included."
+      : `General forms are not covered: ${n(l.not_covered)} of the ${n(l.ready_documents)} ${l.not_covered === 1 ? "has" : "have"} no built-in form.`)
   );
 }
 

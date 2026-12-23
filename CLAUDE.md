@@ -289,6 +289,170 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-22, late night: Head 17 deployed and merged; what the Ask test found; Head 18 (the answer's line says what ran, and its numbers add up) on `head-18`
+
+Where the sections below say Head 17 is not deployed, give a list answer's line, or say
+"Sorted by signed", this is the present state. **Head 18 is committed on `head-18` (cut
+from `main` at `f82fff9`) and not deployed. The stack is asleep** (read 2026-12-22, 23:30
+UTC, from Pulumi: stack output `sleeping` true; update 117 was the sleep, 4 updated, at
+`1deb07b`). It may share a wake with slice 1 (owner).
+
+**0. Records** (owner, 2026-12-22).
+
+- **The wake of `1deb07b` (Head 17)**, update 116: 4 updated, 3 replaced, 379 unchanged, as
+  previewed. Migration stays `0031`. Isolation 123, 28, 202, 94 and 16. "Awake and
+  verified".
+- **Three questions on the large tenant** (136 ready documents; Claude Sonnet 4.6). A list
+  by loan amount: 91 matched, 40 had no such field. A maturity question: an ordinary
+  answer that drew on 29 of 136, and no list. A list by the signed date: 83 matched, 48
+  had no audit trail.
+- The owner slept the stack and merged #25. **`main` is at `f82fff9`** (read 2026-12-22).
+
+**1. The owner's findings, each for this head** (2026-12-22).
+
+| # | Finding | Decision |
+| --- | --- | --- |
+| 1 | The signed-date answer's sentence read "signed in November (any year)" | The answer's line states every condition that ran, in code's own words: the field, the comparison and the value. The report says whether the model's sentence can still say what the plan does not do, with a recommendation |
+| 2 | The same question took 26.5 seconds, 24.5 of them in the answer model, for 184 tokens out | Read the log and say what happened |
+| 3 | The line's numbers do not add up to the ready documents | Add the count of documents that have the field and did not match |
+| 4 | The line's last sentence under a list by the signed date | Fixed in this head. **The owner's message with the fix did not reach the session; the sentence was chosen in a dialog** (below) |
+| 5 | "Sorted by signed" reads badly | Name the field in full |
+
+**2. What the log shows of that answer** (read-only, 2026-12-22; the API's "question
+answered" line, `AWS/Bedrock` metrics and CloudTrail; numbers and codes only).
+
+- **The plan: one condition, `between`, on a date field, `F34` (the signed date), and a
+  sort.** 83 matched, 48 had no audit trail, so 5 have an audit trail and did not match.
+  A `between` is one range of days: **the plan cannot say "any year", and it did not.**
+  The sentence was the model's own and said more than the plan did.
+- **The two dates of the range are not readable from here.** The log holds no value, by
+  design, and the plan whole is with the answer in the tenant's bucket, which no role of
+  the owner's and no route reads. **Once Head 18 is deployed the answer's own line shows
+  them**: the words are made from the plan kept with the answer, also for an answer stored
+  before the head.
+- **What told the model the year: nothing in the request.** The request states no date of
+  today (read from the code: the instructions, the field list, the documents in play and
+  the earlier turns are all it has). The year can only have come from the dates in the 27
+  documents in play and the earlier turns, or from the model itself; which, cannot be seen.
+- **The 24.5 seconds: one call, which Bedrock took 24,471 ms to answer.** One `Converse`
+  by the API task's role at 21:46 UTC, 16,595 tokens in and 184 out, no error; Bedrock
+  counted no throttle, no client error and no server error that minute; `plan_refused` is
+  empty, so the question was not asked a second time. The two other answers of that
+  conversation took 2.6 and 3.1 seconds. Not a retry, not a throttle, not a second call:
+  a slow answer, as the 60.5-second call of 2026-11-30 was. Nothing changes for it.
+- The same question's search asked the index for 300 hits (203 of them of documents that
+  are not ready); that took under a second.
+
+**3. Head 18, as built** (branch `head-18`; **no migration, no grant, no IAM, endpoint or
+policy change**; nothing sent to a model changes).
+
+| Where | What |
+| --- | --- |
+| `api/assay_api/listing.py` | `plan_words`, `PlanWords`, `SAID`: what a stored plan did, in the code's words. `count_sentence` names the field a plan sorts by in full |
+| `api/assay_api/routes/chat.py` | `ListingOut` gains `not_matched`, `conditions`, `sorted_by` and `first_only` |
+| `portal/src/pages/Ask.tsx` | The line states the conditions and the order, gives the count that did not match, and has its own last sentence for a list by the signed date alone |
+
+- **The line, by one field:** "Searched all 136 ready documents by this field: Loan
+  application: loan amount. Condition: Loan application: loan amount is above 300000. 91
+  matched; 5 did not match; 40 had no such field. General forms are not covered: 40 of the
+  136 have no built-in form."
+- **By the signed date alone:** "... by this field: Signed date (from the e-signature audit
+  trail). Condition: Signed date (from the e-signature audit trail) is from 2026-11-01 to
+  2026-11-30, both days included. Sorted by Signed date (from the e-signature audit
+  trail), latest first. 83 matched; 5 did not match; 48 had no audit trail. The signed
+  date is read from any document's audit trail, a general form's included."
+- **Each comparison in the code's words** (a number or a text; a date): is; is not; is
+  above, is after; is at least, is on or after; is below, is before; is at most, is on or
+  before; "is between 1 and 2, both included", "is from ... to ..., both days included";
+  has a value; has no value. A text value stands in quotation marks, one line, at most 80
+  characters, followed by "(case and spacing ignored)". Several fields in one condition
+  are joined with "or".
+- **Several conditions:** "Conditions, every one of which a document had to meet: ...; ...".
+  **A sort alone:** "No condition. Sorted by ..., largest first. Only the first of that
+  order is listed, with every document that shares it."
+- **The numbers add up:** matched, did not match, had no such field (and, by the signed
+  date, had no audit trail), had a value that could not be compared: together the ready
+  documents. "Did not match" is always said, also when it is 0.
+- **The words are made from the plan kept with the answer** (`stored["listing"]["plan"]`),
+  when the answer is given and whenever it is read back, by one function. A value in them
+  is the plan's own, exactly as code read it before it ran (a number plainly, a date as
+  `YYYY-MM-DD`). **Nothing of the model's sentence is in them.** A stored plan that is not
+  one this code wrote has no words: the line then says nothing of conditions.
+- **The count's sentence names the field in full:** "Sorted by Signed date (from the
+  e-signature audit trail), latest first."; "Of 3 ready documents that have one, the
+  largest by Loan application: loan term months: 2 documents share it." A row still
+  writes a value under its short name ("signed 2026-11-03 (UTC)").
+- **The last sentence** (chosen by the owner in a dialog, 2026-12-22, from two proposals:
+  the owner's own message with the fix did not arrive): for a list by the signed date
+  alone, "The signed date is read from any document's audit trail, a general form's
+  included." in place of the general-forms sentence, which is not true of it. A list that
+  also names a built-in field keeps "General forms are not covered: ...".
+
+**Can the model's sentence still say something the plan does not do? Yes.** Code keeps it
+only if it is one line with no document label and no number the question does not have;
+what it claims is not checked and cannot be. The line now says what ran, beside it.
+**Claude's recommendation, not built: drop the model's sentence from a list answer.** The
+answer then begins with the code's count, the line states the conditions, and nothing in a
+list answer is a model's wording. It costs the one friendly sentence above the rows. The
+next best: keep it and accept that the line is what to trust.
+
+**Also for the owner, nothing built:** a question that gives a month and no year cannot
+be planned as it was asked. The request could state today's date, or the instructions
+could say to give the year the plan used; either changes what is sent to the model and is
+measured first.
+
+**The existing assertions it changed** (shown in a dialog; approved 2026-12-22).
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| 1 | `tests/unit/test_listing.py`, `test_the_count_is_in_the_codes_own_words` (four lines) | "Sorted by loan amount, largest first."; "the largest loan term months: ..."; "the earliest signed:"; "... to compare for application date." | "Sorted by Loan application: loan amount, largest first."; "the largest by Loan application: loan term months: ..."; "the earliest by Signed date (from the e-signature audit trail):"; "... for Loan application: application date." |
+| 2 | `test_api_chat_listing.py`, `test_a_list_question_is_answered_by_code_over_every_ready_document` | `body["listing"]` of seven keys | and `not_matched` 2, `conditions` ["Loan application: loan amount is above 300000"], `sorted_by` None, `first_only` False |
+| 3 | The same file, `test_a_sort_alone_gives_the_first_of_the_order_with_every_tie` | "... the largest loan term months: 2 documents share it." | "... the largest by Loan application: loan term months: 2 documents share it." |
+| 4 | The same file, `test_a_list_by_the_signed_date_says_how_many_documents_have_no_audit_trail` | `body["listing"]` of eight keys | and `not_matched` 2, `conditions` ["Signed date (...) is 2026-11-03"], `sorted_by` None, `first_only` False |
+| 5 to 10 | `portal/src/pages/askListing.test.tsx`, six exact lines | "12 matched; 96 had no such field; ..." and the like | each gains its "did not match" count (26, 28, 0, 51, 30, 124); the signed date's line ends with its own last sentence |
+| 11, 12 | `portal/e2e/askListing.e2e.ts`, two exact lines | the lines of Head 17 | each gains its condition and its "did not match" count (35, 80); the signed date's ends with its own last sentence |
+
+Test setup, no assertion: the page tests' answers gain `not_matched` and `first_only`, which
+the generated type requires. Generated: `portal/src/api/openapi.json`, `schema.d.ts`.
+
+**New on existing read paths** (no grant; for the owner's decision as a widening): four
+values on `listing` of an answer, to tenant admins and tenant users of their own tenant:
+`not_matched` (a count), and `conditions`, `sorted_by` and `first_only`, which are the
+plan's field names, comparisons and values in words. **The values are the plan's**: what
+the model wrote from the user's own question, shown to the user who asked it, and read
+again only through that user's own conversation. No master role sees them, and the log
+still has no value.
+
+**Known limits.**
+
+- The words say what ran, not what was meant: a wrong year in the plan is shown, not
+  caught.
+- A text value over 80 characters is cut in the words (the comparison used all of it).
+- An answer whose stored plan cannot be read keeps its numbers and says no condition.
+- The model's sentence is still shown as it was given (above).
+
+**The preview** (2026-12-22, read-only, the stack asleep; two previews from scratch
+folders, this head and the deployed `1deb07b`, compared line by line: 35 lines are the
+same in both). What differs: the API's image, replaced for its sources; the portal build
+reads `replace` in both, and for this head it is real. **From asleep: 3 to replace, 4 to
+update, 379 unchanged. From awake: 3, 1 and 382.**
+
+| Operation | Resources |
+| --- | --- |
+| Replace (3) | `assay-dev-api-image`, `assay-dev-api-task`, `assay-dev-edge-portal-build` |
+| Update (4) | `assay-dev-api-service`; the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+- **Stop on any of these:** any other image or task definition; a role, policy or
+  endpoint; anything created or deleted; a migration.
+- **Checks to expect: 123, 28, 202, 94 and 16** (the head adds no check).
+- **The checkout: the plain detached form**: `git fetch origin`, then
+  `git checkout --detach origin/head-18`.
+- **After the wake:** open the conversation of 2026-12-22 on the large tenant: the
+  signed-date answer's line now states its condition with both dates, and its numbers add
+  up (83, 5 and 48). Then a new list question, and one sorted.
+
+**Tested, Head 18** (2026-12-22, the final tree, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,411 passed, 0 failed** (6,360 at Head 17; 51 new tests and cases, in `tests/unit/test_listing.py` and `test_api_chat_listing.py`). With every existing assertion untouched the list and chat tests had 5 failures, the four tests above and nothing else; a sixth, an existing guard that the list module calls no `.format(`, was met by a first form of this head's own code, which was rewritten and the guard left as it is. Ruff, the format check, mypy (475 files) and line endings pass. Portal, in its pinned Node container: type check, lint, **475 of 475** unit tests (470 before); the rendered check **200 passed, 4 skipped** (the same count: two expectations changed), and the list screenshots were looked at. **No billed call.** Read-only in AWS: the API's log, `AWS/Bedrock` metrics, CloudTrail, two previews; the stack's state from Pulumi.
+
 ### 2026-12-22, night, last: the owner's answers on Head 17; the "no value" sentence measured; the signed date's own count; the field count corrected
 
 Where the section below says the "no value" sentence is not measured, that the list has 23
