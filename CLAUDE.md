@@ -289,6 +289,167 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-22, late night, last: the owner's answers on Heads 17 and 18 and on slice 1; Head 19 (no sentence of the model's in a list answer; today's date in the request) on `head-19`
+
+Where the sections below say the model's one sentence is kept, that the request states no
+date, that the answer's line states the conditions, or that slice 1's questions and
+widenings wait, this is the present state. **Heads 18 and 19 are committed and not
+deployed; `head-19` is cut from `head-18` and one wake covers both. The stack is asleep**
+(read 2026-12-23, about 02:30 UTC, from Pulumi: `sleeping` true, update 117).
+
+**1. The owner's answers** (2026-12-22).
+
+| What | Decision |
+| --- | --- |
+| Head 17: the field list of 34 lines to the query model; `no_audit_trail` on an answer; the four decisions on the signed date's line | Approved; accepted |
+| Head 18: the four new values on an answer's `listing` | Approved. **Not woken alone: it shares a wake with Head 19** |
+| The model's sentence | **Dropped from a list answer.** Code's own words for the conditions and the order stand above the rows, before the count. Nothing in a list answer is a model's wording |
+| Today's date | The request states it, as a date in UTC, and says it is UTC. The instructions say what to do with a date that has no year, "last month", "this year" and "the past 30 days" |
+| Both | Measured first on made-up documents, Claude Haiku 5.5 with a few calls on Claude Sonnet 4.6, stopping before 40 cents (2 below) |
+| Where the conditions stand (a dialog, 2026-12-22) | **Above the rows only.** The small line keeps the fields, the numbers and what is not covered, and repeats the conditions only for an answer whose text does not have them |
+| The order of work | This head; then slice 1, as a head of its own with a wake of its own |
+
+**The owner's answers on slice 1** (recorded here; the design file is revised with slice
+1's own work).
+
+| What | Decision |
+| --- | --- |
+| Question 1 | Choosing a type for a batch: **tenant admins only**. **Open item: tenant users may be allowed once recognition can check the choice** |
+| Question 2 | The form keeps the demo's code |
+| Question 3 | Refuse the three look-alike codes |
+| Question 4 | Old audit rows stay as stored. **The master read path withholds the label, on the server, in Audit history and in its export** |
+| Questions 5 and 6 | The table names and the limits as proposed |
+| Widenings 1 to 5 and 7 to 10 | Approved as written |
+| Widening 6 | Approved **for tenant admins only** |
+| Versions | **The title hints and every page range go inside versions**, so that an earlier version can be read back whole. The report says which columns, if any, stay outside a version, and why |
+| Versions, in the database | **The database, not only the API, holds that a version rises by exactly one and that `version_to` is set once and never changed** |
+| Examples | **A document later cleared or given another type must not teach recognition its earlier type.** The report says how the tables allow that; a rule for slice 5 |
+| For slice 2 | **A question: whether a definition's name may change once values are stored under it** |
+| Assertions | Every existing assertion is shown before it is changed. Where a demo test is replaced, the report says which new test holds the same thing |
+
+**2. The measurement** (made-up documents; a scratch driver; the request is the build's
+own, with today's date fixed at 2026-12-22). **Billed: 123 calls, $0.2461 of the 40
+cents.** Claude Haiku 5.5: 114 calls, 599,244 tokens in and 46,678 out. Claude Sonnet 4.6:
+9 calls, 40,447 in and 1,275 out. **The five measurements together: 624 calls, $1.3846.**
+
+| The question | Claude Haiku 5.5, with the date (of 8) | The same request without the date and its rules (of 3) | Claude Sonnet 4.6 (of 1) |
+| --- | --- | --- | --- |
+| Signed in November | 8: 2026-11-01 to 2026-11-30 | 3 | 1 |
+| Signed last month | 8: the same range | **0: the ordinary answer, 3 times** ("the data gives no current date") | 1 |
+| Applications dated this year | 8: 2026-01-01 to 2026-12-22 | 3, to 2026-12-31 | 1 |
+| Signed in the past 30 days | 8: from 2026-11-23 in 5 and from 2026-11-22 in 3, each to 2026-12-22 | **0: a sorted list with no condition twice, the ordinary answer once** | 1, from 2026-11-22 |
+| Signed on 3 November | 8: 2026-11-03 | 3 | 1 |
+| Dated after 15 January | 8: after 2026-01-15 | 3 | 1 |
+
+- **The ten earlier list questions, three answers each on Claude Haiku 5.5: right in 30 of
+  30.** The two questions no field covers and the four that are no list went to the
+  ordinary answer, 3 of 3 each.
+- **Every reply was one call of one tool** (123 of 123), and no plan carried a key beyond
+  the tool's: taking the sentence out of the tool broke nothing.
+- **Two things to know.**
+  - On "applications that name no co-applicant" one answer of 3 added a condition of its
+    own again (a loan number that has a value); the rows were right. With the 10 of the
+    earlier run: once in 13.
+  - **Claude Sonnet 4.6 again planned a list for the maturity question** (its one answer):
+    "application date is before 2030-01-01", a field that means something else. The known
+    limit; the answer now says that condition above the rows in so many words.
+- **Without the date** the model in use took the year of the documents' own dates where a
+  month or a day was named, and could not plan "last month" or "the past 30 days" at all.
+- One answer each for Claude Sonnet 4.6: a check, not a rate.
+
+**3. Head 19, as built** (branch `head-19`; **no migration, no grant, no IAM, endpoint or
+policy change**).
+
+| Where | What |
+| --- | --- |
+| `api/assay_api/listing.py` | The plan tool and `PlanIn` have no `lead`; `kept_lead` is gone. `ran_sentences`, `said_above`: the words above the rows. The count's sentence no longer repeats the order |
+| `api/assay_api/query.py` | `PLAN_RULES` without its sentence on the lead; `DATE_RULES`; `today`, `today_line` |
+| `api/assay_api/routes/chat.py` | The data of a request that offers the list tool begins with today's date; a list answer begins with `said_above` |
+| `portal/src/pages/Ask.tsx` | The small line repeats the conditions only when the answer's text does not state them |
+
+- **A list answer, as it now reads:** "Condition: Signed date (from the e-signature audit
+  trail) is from 2026-11-01 to 2026-11-30, both days included. Sorted by Signed date (from
+  the e-signature audit trail), latest first. 83 of 136 ready documents match. The first
+  50 are listed." Then the rows. Then the small line: "Searched all 136 ready documents by
+  this field: Signed date (from the e-signature audit trail). 83 matched; 5 did not match;
+  48 had no audit trail. The signed date is read from any document's audit trail, a
+  general form's included."
+- **A sort alone:** "No condition. Sorted by Loan application: loan term months, largest
+  first. Only the first of that order is listed, with every document that shares it. Of 26
+  ready documents that have a value, 2 share the first place."
+- **The plan's values are the only words of a model's a list answer can show**, each read
+  by code as a number, a date or a text before the plan runs. A reply whose plan still
+  carries a sentence is no plan: the question is asked once more.
+- **The date rules, word for word as measured** (`query.DATE_RULES`): "The data begins with
+  today's date, in UTC. Work out every date the question means from it and write it in
+  full. A day or a month given with no year is the most recent one that is not in the
+  future. Last month is the calendar month before today's. This year runs from 1 January of
+  today's year to today. The past 30 days are the 30 days that end today, and any other
+  such period is worked out the same way."
+- **The date in the data** (`query.today_line`): "Today's date, in UTC: 2026-12-22", the
+  first line of the data, before the field list. A date and fixed words; the instructions
+  themselves never hold a date. **Only a request that offers the list tool has it**: the
+  request sent after a refused plan is still the one of before the list path.
+- **What the next question's model is shown of a list answer** begins with the same words
+  in place of the model's sentence ("Condition: ... 2 of 8 ready documents match. The
+  documents listed: D1, D2.").
+- **An answer stored before this head** keeps its text, the model's sentence included; its
+  small line states the conditions, from the plan kept with it.
+
+**New, for the owner's decision as widenings** (no grant):
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | Today's date in UTC goes to the tenant's query model with every question that offers the list tool: a date, nothing of a tenant | The tenant's own query model |
+| 2 | The plan's values now stand in the answer's own text, and so in what a later question of the same conversation shows the model | The user who asked; the tenant's own query model |
+
+**The existing assertions it changed** (shown in a dialog; approved 2026-12-22): 16 tests.
+In `tests/unit/test_listing.py`: the measured rules lose the sentence on the lead and gain
+the date rules; "a missing key" is `rows`, and a plan that still carries a lead is no plan;
+the test of the kept sentence is removed with `kept_lead`
+(`test_the_plan_tool_takes_no_sentence_and_no_other_free_text` and
+`test_a_plan_that_still_carries_a_sentence_is_no_plan_and_no_word_of_it_is_shown` hold what
+replaced it); the count's sentence no longer names the order, and the first of an order
+reads "2 share the first place" or "1 is first"; Head 18's test of the sort's name asserts
+the words above the rows. In `test_api_chat_listing.py`: eleven answers begin with code's
+words in place of the model's sentence or of nothing; the data begins with today's date;
+the test of a sentence with a number of its own is removed. In
+`portal/e2e/askListing.e2e.ts`: Head 18's two lines lose their "Condition: ..." sentence,
+which the answer's text now has. Test setup, no assertion: the two plan helpers lose the
+removed key and its arguments; the rendered check's stand-in answers are written as this
+head writes them.
+
+**Known limits.**
+
+- A wrong value in a plan is shown, not caught.
+- "The past 30 days" is planned from 30 or 31 days back.
+- The request without the list tool states no date.
+- Claude Sonnet 4.6 can still plan a list for a question no field covers; the condition
+  it used is now said above the rows.
+
+**The preview, Heads 18 and 19 together** (2026-12-23, read-only, the stack asleep; this
+head and the deployed `1deb07b` previewed from scratch folders and compared line by line:
+35 lines are the same in both). What differs: the API's image; the portal build reads
+`replace` in both and is real. **From asleep: 3 to replace, 4 to update, 379 unchanged.
+From awake: 3, 1 and 382.**
+
+| Operation | Resources |
+| --- | --- |
+| Replace (3) | `assay-dev-api-image`, `assay-dev-api-task`, `assay-dev-edge-portal-build` |
+| Update (4) | `assay-dev-api-service`; the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+- **Stop on any of these:** any other image or task definition; a role, policy or
+  endpoint; anything created or deleted; a migration.
+- **Checks to expect: 123, 28, 202, 94 and 16** (neither head adds a check).
+- **The checkout: the plain detached form**: `git fetch origin`, then
+  `git checkout --detach origin/head-19`.
+- **After the wake:** "Which documents were signed last month?" and "... in the past 30
+  days?": each answer begins with its condition and both dates. A list question by an
+  amount, and one sorted. Then the conversation of 2026-12-22: its signed-date answer
+  keeps its old sentence, and its small line states the condition with both dates.
+
+**Tested, Head 19** (2026-12-23 UTC, the final tree, in the scratch worktree; `head-19` holds Heads 18 and 19). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,418 passed, 0 failed** (6,411 at Head 18: 9 new tests and cases, 2 removed with the model's sentence). With every existing assertion untouched the list tests had 17 failures in 16 tests, those above and nothing else. Ruff, the format check, mypy (475 files) and line endings pass. Portal, in its pinned Node container: type check, lint, **478 of 478** unit tests (475 before); the rendered check **200 passed, 4 skipped**, and the list screenshots were looked at. **Billed: the measurement, 123 calls, $0.2461.** Read-only in AWS: one preview; the stack's state from Pulumi.
+
 ### 2026-12-22, late night: Head 17 deployed and merged; what the Ask test found; Head 18 (the answer's line says what ran, and its numbers add up) on `head-18`
 
 Where the sections below say Head 17 is not deployed, give a list answer's line, or say

@@ -439,10 +439,10 @@ def _listing(value: Any) -> ListingOut | None:
 
 
 def _listed(
-    plan: listing.Plan, found: listing.Listing, question: str
+    plan: listing.Plan, found: listing.Listing
 ) -> tuple[str, str, dict[str, uuid.UUID], list[query.Citation]]:
-    """A list answer as code writes it: the answer as shown (the plan's one sentence if it
-    was kept, the count, and a row a document under the document's own name), the same
+    """A list answer as code writes it: the answer as shown (the conditions and the order
+    in the code's words, the count, and a row a document under the document's own name), the same
     answer as the next question's model may see it (labels, no name and no value), which
     document each of those labels is, and a citation a row."""
     rows = [
@@ -450,11 +450,9 @@ def _listed(
         for n, r in enumerate(found.rows, 1)
     ]
     names = query.shown_names(rows)
-    head = " ".join(
-        part
-        for part in (listing.kept_lead(plan.lead, question), listing.count_sentence(plan, found))
-        if part
-    )
+    # Code's own words for the conditions and the order, then the code's count. Nothing in
+    # a list answer is a model's wording (owner, 2026-12-22).
+    head = f"{listing.said_above(plan)} {listing.count_sentence(plan, found)}"
     lines = [
         listing.row_line(names.get(d.label) or "A document with no name", r)
         for d, r in zip(rows, found.rows, strict=True)
@@ -779,7 +777,8 @@ def ask(
     def built(offered: bool) -> tuple[dict[str, Any], Decimal]:
         """The request and its worst case: with the list tool and the field list when
         `offered`, and as before them when not."""
-        block = (fields_listed if offered else "") + query.data_block(docs, prior)
+        ahead = query.today_line(query.today()) + fields_listed if offered else ""
+        block = ahead + query.data_block(docs, prior)
         # Within the model's ceiling in bytes: under its long-prompt threshold, if it has one.
         data = query.fitted(model, question, block, selection=selection, listing=offered)
         sent = query.request(
@@ -866,7 +865,7 @@ def ask(
         # Code runs the plan over every ready document of the tenant, in this transaction,
         # and writes the rows and the counts itself (owner, 2026-12-22).
         found = listing.run(plan, listing.facts(conn, plan))
-        shown_answer, as_given, labels_replaced, citations = _listed(plan, found, question)
+        shown_answer, as_given, labels_replaced, citations = _listed(plan, found)
         answer = query.AnswerIn(answered=True, answer=as_given or shown_answer, citations=[])
         citations_dropped = 0
     else:

@@ -5,7 +5,9 @@ tests have those. Every value is made up."""
 from __future__ import annotations
 
 import ast
+import dataclasses
 import datetime as dt
+import re
 import uuid
 from decimal import Decimal
 from pathlib import Path
@@ -32,7 +34,6 @@ def given(
     sort: list[str] | None = None,
     direction: str = "none",
     rows: str = "all",
-    lead: str = "",
 ) -> PlanIn:
     return PlanIn.model_validate(
         {
@@ -43,7 +44,6 @@ def given(
             "sort_fields": sort or [],
             "sort_direction": direction,
             "rows": rows,
-            "lead": lead,
         }
     )
 
@@ -122,11 +122,18 @@ MEASURED = (
     "and answer from the data. Where two listed fields mean the same thing in different forms, "
     "give both IDs. A plan has up to three conditions; a question that only asks for the "
     "largest, smallest, earliest or latest has none and gives the field to sort by, a direction "
-    "and rows first. In lead, write at most one sentence that says what the list is; put no "
-    "number in it. Write a date as YYYY-MM-DD and a number plainly, without a currency sign, a "
+    "and rows first. Write a date as YYYY-MM-DD and a number plainly, without a currency sign, a "
     "percent sign or separators. Leave value empty for has_value and has_no_value, and value_to "
     "empty unless the comparison is between. For any other question call answer_question. Call "
     "exactly one tool, once. "
+)
+# What to do with a date the question does not give in full (owner, 2026-12-22; measured).
+DATES = (
+    "The data begins with today's date, in UTC. Work out every date the question means from "
+    "it and write it in full. A day or a month given with no year is the most recent one that "
+    "is not in the future. Last month is the calendar month before today's. This year runs "
+    "from 1 January of today's year to today. The past 30 days are the 30 days that end "
+    "today, and any other such period is worked out the same way. "
 )
 ADDED = (
     "has_no_value is asked only of the documents that have the field's form, so add no other "
@@ -137,7 +144,10 @@ ADDED = (
 def test_the_list_rules_are_the_measured_words_and_the_one_sentence_the_owner_added() -> None:
     assert query.PLAN_RULES + query.ONE_TOOL == MEASURED
     assert query.NO_VALUE_RULE == ADDED
-    rules = query.PLAN_RULES + query.NO_VALUE_RULE + query.ONE_TOOL
+    assert query.DATE_RULES == DATES
+    rules = query.PLAN_RULES + query.DATE_RULES + query.NO_VALUE_RULE + query.ONE_TOOL
+    # No sentence is asked of the model any more (owner, 2026-12-22).
+    assert "lead" not in rules and "sentence" not in rules
     # A question no field covers is not a list: the rules say so in so many words.
     assert "do not use a field that means something else: call answer_question" in rules
     for selection in (False, True):
@@ -191,14 +201,20 @@ def reply(name: str, tool_input: Any, stop: str = "tool_use") -> dict[str, Any]:
 
 
 def test_a_reply_is_an_answer_or_a_plan_and_a_plan_counts_only_where_it_was_offered() -> None:
-    plan = given([([AMOUNT.id], "above", "300000", "")], lead="Large loans.").model_dump()
+    plan = given([([AMOUNT.id], "above", "300000", "")]).model_dump()
     got = query.parse_reply(reply("list_documents", plan), listing=True)
     assert got.answer is None and got.plan is not None
     assert got.plan.conditions[0].fields == [AMOUNT.id]
     # Not offered: no answer at all.
     assert query.parse_reply(reply("list_documents", plan)).plan is None
-    # An extra key, a missing key, a wrong type: no plan.
-    for bad in (plan | {"sql": "x"}, {k: v for k, v in plan.items() if k != "lead"}, "a string"):
+    # An extra key, a missing key, a wrong type: no plan. A sentence of the model's is an
+    # extra key now: a plan that still carries one is no plan (owner, 2026-12-22).
+    for bad in (
+        plan | {"sql": "x"},
+        plan | {"lead": "Large loans."},
+        {k: v for k, v in plan.items() if k != "rows"},
+        "a string",
+    ):
         assert query.parse_reply(reply("list_documents", bad), listing=True).plan is None
     # Two calls in one reply are no answer and no plan.
     two = reply("list_documents", plan)
@@ -229,7 +245,6 @@ def test_a_plan_names_listed_fields_a_fitting_comparison_and_values_of_the_kind(
             sort=[TERM.id],
             direction="descending",
             rows="first",
-            lead="Loans.",
         )
     )
     one, two, three = plan.conditions
@@ -277,24 +292,6 @@ def test_a_plan_code_will_not_run_is_refused_by_a_code_and_nothing_of_it(
         listing.checked(plan)
     assert refused.value.code == code and code in listing.REFUSALS
     assert str(refused.value) == code
-
-
-def test_the_one_sentence_is_kept_only_without_a_number_or_a_label_of_its_own() -> None:
-    question = "Which loans are over $300,000 and signed in November 2026?"
-    kept = "Loans over 300,000 that were signed in November 2026."
-    assert listing.kept_lead(f"  {kept} ", question) == kept
-    assert listing.kept_lead("Loans  of\tExample Employer, Inc.", question) == (
-        "Loans of Example Employer, Inc."
-    )
-    for dropped in (
-        "The 12 loans over 300,000.",  # a count of the model's own
-        "Loans over 300,000, such as D4.",  # a document label
-        "Loans.\nAnd more.",  # two lines
-        "x" * 301,
-        "",
-        "   ",
-    ):
-        assert listing.kept_lead(dropped, question) == ""
 
 
 # --- Running a plan -----------------------------------------------------------------------------
@@ -448,12 +445,12 @@ def test_the_count_is_in_the_codes_own_words() -> None:
     assert said(given([([AMOUNT.id], "above", "300000", "")])) == "2 of 9 ready documents match."
     assert said(given([([AMOUNT.id], "above", "360000", "")])) == "1 of 9 ready documents matches."
     assert said(given([([AMOUNT.id], "above", "900000", "")])) == "0 of 9 ready documents match."
+    # The order is said above the rows, before the count (`said_above`).
     assert said(given(sort=[AMOUNT.id], direction="descending")) == (
-        "3 of 9 ready documents match. Sorted by Loan application: loan amount, largest first."
+        "3 of 9 ready documents match."
     )
     assert said(given(sort=[TERM.id], direction="descending", rows="first")) == (
-        "Of 3 ready documents that have one, the largest by Loan application: loan term months: "
-        "2 documents share it."
+        "Of 3 ready documents that have a value, 2 share the first place."
     )
     assert (
         said(
@@ -464,8 +461,7 @@ def test_the_count_is_in_the_codes_own_words() -> None:
                 rows="first",
             )
         )
-        == "Of 3 matching documents, the earliest by Signed date "
-        "(from the e-signature audit trail):"
+        == "Of 3 matching documents, 1 is first."
     )
     assert said(given(sort=[DATED.id], direction="ascending", rows="first")) == (
         "No ready document has a value to compare for Loan application: application date."
@@ -736,8 +732,7 @@ def test_several_conditions_are_each_said_in_the_plans_order_and_the_order_is_na
 
 def test_the_words_are_made_from_the_plan_that_ran_and_never_from_the_models_sentence() -> None:
     """The model's sentence may say what the plan does not do. The words say what ran."""
-    lead = "Documents signed in November (any year)."
-    plan = listing.checked(given([([SIGNED.id], "between", "2026-11-01", "2026-11-30")], lead=lead))
+    plan = listing.checked(given([([SIGNED.id], "between", "2026-11-01", "2026-11-30")]))
     stored = listing.stored_plan(plan)
     assert "lead" not in stored and "any year" not in repr(stored)
     found = listing.plan_words(stored)
@@ -829,13 +824,103 @@ def test_a_stored_plan_that_is_not_one_this_code_wrote_has_no_words(stored: obje
     assert listing.plan_words(stored) is None
 
 
-def test_a_sort_is_named_in_full_in_the_count_too() -> None:
-    def said(plan: PlanIn) -> str:
-        checked = listing.checked(plan)
-        return listing.count_sentence(checked, listing.run(checked, world()))
-
-    by_signed = said(
-        given([([AMOUNT.id], "above", "1", "")], sort=[SIGNED.id], direction="ascending")
+def test_a_sort_is_named_in_full_above_the_rows() -> None:
+    # Since the model's sentence went, the order is said above the rows (`said_above`).
+    by_signed = listing.said_above(
+        listing.checked(
+            given([([AMOUNT.id], "above", "1", "")], sort=[SIGNED.id], direction="ascending")
+        )
     )
     assert by_signed.endswith(f" Sorted by {SIGNED_NAME}, earliest first.")
     assert "Sorted by signed" not in by_signed
+
+
+# --- Nothing in a list answer is a model's wording; today's date (owner, 2026-12-22) -------------
+
+
+def test_the_plan_tool_takes_no_sentence_and_no_other_free_text() -> None:
+    """A plan is IDs, comparisons from a fixed list, and the values to compare with. Those
+    values are the only words of a model's that a list answer can show, and code reads each
+    as a number, a date or a text before it runs."""
+    assert set(listing.PLAN_SCHEMA["properties"]) == {
+        "conditions",
+        "sort_fields",
+        "sort_direction",
+        "rows",
+    }
+    assert listing.PLAN_SCHEMA["required"] == [
+        "conditions",
+        "sort_fields",
+        "sort_direction",
+        "rows",
+    ]
+    assert set(PlanIn.model_fields) == set(listing.PLAN_SCHEMA["properties"])
+    assert [f.name for f in dataclasses.fields(listing.Plan)] == [
+        "conditions",
+        "sort",
+        "descending",
+        "first",
+    ]
+    assert not hasattr(listing, "kept_lead")
+
+
+@pytest.mark.parametrize(
+    ("plan", "above"),
+    [
+        (
+            given([([AMOUNT.id], "above", "300000", "")]),
+            "Condition: Loan application: loan amount is above 300000.",
+        ),
+        (
+            given(
+                [([AMOUNT.id], "above", "200000", ""), ([TERM.id], "equal", "360", "")],
+                sort=[SIGNED.id],
+                direction="descending",
+            ),
+            "Conditions, every one of which a document had to meet: Loan application: loan "
+            "amount is above 200000; Loan application: loan term months is 360. "
+            f"Sorted by {SIGNED_NAME}, latest first.",
+        ),
+        (
+            given(sort=[TERM.id], direction="descending", rows="first"),
+            "No condition. Sorted by Loan application: loan term months, largest first. "
+            "Only the first of that order is listed, with every document that shares it.",
+        ),
+        (
+            given(sort=[AMOUNT.id], direction="ascending"),
+            "No condition. Sorted by Loan application: loan amount, smallest first.",
+        ),
+    ],
+)
+def test_what_stands_above_the_rows_is_the_codes_words_for_the_plan(
+    plan: PlanIn, above: str
+) -> None:
+    checked = listing.checked(plan)
+    assert listing.said_above(checked) == above
+    # One wording, made from the plan as it is kept with the answer.
+    words = listing.plan_words(listing.stored_plan(checked))
+    assert words is not None and " ".join(listing.ran_sentences(words)) == above
+
+
+def test_the_count_no_longer_repeats_the_order() -> None:
+    checked = listing.checked(given(sort=[AMOUNT.id], direction="descending"))
+    assert "Sorted by" not in listing.count_sentence(checked, listing.run(checked, world()))
+    one = listing.checked(given(sort=[AMOUNT.id], direction="descending", rows="first"))
+    assert listing.count_sentence(one, listing.run(one, world())) == (
+        "Of 3 ready documents that have a value, 1 is first."
+    )
+
+
+def test_today_is_stated_as_a_date_in_utc_and_the_rules_hold_no_date() -> None:
+    assert query.today_line(dt.date(2026, 12, 22)) == "Today's date, in UTC: 2026-12-22\n\n"
+    assert query.today() in {
+        dt.datetime.now(dt.UTC).date(),
+        (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1)).date(),
+    }
+    # The instructions are fixed text: they say what to do with today's date and never
+    # state one. The date itself is data.
+    assert not re.search(r"\d{4}", query.DATE_RULES)
+    for text in (query.SYSTEM_LISTING, query.SYSTEM_SELECTION_LISTING):
+        assert text.count(query.DATE_RULES) == 1
+    for text in (query.SYSTEM, query.SYSTEM_SELECTION):
+        assert "today" not in text

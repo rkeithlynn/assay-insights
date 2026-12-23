@@ -74,10 +74,8 @@ MAX_ROWS = 50
 # The most values of one field shown in a row, and the most characters of one value.
 MAX_VALUES_SHOWN = 3
 MAX_VALUE_CHARS = 120
-MAX_LEAD_CHARS = 300
 # A grounded value the label guard flagged is never compared (as in the documents in play).
 FLAGGED_LABEL_CHECKS = ("another_label", "role_term_differs")
-LABEL_WORD = re.compile(r"(?<![A-Za-z0-9])D[1-9][0-9]{0,3}(?![A-Za-z0-9])")
 
 
 # --- The fields that can be searched -----------------------------------------------------------
@@ -232,12 +230,8 @@ PLAN_SCHEMA: dict[str, Any] = {
             "enum": ["all", "first"],
             "description": "first: only the first row of the order.",
         },
-        "lead": {
-            "type": "string",
-            "description": "At most one sentence that says what the list is, with no number in it.",
-        },
     },
-    "required": ["conditions", "sort_fields", "sort_direction", "rows", "lead"],
+    "required": ["conditions", "sort_fields", "sort_direction", "rows"],
     "additionalProperties": False,
 }
 
@@ -258,7 +252,6 @@ class PlanIn(BaseModel):
     sort_fields: list[str] = Field(max_length=40)
     sort_direction: str = Field(max_length=20)
     rows: str = Field(max_length=10)
-    lead: str = Field(max_length=2000)
 
 
 class PlanRefused(Exception):
@@ -302,7 +295,6 @@ class Plan:
     sort: tuple[SearchField, ...]
     descending: bool
     first: bool
-    lead: str
 
 
 def _fields(ids: Sequence[str]) -> tuple[SearchField, ...]:
@@ -382,25 +374,7 @@ def checked(given: PlanIn) -> Plan:
         raise PlanRefused("first_without_sort")
     if not conditions and not sort:
         raise PlanRefused("nothing_asked")
-    return Plan(tuple(conditions), sort, descending, first, given.lead)
-
-
-def kept_lead(lead: str, question: str) -> str:
-    """The plan's one sentence, or nothing. Kept only if it is one line of at most
-    `MAX_LEAD_CHARS`, names no document label, and has no number that the question itself
-    does not have: the counts are the code's, never the model's."""
-    shown = " ".join(lead.split())
-    if not shown or len(shown) > MAX_LEAD_CHARS or "\n" in lead.strip():
-        return ""
-    if LABEL_WORD.search(shown):
-        return ""
-    asked = set(re.findall(r"\d+", question))
-    if any(number not in asked for number in re.findall(r"\d+", shown)):
-        return ""
-    return shown
-
-
-# --- Running a plan ------------------------------------------------------------------------------
+    return Plan(tuple(conditions), sort, descending, first)
 
 
 @dataclass(frozen=True)
@@ -687,21 +661,20 @@ def _sorted_by(plan: Plan) -> str:
 
 
 def count_sentence(plan: Plan, found: Listing) -> str:
-    """The count, in the code's own words: exact, and said when rows were left out."""
+    """The count, in the code's own words: exact, and said when rows were left out. The
+    conditions and the order are said before it (`said_above`)."""
     if plan.first:
-        name = _sorted_by(plan)
         if not found.rows:
-            return f"No ready document has a value to compare for {name}."
-        among = "matching documents" if plan.conditions else "ready documents that have one"
-        tied = f" {len(found.rows)} documents share it." if len(found.rows) > 1 else ""
-        return f"Of {found.matched} {among}, the {_extreme(plan)} by {name}:{tied}"
+            return f"No ready document has a value to compare for {_sorted_by(plan)}."
+        among = "matching documents" if plan.conditions else "ready documents that have a value"
+        shared = len(found.rows)
+        first = "1 is first" if shared == 1 else f"{shared} share the first place"
+        return f"Of {found.matched} {among}, {first}."
     one = found.matched == 1
     sentence = (
         f"{found.matched} of {found.ready} ready document{'' if found.ready == 1 else 's'} "
         f"match{'es' if one else ''}."
     )
-    if plan.sort and found.rows:
-        sentence += f" Sorted by {_sorted_by(plan)}, {_extreme(plan)} first."
     if len(found.rows) < found.matched:
         sentence += f" The first {len(found.rows)} are listed."
     return sentence
@@ -845,6 +818,37 @@ def plan_words(stored: Any) -> PlanWords | None:
     if (first and sorted_by is None) or (not conditions and sorted_by is None):
         return None
     return PlanWords(tuple(conditions), sorted_by, first)
+
+
+FIRST_ONLY = "Only the first of that order is listed, with every document that shares it."
+
+
+def ran_sentences(words: PlanWords) -> list[str]:
+    """What ran, as sentences: the conditions, then the order. One wording, wherever it is
+    said."""
+    out: list[str] = []
+    if not words.conditions:
+        out.append("No condition.")
+    elif len(words.conditions) == 1:
+        out.append(f"Condition: {words.conditions[0]}.")
+    else:
+        every = "; ".join(words.conditions)
+        out.append(f"Conditions, every one of which a document had to meet: {every}.")
+    if words.sorted_by:
+        out.append(f"Sorted by {words.sorted_by}.")
+    if words.first_only:
+        out.append(FIRST_ONLY)
+    return out
+
+
+def said_above(plan: Plan) -> str:
+    """What stands above a list answer's rows, before the count (owner, 2026-12-22): the
+    conditions and the order in the code's own words, made from the plan that ran. No word
+    of it is a model's: a list answer carries no sentence of the model's at all."""
+    words = plan_words(stored_plan(plan))
+    if words is None:  # pragma: no cover - a checked plan always has words
+        raise ValueError("a checked plan has no words")
+    return " ".join(ran_sentences(words))
 
 
 def log_codes(plan: Plan) -> dict[str, Any]:
