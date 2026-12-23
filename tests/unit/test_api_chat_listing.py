@@ -46,7 +46,6 @@ def plan_reply(
     sort: list[str] | None = None,
     direction: str = "none",
     rows: str = "all",
-    lead: str = "",
 ) -> Mapping[str, Any]:
     return {
         "stopReason": "tool_use",
@@ -66,7 +65,6 @@ def plan_reply(
                                 "sort_fields": sort or [],
                                 "sort_direction": direction,
                                 "rows": rows,
-                                "lead": lead,
                             },
                         }
                     }
@@ -290,13 +288,14 @@ def test_a_list_question_is_answered_by_code_over_every_ready_document(
     body = asked(
         w,
         "Which loans are over $300,000?",
-        plan_reply(OVER, lead="Loans over 300,000."),
+        plan_reply(OVER),
         sub,
     )
     assert body["answered"] is True
-    # The model's one sentence, then the code's count and the code's rows.
+    # The condition in the code's words, then the code's count and the code's rows.
     assert body["answer"] == (
-        "Loans over 300,000. 2 of 8 ready documents match.\n\n"
+        "Condition: Loan application: loan amount is above 300000. "
+        "2 of 8 ready documents match.\n\n"
         "- loan-two.pdf: loan amount 350000.00\n"
         "- loan-three.pdf: loan amount 400000.00; loan amount about 4"
     )
@@ -334,9 +333,18 @@ def test_the_model_gets_the_field_list_and_two_tools_and_never_a_file_name(
     assert sent["system"] == [{"text": query.SYSTEM_LISTING}]
     body = sent["messages"][0]["content"][0]["text"]
     data = body.split("\n", 1)[1]
-    # The field list is the first thing in the data, with the code's own counts: four ready
-    # documents have a loan amount that can be compared, two a signing time.
-    assert data.startswith("The lender's fields in use (ID | kind | name | documents):\n")
+    # Today's date, in UTC and said to be, is the first thing in the data (owner,
+    # 2026-12-22); then the field list, with the code's own counts: four ready documents
+    # have a loan amount that can be compared, two a signing time.
+    today = dt.datetime.now(dt.UTC).date()
+    days = [(today - dt.timedelta(days=n)).isoformat() for n in (0, 1)]
+    assert any(
+        data.startswith(
+            f"Today's date, in UTC: {day}\n\n"
+            "The lender's fields in use (ID | kind | name | documents):\n"
+        )
+        for day in days
+    )
     assert f"  {AMOUNT} | amount | Loan application: loan amount | 4 documents\n" in data
     assert f"  {CO} | text | Loan application: co applicant name | 1 documents\n" in data
     assert f"  {SIGNED} | date | {listing.SIGNED_LABEL} | 2 documents\n" in data
@@ -353,11 +361,12 @@ def test_no_value_is_asked_only_of_the_documents_that_have_the_form(
     body = asked(
         w,
         "Which applications name no co-applicant?",
-        plan_reply([([CO], "has_no_value", "", "")], lead="Applications with no co-applicant."),
+        plan_reply([([CO], "has_no_value", "", "")]),
     )
     # Two names one; four names one that the label guard flagged, which is still a value.
     assert body["answer"] == (
-        "Applications with no co-applicant. 3 of 8 ready documents match.\n\n"
+        "Condition: Loan application: co applicant name has no value. "
+        "3 of 8 ready documents match.\n\n"
         "- loan-one.pdf\n- loan-three.pdf\n- loan-six.pdf"
     )
     # The two general forms and the pay stub have no loan application: never a match.
@@ -372,7 +381,9 @@ def test_another_tenants_document_is_never_listed_or_counted(
 ) -> None:
     over = plan_reply([([AMOUNT], "above", "700000", "")])
     mine = asked(w, "Which loans are over $700,000?", over)
-    assert mine["answer"] == "0 of 8 ready documents match."
+    assert mine["answer"] == (
+        "Condition: Loan application: loan amount is above 700000. 0 of 8 ready documents match."
+    )
     assert mine["citations"] == [] and mine["listing"]["ready_documents"] == READY
     theirs = asked(w, "Which loans are over $700,000?", over, "b-user")
     assert theirs["answer"].endswith("\n\n- b-loan.pdf: loan amount 777777.00")
@@ -389,7 +400,9 @@ def test_a_document_that_is_not_ready_and_an_earlier_attempts_value_are_never_us
     body = asked(
         w, "Which loans are over $800,000?", plan_reply([([AMOUNT], "above", "800000", "")])
     )
-    assert body["answer"] == "0 of 8 ready documents match."
+    assert body["answer"] == (
+        "Condition: Loan application: loan amount is above 800000. 0 of 8 ready documents match."
+    )
     low = asked(w, "Which loans are under $60,000?", plan_reply([([AMOUNT], "below", "60000", "")]))
     assert low["answer"].endswith("- loan-six.pdf: loan amount 50000.00")
     assert low["listing"]["matched"] == 1
@@ -401,10 +414,11 @@ def test_one_thing_in_two_forms_and_text_without_case_or_spacing(
     body = asked(
         w,
         f"Which documents name {EMPLOYER} as the employer?",
-        plan_reply([(EMPLOYERS, "equal", EMPLOYER, "")], lead=f"Documents that name {EMPLOYER}."),
+        plan_reply([(EMPLOYERS, "equal", EMPLOYER, "")]),
     )
     assert body["answer"] == (
-        f"Documents that name {EMPLOYER}. 2 of 8 ready documents match.\n\n"
+        "Condition: Loan application: employer name or Pay stub: employer name is "
+        f'"{EMPLOYER}" (case and spacing ignored). 2 of 8 ready documents match.\n\n'
         "- loan-one.pdf: employer name EXAMPLE employer, inc.\n"
         f"- stub.pdf: employer name {EMPLOYER}"
     )
@@ -424,6 +438,7 @@ def test_the_signed_date_is_the_audit_trails_latest_signing_time_in_utc(
     )
     # Signed at 23:30 on 2 November at UTC-5, which is 3 November in UTC, and said so.
     assert body["answer"] == (
+        f"Condition: {listing.SIGNED_LABEL} is 2026-11-03. "
         "1 of 8 ready documents matches.\n\n- loan-one.pdf: signed 2026-11-03 (UTC)"
     )
     # The row cites the audit trail's own page.
@@ -441,24 +456,15 @@ def test_a_sort_alone_gives_the_first_of_the_order_with_every_tie(
     body = asked(
         w,
         "Which application has the longest term?",
-        plan_reply([], sort=[TERM], direction="descending", rows="first", lead="The longest term."),
+        plan_reply([], sort=[TERM], direction="descending", rows="first"),
     )
     assert body["answer"] == (
-        "The longest term. Of 3 ready documents that have one, the largest by Loan application: "
-        "loan term months: 2 documents share it.\n\n"
+        "No condition. Sorted by Loan application: loan term months, largest first. "
+        "Only the first of that order is listed, with every document that shares it. "
+        "Of 3 ready documents that have a value, 2 share the first place.\n\n"
         "- loan-one.pdf: loan term months 360\n- loan-three.pdf: loan term months 360"
     )
     assert body["listing"]["shown"] == 2 and body["listing"]["matched"] == 3
-
-
-def test_a_sentence_with_a_number_of_its_own_is_dropped_and_the_count_stays_the_codes(
-    w: World, loans: dict[str, uuid.UUID]
-) -> None:
-    body = asked(
-        w, "Which loans are over $300,000?", plan_reply(OVER, lead="The 14 largest loans on file.")
-    )
-    assert body["answer"].startswith("2 of 8 ready documents match.\n\n- loan-two.pdf")
-    assert "14" not in body["answer"]
 
 
 def test_a_plan_code_will_not_run_is_asked_once_more_without_the_list_tool(
@@ -493,7 +499,7 @@ def test_a_plan_code_will_not_run_is_asked_once_more_without_the_list_tool(
 def test_the_plan_and_the_rows_are_kept_with_the_answer_and_in_no_row_or_log_line(
     w: World, loans: dict[str, uuid.UUID], caplog: pytest.LogCaptureFixture
 ) -> None:
-    reply = plan_reply([(EMPLOYERS, "equal", EMPLOYER, "")], lead="By employer.")
+    reply = plan_reply([(EMPLOYERS, "equal", EMPLOYER, "")])
     with caplog.at_level(logging.INFO):
         body = asked(w, f"Which documents name {EMPLOYER} as the employer?", reply)
     stored = stored_log(w, body["id"])
@@ -546,7 +552,7 @@ def test_the_conversation_reads_a_list_answer_back_as_it_was_given(
     w: World, loans: dict[str, uuid.UUID]
 ) -> None:
     w.index.hits = [hit(w.docs["note"], 0, 1, NOTE_TEXT)]
-    w.bedrock.reply = lambda a: plan_reply(OVER, lead="Loans over 300,000.")
+    w.bedrock.reply = lambda a: plan_reply(OVER)
     cid = conversation(w)
     body = ask(w, cid, "Which loans are over $300,000?").json()
     [read] = w.req("GET", f"/api/chat/conversations/{cid}/messages").json()
@@ -558,13 +564,14 @@ def test_the_next_question_is_shown_the_list_by_labels_and_carries_its_documents
     w: World, loans: dict[str, uuid.UUID]
 ) -> None:
     w.index.hits = [hit(w.docs["note"], 0, 1, NOTE_TEXT)]
-    w.bedrock.reply = lambda a: plan_reply(OVER, lead="Loans over 300,000.")
+    w.bedrock.reply = lambda a: plan_reply(OVER)
     cid = conversation(w)
     first = ask(w, cid, "Which loans are over $300,000?").json()
     stored = stored_log(w, first["id"])
     # Kept beside the answer as shown: the same answer with labels, no name and no value.
     assert stored["answer_as_given"] == (
-        "Loans over 300,000. 2 of 8 ready documents match. The documents listed: D1, D2."
+        "Condition: Loan application: loan amount is above 300000. "
+        "2 of 8 ready documents match. The documents listed: D1, D2."
     )
     assert stored["labels"] == {"D1": str(loans["two"]), "D2": str(loans["three"])}
     w.bedrock.reply = lambda a: tool_reply("The second of them.", [])
@@ -573,7 +580,8 @@ def test_the_next_question_is_shown_the_list_by_labels_and_carries_its_documents
     # The listed documents are carried into the next question's data and stand first, so
     # the earlier answer's labels are today's labels of the same two documents.
     assert (
-        "Answer: Loans over 300,000. 2 of 8 ready documents match. The documents listed: D1, D2.\n"
+        "Answer: Condition: Loan application: loan amount is above 300000. "
+        "2 of 8 ready documents match. The documents listed: D1, D2.\n"
     ) in sent
     blocks = {b.split("\n", 1)[0]: b for b in sent.split("\n\n") if b.startswith("Document D")}
     assert "  Value (page 2): loan amount: 350000.00" in blocks["Document D1"]
@@ -680,13 +688,12 @@ def test_a_list_row_shows_no_value_the_same_user_cannot_read_in_the_documents_ow
 # --- What ran, and numbers that add up (owner, 2026-12-22) ---------------------------------------
 
 
-def test_the_line_says_what_ran_whatever_the_models_sentence_says(
+def test_the_answer_says_what_ran_in_the_codes_words_and_no_sentence_of_a_model(
     w: World, loans: dict[str, uuid.UUID]
 ) -> None:
     """Seen on 2026-12-22: a sentence that read "signed in November (any year)" above a list
     for one November. The sentence is the model's and is still shown; the answer's own
     numbers come with every condition that ran, in the code's words."""
-    lead = "Documents signed in November (any year)."
     body = asked(
         w,
         "Which documents were signed in November?",
@@ -694,11 +701,13 @@ def test_the_line_says_what_ran_whatever_the_models_sentence_says(
             [([SIGNED], "between", "2026-11-01", "2026-11-30")],
             sort=[SIGNED],
             direction="descending",
-            lead=lead,
         ),
     )
-    assert body["answer"].startswith(lead + " 2 of 8 ready documents match.")
-    assert f" Sorted by {listing.SIGNED_LABEL}, latest first." in body["answer"]
+    assert body["answer"].startswith(
+        f"Condition: {listing.SIGNED_LABEL} is from 2026-11-01 to 2026-11-30, both days "
+        f"included. Sorted by {listing.SIGNED_LABEL}, latest first. "
+        "2 of 8 ready documents match.\n\n"
+    )
     said = body["listing"]
     assert said["conditions"] == [
         f"{listing.SIGNED_LABEL} is from 2026-11-01 to 2026-11-30, both days included"
@@ -776,3 +785,47 @@ def test_a_stored_answer_whose_plan_cannot_be_read_says_no_condition_and_keeps_i
     # Numbers that do not add up never give a negative count.
     broken = _listing({"fields": [], "counts": counts | {"matched": 9}, "plan": None})
     assert broken is not None and broken.not_matched == 0
+
+
+# --- Today's date, and no sentence of a model's (owner, 2026-12-22) ------------------------------
+
+
+def test_the_data_states_todays_date_where_the_list_tool_is_offered_and_only_there(
+    w: World, loans: dict[str, uuid.UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(query, "today", lambda: dt.date(2031, 2, 3))
+    replies = [plan_reply([(["F999"], "above", "1", "")])]
+    w.index.hits = [hit(w.docs["note"], 0, 1, NOTE_TEXT)]
+    w.bedrock.reply = lambda a: replies.pop() if replies else tool_reply("From the passages.", [])
+    before = len(w.bedrock.sent)
+    ask(w, conversation(w), "Which loans were signed last month?")
+    first, second = (s["messages"][0]["content"][0]["text"] for s in w.bedrock.sent[before:])
+    # First in the data, before the field list; a date and fixed words.
+    assert first.split("\n", 1)[1].startswith(
+        "Today's date, in UTC: 2031-02-03\n\nThe lender's fields in use"
+    )
+    assert first.count("Today's date") == 1
+    # The request without the list tool is the one of before the list path.
+    assert "Today's date" not in second
+    # The instructions never hold the date: it is data.
+    for sent in w.bedrock.sent[before:]:
+        assert "2031" not in sent["system"][0]["text"]
+
+
+def test_a_plan_that_still_carries_a_sentence_is_no_plan_and_no_word_of_it_is_shown(
+    w: World, loans: dict[str, uuid.UUID]
+) -> None:
+    with_sentence = plan_reply(OVER)
+    plan_input = with_sentence["output"]["message"]["content"][0]["toolUse"]["input"]
+    plan_input["lead"] = "The 14 largest loans on file."
+    replies = [with_sentence]
+    w.index.hits = [hit(w.docs["note"], 0, 1, NOTE_TEXT)]
+    w.bedrock.reply = lambda a: replies.pop() if replies else plan_reply(OVER)
+    body = ask(w, conversation(w), "Which loans are over $300,000?").json()
+    # Asked once more; the answer is the code's words and the code's count.
+    assert body["answer"].startswith(
+        "Condition: Loan application: loan amount is above 300000. 2 of 8 ready documents match."
+    )
+    assert "largest" not in body["answer"] and "14" not in body["answer"]
+    stored = stored_log(w, body["id"])
+    assert "largest loans" not in json.dumps(stored)

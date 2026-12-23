@@ -181,10 +181,18 @@ PLAN_RULES = (
     "and answer from the data. Where two listed fields mean the same thing in different forms, "
     "give both IDs. A plan has up to three conditions; a question that only asks for the "
     "largest, smallest, earliest or latest has none and gives the field to sort by, a direction "
-    "and rows first. In lead, write at most one sentence that says what the list is; put no "
-    "number in it. Write a date as YYYY-MM-DD and a number plainly, without a currency sign, a "
+    "and rows first. Write a date as YYYY-MM-DD and a number plainly, without a currency sign, a "
     "percent sign or separators. Leave value empty for has_value and has_no_value, and value_to "
     "empty unless the comparison is between. "
+)
+# What to do with a date the question does not give in full (owner, 2026-12-22). The request
+# states today's date as data (`today_line`); these words never hold a date themselves.
+DATE_RULES = (
+    "The data begins with today's date, in UTC. Work out every date the question means from "
+    "it and write it in full. A day or a month given with no year is the most recent one that "
+    "is not in the future. Last month is the calendar month before today's. This year runs "
+    "from 1 January of today's year to today. The past 30 days are the 30 days that end "
+    "today, and any other such period is worked out the same way. "
 )
 NO_VALUE_RULE = (
     "has_no_value is asked only of the documents that have the field's form, so add no other "
@@ -193,7 +201,7 @@ NO_VALUE_RULE = (
 ONE_TOOL = "For any other question call answer_question. Call exactly one tool, once. "
 SYSTEM = _RULES + PLAIN_TEXT + _UNANSWERED
 SYSTEM_SELECTION = _RULES + PLAIN_TEXT + SELECTION + _UNANSWERED
-_LISTING = PLAN_RULES + NO_VALUE_RULE + ONE_TOOL
+_LISTING = PLAN_RULES + DATE_RULES + NO_VALUE_RULE + ONE_TOOL
 SYSTEM_LISTING = _RULES + PLAIN_TEXT + _LISTING + _UNANSWERED
 SYSTEM_SELECTION_LISTING = _RULES + PLAIN_TEXT + SELECTION + _LISTING + _UNANSWERED
 
@@ -825,6 +833,18 @@ def worst_case(model: QueryModel, size_bytes: int) -> Decimal:
 def embedding_worst_case(question: str, price_in: Decimal) -> Decimal:
     """The most the question's embedding can cost: every byte a token."""
     return cost(len(question.encode("utf-8")), 0, price_in, Decimal(0))
+
+
+def today() -> dt.date:
+    """Today's date in UTC: the one date a request states of the present."""
+    return dt.datetime.now(dt.UTC).date()
+
+
+def today_line(day: dt.date) -> str:
+    """Today's date as the data states it (owner, 2026-12-22): a date in UTC, said to be UTC.
+    It stands first in the data of a request that offers the list tool, whose instructions
+    (`DATE_RULES`) say what to work out from it. A date and fixed words: nothing of a tenant."""
+    return f"Today's date, in UTC: {day.isoformat()}\n\n"
 
 
 def data_block(docs: Sequence[DocumentData], prior: Sequence[tuple[str, str]]) -> str:

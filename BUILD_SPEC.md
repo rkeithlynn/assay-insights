@@ -891,11 +891,17 @@ Rules for faces:
    1. **The model plans, and never writes a query.** The answer call carries a second
       tool, `list_documents`. A plan is: up to three conditions, each of one or more
       fields, a comparison and a value; at most one thing to sort by, with a direction;
-      whether only the first row of that order is wanted; and at most one sentence to
-      stand above the list. A plan may have no condition when it has a sort. A field is
+      whether only the first row of that order is wanted. **A plan holds no sentence:
+      nothing in a list answer is a model's wording** (owner, 2026-12-22; the plan's one
+      sentence of the first version said, once, what the plan did not do). A plan may have
+      no condition when it has a sort. A field is
       named by an ID from a list the request carries as data (F1, F2, ...). A comparison
       is one of: equal, not equal, above, at least, below, at most, between, has a value,
-      has no value.
+      has no value. **The request states today's date, as a date in UTC and said to be
+      UTC, as the first thing in its data** (owner, 2026-12-22), and the instructions, which
+      are fixed text and hold no date, say what to work out from it: a day or a month with
+      no year is the most recent one that is not in the future; "last month", "this year",
+      "the past 30 days" and the like are counted from today.
    2. **The fields are the built-in forms' own, and the signed date.** Every field of a
       loan application, a pay stub and an identity document that is not masked; and one
       signed date a document: the latest signing time among its audit trail's signers, as
@@ -915,9 +921,10 @@ Rules for faces:
    5. **Code writes the answer**: the count, always exact, and said when rows were left
       out; and the rows, at most 50, each under its document's name with the values of
       the fields the plan named. For the first of an order, every document that shares
-      the first value is shown. Of the model's words only the one sentence is kept, and
-      only if it is one line with no document label and no number that the question does
-      not have.
+      the first value is shown. **Above the rows, before the count, stand the conditions
+      and the order in the code's own words**, made from the plan that ran: the field, the
+      comparison and the value of each condition, and the field the list is sorted by,
+      named in full.
    6. **Every list answer says what it searched and what it did not**, for every user,
       where any other answer says what it drew on: the fields that were treated as the
       asked thing; of the tenant's ready documents, how many matched, how many had no
@@ -926,10 +933,10 @@ Rules for faces:
       signed date, the documents that lack it because they have no audit trail are counted
       and said in those words, never as "no such field"** (owner, 2026-12-22). An audit
       trail that names no signing time does not match, and is not such a document.
-      **The line states every condition that ran, in code's own words: the field, the
-      comparison and the value; and the order, with its field named in full** (owner,
-      2026-12-22). The words are made from the plan kept with the answer, never from the
-      model's sentence. **Its numbers add up to the ready documents**: matched, did not
+      The conditions and the order stand above the rows (point 5); the line repeats them
+      only for an answer whose text does not have them, as one stored before 2026-12-23.
+      The words are made from the plan kept with the answer. **Its numbers add up to the
+      ready documents**: matched, did not
       match, had no such field (or no audit trail), had a value that could not be
       compared. By the signed date alone, the line's last sentence says that the signed
       date is read from any document's audit trail, a general form's included.
@@ -2549,12 +2556,12 @@ step 6**
   - A plan is run in the API's memory, over the stored values of the fields it names for
     every ready document of the tenant. Right for today's volume. **Moving it into the
     statement is an item for the scale review** (owner, 2026-12-22).
-  - **The model's one sentence can say what the plan does not do** (seen 2026-12-22: "signed
-    in November (any year)" above a list for one range of days). Code checks its form and
-    not what it claims; the answer's line states what ran. Dropping the sentence is
-    proposed to the owner, not decided.
-  - A question that gives a month and no year is planned for a year the request does not
-    state: the request carries no date of today.
+  - **The plan's values are the model's reading of the question**: a wrong year or amount
+    in a plan is shown above the rows, in the code's words, and not caught.
+  - "The past 30 days" was planned from 30 days back in 5 answers of 8 and from 31 in 3
+    (the measurement of 2026-12-22): a day either way at the far end.
+  - The request without the list tool (asked once more after a refused plan) states no
+    date, as before.
   - A model can still plan a list for a question no field covers (Claude Sonnet 4.6 did
     once of two in the measurement; the model in use never, in 20). Code cannot tell: the
     answer's own line names the fields that were used.

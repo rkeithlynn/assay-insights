@@ -131,3 +131,42 @@ describe("what ran, in the code's own words (owner, 2026-12-22)", () => {
     expect(12 + 26 + 96 + 2).toBe(RAN.ready_documents);
   });
 });
+
+describe("the conditions stand above the rows (owner, 2026-12-22)", () => {
+  const SIGNED = "Signed date (from the e-signature audit trail)";
+  const condition = `${SIGNED} is from 2026-11-01 to 2026-11-30, both days included`;
+  const list = {
+    ...LIST,
+    fields: [SIGNED],
+    no_field: 54,
+    no_audit_trail: 54,
+    not_compared: 0,
+    not_matched: 70,
+    conditions: [condition],
+    sorted_by: `${SIGNED}, latest first`,
+  };
+  const answer = `Condition: ${condition}. Sorted by ${SIGNED}, latest first. 12 of 136 ready documents match.\n\n- a.pdf: signed 2026-11-03 (UTC)`;
+
+  it("does not repeat in the line what the answer's own text states", () => {
+    const line = listingText(list, answer) ?? "";
+    expect(line).toBe(
+      `Searched all 136 ready documents by this field: ${SIGNED}. ` +
+        "12 matched; 70 did not match; 54 had no audit trail. " +
+        "The signed date is read from any document's audit trail, a general form's included.",
+    );
+    expect(line).not.toContain("Condition");
+    expect(line).not.toContain("Sorted by");
+  });
+
+  it("states them in the line for an answer whose text does not have them, as one stored before", () => {
+    const old = "Documents signed in November (any year). 12 of 136 ready documents match.\n\n- a.pdf: signed 2026-11-03 (UTC)";
+    expect(listingText(list, old)).toContain(`Condition: ${condition}. Sorted by ${SIGNED}, latest first. 12 matched; `);
+  });
+
+  it("treats a sort alone the same way", () => {
+    const alone = { ...LIST, conditions: [], sorted_by: "Loan application: loan term months, largest first", first_only: true };
+    const text = "No condition. Sorted by Loan application: loan term months, largest first. Only the first of that order is listed, with every document that shares it. Of 26 ready documents that have a value, 2 share the first place.";
+    expect(listingText(alone, text)).not.toContain("Sorted by");
+    expect(listingText(alone, "An older answer.")).toContain("No condition. Sorted by Loan application: loan term months, largest first. Only the first of that order is listed");
+  });
+});

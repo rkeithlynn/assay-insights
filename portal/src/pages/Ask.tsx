@@ -80,7 +80,7 @@ export function drewOnText(d: Answer["drew_on"]): string | null {
  * is answered by code from the extracted fields of every ready document: the line names the
  * fields that were treated as the asked thing, gives the code's counts, and says how many
  * ready documents the list does not cover at all (general forms are not covered). */
-export function listingText(l: Answer["listing"]): string | null {
+export function listingText(l: Answer["listing"], answer?: string): string | null {
   if (!l) return null;
   const n = (v: number) => v.toLocaleString("en-US");
   const documents = (v: number) => `${n(v)} ${v === 1 ? "document" : "documents"}`;
@@ -97,15 +97,23 @@ export function listingText(l: Answer["listing"]): string | null {
   const fields = l.fields.length === 1 ? "this field" : "these fields";
   // What ran, in the code's own words (owner, 2026-12-22): every condition with its field,
   // its comparison and its value, and the order. Nothing here is the model's sentence.
+  // They stand above the rows, in the answer itself (owner, 2026-12-22): the line repeats
+  // them only for an answer whose text does not have them, as one stored before that.
   const ran: string[] = [];
   const conditions = l.conditions ?? null;
-  if (conditions !== null) {
+  const above = answer ?? "";
+  const stated =
+    conditions !== null &&
+    conditions.every((c) => above.includes(c)) &&
+    (!l.sorted_by || above.includes(l.sorted_by)) &&
+    (conditions.length > 0 || Boolean(l.sorted_by));
+  if (conditions !== null && !stated) {
     if (conditions.length === 0) ran.push("No condition.");
     else if (conditions.length === 1) ran.push(`Condition: ${conditions[0]}.`);
     else ran.push(`Conditions, every one of which a document had to meet: ${conditions.join("; ")}.`);
   }
-  if (l.sorted_by) ran.push(`Sorted by ${l.sorted_by}.`);
-  if (l.first_only) ran.push("Only the first of that order is listed, with every document that shares it.");
+  if (!stated && l.sorted_by) ran.push(`Sorted by ${l.sorted_by}.`);
+  if (!stated && l.first_only) ran.push("Only the first of that order is listed, with every document that shares it.");
   return (
     `Searched all ${documents(l.ready_documents).replace(" ", " ready ")} by ${fields}: ${l.fields.join("; ")}. ` +
     (ran.length > 0 ? `${ran.join(" ")} ` : "") +
@@ -351,12 +359,12 @@ export function Ask() {
               <SpaceBetween size="xs" key={m.id}>
                 <Box variant="strong">{m.question}</Box>
                 <AnswerText answered={m.answered} answer={m.answer} />
-                {listingText(m.listing) !== null && (
+                {listingText(m.listing, m.answer) !== null && (
                   <Box variant="small" color="text-body-secondary" data-testid="answer-listing">
-                    {listingText(m.listing)}
+                    {listingText(m.listing, m.answer)}
                   </Box>
                 )}
-                {listingText(m.listing) === null && drewOnText(m.drew_on) !== null && (
+                {listingText(m.listing, m.answer) === null && drewOnText(m.drew_on) !== null && (
                   <Box variant="small" color="text-body-secondary" data-testid="answer-drew-on">
                     {drewOnText(m.drew_on)}
                   </Box>
