@@ -18,9 +18,9 @@ from assay_api.routes import (
     batches,
     billing,
     chat,
-    doctypes,
     document_actions,
     documents,
+    envelopes,
     health,
     ingestion,
     limits,
@@ -104,7 +104,7 @@ def create_app(
         document_actions.router,
         ingestion.router,
         chat.router,
-        doctypes.router,
+        envelopes.router,
         billing.router,
     ):
         app.include_router(router, prefix=API_PREFIX)

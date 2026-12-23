@@ -312,10 +312,14 @@ class Filters:
     tenant_id: uuid.UUID | None = None  # master view only
     # Tenant view only (owner, 2026-12-03): documents that need review for this reason.
     reason: str | None = None
+    # Tenant view only (owner, 2026-12-22): documents of this envelope type, or those with
+    # none assigned.
+    envelope_type_id: uuid.UUID | None = None
+    no_envelope_type: bool = False
 
     def as_detail(self) -> dict[str, Any]:
         """The filters, for an export's audit row: times, statuses and IDs only."""
-        return {
+        detail: dict[str, Any] = {
             "from": self.start.isoformat(),
             "to": self.end.isoformat(),
             "statuses": list(self.statuses),
@@ -323,6 +327,12 @@ class Filters:
             "tenant_id": str(self.tenant_id) if self.tenant_id else None,
             "reason": self.reason,
         }
+        # Said only when it was asked for: an ID, or that none was wanted.
+        if self.envelope_type_id is not None:
+            detail["envelope_type"] = str(self.envelope_type_id)
+        elif self.no_envelope_type:
+            detail["envelope_type"] = "none"
+        return detail
 
 
 # An export's audit row (owner decision, 2026-11-24): the same category and action as an
@@ -350,6 +360,12 @@ def _where(filters: Filters, alias: str) -> tuple[str, dict[str, Any]]:
         # The tenant view only: the master view has no reason, and never sets one.
         clauses.append(_NEEDS_REVIEW_FOR)
         params["reason"] = filters.reason
+    if filters.envelope_type_id is not None:
+        # The tenant view only, whose FROM has the document's envelope row as `de`.
+        clauses.append("de.envelope_type_id = :envelope_type")
+        params["envelope_type"] = filters.envelope_type_id
+    elif filters.no_envelope_type:
+        clauses.append("de.envelope_type_id IS NULL")
     return " AND ".join(clauses), params
 
 
@@ -376,6 +392,13 @@ TENANT_FROM = (
     "FROM assay.documents d "
     "JOIN assay.batches b ON b.tenant_id = d.tenant_id AND b.id = d.batch_id "
     "JOIN assay.users u ON u.tenant_id = d.tenant_id AND u.id = d.uploaded_by "
+    # The document's envelope type, if it has one (migration 0032): at most one row each.
+    "LEFT JOIN assay.document_envelopes de ON de.tenant_id = d.tenant_id "
+    "AND de.document_id = d.id "
+    "LEFT JOIN assay.envelope_types et ON et.tenant_id = de.tenant_id "
+    "AND et.id = de.envelope_type_id "
+    "LEFT JOIN assay.envelope_type_versions ev ON ev.tenant_id = et.tenant_id "
+    "AND ev.envelope_type_id = et.id AND ev.version = et.version "
 )
 _TENANT_COLUMNS = (
     "d.id, d.received_at, d.batch_id, b.name AS batch_name, d.file_name, d.page_count, "
@@ -390,7 +413,8 @@ _TENANT_COLUMNS = (
 # the attempt the row shows, and why it needs review, if it does.
 TENANT_SELECT = (
     f"SELECT {_TENANT_COLUMNS}, {_STARTED} AS started_at, "
-    f"d.attempt AS row_attempt, {_REVIEW} AS review_reasons "
+    f"d.attempt AS row_attempt, {_REVIEW} AS review_reasons, "
+    "et.id AS envelope_type_id, et.code AS envelope_code, ev.title AS envelope_title "
 )
 _MASTER_COLUMNS = (
     "v.document_id, v.tenant_id, v.tenant_name, v.batch_id, v.status, v.error_code, "

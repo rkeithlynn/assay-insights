@@ -362,6 +362,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/batches/{batch_id}/envelope-type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose For Batch
+         * @description An envelope type for the caller's own open batch, or none: its documents take it.
+         */
+        put: operations["choose_for_batch_api_batches__batch_id__envelope_type_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/batches/{batch_id}/files": {
         parameters: {
             query?: never;
@@ -426,58 +446,6 @@ export interface paths {
         put?: never;
         /** Ask */
         post: operations["ask_api_chat_conversations__conversation_id__messages_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/document-types": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Types */
-        get: operations["list_types_api_document_types_get"];
-        put?: never;
-        /** Create Type */
-        post: operations["create_type_api_document_types_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/document-types/{type_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Change Type */
-        put: operations["change_type_api_document_types__type_id__put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/document-types/{type_id}/ignored-reasons": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Set Ignored Reasons */
-        put: operations["set_ignored_reasons_api_document_types__type_id__ignored_reasons_put"];
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -589,6 +557,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/{document_id}/envelope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Document Envelope */
+        get: operations["document_envelope_api_documents__document_id__envelope_get"];
+        /** Assign Envelope */
+        put: operations["assign_envelope_api_documents__document_id__envelope_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/envelope/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Envelope
+         * @description Apply the envelope type to a document that needs review, now and with no model call:
+         *     its latest attempt's recorded reasons, less those the type ignores, and a missing
+         *     required field read from its stored fields.
+         */
+        post: operations["apply_envelope_api_documents__document_id__envelope_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/{document_id}/pdf-url": {
         parameters: {
             query?: never;
@@ -640,25 +648,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/documents/{document_id}/type": {
+    "/api/envelope-types": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Document Type */
-        get: operations["document_type_api_documents__document_id__type_get"];
-        /** Assign Type */
-        put: operations["assign_type_api_documents__document_id__type_put"];
-        post?: never;
+        /** List Envelope Types */
+        get: operations["list_envelope_types_api_envelope_types_get"];
+        put?: never;
+        /** Create Envelope Type */
+        post: operations["create_envelope_type_api_envelope_types_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/documents/{document_id}/type/apply": {
+    "/api/envelope-types/proposal": {
         parameters: {
             query?: never;
             header?: never;
@@ -667,8 +675,131 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Apply Type */
-        post: operations["apply_type_api_documents__document_id__type_apply_post"];
+        /** Propose */
+        post: operations["propose_api_envelope_types_proposal_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/envelope-types/{envelope_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Envelope Type */
+        get: operations["get_envelope_type_api_envelope_types__envelope_id__get"];
+        /** Change Envelope Type */
+        put: operations["change_envelope_type_api_envelope_types__envelope_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/envelope-types/{envelope_id}/ignored-reasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Ignored Reasons */
+        put: operations["set_ignored_reasons_api_envelope_types__envelope_id__ignored_reasons_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/field-definitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Definitions */
+        get: operations["list_definitions_api_field_definitions_get"];
+        put?: never;
+        /** Create Definition */
+        post: operations["create_definition_api_field_definitions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/field-definitions/{definition_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change Definition */
+        put: operations["change_definition_api_field_definitions__definition_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/forms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Forms */
+        get: operations["list_forms_api_forms_get"];
+        put?: never;
+        /** Create Form */
+        post: operations["create_form_api_forms_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/forms/{form_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Form */
+        get: operations["get_form_api_forms__form_id__get"];
+        /** Change Form */
+        put: operations["change_form_api_forms__form_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/forms/{form_id}/used-by": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Form Used By */
+        get: operations["form_used_by_api_forms__form_id__used_by_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -950,6 +1081,11 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** AssignIn */
+        AssignIn: {
+            /** Envelope Type Id */
+            envelope_type_id: string | null;
+        };
         /** AuditEvent */
         AuditEvent: {
             /** Action */
@@ -1040,6 +1176,16 @@ export interface components {
             /** Profile Id */
             profile_id: string;
         };
+        /** BatchEnvelopeOut */
+        BatchEnvelopeOut: {
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            /** Envelope Type Id */
+            envelope_type_id: string | null;
+        };
         /** BatchIn */
         BatchIn: {
             /** Name */
@@ -1056,6 +1202,8 @@ export interface components {
             closed_at: string | null;
             /** Closes By */
             closes_by: string | null;
+            /** Envelope Type Id */
+            envelope_type_id?: string | null;
             /** Files */
             files: components["schemas"]["FileOut"][];
             /**
@@ -1280,6 +1428,60 @@ export interface components {
             /** Questions */
             questions: number;
         };
+        /** DefinitionChange */
+        DefinitionChange: {
+            /** Name */
+            name: string;
+            /** Sensitive */
+            sensitive: boolean;
+            /**
+             * Status
+             * @default active
+             */
+            status: string;
+        };
+        /** DefinitionIn */
+        DefinitionIn: {
+            /**
+             * Kind
+             * @default text
+             */
+            kind: string;
+            /** Name */
+            name: string;
+            /**
+             * Sensitive
+             * @default false
+             */
+            sensitive: boolean;
+        };
+        /** DefinitionList */
+        DefinitionList: {
+            /** Definitions */
+            definitions: components["schemas"]["DefinitionOut"][];
+            /** Kinds */
+            kinds: string[];
+            /** Platform */
+            platform: components["schemas"]["PlatformFieldOut"][];
+        };
+        /** DefinitionOut */
+        DefinitionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Sensitive */
+            sensitive: boolean;
+            /** Status */
+            status: string;
+            /** Used By */
+            used_by: number;
+        };
         /**
          * DiagnosticEvidence
          * @description What the diagnostic file has beside the panel's answer (owner, 2026-12-04; migration
@@ -1315,133 +1517,6 @@ export interface components {
             notice: string;
             /** Version */
             version: number;
-        };
-        /** DocTypeAssignIn */
-        DocTypeAssignIn: {
-            /** Type Id */
-            type_id: string | null;
-        };
-        /** DocTypeChange */
-        DocTypeChange: {
-            /** Fields */
-            fields?: components["schemas"]["DocTypeFieldIn"][];
-            /**
-             * Status
-             * @default active
-             */
-            status: string;
-            /** Title */
-            title: string;
-            /** Title Hints */
-            title_hints?: string[];
-        };
-        /** DocTypeExpectedField */
-        DocTypeExpectedField: {
-            /** Kind */
-            kind: string;
-            /** Name */
-            name: string;
-            /** Present */
-            present: boolean;
-            /** Required */
-            required: boolean;
-        };
-        /** DocTypeFieldIn */
-        DocTypeFieldIn: {
-            /** Hint */
-            hint?: string | null;
-            /**
-             * Kind
-             * @default text
-             */
-            kind: string;
-            /** Name */
-            name: string;
-            /**
-             * Required
-             * @default false
-             */
-            required: boolean;
-        };
-        /** DocTypeFieldOut */
-        DocTypeFieldOut: {
-            /** Hint */
-            hint: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Kind */
-            kind: string;
-            /** Name */
-            name: string;
-            /** Required */
-            required: boolean;
-        };
-        /** DocTypeIn */
-        DocTypeIn: {
-            /** Code */
-            code: string;
-            /** Fields */
-            fields?: components["schemas"]["DocTypeFieldIn"][];
-            /**
-             * Status
-             * @default active
-             */
-            status: string;
-            /** Title */
-            title: string;
-            /** Title Hints */
-            title_hints?: string[];
-        };
-        /** DocTypeList */
-        DocTypeList: {
-            /** Ignorable */
-            ignorable: string[];
-            /** Never Ignored */
-            never_ignored: string[];
-            /** Types */
-            types: components["schemas"]["DocTypeOut"][];
-        };
-        /** DocTypeOut */
-        DocTypeOut: {
-            /** Code */
-            code: string;
-            /** Fields */
-            fields: components["schemas"]["DocTypeFieldOut"][];
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Ignored Reasons */
-            ignored_reasons: string[];
-            /** Status */
-            status: string;
-            /** Title */
-            title: string;
-            /** Title Hints */
-            title_hints: string[];
-        };
-        /** DocTypeReasonsIn */
-        DocTypeReasonsIn: {
-            /** Reasons */
-            reasons: string[];
-        };
-        /** DocTypeSuggestion */
-        DocTypeSuggestion: {
-            /** Code */
-            code: string;
-            /** Score */
-            score: number;
-            /** Title */
-            title: string;
-            /**
-             * Type Id
-             * Format: uuid
-             */
-            type_id: string;
         };
         /** DocumentDetail */
         DocumentDetail: {
@@ -1528,6 +1603,37 @@ export interface components {
             /** Uploaded By */
             uploaded_by: string;
         };
+        /** DocumentEnvelopeView */
+        DocumentEnvelopeView: {
+            /** Applied */
+            applied: boolean;
+            /** Applied Version */
+            applied_version: number | null;
+            /** Assigned At */
+            assigned_at: unknown;
+            /** Assigned By */
+            assigned_by: string | null;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            envelope_type: components["schemas"]["EnvelopeOut"] | null;
+            /** Expected */
+            expected: components["schemas"]["ExpectedFieldOut"][];
+            /** Ignorable */
+            ignorable: string[];
+            /** Ignored */
+            ignored: string[];
+            /** Never Ignored */
+            never_ignored: string[];
+            /** Origin */
+            origin: string | null;
+            /** Review */
+            review: string[];
+            /** Suggestions */
+            suggestions: components["schemas"]["SuggestionOut"][];
+        };
         /** DocumentEventOut */
         DocumentEventOut: {
             /**
@@ -1599,6 +1705,7 @@ export interface components {
             completed_at: string | null;
             /** Duration Seconds */
             duration_seconds: number | null;
+            envelope_type?: components["schemas"]["RowEnvelopeType"] | null;
             /** Error Code */
             error_code: string | null;
             /** File Name */
@@ -1631,29 +1738,6 @@ export interface components {
             /** Uploaded By */
             uploaded_by: string;
         };
-        /** DocumentTypeView */
-        DocumentTypeView: {
-            /** Applied */
-            applied: boolean;
-            /**
-             * Document Id
-             * Format: uuid
-             */
-            document_id: string;
-            /** Expected */
-            expected: components["schemas"]["DocTypeExpectedField"][];
-            /** Ignorable */
-            ignorable: string[];
-            /** Ignored */
-            ignored: string[];
-            /** Never Ignored */
-            never_ignored: string[];
-            /** Review */
-            review: string[];
-            /** Suggestions */
-            suggestions: components["schemas"]["DocTypeSuggestion"][];
-            type: components["schemas"]["DocTypeOut"] | null;
-        };
         /**
          * DrewOn
          * @description What an answer drew on (owner, 2026-12-20), for every user: how many of the tenant's
@@ -1665,6 +1749,121 @@ export interface components {
             documents: number;
             /** Ready Documents */
             ready_documents: number;
+        };
+        /** EnvelopeChange */
+        EnvelopeChange: {
+            /** Forms */
+            forms: components["schemas"]["FormUseIn"][];
+            /** Pages Max */
+            pages_max?: number | null;
+            /** Pages Min */
+            pages_min?: number | null;
+            /**
+             * Status
+             * @default active
+             */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /** EnvelopeDetail */
+        EnvelopeDetail: {
+            /** Code */
+            code: string;
+            /** Current Version */
+            current_version: number;
+            /** Forms */
+            forms: components["schemas"]["FormUseOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Ignored Reasons */
+            ignored_reasons: string[];
+            /** Pages Max */
+            pages_max: number | null;
+            /** Pages Min */
+            pages_min: number | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Version */
+            version: number;
+            /** Versions */
+            versions: components["schemas"]["VersionOut"][];
+        };
+        /** EnvelopeIn */
+        EnvelopeIn: {
+            /** Code */
+            code: string;
+            /** Forms */
+            forms: components["schemas"]["FormUseIn"][];
+            /** Pages Max */
+            pages_max?: number | null;
+            /** Pages Min */
+            pages_min?: number | null;
+            /**
+             * Status
+             * @default active
+             */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /** EnvelopeList */
+        EnvelopeList: {
+            /** Built In Forms */
+            built_in_forms: string[];
+            /** Envelope Types */
+            envelope_types: components["schemas"]["EnvelopeOut"][];
+            /** Ignorable */
+            ignorable: string[];
+            /** Never Ignored */
+            never_ignored: string[];
+        };
+        /** EnvelopeOut */
+        EnvelopeOut: {
+            /** Code */
+            code: string;
+            /** Current Version */
+            current_version: number;
+            /** Forms */
+            forms: components["schemas"]["FormUseOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Ignored Reasons */
+            ignored_reasons: string[];
+            /** Pages Max */
+            pages_max: number | null;
+            /** Pages Min */
+            pages_min: number | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Version */
+            version: number;
+        };
+        /** ExpectedFieldOut */
+        ExpectedFieldOut: {
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /**
+             * Platform
+             * @default false
+             */
+            platform: boolean;
+            /** Present */
+            present: boolean;
+            /** Required */
+            required: boolean;
         };
         /**
          * FieldEvidence
@@ -1767,6 +1966,46 @@ export interface components {
             /** Value */
             value: string | null;
         };
+        /**
+         * FieldUseIn
+         * @description A form's use of a field: one of the tenant's definitions, or one of the platform's
+         *     own fields by its fixed name. Exactly one.
+         */
+        FieldUseIn: {
+            /** Definition Id */
+            definition_id?: string | null;
+            /** Hint */
+            hint?: string | null;
+            /** Platform Field */
+            platform_field?: string | null;
+            /**
+             * Required
+             * @default false
+             */
+            required: boolean;
+        };
+        /** FieldUseOut */
+        FieldUseOut: {
+            /** Definition Id */
+            definition_id: string | null;
+            /** Hint */
+            hint: string | null;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Platform Field */
+            platform_field: string | null;
+            /** Required */
+            required: boolean;
+            /**
+             * Retired
+             * @default false
+             */
+            retired: boolean;
+            /** Sensitive */
+            sensitive: boolean;
+        };
         /** FileIn */
         FileIn: {
             /** Name */
@@ -1821,6 +2060,130 @@ export interface components {
         FilesIn: {
             /** Files */
             files: components["schemas"]["FileIn"][];
+        };
+        /** FormChange */
+        FormChange: {
+            /** Fields */
+            fields?: components["schemas"]["FieldUseIn"][];
+            /**
+             * Status
+             * @default active
+             */
+            status: string;
+            /** Title */
+            title: string;
+            /** Title Hints */
+            title_hints?: string[];
+        };
+        /** FormDetail */
+        FormDetail: {
+            /** Code */
+            code: string;
+            /** Current Version */
+            current_version: number;
+            /** Fields */
+            fields: components["schemas"]["FieldUseOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Title Hints */
+            title_hints: string[];
+            /** Version */
+            version: number;
+            /** Versions */
+            versions: components["schemas"]["VersionOut"][];
+        };
+        /** FormIn */
+        FormIn: {
+            /** Code */
+            code: string;
+            /** Fields */
+            fields?: components["schemas"]["FieldUseIn"][];
+            /**
+             * Status
+             * @default active
+             */
+            status: string;
+            /** Title */
+            title: string;
+            /** Title Hints */
+            title_hints?: string[];
+        };
+        /** FormList */
+        FormList: {
+            /** Forms */
+            forms: components["schemas"]["FormOut"][];
+        };
+        /** FormOut */
+        FormOut: {
+            /** Code */
+            code: string;
+            /** Current Version */
+            current_version: number;
+            /** Fields */
+            fields: components["schemas"]["FieldUseOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Title Hints */
+            title_hints: string[];
+            /** Version */
+            version: number;
+        };
+        /**
+         * FormUseIn
+         * @description A form's place in an envelope type: one of the tenant's forms, or a built-in form.
+         */
+        FormUseIn: {
+            /** Built In Form */
+            built_in_form?: string | null;
+            /**
+             * Expected
+             * @default true
+             */
+            expected: boolean;
+            /** Form Type Id */
+            form_type_id?: string | null;
+            /** Pages Max */
+            pages_max?: number | null;
+            /** Pages Min */
+            pages_min?: number | null;
+        };
+        /** FormUseOut */
+        FormUseOut: {
+            /** Built In Form */
+            built_in_form: string | null;
+            /** Code */
+            code: string | null;
+            /** Expected */
+            expected: boolean;
+            /** Form Type Id */
+            form_type_id: string | null;
+            /** Form Version */
+            form_version: number | null;
+            /** Pages Max */
+            pages_max: number | null;
+            /** Pages Min */
+            pages_min: number | null;
+            /**
+             * Retired
+             * @default false
+             */
+            retired: boolean;
+            /** Title */
+            title: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2100,6 +2463,15 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** PlatformFieldOut */
+        PlatformFieldOut: {
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Sensitive */
+            sensitive: boolean;
+        };
         /**
          * ProfileForAdmins
          * @description A tenant's profile, as master roles see it: no EIN, its last four digits only.
@@ -2198,10 +2570,63 @@ export interface components {
             /** Zip */
             zip: string | null;
         };
+        /** ProposalIn */
+        ProposalIn: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+        };
+        /** ProposalOut */
+        ProposalOut: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Forms */
+            forms: components["schemas"]["ProposedForm"][];
+            /** Pages Max */
+            pages_max: number | null;
+            /** Pages Min */
+            pages_min: number | null;
+            /** Title */
+            title: string | null;
+        };
+        /** ProposedField */
+        ProposedField: {
+            /** Definition Id */
+            definition_id: string | null;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Sensitive */
+            sensitive: boolean;
+        };
+        /** ProposedForm */
+        ProposedForm: {
+            /** Built In Form */
+            built_in_form: string | null;
+            /** Fields */
+            fields: components["schemas"]["ProposedField"][];
+            /** Pages Max */
+            pages_max: number;
+            /** Pages Min */
+            pages_min: number;
+            /** Title */
+            title: string | null;
+        };
         /** QuestionIn */
         QuestionIn: {
             /** Question */
             question: string;
+        };
+        /** ReasonsIn */
+        ReasonsIn: {
+            /** Reasons */
+            reasons: string[];
         };
         /**
          * RefusedAnswer
@@ -2296,6 +2721,22 @@ export interface components {
              * @enum {string}
              */
             result: "marked" | "not_needs_review" | "attempt_changed" | "signature_modified" | "not_found";
+        };
+        /**
+         * RowEnvelopeType
+         * @description A document's envelope type on its row of the history: the tenant's own code and
+         *     title, for the tenant's own members.
+         */
+        RowEnvelopeType: {
+            /** Code */
+            code: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
         };
         /** SelectionIn */
         SelectionIn: {
@@ -2515,6 +2956,20 @@ export interface components {
              */
             text_reused: boolean;
         };
+        /** SuggestionOut */
+        SuggestionOut: {
+            /** Code */
+            code: string;
+            /**
+             * Envelope Type Id
+             * Format: uuid
+             */
+            envelope_type_id: string;
+            /** Score */
+            score: number;
+            /** Title */
+            title: string;
+        };
         /** TenantChange */
         TenantChange: {
             /**
@@ -2635,6 +3090,25 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** UsedByList */
+        UsedByList: {
+            /** Envelope Types */
+            envelope_types: components["schemas"]["UsedByOut"][];
+        };
+        /** UsedByOut */
+        UsedByOut: {
+            /** Code */
+            code: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
         /**
          * UserChange
          * @description Change the role, or disable or enable the user. At least one field.
@@ -2686,6 +3160,15 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VersionOut */
+        VersionOut: {
+            /** Created At */
+            created_at: unknown;
+            /** Created By */
+            created_by: string | null;
+            /** Version */
+            version: number;
         };
     };
     responses: never;
@@ -3465,6 +3948,41 @@ export interface operations {
             };
         };
     };
+    choose_for_batch_api_batches__batch_id__envelope_type_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchEnvelopeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     register_files_api_batches__batch_id__files_post: {
         parameters: {
             query?: never;
@@ -3638,129 +4156,6 @@ export interface operations {
             };
         };
     };
-    list_types_api_document_types_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocTypeList"];
-                };
-            };
-        };
-    };
-    create_type_api_document_types_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DocTypeIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocTypeOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    change_type_api_document_types__type_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                type_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DocTypeChange"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocTypeOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    set_ignored_reasons_api_document_types__type_id__ignored_reasons_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                type_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DocTypeReasonsIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocTypeOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_documents_api_documents_get: {
         parameters: {
             query?: {
@@ -3769,6 +4164,7 @@ export interface operations {
                 status?: ("uploaded" | "scanning" | "processing" | "ready" | "needs_review" | "quarantined" | "on_hold" | "failed" | "duplicate" | "discarded")[] | null;
                 batch_id?: string | null;
                 reason?: string | null;
+                envelope_type?: string | null;
                 sort?: "received" | "-received" | "batch" | "-batch" | "file_name" | "-file_name" | "pages" | "-pages" | "size" | "-size" | "companion" | "-companion" | "status" | "-status" | "forms" | "-forms" | "duration" | "-duration" | "uploaded_by" | "-uploaded_by";
                 page?: number;
                 page_size?: number;
@@ -3931,6 +4327,103 @@ export interface operations {
             };
         };
     };
+    document_envelope_api_documents__document_id__envelope_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentEnvelopeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_envelope_api_documents__document_id__envelope_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentEnvelopeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_envelope_api_documents__document_id__envelope_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppliedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     pdf_url_api_documents__document_id__pdf_url_get: {
         parameters: {
             query?: never;
@@ -4022,13 +4515,11 @@ export interface operations {
             };
         };
     };
-    document_type_api_documents__document_id__type_get: {
+    list_envelope_types_api_envelope_types_get: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                document_id: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -4039,7 +4530,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DocumentTypeView"];
+                    "application/json": components["schemas"]["EnvelopeList"];
+                };
+            };
+        };
+    };
+    create_envelope_type_api_envelope_types_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnvelopeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvelopeDetail"];
                 };
             };
             /** @description Validation Error */
@@ -4053,18 +4568,84 @@ export interface operations {
             };
         };
     };
-    assign_type_api_documents__document_id__type_put: {
+    propose_api_envelope_types_proposal_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_envelope_type_api_envelope_types__envelope_id__get: {
+        parameters: {
+            query?: {
+                version?: number | null;
+            };
+            header?: never;
+            path: {
+                envelope_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvelopeDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_envelope_type_api_envelope_types__envelope_id__put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                document_id: string;
+                envelope_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DocTypeAssignIn"];
+                "application/json": components["schemas"]["EnvelopeChange"];
             };
         };
         responses: {
@@ -4074,7 +4655,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DocumentTypeView"];
+                    "application/json": components["schemas"]["EnvelopeDetail"];
                 };
             };
             /** @description Validation Error */
@@ -4088,12 +4669,190 @@ export interface operations {
             };
         };
     };
-    apply_type_api_documents__document_id__type_apply_post: {
+    set_ignored_reasons_api_envelope_types__envelope_id__ignored_reasons_put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                document_id: string;
+                envelope_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvelopeDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_definitions_api_field_definitions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefinitionList"];
+                };
+            };
+        };
+    };
+    create_definition_api_field_definitions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DefinitionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefinitionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_definition_api_field_definitions__definition_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                definition_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DefinitionChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefinitionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_forms_api_forms_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormList"];
+                };
+            };
+        };
+    };
+    create_form_api_forms_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_form_api_forms__form_id__get: {
+        parameters: {
+            query?: {
+                version?: number | null;
+            };
+            header?: never;
+            path: {
+                form_id: string;
             };
             cookie?: never;
         };
@@ -4105,7 +4864,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AppliedOut"];
+                    "application/json": components["schemas"]["FormDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_form_api_forms__form_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                form_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    form_used_by_api_forms__form_id__used_by_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                form_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsedByList"];
                 };
             };
             /** @description Validation Error */

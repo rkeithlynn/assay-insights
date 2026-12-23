@@ -97,7 +97,7 @@ def _event(row: Row[Any]) -> AuditEvent:
         action=row.action,
         target_type=row.target_type,
         target_id=row.target_id,
-        target_label=row.target_label,
+        target_label=audit_read.label_of(row),
         outcome=row.outcome,
         detail=audit_read.detail_of(row),
         ip_address=row.ip_address,

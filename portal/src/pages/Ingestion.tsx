@@ -129,7 +129,7 @@ import {
   textPagesText,
   type TextPages,
 } from "./ingestionFormat";
-import { DocumentTypeSection } from "./DocumentTypeSection";
+import { EnvelopeTypeSection } from "./EnvelopeTypeSection";
 
 export const PAGE_SIZE = 50;
 export const REFRESH_MS = 10_000;
@@ -590,7 +590,12 @@ interface Filters {
   batchId: string;
   // Documents that need review for this reason (a code); empty for any.
   reason: string;
+  // Documents of this envelope type (its ID), or "none" for those with none; empty for any.
+  envelopeType: string;
 }
+
+/** The envelope type filter's value for documents that have no type. */
+export const NO_ENVELOPE_TYPE = "none";
 
 // Size and Duration are hidden by default on narrower windows, and Companion file at every
 // width (each is in the row's panel, and Preferences shows any of them). Companion file
@@ -605,6 +610,8 @@ export const TENANT_COLUMNS: ColumnChoice[] = [
   { id: "companion", label: "Companion file", hiddenByDefault: true },
   { id: "status", label: "Status" },
   { id: "forms", label: "Forms found" },
+  // Hidden unless Preferences shows it (owner, 2026-12-22): it is in the row's pane.
+  { id: "envelope_type", label: "Envelope type", hiddenByDefault: true },
   { id: "duration", label: "Duration", hiddenWhenNarrow: true },
   { id: "uploaded_by", label: "Uploaded by" },
 ];
@@ -625,6 +632,7 @@ function query(filters: Filters, sort: Sort, page: number) {
     status: filters.statuses.length ? (filters.statuses as DocumentStatus[]) : undefined,
     batch_id: filters.batchId || undefined,
     reason: filters.reason || undefined,
+    envelope_type: filters.envelopeType || undefined,
     sort,
     page,
     page_size: PAGE_SIZE,
@@ -1226,7 +1234,7 @@ function DocumentPanel({
                     </>
                   )}
                 </SpaceBetween>
-                <DocumentTypeSection
+                <EnvelopeTypeSection
                   documentId={detail.id}
                   status={detail.status}
                   canAct={canAct}
@@ -1356,7 +1364,7 @@ export function Ingestion() {
   const [reviewed, setReviewed] = useState<ReviewCounts | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [params] = useSearchParams();
-  const initial: Filters = { range: LAST_24_HOURS, statuses: [], batchId: params.get("batch") ?? "", reason: "" };
+  const initial: Filters = { range: LAST_24_HOURS, statuses: [], batchId: params.get("batch") ?? "", reason: "", envelopeType: "" };
   const [draft, setDraft] = useState<Filters>(initial);
   // Nothing applied yet: nothing is asked for (owner, 2026-12-07).
   const [filters, setFilters] = useState<Filters | null>(null);
@@ -1370,6 +1378,8 @@ export function Ingestion() {
 
   const fetchBatches = useCallback(async () => (await call(api.GET("/api/batches", { params: { query: { limit: 200 } } }))).batches, [api]);
   const { data: batches } = useLoad(fetchBatches);
+  const fetchTypes = useCallback(async () => (await call(api.GET("/api/envelope-types"))).envelope_types, [api]);
+  const { data: envelopeTypes } = useLoad(fetchTypes);
   const fetchPage = useCallback(async () => {
     if (!filters) return null;
     const result = await call(api.GET("/api/documents", { params: { query: query(filters, sort, page) } }));
@@ -1389,6 +1399,19 @@ export function Ingestion() {
       })),
     ],
     [batches],
+  );
+
+  const typeOptions = useMemo<SelectProps.Option[]>(
+    () => [
+      { value: "", label: "Any" },
+      { value: NO_ENVELOPE_TYPE, label: "None assigned" },
+      ...(envelopeTypes ?? []).map((t) => ({
+        value: t.id,
+        label: `${t.code} · ${t.title}`,
+        description: t.status === "active" ? undefined : "Retired",
+      })),
+    ],
+    [envelopeTypes],
   );
 
   const processAgain = () => {
@@ -1490,6 +1513,11 @@ export function Ingestion() {
     { id: "companion", header: "Companion", sortingField: "companion", cell: (d) => (d.has_companion ? "Yes" : "No") },
     { id: "status", header: "Status", sortingField: "status", cell: (d) => <StatusCell status={d.status} error={d.error_code} /> },
     { id: "forms", header: "Forms found", sortingField: "forms", cell: (d) => d.forms_found },
+    {
+      id: "envelope_type",
+      header: "Envelope type",
+      cell: (d) => (d.envelope_type ? <span title={d.envelope_type.title}>{d.envelope_type.code}</span> : "-"),
+    },
     { id: "duration", header: "Duration", sortingField: "duration", cell: (d) => <span style={ONE_LINE}>{formatDuration(d.duration_seconds)}</span> },
     { id: "uploaded_by", header: "Uploaded by", sortingField: "uploaded_by", cell: (d) => <span style={WRAP_WORDS}>{d.uploaded_by}</span> },
   ];
@@ -1605,6 +1633,13 @@ export function Ingestion() {
                   selectedOption={REASON_OPTIONS.find((o) => o.value === draft.reason) ?? ANY_REASON}
                   options={REASON_OPTIONS}
                   onChange={({ detail }) => setDraft({ ...draft, reason: detail.selectedOption.value ?? "" })}
+                />
+              </FormField>
+              <FormField label="Envelope type">
+                <Select
+                  selectedOption={typeOptions.find((o) => o.value === draft.envelopeType) ?? typeOptions[0] ?? null}
+                  options={typeOptions}
+                  onChange={({ detail }) => setDraft({ ...draft, envelopeType: detail.selectedOption.value ?? "" })}
                 />
               </FormField>
             </FilterBar>

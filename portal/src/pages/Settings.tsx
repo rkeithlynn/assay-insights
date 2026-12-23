@@ -23,7 +23,7 @@ import { call, type CatalogModel, type SettingsModels, type TenantLimits } from 
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
-import { DocumentTypesPanel } from "./DocumentTypesPanel";
+import { EnvelopeSettings } from "./EnvelopeSettings";
 import { parsePages } from "./limits";
 import { pricePerMillion } from "./price";
 import { OrganizationProfile } from "./ProfilePanel";
@@ -126,7 +126,7 @@ export function Settings() {
           </Container>
         )}
         <PageLimit />
-        <DocumentTypesPanel />
+        <EnvelopeSettings />
       </SpaceBetween>
     </ContentLayout>
   );

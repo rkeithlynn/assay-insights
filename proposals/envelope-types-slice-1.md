@@ -1,7 +1,8 @@
 # Envelope types, slice 1: the model (design, 2026-12-22)
 
-**A proposal for the owner's decision. No code, no migration and no billed call was made
-for it.** It follows `proposals/envelope-types-brief.md` and the owner's answers of
+**Approved by the owner on 2026-12-22, with the changes of part 14, which holds where it
+and the parts before it differ.** As first written: a proposal for the owner's decision. No
+code, no migration and no billed call was made for it. It follows `proposals/envelope-types-brief.md` and the owner's answers of
 2026-12-22 on it. **Confirming the brief approved no widening: every one is listed in
 part 9, each for its own decision.**
 
@@ -33,19 +34,21 @@ supporting files (6).
 
 ## 2. The tables
 
-Each has `id`, `tenant_id` and forced row-level security, as every tenant table has.
+Eleven tables (ten as first proposed: the one table of versions became two, part 14). Each
+has `id`, `tenant_id` and forced row-level security, as every tenant table has.
 **Nothing is ever deleted and no code, kind or key is ever changed in place.**
 
 | Table | What a row is | Main columns |
 | --- | --- | --- |
 | `type_codes` | A code a tenant has taken, for a form or for an envelope type. Insert-only: a code is never changed, freed or reused | `code` (1 to 10 capitals and digits), `kind` (`form`, `envelope`); unique on tenant and code |
 | `field_definitions` | One field of the tenant, shared by every form that uses it | `name` (1 to 60), `kind` (one of the six stored kinds), `sensitive`, `status` (`active`, `retired`), who and when |
-| `form_types` | A form (the demo's `document_types`) | `code`, `title` (1 to 80), `title_hints` (at most 5), `status`, `version` |
+| `form_types` | A form (the demo's `document_types`) | `code`, `status`, `version` (its current one). **Its title and title hints are in its versions** (part 14) |
 | `form_type_fields` | A form's use of a field, from one version until another | `form_type_id`, `definition_id` or `platform_field` (exactly one), `required`, `hint` (at most 120), `position`, `version_from`, `version_to` |
-| `envelope_types` | An envelope type | `code`, `title`, `status`, `version`, `pages_min`, `pages_max` |
+| `envelope_types` | An envelope type | `code`, `status`, `version` (its current one). **Its title and total pages are in its versions** (part 14) |
 | `envelope_type_forms` | A form's place in an envelope type, from one version until another | `envelope_type_id`, `position`, `form_type_id` with `form_version`, or `built_in_form` (exactly one), `expected`, `pages_min`, `pages_max`, `version_from`, `version_to` |
 | `envelope_type_reasons` | A reason for review the envelope type ignores (the demo's `document_type_reasons`) | `envelope_type_id`, `reason` (one of the seven a type may ignore, held by a check), `version_from`, `version_to` |
-| `type_versions` | One row for each version of a form or an envelope type: who made it and when. Insert-only | `kind`, `type_id`, `version`, `created_by`, `created_at` |
+| `form_type_versions` | One row for each version of a form: what that version says of the form itself, who made it and when. Insert-only | `form_type_id`, `version`, `title` (1 to 80), `title_hints` (at most 5), `created_by`, `created_at` |
+| `envelope_type_versions` | The same for an envelope type. Insert-only | `envelope_type_id`, `version`, `title`, `pages_min`, `pages_max`, `created_by`, `created_at` |
 | `document_envelopes` | A document's envelope type as it stands (the demo's `document_type_assignments`) | `document_id` (one row a document), `envelope_type_id`, `origin` (`assigned`, `upload`; `recognised` from slice 5), `assigned_by`, `assigned_at` |
 | `envelope_type_examples` | A document that was given this type by a person. Insert-only: what recognition is later taught with | `envelope_type_id`, `document_id`, `attempt`, `origin`, `added_by`, `added_at` |
 
@@ -158,7 +161,7 @@ that was sent.
 | `GET /documents/{id}/envelope` | The document's envelope type, how it came to have it, a suggestion by title (in code, as today), the expected fields found or not, the reasons ignored. Tenant members |
 | `PUT /documents/{id}/envelope` | Assign or clear. Records an example |
 | `POST /documents/{id}/envelope/apply` | Apply the type to a document that needs review, with no model call (as today's `type/apply`) |
-| `PUT /batches/{id}/envelope-type` | Choose or clear a type for an open batch. Whoever opened the batch (part 9, widening 6) |
+| `PUT /batches/{id}/envelope-type` | Choose or clear a type for an open batch. **Tenant admins only** (owner, 2026-12-22) |
 | `GET /documents` | One more filter: an envelope type, or "none assigned" (the start of R4's list of unknown envelopes) |
 
 **The demo's seven `/document-types` and `/documents/{id}/type` routes go** in the same
@@ -321,3 +324,84 @@ that head, and asked for this to be proposed with `0032`, for decision then:
   widening to state then; today no master role, no lookup role and no view in schema
   `platform` reads `chat_audit` at all.
 - Nothing of it is designed further here, and nothing is built.
+
+## 14. The owner's answers and changes (2026-12-22)
+
+**The six questions.**
+
+| # | Answer |
+| --- | --- |
+| 1 | Choosing a type for a batch: **tenant admins only**. **Open item: tenant users may be allowed once recognition can check the choice** |
+| 2 | The form keeps the demo's code; the envelope type gets the new one |
+| 3 | The three look-alike codes are refused |
+| 4 | Old audit rows stay as stored. **The master read path withholds the label, on the server, in Audit history and in its export** |
+| 5, 6 | The table names and the limits as proposed |
+
+**The ten widenings:** 1 to 5 and 7 to 10 approved as written; 6 approved for tenant admins
+only, so no tenant user gains anything by it.
+
+**Versions: an earlier version is read back whole.**
+
+- **What a version says is stored by version, and nothing of it is changed in place.**
+  - A form's title and title hints: its row of `form_type_versions`.
+  - A form's fields, with required, hint and position: `form_type_fields`, by
+    `version_from` and `version_to`.
+  - An envelope type's title and its total pages: its row of `envelope_type_versions`.
+  - An envelope type's forms, each with its order, whether it is expected, its own page
+    range and the form's version: `envelope_type_forms`, by `version_from` and
+    `version_to`.
+  - The reasons an envelope type ignores: `envelope_type_reasons`, the same way.
+- **To read version N of a type:** its version row N, and every range row with
+  `version_from <= N` and (`version_to` empty or `version_to > N`).
+- **What stays outside a version, and why.**
+
+  | Column | Why it is not in a version |
+  | --- | --- |
+  | A type's `code` | It never changes, for any version |
+  | A type's `status` (`active`, `retired`) | It says whether the type can be given to a document now. It is no part of what the type says of a document; retiring makes no new version, and is audited |
+  | A type's `version` | It is the pointer to the current version |
+  | A field definition's `name`, `sensitive` and `status` | A definition is shared by every form that uses it and has no versions. A form's version names its fields by the definition's ID, so an earlier version read back shows the definition's name of today. Its kind never changes and `sensitive` only ever becomes true. **Whether a name may change once values are stored under it is a question for slice 2** (owner); slice 1 stores no value under a definition |
+
+- **The database holds the rules, for every role** (triggers; the API's checks are a
+  second line):
+  - a type is made at version 1;
+  - a type's `version` changes only by rising by exactly one;
+  - when a transaction ends, the type's current version has its row of versions, so no
+    version is skipped and none is without its record;
+  - a version row is written only for the type's current version, once, and is never
+    changed (insert-only);
+  - a range row is written with `version_from` equal to its type's current version and an
+    empty `version_to`;
+  - **`version_to` is set once, to its type's current version, and never changed
+    afterwards**; nothing else of a range row is ever updated.
+
+**Examples: a document later cleared or given another type does not teach its earlier
+type.**
+
+- `envelope_type_examples` is insert-only: it records that a person gave a document a
+  type, and is the history. `document_envelopes` has one row a document: the type it has
+  now, or none once it was cleared.
+- **The rule for slice 5 (recognition): an example teaches only while the document's row
+  of `document_envelopes` still names that example's envelope type.** That is a join of
+  the two tables on document and envelope type; an example whose document was cleared or
+  given another type has no such row and is left out. Nothing has to be deleted for it,
+  and nothing is.
+- A document given the same type again has two examples and counts once: recognition
+  reads documents, not rows.
+
+**For slice 2:** whether a definition's name may change once values are stored under it.
+
+**As built** (2026-12-22, `head-20`; CLAUDE.md has the record).
+
+- **Eleven tables, not ten**: the version rows are two tables of their own
+  (`form_type_versions`, `envelope_type_versions`).
+- **Seven grants and read paths beyond the ten of part 9, approved by the owner on
+  2026-12-22:** EXECUTE for `app_tenant` on the six functions that hold the version rules;
+  who made a version and who gave a document its type, for tenant admins; the proposal
+  route behind "Save as a new envelope type"; `?version=N`; a form's "used by"; the
+  envelope type filter in the history export's audit row; which expected fields are the
+  platform's.
+- **Decided while building:** a form stands once in an envelope type; a demo field named as
+  a platform field is moved as the tenant's own; going back from `0032` is refused once a
+  form uses a platform field or an envelope type holds anything but one of the tenant's
+  forms.

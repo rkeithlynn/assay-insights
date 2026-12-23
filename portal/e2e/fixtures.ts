@@ -182,6 +182,8 @@ const DOCUMENTS = Array.from({ length: 10 }, (_, i) => ({
   // The attempt the row shows, and why it needs review, if it does (codes).
   attempt: 1,
   review: DOC_STATUSES[i % DOC_STATUSES.length] === "needs_review" ? ["ungrounded_value", "pages_unread", "page_text_truncated"] : [],
+  // Every third document has an envelope type (owner, 2026-12-22); the others have no such key.
+  ...(i % 3 === 1 ? { envelope_type: { id: "5e0d9a7b-1c2e-4f3a-8b4c-6d7e8f9a0b1c", code: "ELOAN", title: "Loan packet" } } : {}),
 }));
 const EVENTS = [
   { step: "scan", status: "clean", at: "2026-11-24T15:01:00Z", error_code: null, viewer: null, attempt: 1 },
@@ -439,6 +441,9 @@ const PROFILE = {
 
 function apiResponse(persona: Persona, mfaRequired: boolean, method: string, path: string): unknown {
   if (path === "/api/me") return me(persona, mfaRequired);
+  // "Save as a new envelope type" asks what a document's content would make (a POST that
+  // changes nothing).
+  if (method === "POST" && path === "/api/envelope-types/proposal") return PROPOSAL;
   if (method !== "GET") return null;
   if (path === "/api/users") return { users: USERS };
   // AI questions (the demo slice of 2026-12-07): one conversation with one cited answer.
@@ -524,23 +529,54 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
   if (/^\/api\/admin\/tenants\/[^/]+\/models$/.test(path)) {
     return { catalog: ADMIN_CATALOG, available: { ingest: [HAIKU, SONNET], query: [HAIKU, SONNET, OPUS] }, selected: { ingest: HAIKU, query: SONNET } };
   }
-  // Document types (the demo slice of 2026-12-07): one type, and a document's view of it.
-  if (path === "/api/document-types") {
-    return { types: [DOCUMENT_TYPE], ignorable: IGNORABLE, never_ignored: NEVER_IGNORED };
+  // Envelope types, slice 1 (owner, 2026-12-22): the tenant's fields, forms and envelope
+  // types, and a document's view of its type.
+  if (path === "/api/field-definitions") return { definitions: DEFINITIONS, platform: PLATFORM_FIELDS, kinds: FIELD_KINDS };
+  if (path === "/api/forms") return { forms: FORMS };
+  if (/^\/api\/forms\/[^/]+\/used-by$/.test(path)) {
+    return { envelope_types: ENVELOPE_TYPES.slice(0, 2).map(({ id, code, title, status }) => ({ id, code, title, status })) };
   }
-  if (/^\/api\/documents\/[^/]+\/type$/.test(path)) {
+  if (path === "/api/envelope-types") {
+    return { envelope_types: ENVELOPE_TYPES, ignorable: IGNORABLE, never_ignored: NEVER_IGNORED, built_in_forms: BUILT_IN_FORMS };
+  }
+  // One document has no envelope type yet: a type is suggested for it, and its pane offers
+  // "Save as a new envelope type".
+  if (path === `/api/documents/${DOC(4)}/envelope`) {
+    return {
+      document_id: DOC(4),
+      envelope_type: null,
+      origin: null,
+      assigned_at: null,
+      assigned_by: null,
+      suggestions: [{ envelope_type_id: ENVELOPE_TYPE.id, code: ENVELOPE_TYPE.code, title: ENVELOPE_TYPE.title, score: 2 }],
+      expected: [],
+      review: [],
+      ignored: [],
+      applied: false,
+      applied_version: null,
+      ignorable: IGNORABLE,
+      never_ignored: NEVER_IGNORED,
+    };
+  }
+  if (/^\/api\/documents\/[^/]+\/envelope$/.test(path)) {
     return {
       document_id: path.split("/")[3],
-      type: DOCUMENT_TYPE,
+      envelope_type: ENVELOPE_TYPE,
+      origin: "assigned",
+      assigned_at: "2026-12-20T15:04:00Z",
+      // Who gave it: tenant admins only, as the API answers.
+      assigned_by: persona === "tenant-admin" ? "ada.lovelace@infinity-loans.example.test" : null,
       suggestions: [],
       expected: [
-        { name: "Loan amount", kind: "amount", required: true, present: true },
-        { name: "Borrower with a long name for the layout check", kind: "text", required: true, present: false },
-        { name: "Maturity date", kind: "date", required: false, present: false },
+        { name: "Loan amount", kind: "amount", required: true, present: true, platform: false },
+        { name: "Borrower with a long name for the layout check", kind: "text", required: true, present: false, platform: false },
+        { name: "Maturity date", kind: "date", required: false, present: false, platform: false },
+        { name: "applicant_name", kind: "text", required: false, present: true, platform: true },
       ],
       review: ["low_split_confidence", "ungrounded_value", "validation_failed"],
       ignored: [],
       applied: false,
+      applied_version: null,
       ignorable: IGNORABLE,
       never_ignored: NEVER_IGNORED,
     };
@@ -661,7 +697,9 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
     };
   }
   if (/^\/api\/documents\/[^/]+$/.test(path)) {
-    const row = DOCUMENTS[0];
+    // The document with no envelope type keeps its own ID and name: its pane asks for its
+    // own envelope view.
+    const row = path.endsWith(DOC(4)) ? { ...DOCUMENTS[0], id: DOC(4), file_name: "application-package-4.pdf" } : DOCUMENTS[0];
     return {
       ...row,
       // Passed fingerprint, so the panel shows the "later steps not available yet" note.
@@ -781,18 +819,136 @@ const IGNORABLE = [
   "value_beside_a_blank",
 ];
 const NEVER_IGNORED = ["signature_modified", "no_text", "validation_failed", "required_field_missing"];
-const DOCUMENT_TYPE = {
-  id: "5e0d9a7b-1c2e-4f3a-8b4c-6d7e8f9a0b1c",
-  code: "LOAN",
-  title: "Loan packet",
-  title_hints: ["loan packet", "promissory note"],
+// Envelope types, slice 1 (owner, 2026-12-22): made-up fields, forms and envelope types.
+const FID = (n: number) => `6f1e0b8c-2d3f-4a4b-9c5d-7e8f9a0b1c${String(n).padStart(2, "0")}`;
+const FIELD_KINDS = ["text", "date", "amount", "integer", "code", "percent"];
+const DEFINITIONS = [
+  { id: FID(1), name: "Loan amount", kind: "amount", sensitive: false, status: "active", used_by: 2 },
+  { id: FID(2), name: "Borrower with a long name for the layout check", kind: "text", sensitive: false, status: "active", used_by: 1 },
+  { id: FID(3), name: "Maturity date", kind: "date", sensitive: false, status: "active", used_by: 1 },
+  { id: FID(4), name: "Deposit account number", kind: "code", sensitive: true, status: "active", used_by: 1 },
+  { id: FID(5), name: "Old reference", kind: "code", sensitive: false, status: "retired", used_by: 0 },
+];
+const PLATFORM_FIELDS = [
+  { name: "applicant_name", kind: "text", sensitive: false },
+  { name: "applicant_ssn", kind: "code", sensitive: true },
+  { name: "loan_amount", kind: "amount", sensitive: false },
+  { name: "loan_term_months", kind: "integer", sensitive: false },
+  { name: "interest_rate", kind: "percent", sensitive: false },
+  { name: "pay_period_end", kind: "date", sensitive: false },
+];
+const fieldUse = (n: number, required: boolean) => {
+  const d = DEFINITIONS[n - 1];
+  return { definition_id: d?.id, platform_field: null, name: d?.name, kind: d?.kind, sensitive: d?.sensitive, required, hint: null };
+};
+const FORM_NOTE = {
+  id: FID(11),
+  code: "NOTE",
+  title: "Promissory note",
+  title_hints: ["promissory note", "note and security agreement"],
   status: "active",
+  version: 3,
+  current_version: 3,
   fields: [
-    { id: "6f1e0b8c-2d3f-4a4b-9c5d-7e8f9a0b1c2d", name: "Loan amount", kind: "amount", required: true, hint: null },
-    { id: "6f1e0b8c-2d3f-4a4b-9c5d-7e8f9a0b1c2e", name: "Borrower with a long name for the layout check", kind: "text", required: true, hint: null },
-    { id: "6f1e0b8c-2d3f-4a4b-9c5d-7e8f9a0b1c2f", name: "Maturity date", kind: "date", required: false, hint: null },
+    fieldUse(1, true),
+    fieldUse(2, true),
+    fieldUse(3, false),
+    { definition_id: null, platform_field: "applicant_name", name: "applicant_name", kind: "text", sensitive: false, required: false, hint: null },
   ],
+};
+const FORM_DISC = {
+  id: FID(12),
+  code: "DISC",
+  title: "Loan disclosure statement with a long title for the layout check",
+  title_hints: ["loan disclosure statement"],
+  status: "active",
+  version: 1,
+  current_version: 1,
+  fields: [fieldUse(1, false), fieldUse(4, true)],
+};
+const FORM_OLD = { id: FID(13), code: "RECEIPT", title: "Receipt", title_hints: [], status: "retired", version: 2, current_version: 2, fields: [] };
+const FORMS = [FORM_NOTE, FORM_DISC, FORM_OLD];
+const held = (form: typeof FORM_NOTE, low: number | null, high: number | null, expected = true) => ({
+  form_type_id: form.id,
+  built_in_form: null,
+  code: form.code,
+  title: form.title,
+  form_version: form.version,
+  expected,
+  pages_min: low,
+  pages_max: high,
+});
+const builtIn = (name: string, expected: boolean) => ({
+  form_type_id: null,
+  built_in_form: name,
+  code: null,
+  title: null,
+  form_version: null,
+  expected,
+  pages_min: 1,
+  pages_max: null,
+});
+const ENVELOPE_TYPE = {
+  id: "5e0d9a7b-1c2e-4f3a-8b4c-6d7e8f9a0b1c",
+  code: "ELOAN",
+  title: "Loan packet",
+  status: "active",
+  version: 4,
+  current_version: 4,
+  pages_min: 4,
+  pages_max: 12,
+  forms: [held(FORM_NOTE, 2, 5), held(FORM_DISC, 1, 2), builtIn("paystub", false), builtIn("audit_trail", true)],
   ignored_reasons: ["low_split_confidence"],
+};
+const ENVELOPE_TYPES = [
+  ENVELOPE_TYPE,
+  {
+    id: "5e0d9a7b-1c2e-4f3a-8b4c-6d7e8f9a0b1d",
+    code: "ECARD",
+    title: "Credit card agreement packet with a long title for the layout check",
+    status: "active",
+    version: 1,
+    current_version: 1,
+    pages_min: null,
+    pages_max: null,
+    forms: [held(FORM_DISC, null, null)],
+    ignored_reasons: [],
+  },
+  {
+    id: "5e0d9a7b-1c2e-4f3a-8b4c-6d7e8f9a0b1e",
+    code: "EOLD",
+    title: "Earlier packet",
+    status: "retired",
+    version: 2,
+    current_version: 2,
+    pages_min: 1,
+    pages_max: 3,
+    forms: [],
+    ignored_reasons: [],
+  },
+];
+const BUILT_IN_FORMS = ["loan_application", "paystub", "id_document", "audit_trail", "general_form"];
+// What "Save as a new envelope type" proposes from a document: its forms and their fields.
+const PROPOSAL = {
+  document_id: "00000000-0000-4000-8000-000000000000",
+  title: "Promissory note",
+  pages_min: 12,
+  pages_max: 12,
+  forms: [
+    {
+      built_in_form: null,
+      title: "Promissory note",
+      pages_min: 4,
+      pages_max: 4,
+      fields: [
+        { definition_id: FID(1), name: "Loan amount", kind: "amount", sensitive: false },
+        { definition_id: null, name: "Annual percentage rate with a long name for the layout check", kind: "percent", sensitive: false },
+        { definition_id: null, name: "Reference number", kind: "code", sensitive: true },
+      ],
+    },
+    { built_in_form: "paystub", title: null, pages_min: 2, pages_max: 2, fields: [] },
+    { built_in_form: "audit_trail", title: null, pages_min: 1, pages_max: 1, fields: [] },
+  ],
 };
 
 /** Serve config.json and the API for this persona, refuse everything off the portal's server. */

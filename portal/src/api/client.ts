@@ -44,10 +44,15 @@ export type IngestionDetail = Schemas["IngestionDetail"];
 // AI questions (the demo slice of 2026-12-07).
 export type Conversation = Schemas["ConversationOut"];
 export type Answer = Schemas["AnswerOut"];
-// Document types (the demo slice of 2026-12-07).
-export type DocType = Schemas["DocTypeOut"];
-export type DocTypeList = Schemas["DocTypeList"];
-export type DocumentTypeView = Schemas["DocumentTypeView"];
+// Envelope types, slice 1 (owner, 2026-12-22): fields, forms, envelope types.
+export type FieldDefinition = Schemas["DefinitionOut"];
+export type DefinitionList = Schemas["DefinitionList"];
+export type FormType = Schemas["FormOut"];
+export type FormList = Schemas["FormList"];
+export type EnvelopeType = Schemas["EnvelopeOut"];
+export type EnvelopeList = Schemas["EnvelopeList"];
+export type DocumentEnvelopeView = Schemas["DocumentEnvelopeView"];
+export type EnvelopeProposal = Schemas["ProposalOut"];
 export type BillingPage = Schemas["BillingOut"];
 export type BillingRow = Schemas["BillingRow"];
 

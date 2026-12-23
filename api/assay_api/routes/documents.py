@@ -148,6 +148,11 @@ if set(get_args(Sort)) != set(ingestion_read.TENANT_SORTS):
 
 # A reason for review as a query value: a code, whole (`ingestion_read.REVIEW_CODE`).
 REASON_PATTERN = f"^{ingestion_read.REVIEW_CODE.pattern}$"
+# An envelope type as a query value: its ID, or the word for documents that have none.
+NO_TYPE = "none"
+ENVELOPE_TYPE_PATTERN = (
+    "^(none|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+)
 
 # A PDF can be viewed only once it is in originals/, and never once discarded.
 NOT_VIEWABLE = frozenset({"uploaded", "scanning", "quarantined", "discarded"})
@@ -172,6 +177,15 @@ class DocumentFacts(BaseModel):
     uploaded_by: str
 
 
+class RowEnvelopeType(BaseModel):
+    """A document's envelope type on its row of the history: the tenant's own code and
+    title, for the tenant's own members."""
+
+    id: uuid.UUID
+    code: str
+    title: str
+
+
 class DocumentRow(DocumentFacts):
     # The attempt this row shows. A request to mark several documents as reviewed
     # carries it back, so that a document whose attempt has moved on is skipped.
@@ -179,6 +193,11 @@ class DocumentRow(DocumentFacts):
     # Why the document needs review, as codes: its attempt's own reasons. Empty for a
     # document that does not need review.
     review: list[str] = Field(default_factory=list)
+    # The document's envelope type, if it has one (owner, 2026-12-22). A row with none
+    # has no such key: it is what it was before envelope types.
+    envelope_type: RowEnvelopeType | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class DocumentPage(BaseModel):
@@ -558,6 +577,11 @@ def _list_row(r: Any) -> DocumentRow:
         **_row(r),
         attempt=int(r.row_attempt),
         review=ingestion_read.review_codes(r.review_reasons),
+        envelope_type=(
+            RowEnvelopeType(id=r.envelope_type_id, code=r.envelope_code, title=r.envelope_title)
+            if r.envelope_type_id is not None and r.envelope_title is not None
+            else None
+        ),
     )
 
 
@@ -575,6 +599,9 @@ def list_documents(
     batch_id: uuid.UUID | None = None,
     # Documents that need review for this reason (a code; owner, 2026-12-03).
     reason: Annotated[str | None, Query(pattern=REASON_PATTERN)] = None,
+    # Documents of this envelope type (its ID), or with none assigned (`none`; owner,
+    # 2026-12-22).
+    envelope_type: Annotated[str | None, Query(pattern=ENVELOPE_TYPE_PATTERN)] = None,
     sort: Sort = "-received",
     page: Annotated[int, Query(ge=1, le=10_000)] = 1,
     page_size: Annotated[
@@ -592,6 +619,8 @@ def list_documents(
         statuses=tuple(status or ()),
         batch_id=batch_id,
         reason=reason,
+        envelope_type_id=uuid.UUID(envelope_type) if envelope_type not in (None, NO_TYPE) else None,
+        no_envelope_type=envelope_type == NO_TYPE,
     )
     if format == "csv":
         _, rows = ingestion_read.tenant_page(
