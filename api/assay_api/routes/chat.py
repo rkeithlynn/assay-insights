@@ -109,7 +109,14 @@ class ListingOut(BaseModel):
 
     `no_audit_trail` is given only when the plan named the signed date (owner, 2026-12-22):
     how many of `no_field` lack what was asked only because they have no audit trail. The
-    page says those as "had no audit trail", never as "no such field"."""
+    page says those as "had no audit trail", never as "no such field".
+
+    `not_matched` makes the numbers add up to the ready documents (owner, 2026-12-22):
+    `ready_documents = matched + not_matched + no_field + not_compared`.
+
+    `conditions`, `sorted_by` and `first_only` say what ran, in the code's own words: each
+    condition with its field, its comparison and its value. `conditions` is nothing for an
+    answer whose stored plan cannot be read; an empty list is a plan with no condition."""
 
     fields: list[str]
     ready_documents: int
@@ -119,6 +126,10 @@ class ListingOut(BaseModel):
     not_covered: int
     shown: int
     no_audit_trail: int | None = None
+    not_matched: int = 0
+    conditions: list[str] | None = None
+    sorted_by: str | None = None
+    first_only: bool = False
 
     @model_serializer(mode="wrap")
     def _only_a_count_that_was_made(self, handler):  # type: ignore[no-untyped-def]
@@ -407,7 +418,14 @@ def _listing(value: Any) -> ListingOut | None:
     if not isinstance(fields, list) or any(v is None for v in counts.values()):
         return None
     trail = _count(value["counts"].get("no_audit_trail"))
+    ready, matched = counts["ready"] or 0, counts["matched"] or 0
+    lacking, unread = counts["no_field"] or 0, counts["not_compared"] or 0
+    said = listing.plan_words(value.get("plan"))
     return ListingOut(
+        not_matched=max(0, ready - matched - lacking - unread),
+        conditions=None if said is None else list(said.conditions),
+        sorted_by=None if said is None else said.sorted_by,
+        first_only=said is not None and said.first_only,
         fields=[str(f)[:200] for f in fields[:40]],
         ready_documents=counts["ready"] or 0,
         matched=counts["matched"] or 0,

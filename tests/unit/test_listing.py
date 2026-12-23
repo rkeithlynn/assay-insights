@@ -449,10 +449,11 @@ def test_the_count_is_in_the_codes_own_words() -> None:
     assert said(given([([AMOUNT.id], "above", "360000", "")])) == "1 of 9 ready documents matches."
     assert said(given([([AMOUNT.id], "above", "900000", "")])) == "0 of 9 ready documents match."
     assert said(given(sort=[AMOUNT.id], direction="descending")) == (
-        "3 of 9 ready documents match. Sorted by loan amount, largest first."
+        "3 of 9 ready documents match. Sorted by Loan application: loan amount, largest first."
     )
     assert said(given(sort=[TERM.id], direction="descending", rows="first")) == (
-        "Of 3 ready documents that have one, the largest loan term months: 2 documents share it."
+        "Of 3 ready documents that have one, the largest by Loan application: loan term months: "
+        "2 documents share it."
     )
     assert (
         said(
@@ -463,10 +464,11 @@ def test_the_count_is_in_the_codes_own_words() -> None:
                 rows="first",
             )
         )
-        == "Of 3 matching documents, the earliest signed:"
+        == "Of 3 matching documents, the earliest by Signed date "
+        "(from the e-signature audit trail):"
     )
     assert said(given(sort=[DATED.id], direction="ascending", rows="first")) == (
-        "No ready document has a value to compare for application date."
+        "No ready document has a value to compare for Loan application: application date."
     )
 
 
@@ -636,3 +638,204 @@ def test_the_count_is_part_of_no_such_field_and_the_counts_still_add_up() -> Non
         assert (
             found.ready == found.matched + found.not_matched + found.no_field + found.not_compared
         )
+
+
+# --- What ran, in the code's own words (owner, 2026-12-22) ---------------------------------------
+
+
+def words(plan: PlanIn) -> listing.PlanWords:
+    found = listing.plan_words(listing.stored_plan(listing.checked(plan)))
+    assert found is not None
+    return found
+
+
+SIGNED_NAME = "Signed date (from the e-signature audit trail)"
+
+
+@pytest.mark.parametrize(
+    ("condition", "said"),
+    [
+        (([AMOUNT.id], "above", "300000", ""), "Loan application: loan amount is above 300000"),
+        (
+            ([AMOUNT.id], "at_least", "300000.50", ""),
+            "Loan application: loan amount is at least 300000.50",
+        ),
+        (([AMOUNT.id], "below", "5", ""), "Loan application: loan amount is below 5"),
+        (([AMOUNT.id], "at_most", "5", ""), "Loan application: loan amount is at most 5"),
+        (([TERM.id], "equal", "360", ""), "Loan application: loan term months is 360"),
+        (([TERM.id], "not_equal", "360", ""), "Loan application: loan term months is not 360"),
+        (
+            ([AMOUNT.id], "between", "100000", "200000"),
+            "Loan application: loan amount is between 100000 and 200000, both included",
+        ),
+        (
+            ([SIGNED.id], "between", "2026-11-01", "2026-11-30"),
+            f"{SIGNED_NAME} is from 2026-11-01 to 2026-11-30, both days included",
+        ),
+        (([SIGNED.id], "equal", "2026-11-03", ""), f"{SIGNED_NAME} is 2026-11-03"),
+        (
+            ([DATED.id], "above", "2026-01-01", ""),
+            "Loan application: application date is after 2026-01-01",
+        ),
+        (
+            ([DATED.id], "at_least", "2026-01-01", ""),
+            "Loan application: application date is on or after 2026-01-01",
+        ),
+        (
+            ([DATED.id], "below", "2026-01-01", ""),
+            "Loan application: application date is before 2026-01-01",
+        ),
+        (
+            ([DATED.id], "at_most", "2026-01-01", ""),
+            "Loan application: application date is on or before 2026-01-01",
+        ),
+        (([SIGNED.id], "has_value", "", ""), f"{SIGNED_NAME} has a value"),
+        (([CO.id], "has_no_value", "", ""), "Loan application: co applicant name has no value"),
+        (
+            ([EMPLOYER_A.id, EMPLOYER_P.id], "equal", "  Example   Employer, Inc. ", ""),
+            "Loan application: employer name or Pay stub: employer name is "
+            '"Example Employer, Inc." (case and spacing ignored)',
+        ),
+    ],
+)
+def test_every_condition_is_said_with_its_field_its_comparison_and_its_value(
+    condition: tuple[list[str], str, str, str], said: str
+) -> None:
+    found = words(given([condition]))
+    assert found.conditions == (said,) and found.sorted_by is None and found.first_only is False
+
+
+def test_every_comparison_a_plan_may_use_has_words() -> None:
+    said = set(listing.SAID) | set(listing.SAID_WITHOUT_A_VALUE) | {"between"}
+    assert said == set(listing.COMPARISONS)
+
+
+def test_several_conditions_are_each_said_in_the_plans_order_and_the_order_is_named_in_full() -> (
+    None
+):
+    found = words(
+        given(
+            [([AMOUNT.id], "above", "200000", ""), ([TERM.id], "equal", "360", "")],
+            sort=[SIGNED.id],
+            direction="descending",
+        )
+    )
+    assert found.conditions == (
+        "Loan application: loan amount is above 200000",
+        "Loan application: loan term months is 360",
+    )
+    assert found.sorted_by == f"{SIGNED_NAME}, latest first" and found.first_only is False
+    alone = words(given(sort=[TERM.id], direction="descending", rows="first"))
+    assert alone.conditions == () and alone.first_only is True
+    assert alone.sorted_by == "Loan application: loan term months, largest first"
+    text = words(given(sort=[EMPLOYER_A.id, EMPLOYER_P.id], direction="ascending"))
+    assert text.sorted_by == (
+        "Loan application: employer name or Pay stub: employer name, first first"
+    )
+
+
+def test_the_words_are_made_from_the_plan_that_ran_and_never_from_the_models_sentence() -> None:
+    """The model's sentence may say what the plan does not do. The words say what ran."""
+    lead = "Documents signed in November (any year)."
+    plan = listing.checked(given([([SIGNED.id], "between", "2026-11-01", "2026-11-30")], lead=lead))
+    stored = listing.stored_plan(plan)
+    assert "lead" not in stored and "any year" not in repr(stored)
+    found = listing.plan_words(stored)
+    assert found is not None and found.conditions == (
+        f"{SIGNED_NAME} is from 2026-11-01 to 2026-11-30, both days included",
+    )
+
+
+def test_a_text_value_is_one_line_in_quotation_marks_and_is_cut() -> None:
+    found = words(given([([EMPLOYER_A.id], "equal", "A\n\tB " + "x" * 190, "")]))
+    [said] = found.conditions
+    assert "\n" not in said and "\t" not in said
+    assert said == (
+        'Loan application: employer name is "A B ' + "x" * 76 + '" (case and spacing ignored)'
+    )
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        None,
+        "a plan",
+        {},
+        {"conditions": "none"},
+        {"conditions": [], "sort": None, "first": False},
+        {"conditions": [], "sort": None, "first": True},
+        {"conditions": ["x"], "sort": None, "first": False},
+        {"conditions": [{"fields": [], "comparison": "equal", "value": "1", "value_to": ""}]},
+        {
+            "conditions": [
+                {"fields": ["No such field"], "comparison": "equal", "value": "1", "value_to": ""}
+            ]
+        },
+        {"conditions": [{"fields": [7], "comparison": "equal", "value": "1", "value_to": ""}]},
+        {
+            "conditions": [
+                {"fields": [AMOUNT.label], "comparison": "near", "value": "1", "value_to": ""}
+            ]
+        },
+        {
+            "conditions": [
+                {"fields": [AMOUNT.label], "comparison": ["equal"], "value": "1", "value_to": ""}
+            ]
+        },
+        {
+            "conditions": [
+                {
+                    "fields": [AMOUNT.label],
+                    "comparison": "above",
+                    "value": "about 4",
+                    "value_to": "",
+                }
+            ]
+        },
+        {
+            "conditions": [
+                {"fields": [AMOUNT.label], "comparison": "above", "value": 4, "value_to": ""}
+            ]
+        },
+        {
+            "conditions": [
+                {"fields": [AMOUNT.label], "comparison": "between", "value": "1", "value_to": "x"}
+            ]
+        },
+        {
+            "conditions": [
+                {
+                    "fields": [SIGNED_NAME],
+                    "comparison": "equal",
+                    "value": "3 Nov 2026",
+                    "value_to": "",
+                }
+            ]
+        },
+        {
+            "conditions": [],
+            "sort": {"fields": [AMOUNT.label], "direction": "sideways"},
+            "first": False,
+        },
+        {
+            "conditions": [],
+            "sort": {"fields": ["No such field"], "direction": "ascending"},
+            "first": False,
+        },
+        {"conditions": [], "sort": "amount", "first": False},
+    ],
+)
+def test_a_stored_plan_that_is_not_one_this_code_wrote_has_no_words(stored: object) -> None:
+    assert listing.plan_words(stored) is None
+
+
+def test_a_sort_is_named_in_full_in_the_count_too() -> None:
+    def said(plan: PlanIn) -> str:
+        checked = listing.checked(plan)
+        return listing.count_sentence(checked, listing.run(checked, world()))
+
+    by_signed = said(
+        given([([AMOUNT.id], "above", "1", "")], sort=[SIGNED.id], direction="ascending")
+    )
+    assert by_signed.endswith(f" Sorted by {SIGNED_NAME}, earliest first.")
+    assert "Sorted by signed" not in by_signed

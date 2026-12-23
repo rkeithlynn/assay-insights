@@ -926,6 +926,13 @@ Rules for faces:
       signed date, the documents that lack it because they have no audit trail are counted
       and said in those words, never as "no such field"** (owner, 2026-12-22). An audit
       trail that names no signing time does not match, and is not such a document.
+      **The line states every condition that ran, in code's own words: the field, the
+      comparison and the value; and the order, with its field named in full** (owner,
+      2026-12-22). The words are made from the plan kept with the answer, never from the
+      model's sentence. **Its numbers add up to the ready documents**: matched, did not
+      match, had no such field (or no audit trail), had a value that could not be
+      compared. By the signed date alone, the line's last sentence says that the signed
+      date is read from any document's audit trail, a general form's included.
    7. **A question no field covers is not a list.** The instructions say to answer it as
       step 2 does and never to use a field that means something else. A plan that code
       will not run (a field that is not on the list, a comparison that does not fit the
@@ -2542,6 +2549,12 @@ step 6**
   - A plan is run in the API's memory, over the stored values of the fields it names for
     every ready document of the tenant. Right for today's volume. **Moving it into the
     statement is an item for the scale review** (owner, 2026-12-22).
+  - **The model's one sentence can say what the plan does not do** (seen 2026-12-22: "signed
+    in November (any year)" above a list for one range of days). Code checks its form and
+    not what it claims; the answer's line states what ran. Dropping the sentence is
+    proposed to the owner, not decided.
+  - A question that gives a month and no year is planned for a year the request does not
+    state: the request carries no date of today.
   - A model can still plan a list for a question no field covers (Claude Sonnet 4.6 did
     once of two in the measurement; the model in use never, in 20). Code cannot tell: the
     answer's own line names the fields that were used.

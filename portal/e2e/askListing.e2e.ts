@@ -33,6 +33,10 @@ const LIST_ANSWER = {
     not_compared: 2,
     not_covered: 20,
     shown: 3,
+    not_matched: 35,
+    conditions: ["Loan application: loan amount is above 300000"],
+    sorted_by: null,
+    first_only: false,
   },
   usage: null,
 };
@@ -55,7 +59,8 @@ for (const persona of ["tenant-admin", "tenant-user"] as const) {
     // The answer's own line, for a tenant user as for an admin, where "Drew on" stands otherwise.
     await expect(page.getByTestId("answer-listing")).toHaveText(
       "Searched all 136 ready documents by this field: Loan application: loan amount. " +
-        "3 matched; 96 had no such field; 2 had a value that could not be compared. " +
+        "Condition: Loan application: loan amount is above 300000. " +
+        "3 matched; 35 did not match; 96 had no such field; 2 had a value that could not be compared. " +
         "General forms are not covered: 20 of the 136 have no built-in form.",
     );
     await expect(page.getByTestId("answer-drew-on")).toHaveCount(0);
@@ -87,6 +92,10 @@ const SIGNED_ANSWER = {
     not_compared: 0,
     not_covered: 20,
     shown: 2,
+    not_matched: 80,
+    conditions: ["Signed date (from the e-signature audit trail) is from 2026-11-01 to 2026-11-30, both days included"],
+    sorted_by: null,
+    first_only: false,
   },
 };
 
@@ -99,8 +108,9 @@ test("tenant-user: a list by the signed date says how many documents have no aud
   // In those words, and never as "no such field" (owner, 2026-12-22).
   await expect(page.getByTestId("answer-listing")).toHaveText(
     "Searched all 136 ready documents by this field: Signed date (from the e-signature audit trail). " +
-      "2 matched; 54 had no audit trail. " +
-      "General forms are not covered: 20 of the 136 have no built-in form.",
+      "Condition: Signed date (from the e-signature audit trail) is from 2026-11-01 to 2026-11-30, both days included. " +
+      "2 matched; 80 did not match; 54 had no audit trail. " +
+      "The signed date is read from any document's audit trail, a general form's included.",
   );
   await expect(page.getByTestId("answer-listing")).not.toContainText("no such field");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

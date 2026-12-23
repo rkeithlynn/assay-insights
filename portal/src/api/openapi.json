@@ -3216,14 +3216,33 @@
         "type": "object"
       },
       "ListingOut": {
-        "description": "A list answer's own numbers and field names (owner, 2026-12-22), for every user: the\nfields that were treated as the asked thing, and, of the tenant's ready documents when\nit was asked, how many matched, how many had no such field, how many had a value that\ncould not be compared, and how many have none of the built-in forms and so are not\ncovered at all. Code's counts, never a model's.\n\n`no_audit_trail` is given only when the plan named the signed date (owner, 2026-12-22):\nhow many of `no_field` lack what was asked only because they have no audit trail. The\npage says those as \"had no audit trail\", never as \"no such field\".",
+        "description": "A list answer's own numbers and field names (owner, 2026-12-22), for every user: the\nfields that were treated as the asked thing, and, of the tenant's ready documents when\nit was asked, how many matched, how many had no such field, how many had a value that\ncould not be compared, and how many have none of the built-in forms and so are not\ncovered at all. Code's counts, never a model's.\n\n`no_audit_trail` is given only when the plan named the signed date (owner, 2026-12-22):\nhow many of `no_field` lack what was asked only because they have no audit trail. The\npage says those as \"had no audit trail\", never as \"no such field\".\n\n`not_matched` makes the numbers add up to the ready documents (owner, 2026-12-22):\n`ready_documents = matched + not_matched + no_field + not_compared`.\n\n`conditions`, `sorted_by` and `first_only` say what ran, in the code's own words: each\ncondition with its field, its comparison and its value. `conditions` is nothing for an\nanswer whose stored plan cannot be read; an empty list is a plan with no condition.",
         "properties": {
+          "conditions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conditions"
+          },
           "fields": {
             "items": {
               "type": "string"
             },
             "title": "Fields",
             "type": "array"
+          },
+          "first_only": {
+            "default": false,
+            "title": "First Only",
+            "type": "boolean"
           },
           "matched": {
             "title": "Matched",
@@ -3252,6 +3271,11 @@
             "title": "Not Covered",
             "type": "integer"
           },
+          "not_matched": {
+            "default": 0,
+            "title": "Not Matched",
+            "type": "integer"
+          },
           "ready_documents": {
             "title": "Ready Documents",
             "type": "integer"
@@ -3259,6 +3283,17 @@
           "shown": {
             "title": "Shown",
             "type": "integer"
+          },
+          "sorted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sorted By"
           }
         },
         "required": [

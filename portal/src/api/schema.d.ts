@@ -1952,10 +1952,24 @@ export interface components {
          *     `no_audit_trail` is given only when the plan named the signed date (owner, 2026-12-22):
          *     how many of `no_field` lack what was asked only because they have no audit trail. The
          *     page says those as "had no audit trail", never as "no such field".
+         *
+         *     `not_matched` makes the numbers add up to the ready documents (owner, 2026-12-22):
+         *     `ready_documents = matched + not_matched + no_field + not_compared`.
+         *
+         *     `conditions`, `sorted_by` and `first_only` say what ran, in the code's own words: each
+         *     condition with its field, its comparison and its value. `conditions` is nothing for an
+         *     answer whose stored plan cannot be read; an empty list is a plan with no condition.
          */
         ListingOut: {
+            /** Conditions */
+            conditions?: string[] | null;
             /** Fields */
             fields: string[];
+            /**
+             * First Only
+             * @default false
+             */
+            first_only: boolean;
             /** Matched */
             matched: number;
             /** No Audit Trail */
@@ -1966,10 +1980,17 @@ export interface components {
             not_compared: number;
             /** Not Covered */
             not_covered: number;
+            /**
+             * Not Matched
+             * @default 0
+             */
+            not_matched: number;
             /** Ready Documents */
             ready_documents: number;
             /** Shown */
             shown: number;
+            /** Sorted By */
+            sorted_by?: string | null;
         };
         /** Me */
         Me: {
