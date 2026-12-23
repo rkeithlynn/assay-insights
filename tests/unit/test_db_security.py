@@ -62,11 +62,19 @@ APP_TENANT_READ_WRITE = frozenset(TENANT_TABLES) - {
     "chunks",
     # Migration 0019: read only. Only a bound worker session writes a stamp row.
     "signature_stamps",
-    # Migration 0026: UPDATE by column only (tests/unit/test_db_document_types.py).
-    "document_types",
-    "document_type_fields",
-    "document_type_reasons",
-    "document_type_assignments",
+    # Migration 0032 (envelope types, slice 1): UPDATE by column only, or none
+    # (tests/unit/test_db_envelope_types.py). The demo's four tables of 0026 are gone.
+    "type_codes",
+    "field_definitions",
+    "form_types",
+    "form_type_versions",
+    "form_type_fields",
+    "envelope_types",
+    "envelope_type_versions",
+    "envelope_type_forms",
+    "envelope_type_reasons",
+    "document_envelopes",
+    "envelope_type_examples",
     # Migration 0029: read, and UPDATE by column only; no row added or removed
     # (tests/unit/test_db_migration_0029.py).
     "tenant_profile",
@@ -88,12 +96,19 @@ EXPECTED_PRIVILEGES: dict[str, dict[str, set[str]]] = {
         "audit_log": {INS},
         "chunks": {SEL},
         "signature_stamps": {SEL},
-        # Migration 0026: UPDATE on these four is by column (never a code, a name, a
-        # kind, a reason, a document or a tenant), so it is no table-level privilege.
-        "document_types": {SEL, INS},
-        "document_type_fields": {SEL, INS},
-        "document_type_reasons": {SEL, INS},
-        "document_type_assignments": {SEL, INS},
+        # Migration 0032: UPDATE on these is by column (never a code, a kind, a version
+        # row, a reason, a document or a tenant), so it is no table-level privilege.
+        "type_codes": {SEL, INS},
+        "field_definitions": {SEL, INS},
+        "form_types": {SEL, INS},
+        "form_type_versions": {SEL, INS},
+        "form_type_fields": {SEL, INS},
+        "envelope_types": {SEL, INS},
+        "envelope_type_versions": {SEL, INS},
+        "envelope_type_forms": {SEL, INS},
+        "envelope_type_reasons": {SEL, INS},
+        "document_envelopes": {SEL, INS},
+        "envelope_type_examples": {SEL, INS},
         # Migration 0029: UPDATE is by column (never the key, the country or the generated
         # last four digits), so it is no table-level privilege. No INSERT.
         "tenant_profile": {SEL},
@@ -168,7 +183,7 @@ def test_every_table_except_ai_models_has_tenant_id_and_forced_rls(db: TestDb) -
     assert set(tables) == {*TENANT_TABLES, "ai_models"}
     # 33 since migration 0031 (`vector_removals`; owner, 2026-12-21). 32 since 0029
     # (`tenant_profile`; owner, 2026-12-13). 31 since 0026.
-    assert len(TENANT_TABLES) == 33
+    assert len(TENANT_TABLES) == 40
     for name, (rls, forced, has_tenant_id, policies) in tables.items():
         if name == "ai_models":
             assert not has_tenant_id

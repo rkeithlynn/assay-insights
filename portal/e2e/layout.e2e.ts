@@ -47,6 +47,80 @@ const SCREENS: Screen[] = [
   },
   { id: "tenant-admin-settings", persona: "tenant-admin", path: "/settings", ready: "Claude Sonnet" },
   {
+    // Envelope types, slice 1 (owner, 2026-12-22): the three panels on Settings. The envelope
+    // types' table shows each type's forms in order; nothing stored shows as a code.
+    id: "tenant-admin-settings-envelope-types",
+    persona: "tenant-admin",
+    path: "/settings",
+    ready: "Claude Sonnet",
+    setup: async (page) => {
+      const types = page.getByTestId("envelope-types");
+      await types.getByText("ELOAN", { exact: true }).waitFor();
+      await types.scrollIntoViewIfNeeded();
+      await expect(types.getByText("NOTE, DISC, Paystub, E-signature audit trail", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("forms").getByText("4 (2 required)", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("field-definitions").getByText("Deposit account number", { exact: true })).toBeVisible();
+      expect(await page.getByText(/audit_trail|paystub|low_split_confidence|applicant_name/).count(), "no stored name shows").toBe(0);
+    },
+  },
+  {
+    // An envelope type opened for editing: its forms in order, each with its pages, and the
+    // reasons for review it ignores.
+    id: "tenant-admin-settings-envelope-type-edit",
+    persona: "tenant-admin",
+    path: "/settings",
+    ready: "Claude Sonnet",
+    setup: async (page) => {
+      await page.getByRole("button", { name: "Edit envelope type ELOAN" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByText("Edit envelope type ELOAN", { exact: true })).toBeVisible();
+      await expect(dialog.getByLabel("Envelope type title", { exact: true })).toHaveValue("Loan packet");
+    },
+  },
+  {
+    // A form opened for editing: its fields, the tenant's own and one of the platform's.
+    id: "tenant-admin-settings-form-edit",
+    persona: "tenant-admin",
+    path: "/settings",
+    ready: "Claude Sonnet",
+    setup: async (page) => {
+      await page.getByRole("button", { name: "Edit form NOTE" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByText("Edit form NOTE", { exact: true })).toBeVisible();
+      await expect(dialog.getByLabel("Form title", { exact: true })).toHaveValue("Promissory note");
+    },
+  },
+  {
+    // The platform's own fields, shown in words and not editable.
+    id: "tenant-admin-settings-platform-fields",
+    persona: "tenant-admin",
+    path: "/settings",
+    ready: "Claude Sonnet",
+    setup: async (page) => {
+      await page.getByText("The platform's own fields (6)", { exact: true }).click();
+      const table = page.getByTestId("platform-fields");
+      await expect(table.getByText("Applicant SSN", { exact: true })).toBeVisible();
+      await expect(table.getByText("Loan term months", { exact: true })).toBeVisible();
+      await table.scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    // "Save as a new envelope type" from a document with no type: the proposal, to edit.
+    id: "tenant-admin-ingestion-envelope-proposal",
+    persona: "tenant-admin",
+    path: "/ingestion",
+    ready: "application-package-1.pdf",
+    setup: async (page) => {
+      await page.getByRole("link", { name: "application-package-4.pdf" }).click();
+      const pane = page.getByTestId("document-pane");
+      await expect(pane.getByRole("button", { name: "Use suggestion: ELOAN" })).toBeVisible();
+      await pane.getByRole("button", { name: "Save as a new envelope type" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByLabel("Envelope type code", { exact: true })).toBeVisible();
+      await expect(dialog.getByText("Annual percentage rate with a long name for the layout check", { exact: true })).toBeVisible();
+    },
+  },
+  {
     // Ask (the demo slice of 2026-12-07): a conversation opened, its cited answer shown.
     id: "tenant-user-ask",
     persona: "tenant-user",

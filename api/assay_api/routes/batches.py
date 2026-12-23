@@ -34,10 +34,12 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from assay_api.requestinfo import request_info
+from assay_api.routes import envelopes
 from assay_api.routes.auth_events import session_start_id
 from assay_api.security import Caller, TenantAdmin, TenantMember
 from assay_api.storage import IngestQueue, Storage, upload_link
 from assay_db import audit, batch_audit, batches
+from assay_db import envelopes as envelopes_db
 from assay_schemas.pipeline import IngestJob
 from assay_tss import keys
 from assay_tss.client import TssRequestError
@@ -120,6 +122,10 @@ class BatchList(BaseModel):
 
 class BatchOut(BatchSummary):
     files: list[FileOut]
+    # The envelope type chosen for the batch, if one was (owner, 2026-12-22). A batch with
+    # none has no such key: it is what it was before envelope types.
+    envelope_type_id: uuid.UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+
     # Why the batch cannot close yet (an open batch only).
     problems: list[BatchProblem]
     # When an open batch closes by itself (section 10: after 24 hours).
@@ -256,6 +262,7 @@ def _batch_out(conn: Connection, batch_id: uuid.UUID, user_id: uuid.UUID) -> Bat
             )
             for f in files
         ],
+        envelope_type_id=envelopes_db.batch_type(conn, batch_id),
         problems=problems,
         closes_by=row.opened_at + batches.OPEN_LIMIT if row.status == "open" else None,
     )
@@ -333,7 +340,11 @@ def get_batch(batch_id: uuid.UUID, caller: TenantAdmin) -> BatchOut:
     "/batches/{batch_id}/files", response_model=RegisteredFiles, status_code=http.HTTP_201_CREATED
 )
 def register_files(
-    batch_id: uuid.UUID, body: FilesIn, caller: TenantAdmin, store: StorageDep
+    batch_id: uuid.UUID,
+    body: FilesIn,
+    caller: TenantAdmin,
+    store: StorageDep,
+    request: Request,
 ) -> RegisteredFiles:
     _owned_open_batch(caller, batch_id)
     try:
@@ -371,6 +382,10 @@ def register_files(
         batch_id=batch_id,
         user_id=caller.account.user_id,
         files=new,
+    )
+    # The batch's envelope type, if one was chosen for it: its new documents take it.
+    envelopes.assigned_at_upload(
+        caller, request, batch_id, [f.id for f in new if f.kind == batches.PDF]
     )
     out = []
     for registered in new:

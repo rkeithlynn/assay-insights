@@ -209,21 +209,28 @@ def test_a_tenant_cannot_read_the_usage_totals(env: Env, as_tenant: AsTenant) ->
     assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
 
 
-# --- Document types (owner, 2026-12-07; migration 0026) ----------------------------------
+# --- Envelope types, slice 1 (owner, 2026-12-22; migration 0032) -----------------------------
 
-DOCUMENT_TYPE_TABLES = (
-    "document_types",
-    "document_type_fields",
-    "document_type_reasons",
-    "document_type_assignments",
+ENVELOPE_TABLES = (
+    "type_codes",
+    "field_definitions",
+    "form_types",
+    "form_type_versions",
+    "form_type_fields",
+    "envelope_types",
+    "envelope_type_versions",
+    "envelope_type_forms",
+    "envelope_type_reasons",
+    "document_envelopes",
+    "envelope_type_examples",
 )
 
 
-@pytest.mark.parametrize("table", DOCUMENT_TYPE_TABLES)
-def test_document_types_show_no_other_tenants_rows(
+@pytest.mark.parametrize("table", ENVELOPE_TABLES)
+def test_envelope_type_tables_show_no_other_tenants_rows(
     env: Env, as_tenant: AsTenant, table: str
 ) -> None:
-    assert table in DOCUMENT_TYPE_TABLES  # the name goes into SQL; it is one of ours
+    assert table in ENVELOPE_TABLES  # the name goes into SQL; it is one of ours
     for own, other in _pairs(env):
         count = (
             as_tenant(own)
@@ -235,51 +242,118 @@ def test_document_types_show_no_other_tenants_rows(
         assert count == 0
 
 
-def test_a_tenant_cannot_make_a_document_type_for_another(env: Env, as_tenant: AsTenant) -> None:
-    for own, other in _pairs(env):
-        with pytest.raises(ProgrammingError) as raised:
-            as_tenant(own).execute(
-                text(
-                    "INSERT INTO assay.document_types (tenant_id, code, title) "
-                    "VALUES (:tid, 'ISOTEST', 'Isolation test')"
-                ),
-                {"tid": other},
-            )
-        assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
-        assert "row-level security" in str(raised.value.orig)
-
-
-def test_a_document_types_code_never_changes_and_nothing_is_deleted(
+def test_a_tenant_cannot_take_a_code_or_make_a_definition_for_another(
     env: Env, as_tenant: AsTenant
 ) -> None:
-    for statement in (
-        "UPDATE assay.document_types SET code = 'OTHER'",
-        "DELETE FROM assay.document_types",
-        "DELETE FROM assay.document_type_reasons",
-    ):
+    for own, other in _pairs(env):
+        for statement in (
+            "INSERT INTO assay.type_codes (tenant_id, code, kind) VALUES (:tid, 'ISOTEST', 'form')",
+            "INSERT INTO assay.field_definitions (tenant_id, name, kind) "
+            "VALUES (:tid, 'Isolation test', 'text')",
+        ):
+            with pytest.raises(ProgrammingError) as raised:
+                as_tenant(own).execute(text(statement), {"tid": other})
+            assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
+            assert "row-level security" in str(raised.value.orig)
+
+
+# What the tenant's role has no grant for: a code, a kind and a version's own row are never
+# changed, and nothing is deleted.
+ENVELOPE_NEVER = (
+    "UPDATE assay.type_codes SET code = 'OTHER'",
+    "UPDATE assay.form_types SET code = 'OTHER'",
+    "UPDATE assay.envelope_types SET code = 'OTHER'",
+    "UPDATE assay.field_definitions SET kind = 'date'",
+    "UPDATE assay.form_type_versions SET title = 'Other'",
+    "UPDATE assay.envelope_type_versions SET title = 'Other'",
+    "UPDATE assay.form_type_fields SET required = false",
+    *(f"DELETE FROM assay.{table}" for table in ENVELOPE_TABLES),
+)
+
+
+def test_a_code_and_a_version_never_change_and_nothing_is_deleted(
+    env: Env, as_tenant: AsTenant
+) -> None:
+    for statement in ENVELOPE_NEVER:
         with pytest.raises(ProgrammingError) as raised:
             as_tenant(env.tenant_a).execute(text(statement))
-        assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
+        assert isinstance(raised.value.orig, errors.InsufficientPrivilege), statement
 
 
-def test_a_reason_that_is_never_ignored_cannot_be_stored(env: Env, as_tenant: AsTenant) -> None:
+def _an_envelope_type(conn: Connection, tenant: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
+    """A form and an envelope type at version 1, in a transaction that is rolled back."""
+    ids = {}
+    for kind, table, versions, column in (
+        ("form", "form_types", "form_type_versions", "form_type_id"),
+        ("envelope", "envelope_types", "envelope_type_versions", "envelope_type_id"),
+    ):
+        code = f"ISOTEST{kind[0].upper()}"
+        conn.execute(
+            text(
+                "INSERT INTO assay.type_codes (tenant_id, code, kind) VALUES (:tid, :code, :kind)"
+            ),
+            {"tid": tenant, "code": code, "kind": kind},
+        )
+        ids[kind] = conn.execute(
+            text(f"INSERT INTO assay.{table} (tenant_id, code) VALUES (:tid, :code) RETURNING id"),
+            {"tid": tenant, "code": code},
+        ).scalar_one()
+        conn.execute(
+            text(
+                f"INSERT INTO assay.{versions} (tenant_id, {column}, version, title) "
+                "VALUES (:tid, :id, 1, 'Isolation test')"
+            ),
+            {"tid": tenant, "id": ids[kind]},
+        )
+    return ids["form"], ids["envelope"]
+
+
+def test_an_envelope_type_cannot_ignore_a_reason_that_is_never_ignored(
+    env: Env, as_tenant: AsTenant
+) -> None:
     """The platform's ceiling in the database: nothing is committed."""
     conn = as_tenant(env.tenant_a)
-    type_id = conn.execute(
-        text(
-            "INSERT INTO assay.document_types (tenant_id, code, title) "
-            "VALUES (:tid, 'ISOTEST', 'Isolation test') RETURNING id"
-        ),
-        {"tid": env.tenant_a},
-    ).scalar_one()
+    _, envelope = _an_envelope_type(conn, env.tenant_a)
     with pytest.raises(IntegrityError) as raised:
         conn.execute(
             text(
-                "INSERT INTO assay.document_type_reasons (tenant_id, type_id, reason) "
-                "VALUES (:tid, :type, 'signature_modified')"
+                "INSERT INTO assay.envelope_type_reasons (tenant_id, envelope_type_id, reason, "
+                "version_from) VALUES (:tid, :type, 'signature_modified', 1)"
             ),
-            {"tid": env.tenant_a, "type": type_id},
+            {"tid": env.tenant_a, "type": envelope},
         )
+    assert isinstance(raised.value.orig, errors.CheckViolation)
+
+
+# The version rules, tried as the tenant's role: each statement must be refused by the
+# database itself.
+VERSION_RULES = (
+    "UPDATE assay.form_types SET version = version + 2 WHERE id = :form",
+    "UPDATE assay.envelope_types SET version = version + 2 WHERE id = :envelope",
+    "INSERT INTO assay.form_type_versions (tenant_id, form_type_id, version, title) "
+    "VALUES (:tid, :form, 2, 'Next')",
+    "INSERT INTO assay.form_type_fields (tenant_id, form_type_id, platform_field, position, "
+    "version_from) VALUES (:tid, :form, 'loan_amount', 0, 2)",
+    "INSERT INTO assay.envelope_type_forms (tenant_id, envelope_type_id, position, "
+    "built_in_form, version_from, version_to) VALUES (:tid, :envelope, 0, 'paystub', 1, 2)",
+)
+
+
+def test_the_database_holds_the_version_rules_for_the_tenants_role(
+    env: Env, as_tenant: AsTenant
+) -> None:
+    for statement in VERSION_RULES:
+        conn = as_tenant(env.tenant_a)
+        form, envelope = _an_envelope_type(conn, env.tenant_a)
+        with pytest.raises(IntegrityError) as raised:
+            conn.execute(text(statement), {"tid": env.tenant_a, "form": form, "envelope": envelope})
+        assert isinstance(raised.value.orig, errors.CheckViolation), statement
+    # And a version with no row of its own cannot be committed.
+    conn = as_tenant(env.tenant_a)
+    form, _ = _an_envelope_type(conn, env.tenant_a)
+    conn.execute(text("UPDATE assay.form_types SET version = 2 WHERE id = :id"), {"id": form})
+    with pytest.raises(IntegrityError) as raised:
+        conn.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
     assert isinstance(raised.value.orig, errors.CheckViolation)
 
 

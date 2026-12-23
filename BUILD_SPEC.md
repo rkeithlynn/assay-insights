@@ -477,8 +477,13 @@ row commit in the same transaction.
 | `document` | `reprocess_requested`, `marked_reviewed`, `companion_replace_requested` | The API (tenant admins) |
 | `document` | `companion_replaced`, `companion_attached`, `companion_replace_rejected` (checked and refused: invalid, infected, or not what was registered), `companion_replace_expired` (never arrived, or never scanned) | The scan Lambda and the sweeper; every request ends in exactly one of these |
 | `document` | `file_removed` (one a file: a companion or a PDF), `batch_closed`, `batch_discarded` (each with the batch and document IDs, the file's kind, how it was done: `close_dialog`, `row_menu`, `portal`, `upload_script`, `not_stated` or `system`, a fixed reason code, the counts for a batch, and the session: the sign-in's `session_started` row ID; never a file name or document text) | The API (tenant admins; `via` is the caller's claim) and the sweeper (a batch open 24 hours; the actor is the system) |
+| `document` | `field_definition_created`, `field_definition_changed`, `form_created`, `form_changed`, `envelope_type_created`, `envelope_type_changed`, `envelope_type_reasons_changed`, `envelope_assigned`, `envelope_applied`, `batch_envelope_chosen` (envelope types, slice 1, 2026-12-22: IDs, versions, counts and reason codes; never a code, a title or a field's name, which are the tenant's wording) | The API (tenant admins) |
 
 - `detail` holds the values before and after. Never store passwords, tokens or codes.
+- **A row whose target is a tenant's own definition (`document_type`, `field_definition`,
+  `form`, `envelope_type`) is served to master roles without its target label** (owner,
+  2026-12-22): Audit history and its CSV export show the target's ID in its place. Rows
+  already stored are not changed.
 - Append-only: `app_tenant` and the trigger Lambdas' role (`audit_writer`) get `INSERT`
   only; no role used by the application has `UPDATE` or `DELETE` on `audit_log`.
   `platform_reader` gets `SELECT` on it for the audit page.
@@ -2367,7 +2372,10 @@ step 6**
 - One more route than section 10 lists: `GET /chat/conversations/{id}/messages` (the
   conversation's own user only), which reads the questions and answers back from `chat/`.
 
-**Document types, the demo slice (owner, 2026-12-07; head 2; to review after the demo)**
+**Document types, the demo slice (owner, 2026-12-07; head 2; to review after the demo).
+Replaced by slice 1 of envelope types on 2026-12-22 (migration `0032`, the block after
+this one): the demo's four tables, seven routes and lookup function are gone, and its
+rows were moved.**
 
 - A tenant admin defines a document type (a code of up to 10 capital letters and digits,
   fixed once made; a title; up to five title hints; up to 40 expected fields, each optional
@@ -2390,6 +2398,60 @@ step 6**
 - Expected fields do not yet change what the model is asked: extraction is as today, and
   the type's fields are matched against what was stored. No master route; audit rows hold
   IDs, the type's code and reason codes only.
+
+**Envelope types, slice 1: fields, forms and envelope types by definition (owner,
+2026-12-22; migration `0032`; `proposals/envelope-types-slice-1.md` is the design)**
+
+- **Two levels and shared fields.** A tenant's **field definition** has a name and a kind
+  (text, date, amount, integer, code, percent) and may be marked sensitive; it is shared by
+  every form that uses it. A **form** has a code, a title, up to five title hints and up to
+  40 fields, each one of the tenant's definitions or one of the platform's own fields
+  (read-only), each optional unless marked required. An **envelope type** has a code, a
+  title, an optional range of total pages, up to 20 forms in order (one of the tenant's or
+  a built-in form, each expected or not, with its own page range) and the reasons for
+  review it ignores.
+- **One namespace of codes** for forms and envelope types (`type_codes`): up to 10 capital
+  letters and digits, never changed or reused. `PAYSTUB`, `IDDOCUMENT` and `AUDITTRAIL`
+  are refused: they read as a built-in form.
+- **A field definition's name may not be one of the platform's fields' names**, compared
+  without case, spacing or punctuation. Its kind never changes. **Sensitive is add-only.**
+  A definition a form uses cannot be retired.
+- **Versions.** What a version says is stored by version and never changed in place: a
+  form's title and title hints and an envelope type's title and total pages in a row of
+  their own for each version; a form's fields, an envelope type's forms and its ignored
+  reasons as rows with `version_from` and `version_to`. Outside a version: a type's code
+  (it never changes), its status (whether it can be given now; retiring makes no version)
+  and the pointer to its current version; and a field definition's name, sensitive mark
+  and status (a definition is shared and has no versions).
+- **The database holds the version rules for every role** (triggers): a type is made at
+  version 1; its version rises by exactly one; the current version has its version row
+  when a transaction ends; a version row is written once; a range row is written at its
+  type's current version; `version_to` is set once, to the current version, and nothing
+  else of a range row ever changes.
+- **A changed form makes a new version of every envelope type that holds it**, in the same
+  transaction; the screen says which ones before it saves.
+- **A document's envelope type** (`document_envelopes`, one row a document): given by a
+  tenant admin in the document's pane, or chosen by a tenant admin for a batch on Upload
+  (every PDF of the batch takes it; the split still runs). Its origin is `assigned`,
+  `upload` or `cleared`. Each time a person gives a type, an example is recorded
+  (`envelope_type_examples`, insert-only). **Rule for recognition (slice 5): an example
+  teaches only while the document's row still names that example's type.**
+- **At the worker's last step** the document's type is read through
+  `pipeline.worker_envelope_type()`: a required field no stored field matches is
+  `required_field_missing`; a reason the type ignores is recorded as ignored. The event
+  holds the type's ID and version. The ceiling on what may be ignored is as the demo had
+  it, in code and in the database.
+- **"Save as a new envelope type"** in a document's pane proposes forms and fields from
+  what the document stores (names and kinds, no value); nothing is saved until the admin
+  edits and saves it.
+- **Ingestion history** (tenant): a filter by envelope type, or for documents with none;
+  an optional column with the type's code. No export carries a type.
+- **Limits:** 50 forms, 50 envelope types and 200 field definitions a tenant.
+- **Not in slice 1:** recognition; extraction by a form's own fields (the model is asked
+  as before, and a type's fields are matched against what was stored); an override of a
+  shared form's required mark for one envelope type. **Open: tenant users choosing a type
+  for a batch, once recognition can check the choice. For slice 2: whether a definition's
+  name may change once values are stored under it.**
 
 **Demo head 3: Billing, what an answer cost, the histories' range (owner, 2026-12-07)**
 

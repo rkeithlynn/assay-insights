@@ -69,7 +69,7 @@ export function fieldsSummary(fields: { required: boolean }[]): string {
 }
 
 // --- The form's own checks (owner, 2026-12-07) --------------------------------------------
-// The same rules the API holds (api/assay_api/routes/doctypes.py, assay_schemas.doctypes),
+// The same rules the API holds (api/assay_api/routes/envelopes.py, assay_schemas.doctypes; the demo's routes before),
 // checked before Save so that each field says what is wrong with it.
 
 export const TEXT_PATTERN = /^[A-Za-z0-9 \-'&.,/()]+$/;

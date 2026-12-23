@@ -289,6 +289,312 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-22, late night: slice 1 of envelope types (fields, forms and envelope types by definition; migration `0032`) on `head-20`
+
+Where the sections below say slice 1 is a proposal with no code, that the demo's document
+types are what a document is given, or that `0031` is the head revision, this is the present
+state. **Committed on `head-20` (cut from `head-19`) and not deployed. Heads 18 and 19 are
+not deployed either. The stack is asleep at `1deb07b`** (read 2026-12-23, about 02:40 UTC: stack config
+`sleep` true, the API service 0 wanted and 0 running, both schedules disabled, the database
+paused). `main` is at `f82fff9`. The head was built in a scratch worktree; the main folder
+is as the owner left it.
+
+**`proposals/envelope-types-slice-1.md` is the design**, with the owner's answers in its
+part 14. BUILD_SPEC.md section 14 has the rule ("Envelope types, slice 1"). The migration's
+docstring is the authority for the database.
+
+**0. The owner's decisions** (2026-12-22, on the design).
+
+| What | Decision |
+| --- | --- |
+| Choosing a type for a batch | **Tenant admins only.** Open item: tenant users may be allowed once recognition can check the choice |
+| Codes | The form keeps the demo's code; the envelope type made from it gets a new one. `PAYSTUB`, `IDDOCUMENT` and `AUDITTRAIL` are refused |
+| Old audit rows | Stay as stored. **The master read path withholds the label, on the server, in Audit history and in its export** |
+| Table names, limits | As proposed |
+| The ten widenings | 1 to 5 and 7 to 10 approved as written; 6 for tenant admins only |
+| Versions | **Title hints and every page range are inside versions**; an earlier version is read back whole. **The database, not only the API, holds that a version rises by exactly one and that `version_to` is set once and never changed** |
+| Examples | A document later cleared or given another type must not teach recognition its earlier type: a rule for slice 5 (3 below) |
+| For slice 2 | Whether a definition's name may change once values are stored under it |
+| The order | The next head of part 3 (Head 19), then slice 1 as a head of its own with a wake of its own. Every existing assertion shown first; where a demo test is replaced, the new test that holds the same thing is named |
+
+**1. What it is.**
+
+- **A field definition** (`field_definitions`): a tenant's own field, with a name and a
+  kind (`text`, `date`, `amount`, `integer`, `code`, `percent`), which may be marked
+  sensitive. Shared by every form that uses it. **The platform's own fields (38, the
+  built-in forms' own) are read-only and may be used by a tenant's form.**
+- **A form** (`form_types`): a code, a title, up to five title hints, up to 40 fields, each
+  one of the tenant's definitions or one of the platform's fields, each optional unless
+  marked required.
+- **An envelope type** (`envelope_types`): a code, a title, an optional range of total
+  pages, up to 20 forms in order (one of the tenant's, or a built-in form; each expected or
+  not, with its own page range), and the reasons for review it ignores.
+- **A document's envelope type** (`document_envelopes`, one row a document): given in the
+  document's pane, or chosen for a batch on Upload. Its origin: `assigned`, `upload`,
+  `cleared`.
+- **Nothing is recognised and nothing new is asked of a model.** At the worker's last step
+  a type's required fields are matched against the names and labels of what was stored, and
+  its ignored reasons are applied, as the demo's types did.
+
+| Where | What |
+| --- | --- |
+| `schemas/assay_schemas/envelopes.py` | The lists and limits the API, the worker and the migration's tests share: kinds, built-in forms, look-alike codes, the platform's fields, origins, `name_key`, `code_allowed` |
+| `db/assay_db/migrations/versions/0032_envelope_types.py`, `models.py` | Eleven tables in place of the demo's four; the version triggers; the move of the demo's rows; `pipeline.worker_envelope_type()` |
+| `db/assay_db/envelopes.py` | Every write and read as `app_tenant`: definitions, forms, envelope types, versions, assigning, a batch's type |
+| `api/assay_api/routes/envelopes.py` | The routes (below); `routes/doctypes.py` is gone |
+| `api/assay_api/audit_read.py`, `routes/audit.py` | A tenant-worded target's label is not served to a master role |
+| `api/assay_api/ingestion_read.py`, `routes/documents.py`, `routes/batches.py` | The history's filter and a row's type; a batch's type, given to its PDFs as they are registered |
+| `workers/assay_workers/worker/embed.py` | The last step reads the document's envelope type |
+| `portal/src/pages/EnvelopeSettings.tsx`, `EnvelopeTypeSection.tsx`, `envelopes.ts`, `Ingestion.tsx`, `Upload.tsx` | Settings' three panels, the pane's section, the history's filter and column, the batch's type |
+
+**2. Versions** (the owner's change).
+
+- **What a version says is stored by version and never changed in place.**
+
+  | Of | Stored in | How |
+  | --- | --- | --- |
+  | A form's title and title hints | `form_type_versions` | One row a version, written once |
+  | A form's fields (required, hint, position) | `form_type_fields` | `version_from`, `version_to` |
+  | An envelope type's title and total pages | `envelope_type_versions` | One row a version, written once |
+  | An envelope type's forms (order, expected, its page range, the form's version) | `envelope_type_forms` | `version_from`, `version_to` |
+  | The reasons an envelope type ignores | `envelope_type_reasons` | `version_from`, `version_to` |
+
+- **To read version N:** its version row N, and every range row with `version_from <= N`
+  and `version_to` empty or above N (`GET /forms/{id}?version=N`,
+  `GET /envelope-types/{id}?version=N`; tested: version 1 read back whole after three
+  changes).
+- **The columns that stay outside a version, and why.**
+
+  | Column | Why |
+  | --- | --- |
+  | A type's `code` | It never changes, for any version |
+  | A type's `status` | Whether the type can be given now. Retiring makes no version, and is audited |
+  | A type's `version` | The pointer to the current version |
+  | A field definition's `name`, `sensitive`, `status` | A definition is shared and has no versions; a form's version names its fields by the definition's ID, so an earlier version shows the definition's name of today. Its kind never changes; sensitive only becomes true. **Slice 1 stores no value under a definition; whether a name may change once it does is the question for slice 2** |
+
+- **The database holds the rules for every role** (triggers of `0032`; tested as
+  `app_tenant` and as a superuser):
+  - a type is made at version 1, and its `version` changes only by rising by exactly one;
+  - when a transaction ends the current version has its version row (a deferred check);
+  - a version row is written only for the current version, once, and never changed;
+  - a range row is written with `version_from` equal to its type's current version and an
+    empty `version_to`;
+  - **`version_to` is set once, to the current version, and never changed**; nothing else
+    of a range row is ever updated;
+  - a definition's kind never changes, and `sensitive` never goes back to false.
+- **A changed form makes a new version of every envelope type that holds it**, in the same
+  transaction. The form's dialog asks first and says which ones.
+- A save that changes nothing makes no version.
+
+**3. Examples, and the rule for slice 5.**
+
+- `envelope_type_examples` is insert-only: each time a person gives a document a type
+  (in its pane or by its batch), one row with the document, its attempt, the type and the
+  origin. `document_envelopes` has the document's type of now, or none once cleared.
+- **Rule for recognition (slice 5): an example teaches only while the document's row of
+  `document_envelopes` still names that example's envelope type.** A document cleared or
+  given another type has no such row for its earlier type and is left out. Nothing is
+  deleted for it.
+- The same type given twice is two examples and one document: recognition reads documents.
+
+**4. Migration `0032`.**
+
+- Eleven tables, each with `tenant_id` and forced row-level security: `type_codes`,
+  `field_definitions`, `form_types`, `form_type_versions`, `form_type_fields`,
+  `envelope_types`, `envelope_type_versions`, `envelope_type_forms`,
+  `envelope_type_reasons`, `document_envelopes`, `envelope_type_examples`.
+  `batches.envelope_type_id`.
+- **The demo's rows are moved** (under policies the migration gives itself for the move and
+  drops before it ends; row-level security is never switched off):
+  - a document type becomes a **form** with the same ID, code and status, at version 1;
+  - each of its fields becomes a field definition, one a tenant for each name and kind
+    (`number` becomes `integer`; a name that stands for two kinds gets its kind added);
+  - an **envelope type** is made holding that one form, with the code `E` and the form's
+    code where that fits and is free, otherwise `E` and a number, and with the reasons the
+    document type ignored;
+  - an assignment becomes the document's envelope type, origin `assigned`, with an example;
+    a cleared assignment becomes `cleared`.
+- **It stops before changing anything if a demo type has one of the three reserved codes.**
+- It logs one line a tenant, counts only.
+- `pipeline.worker_envelope_type()` (owner `pipeline_lookup`, EXECUTE for `app_worker`):
+  the bound document's active envelope type as its ID, its version, the names of its
+  required fields and its ignored reasons. `pipeline.worker_document_type()` is dropped.
+- **Going back** recreates the demo's four tables from `0026`'s own definition and moves
+  the rows back. **It is refused once a form uses a platform field or an envelope type
+  holds anything but exactly one of the tenant's forms**: such rows have no place in the
+  demo's tables.
+- **Until `0032` is in, the worker's last step fails** (its lookup does not exist), **and so
+  do Settings' three panels, the pane's section, the history and Upload's batch read**
+  (each names a new table). Wake runs the migration straight after the update: upload
+  nothing in between.
+
+**5. Routes, audit, portal.**
+
+| Route | Who |
+| --- | --- |
+| `GET /field-definitions`, `GET /forms`, `GET /forms/{id}`, `GET /envelope-types`, `GET /envelope-types/{id}`, `GET /documents/{id}/envelope` | Tenant admins and users |
+| `POST /field-definitions`, `PUT /field-definitions/{id}`, `POST /forms`, `PUT /forms/{id}`, `GET /forms/{id}/used-by`, `POST /envelope-types`, `PUT /envelope-types/{id}`, `PUT /envelope-types/{id}/ignored-reasons`, `POST /envelope-types/proposal`, `PUT /documents/{id}/envelope`, `POST /documents/{id}/envelope/apply`, `PUT /batches/{id}/envelope-type` | Tenant admins |
+| `GET /documents` | One more filter, `envelope_type` (a type's ID, or `none`); a row has `envelope_type` (ID, code, title) when the document has one |
+
+- No master route. The demo's seven routes are gone.
+- **Audit** (category `document`; IDs, versions, counts and reason codes; **never a code, a
+  title, a hint or a field's name**): `field_definition_created`,
+  `field_definition_changed`, `form_created`, `form_changed`, `envelope_type_created`,
+  `envelope_type_changed`, `envelope_type_reasons_changed`, `envelope_assigned`,
+  `envelope_applied`, `batch_envelope_chosen`. No row has a target label.
+- **A master role is served no label for a target of type `document_type`,
+  `field_definition`, `form` or `envelope_type`** (`audit_read.label_of`): Audit history
+  and its CSV show the target's ID. So the demo's first three events no longer show a
+  type's code to a master role. Stored rows are unchanged.
+- **Settings** (tenant admins): Envelope types, Forms and Fields, in place of Document
+  types. A form's dialog says which envelope types a change reaches before it saves. The
+  platform's own fields are listed in words and cannot be changed.
+- **The pane's Envelope type section**: the type, how the document came to have it (who,
+  for tenant admins only), the expected fields found or not, what is not applied yet,
+  "Ignore review reasons for this type", and for a document with no type a suggestion and
+  **"Save as a new envelope type"** (a proposal made from the document's stored forms and
+  field names; nothing is saved until the admin saves it).
+- **Upload**: an optional envelope type for the open batch, shown when the tenant has an
+  active type. **Ingestion history**: a filter "Envelope type" ("Any", "None assigned",
+  each type), and a column hidden unless Preferences shows it.
+
+**6. Widenings.** The ten of the design, as built:
+
+| # | As built |
+| --- | --- |
+| 1 | **Eleven tables, not ten**: the version rows the owner asked for are two tables of their own. `app_tenant`: SELECT and INSERT on each; UPDATE by column only (`field_definitions`: name, sensitive, status, updated_at; `form_types` and `envelope_types`: status, version; the three range tables: `version_to`; `document_envelopes`: the type, origin, who and when); no DELETE |
+| 2 | `pipeline_lookup`: SELECT on the columns the function reads in six tables, with a read policy on each |
+| 3 | `app_worker`: EXECUTE on `pipeline.worker_envelope_type()` |
+| 4 | The worker's last event has `envelope_type` (an ID) and `envelope_type_version`. No new column of the master step view |
+| 5 | The read routes above, for tenant admins and users |
+| 6 | **Tenant admins only.** (Opening a batch was already for tenant admins alone) |
+| 7 | `batches.envelope_type_id`, set while the batch is open |
+| 8 | Ten audit actions |
+| 9 | The migration's own policies, dropped before it ends |
+| 10 | The history's filter, and a row's type |
+
+**Seven more, none on the approved list; shown in a dialog and approved by the owner on
+2026-12-22:**
+
+| # | What | Who |
+| --- | --- | --- |
+| A | EXECUTE on the six trigger and helper functions of schema `assay` that hold the version rules (`type_version_rises`, `type_version_is_recorded`, `current_type_version`, `version_row_is_written_once`, `range_row_follows_its_type`, `sensitive_is_add_only`). They run as the caller; each reads only rows the caller's own policies show | `app_tenant` |
+| B | Who made a version and who gave a document its type, as an email address (`created_by`, `assigned_by`) | Tenant admins, own tenant (they already read their tenant's users) |
+| C | `POST /envelope-types/proposal`: the names, kinds and form titles of what one document stores. No value | Tenant admins |
+| D | `?version=N` on a form and an envelope type: an earlier version read back | Tenant admins and users |
+| E | `GET /forms/{id}/used-by`: the envelope types that hold a form | Tenant admins |
+| F | The history's export audit row records the envelope type filter (a type's ID, or `none`) | Both master roles, as every audit row |
+| G | The answer for a document's expected fields says which are the platform's (`platform`) | Tenant admins and users |
+
+No IAM, endpoint, bucket, key, queue or tenant stack change. No model is called and
+nothing new is sent to one.
+
+**7. Decisions made while building, for the owner to correct.**
+
+1. **A form stands once in an envelope type.** A package with two pay stubs holds the pay
+   stub once; its page range covers both.
+2. **A demo field named as a platform field** (for example "Loan number") is moved as the
+   tenant's own definition, though the API refuses such a name for a new one.
+3. **A suggestion** counts an envelope type's own title and its forms' titles and hints
+   against the document's form titles and file name, in code.
+4. **Clearing a batch's type** sets its documents of origin `upload` to `cleared` and
+   leaves a type an admin gave one document by hand. A type retired after it was chosen
+   gives new PDFs none.
+5. **`applied`** in the pane also recognises an attempt from before `0032` (its event names
+   the form's ID under the demo's key).
+6. **A row of the history and a batch have no envelope key at all when there is no type**,
+   so every existing answer is byte for byte what it was.
+7. **The closed dialogs are not in the page**: Settings has three, and only the open one
+   is rendered.
+8. **The demo's rule file `assay_schemas/doctypes.py` stays** (the ceiling on ignorable
+   reasons, matching by name, the suggestion's score), and so does the portal's
+   `doctypes.ts` (the shared checks); both keep their tests.
+
+**Known limits.**
+
+- **A type's fields do not yet change what the model is asked** (slice 2).
+- **An override of a shared form's required mark for one envelope type is not built** (the
+  open item of answer 13).
+- An earlier version shows a field definition's name of today (2 above).
+- The isolation checks that a tenant sees no other tenant's rows are true of empty tables
+  while the two test tenants hold no envelope rows, as the demo's were. The checks that a
+  row cannot be written for another tenant, that nothing is deleted and that the version
+  rules hold are real refusals.
+- The pane does not refresh by itself while it is open, as before.
+
+**For decision with a later migration, not built** (part 13 of the design): that the audit
+row of a question records that its answer was a list, with the plan's field and comparison
+codes and no value.
+
+**8. The existing assertions it changed** (each shown in a dialog; all approved
+2026-12-22).
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| 1 | `tests/unit/pgtest.py` | `HEAD_REVISION = "0031"` | `"0032"` |
+| 2 | `test_db_security.py`, the forced-RLS test | `len(TENANT_TABLES) == 33` | `== 40` (the demo's four go, eleven come) |
+| 3 | `test_db_security.py`, the privilege matrix | The demo's four tables at `{SELECT, INSERT}` for `app_tenant` | The eleven new tables, each `{SELECT, INSERT}` |
+| 4 | `test_db_step6.py`, `FUNCTIONS` | `"worker_document_type": "app_worker"` | `"worker_envelope_type": "app_worker"` |
+| 5 | `test_db_step6.py`, the lookup owner's columns | The demo's four tables | Six: `field_definitions`, `form_type_fields`, `envelope_types`, `envelope_type_forms`, `envelope_type_reasons`, `document_envelopes`, with the columns the function reads |
+| 6 | `tests/unit/test_api_doctypes.py` (11 tests), `test_db_document_types.py` (8), `test_worker_document_types.py` (4) | The demo's tests | Removed with its tables and routes. `test_api_envelopes.py` (64), `test_db_envelope_types.py` (39) and `test_worker_envelope_types.py` (6) hold the same things; **each new file ends with a list that names the replacement of every demo test** |
+| 7 | `tests/isolation/test_rows.py`, the demo's seven tests | Its four tables | Fifteen on the new tables: no other tenant's rows in any of the eleven; no code or definition for another tenant; a code and a version never change and nothing is deleted; a never-ignored reason refused; the version rules hold for the tenant's role |
+| 8 | `portal/e2e/doctypes.e2e.ts` | The new document type form keeps typed work and marks each invalid field | The same test on the new form dialog (`portal/e2e/envelopes.e2e.ts`); three expected texts follow the screen ("A form or an envelope type already has this code.", "Field 2 is already in this form.", "Discard your changes to this form?") |
+
+- With every existing assertion untouched the whole Python suite gave 6,493 passed, 33
+  failed and 27 errors: these and nothing else. The portal's 478 existing unit tests and
+  every other rendered expectation passed unchanged.
+- Test setup, no assertion: the rendered check's stand-in API answers the new routes in
+  place of the demo's (`portal/e2e/fixtures.ts`). Generated: `portal/src/api/openapi.json`,
+  `schema.d.ts`.
+- The demo's portal tests of the shared checks (`doctypes.test.ts`, `doctypesForm.test.ts`)
+  are unchanged and pass: the new panels use the same rules.
+
+**Tested** (2026-12-22, the final tree, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,499 passed, 0 failed** (6,418 at Head 19). Ruff, the format check, mypy (481 files), Bandit and line endings pass. Portal, in its pinned Node container: type check, lint, **517 of 517** unit tests (478 before; 39 new in four files); the rendered check **214 passed, 4 skipped** (200 before; five new screens at both widths and three new tests, and the demo's one test replaced), and the screenshots of the three Settings dialogs, the pane and Upload were looked at. One existing portal test (`ingestionNotice.test.tsx`, its first case) failed once in a first run made while the container was still installing, and passed in every run since: it looks for a row straight after the table appears. **No billed call.** Read-only in AWS: `dev_sleep.py status`, two previews.
+
+**The preview** (2026-12-23 UTC, read-only, the stack asleep; two previews from scratch
+folders, this head and the deployed `1deb07b`, compared line by line: 28 lines are the same
+in both, the folder's own noise and the four every wake changes). What differs: the eight
+image builds whose tag hashes the database package, replaced for their sources. Worked out
+from that, as for `0031`: **from asleep 12 to replace, 15 to update, 359 unchanged** (386
+resources); from awake 12, 12 and 362. **The same whether Heads 18 and 19 are deployed
+first or with it**: they change the API's image and the portal build, which this head
+replaces too.
+
+| Operation | Resources |
+| --- | --- |
+| Replace (12) | The eight image builds (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`); the API, worker and provisioning task definitions; the portal build |
+| Update (15) | The nine functions on those images; the two state machines; the API service; the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+- Migration `0031` to `0032`. Nothing created, nothing deleted. No infrastructure code
+  changed in this head.
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; a user pool or
+  an app client; anything created or deleted; a second migration; the migration stopping
+  with "a document type has a code that is reserved from now on" (then tell Claude: a demo
+  type has one of the three codes).
+- **Checks to expect: 131, 28, 202, 94 and 16** (the isolation Lambda 123 before: the
+  demo's seven tests go and fifteen come; 131 by collection, the probe's 202 read from its
+  constant).
+- **The order** (owner, 2026-12-22): Heads 18 and 19 share a wake; slice 1 has a wake of
+  its own. `head-20` holds all three, so a wake on it from today's stack deploys all three
+  at once; to keep them apart, wake on `head-19` first.
+- **The checkout: the plain detached form** (this head does not change the stack's
+  config): `git fetch origin`, then `git checkout --detach origin/head-20`.
+- **Upload nothing between the update and the migration** (4 above).
+- **After the wake:**
+  1. The migration's own line for each tenant that had document types (counts only;
+     PowerShell, one line; not tried):
+     `aws logs filter-log-events --log-group-name /aws/lambda/assay-dev-db-migrate --filter-pattern '"0032:"' --start-time ([DateTimeOffset]::UtcNow.AddHours(-2).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+  2. Settings, as the demo tenant's admin: the demo's `LOANPKT` is a form of that code at
+     version 1 with its fields, and an envelope type `ELOANPKT` holds it and ignores what
+     the document type ignored. The Lindqvist document still has its type, in its pane.
+  3. Change the form's title: the dialog names the envelope type the change reaches; after
+     Save both are one version on.
+  4. A document with no type: "Save as a new envelope type", edit the proposal, save.
+  5. Upload: choose an envelope type for a batch and add one PDF; its pane says "Chosen for
+     its batch at upload". Ingestion history: the filter "Envelope type", "None assigned".
+  6. As a master admin, Audit history: a `document_type_created` row of 2026-12-07 shows
+     the type's ID as its target and no code; the new rows show IDs and versions only.
+
 ### 2026-12-22, late night, last: the owner's answers on Heads 17 and 18 and on slice 1; Head 19 (no sentence of the model's in a list answer; today's date in the request) on `head-19`
 
 Where the sections below say the model's one sentence is kept, that the request states no

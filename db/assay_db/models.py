@@ -376,6 +376,11 @@ class Batch(Base):
         one_of("status", BATCH_STATUSES),
         UniqueConstraint("tenant_id", "id"),
         child_of("users", "opened_by"),
+        ForeignKeyConstraint(
+            ["tenant_id", "envelope_type_id"],
+            [f"{SCHEMA}.envelope_types.tenant_id", f"{SCHEMA}.envelope_types.id"],
+            name="fk_batches_envelope_type",
+        ),
         # Section 10: one open batch per user.
         Index(
             "uq_batches_one_open_per_user",
@@ -393,6 +398,9 @@ class Batch(Base):
     opened_by: Mapped[uuid_col]
     opened_at: Mapped[tstz_now]
     closed_at: Mapped[tstz | None]
+    # An envelope type chosen for the batch at upload (owner, 2026-12-22; migration 0032):
+    # its documents take it when they are registered. Empty unless one was chosen.
+    envelope_type_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
 
 class Document(Base):
@@ -1300,15 +1308,17 @@ class FraudScore(Base):
     review_note: Mapped[str | None]
 
 
-# --- Document types (owner, 2026-12-07; the demo slice; migration 0026) --------------------
+# --- Envelope types, slice 1 (owner, 2026-12-22; migration 0032) ------------------------------
 #
-# A tenant's own definitions and their assignments. The tenant role reads, adds and changes
-# them and deletes nothing: a field or an ignored reason is retired, never removed. A type's
-# code never changes once made (its column is not in the tenant role's UPDATE). The worker
-# reads its bound document's type through `pipeline.worker_document_type()` alone.
+# A tenant's own definitions: field definitions, forms and envelope types, with versions, and
+# a document's envelope type. They replace the demo's four `document_type*` tables (0026).
+# The tenant role reads and adds; it changes only a status, a version pointer, a `version_to`
+# and a document's assignment; it deletes nothing. A code, a kind and a version's own rows
+# are never changed. The worker reads its bound document's envelope type through
+# `pipeline.worker_envelope_type()` alone. The lists are assay_schemas.envelopes', frozen in
+# the migration; a test holds the three alike.
 
-# Which reasons a type may ignore: assay_schemas.doctypes.IGNORABLE, frozen in migration 0026.
-DOCUMENT_TYPE_IGNORABLE = (
+ENVELOPE_IGNORABLE = (
     "signature_unchecked",
     "signing_times_disagree",
     "low_split_confidence",
@@ -1317,17 +1327,140 @@ DOCUMENT_TYPE_IGNORABLE = (
     "role_term_differs",
     "value_beside_a_blank",
 )
-DOCUMENT_TYPE_STATUSES = ("active", "retired")
-DOCUMENT_FIELD_KINDS = ("text", "date", "amount", "number", "code", "percent")
+TYPE_STATUSES = ("active", "retired")
+TYPE_CODE_KINDS = ("form", "envelope")
+FIELD_DEFINITION_KINDS = ("text", "date", "amount", "integer", "code", "percent")
+BUILT_IN_FORMS = ("loan_application", "paystub", "id_document", "audit_trail", "general_form")
+LOOK_ALIKE_CODES = ("PAYSTUB", "IDDOCUMENT", "AUDITTRAIL")
+ENVELOPE_ORIGINS = ("assigned", "upload", "cleared")
+EXAMPLE_ORIGINS = ("assigned", "upload")
+PLATFORM_FIELD_NAMES = (
+    "applicant_name",
+    "applicant_date_of_birth",
+    "applicant_ssn",
+    "applicant_address",
+    "applicant_phone",
+    "applicant_email",
+    "co_applicant_name",
+    "employer_name",
+    "annual_income",
+    "monthly_income",
+    "loan_number",
+    "loan_amount",
+    "loan_term_months",
+    "interest_rate",
+    "loan_purpose",
+    "property_address",
+    "application_date",
+    "bank_account_number",
+    "bank_routing_number",
+    "employee_name",
+    "employee_ssn",
+    "pay_period_start",
+    "pay_period_end",
+    "pay_date",
+    "gross_pay",
+    "deductions",
+    "net_pay",
+    "ytd_gross_pay",
+    "ytd_net_pay",
+    "deposit_account_number",
+    "full_name",
+    "document_type",
+    "document_number",
+    "date_of_birth",
+    "issue_date",
+    "expiry_date",
+    "issuing_authority",
+    "address",
+)
+# A name as it is compared: lower case, everything but letters and digits a space.
+NAME_KEY = "btrim(regexp_replace(lower(name), '[^0-9a-z]+', ' ', 'g'))"
+PAGES = (
+    "(pages_min IS NULL OR pages_min BETWEEN 1 AND 1000) AND "
+    "(pages_max IS NULL OR pages_max BETWEEN 1 AND 1000) AND "
+    "(pages_min IS NULL OR pages_max IS NULL OR pages_min <= pages_max)"
+)
+RANGE = "version_from >= 1 AND (version_to IS NULL OR version_to > version_from)"
 
 
-class DocumentType(Base):
-    __tablename__ = "document_types"
+def named_fk(
+    table: str, short: str, columns: list[str], parent: str, parent_columns: list[str]
+) -> ForeignKeyConstraint:
+    """A foreign key within one tenant, named by hand: the convention's name would be longer
+    than PostgreSQL keeps."""
+    return ForeignKeyConstraint(
+        ["tenant_id", *columns],
+        [f"{SCHEMA}.{parent}.tenant_id", *(f"{SCHEMA}.{parent}.{c}" for c in parent_columns)],
+        name=f"fk_{table}_{short}",
+    )
+
+
+class TypeCode(Base):
+    """A code a tenant has taken, for a form or for an envelope type. One namespace: a code
+    is one or the other, never both, and is never changed, freed or reused (insert-only)."""
+
+    __tablename__ = "type_codes"
     __table_args__ = (
         CheckConstraint("code ~ '^[A-Z0-9]{1,10}$'", name="code"),
-        CheckConstraint("char_length(title) BETWEEN 1 AND 80", name="title"),
-        CheckConstraint("cardinality(title_hints) <= 5", name="title_hints"),
-        one_of("status", DOCUMENT_TYPE_STATUSES),
+        CheckConstraint(
+            "code NOT IN (" + ", ".join(f"'{c}'" for c in LOOK_ALIKE_CODES) + ")", name="reserved"
+        ),
+        one_of("kind", TYPE_CODE_KINDS),
+        UniqueConstraint("tenant_id", "code"),
+        UniqueConstraint("tenant_id", "code", "kind"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    code: Mapped[str]
+    kind: Mapped[str]
+    created_at: Mapped[tstz_now]
+
+
+class FieldDefinition(Base):
+    """One field of the tenant, shared by every form that uses it. Its kind never changes
+    (no UPDATE grant) and `sensitive` only ever becomes true (a trigger, for every role)."""
+
+    __tablename__ = "field_definitions"
+    __table_args__ = (
+        CheckConstraint("char_length(name) BETWEEN 1 AND 60", name="name"),
+        one_of("kind", FIELD_DEFINITION_KINDS),
+        one_of("status", TYPE_STATUSES),
+        child_of("users", "created_by"),
+        UniqueConstraint("tenant_id", "id"),
+        # A name is one definition among the tenant's active ones, without case or spacing.
+        Index(
+            "uq_field_definitions_active_name",
+            "tenant_id",
+            text(NAME_KEY),
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    name: Mapped[str]
+    kind: Mapped[str]
+    sensitive: Mapped[bool] = mapped_column(server_default=text("false"))
+    status: Mapped[str] = mapped_column(server_default="active")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[tstz_now]
+    updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FormType(Base):
+    """A form: its code, whether it can be used now, and its current version. What a version
+    says of the form (title, title hints, fields) is in `form_type_versions` and
+    `form_type_fields`."""
+
+    __tablename__ = "form_types"
+    __table_args__ = (
+        CheckConstraint("code_kind = 'form'", name="code_kind"),
+        one_of("status", TYPE_STATUSES),
+        CheckConstraint("version >= 1", name="version"),
+        named_fk("form_types", "code", ["code", "code_kind"], "type_codes", ["code", "kind"]),
         child_of("users", "created_by"),
         UniqueConstraint("tenant_id", "id"),
         UniqueConstraint("tenant_id", "code"),
@@ -1336,67 +1469,200 @@ class DocumentType(Base):
     id: Mapped[uuid_pk]
     tenant_id: Mapped[uuid.UUID] = tenant_fk()
     code: Mapped[str]
+    code_kind: Mapped[str] = mapped_column(server_default="form")
+    status: Mapped[str] = mapped_column(server_default="active")
+    version: Mapped[int] = mapped_column(server_default=text("1"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[tstz_now]
+
+
+class FormTypeVersion(Base):
+    """What one version of a form says of the form itself. Insert-only."""
+
+    __tablename__ = "form_type_versions"
+    __table_args__ = (
+        CheckConstraint("version >= 1", name="version"),
+        CheckConstraint("char_length(title) BETWEEN 1 AND 80", name="title"),
+        CheckConstraint("cardinality(title_hints) <= 5", name="title_hints"),
+        child_of("form_types", "form_type_id"),
+        child_of("users", "created_by"),
+        UniqueConstraint("tenant_id", "form_type_id", "version"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    form_type_id: Mapped[uuid_col]
+    version: Mapped[int]
     title: Mapped[str]
     title_hints: Mapped[list[str]] = mapped_column(
         ARRAY(Text()), server_default=text("'{}'::text[]")
     )
-    status: Mapped[str] = mapped_column(server_default="active")
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_at: Mapped[tstz_now]
-    updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class DocumentTypeField(Base):
-    __tablename__ = "document_type_fields"
+class FormTypeField(Base):
+    """A form's use of a field, from one version until another: a tenant's definition or one
+    of the platform's own fields, exactly one. Only `version_to` is ever set, once."""
+
+    __tablename__ = "form_type_fields"
     __table_args__ = (
-        CheckConstraint("char_length(name) BETWEEN 1 AND 60", name="name"),
-        one_of("kind", DOCUMENT_FIELD_KINDS),
+        CheckConstraint("(definition_id IS NULL) <> (platform_field IS NULL)", name="one_field"),
+        CheckConstraint(
+            "platform_field IS NULL OR platform_field IN ("
+            + ", ".join(f"'{n}'" for n in PLATFORM_FIELD_NAMES)
+            + ")",
+            name="platform_field",
+        ),
         CheckConstraint("hint IS NULL OR char_length(hint) <= 120", name="hint"),
         CheckConstraint("position >= 0", name="position"),
-        child_of("document_types", "type_id"),
+        CheckConstraint(RANGE, name="versions"),
+        child_of("form_types", "form_type_id"),
+        named_fk("form_type_fields", "definition", ["definition_id"], "field_definitions", ["id"]),
     )
 
     id: Mapped[uuid_pk]
     tenant_id: Mapped[uuid.UUID] = tenant_fk()
-    type_id: Mapped[uuid_col]
-    name: Mapped[str]
-    kind: Mapped[str]
+    form_type_id: Mapped[uuid_col]
+    definition_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    platform_field: Mapped[str | None]
     required: Mapped[bool] = mapped_column(server_default=text("false"))
     hint: Mapped[str | None]
     position: Mapped[int]
-    created_at: Mapped[tstz_now]
-    # Retired, never removed: the tenant role deletes nothing.
-    retired_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    version_from: Mapped[int]
+    version_to: Mapped[int | None]
 
 
-class DocumentTypeReason(Base):
-    """A reason for review a type ignores. Only the platform's ignorable reasons may be
-    stored: the check is the database's half of the ceiling, the code's is
-    assay_schemas.doctypes."""
+class EnvelopeType(Base):
+    """An envelope type: its code, whether it can be given to a document now, and its
+    current version."""
 
-    __tablename__ = "document_type_reasons"
+    __tablename__ = "envelope_types"
     __table_args__ = (
-        one_of("reason", DOCUMENT_TYPE_IGNORABLE),
-        child_of("document_types", "type_id"),
+        CheckConstraint("code_kind = 'envelope'", name="code_kind"),
+        one_of("status", TYPE_STATUSES),
+        CheckConstraint("version >= 1", name="version"),
+        named_fk("envelope_types", "code", ["code", "code_kind"], "type_codes", ["code", "kind"]),
         child_of("users", "created_by"),
+        UniqueConstraint("tenant_id", "id"),
+        UniqueConstraint("tenant_id", "code"),
     )
 
     id: Mapped[uuid_pk]
     tenant_id: Mapped[uuid.UUID] = tenant_fk()
-    type_id: Mapped[uuid_col]
-    reason: Mapped[str]
+    code: Mapped[str]
+    code_kind: Mapped[str] = mapped_column(server_default="envelope")
+    status: Mapped[str] = mapped_column(server_default="active")
+    version: Mapped[int] = mapped_column(server_default=text("1"))
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_at: Mapped[tstz_now]
-    retired_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class DocumentTypeAssignment(Base):
-    """A document's type, as its tenant's admin assigned it (or none)."""
+class EnvelopeTypeVersion(Base):
+    """What one version of an envelope type says of the type itself. Insert-only."""
 
-    __tablename__ = "document_type_assignments"
+    __tablename__ = "envelope_type_versions"
     __table_args__ = (
+        CheckConstraint("version >= 1", name="version"),
+        CheckConstraint("char_length(title) BETWEEN 1 AND 80", name="title"),
+        CheckConstraint(PAGES, name="pages"),
+        named_fk(
+            "envelope_type_versions",
+            "envelope_type",
+            ["envelope_type_id"],
+            "envelope_types",
+            ["id"],
+        ),
+        child_of("users", "created_by"),
+        UniqueConstraint("tenant_id", "envelope_type_id", "version"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    envelope_type_id: Mapped[uuid_col]
+    version: Mapped[int]
+    title: Mapped[str]
+    pages_min: Mapped[int | None]
+    pages_max: Mapped[int | None]
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[tstz_now]
+
+
+class EnvelopeTypeForm(Base):
+    """A form's place in an envelope type, from one version until another: a tenant's form
+    at one of its versions, or a built-in form, exactly one."""
+
+    __tablename__ = "envelope_type_forms"
+    __table_args__ = (
+        CheckConstraint(
+            "(form_type_id IS NOT NULL AND form_version IS NOT NULL AND built_in_form IS NULL) "
+            "OR (form_type_id IS NULL AND form_version IS NULL AND built_in_form IS NOT NULL)",
+            name="one_form",
+        ),
+        one_of("built_in_form", BUILT_IN_FORMS),
+        CheckConstraint("position >= 0", name="position"),
+        CheckConstraint(PAGES, name="pages"),
+        CheckConstraint(RANGE, name="versions"),
+        named_fk(
+            "envelope_type_forms", "envelope_type", ["envelope_type_id"], "envelope_types", ["id"]
+        ),
+        named_fk(
+            "envelope_type_forms",
+            "form_version",
+            ["form_type_id", "form_version"],
+            "form_type_versions",
+            ["form_type_id", "version"],
+        ),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    envelope_type_id: Mapped[uuid_col]
+    position: Mapped[int]
+    form_type_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    form_version: Mapped[int | None]
+    built_in_form: Mapped[str | None]
+    expected: Mapped[bool] = mapped_column(server_default=text("true"))
+    pages_min: Mapped[int | None]
+    pages_max: Mapped[int | None]
+    version_from: Mapped[int]
+    version_to: Mapped[int | None]
+
+
+class EnvelopeTypeReason(Base):
+    """A reason for review an envelope type ignores, from one version until another. Only
+    the platform's ignorable reasons may be stored: the check is the database's half of the
+    ceiling, the code's is assay_schemas.doctypes."""
+
+    __tablename__ = "envelope_type_reasons"
+    __table_args__ = (
+        one_of("reason", ENVELOPE_IGNORABLE),
+        CheckConstraint(RANGE, name="versions"),
+        named_fk(
+            "envelope_type_reasons", "envelope_type", ["envelope_type_id"], "envelope_types", ["id"]
+        ),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    envelope_type_id: Mapped[uuid_col]
+    reason: Mapped[str]
+    version_from: Mapped[int]
+    version_to: Mapped[int | None]
+
+
+class DocumentEnvelope(Base):
+    """A document's envelope type as it stands: one row a document, with none once an admin
+    cleared it (`origin` `cleared`)."""
+
+    __tablename__ = "document_envelopes"
+    __table_args__ = (
+        one_of("origin", ENVELOPE_ORIGINS),
+        CheckConstraint("(origin = 'cleared') = (envelope_type_id IS NULL)", name="cleared"),
         child_of("documents", "document_id"),
-        child_of("document_types", "type_id"),
+        named_fk(
+            "document_envelopes", "envelope_type", ["envelope_type_id"], "envelope_types", ["id"]
+        ),
         child_of("users", "assigned_by"),
         UniqueConstraint("tenant_id", "document_id"),
     )
@@ -1404,9 +1670,40 @@ class DocumentTypeAssignment(Base):
     id: Mapped[uuid_pk]
     tenant_id: Mapped[uuid.UUID] = tenant_fk()
     document_id: Mapped[uuid_col]
-    type_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    envelope_type_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    origin: Mapped[str]
     assigned_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     assigned_at: Mapped[tstz_now]
+
+
+class EnvelopeTypeExample(Base):
+    """A document that a person gave this envelope type. Insert-only: the history, and what
+    recognition is later taught with, **only while the document's row of `document_envelopes`
+    still names this type** (owner, 2026-12-22: a rule for slice 5)."""
+
+    __tablename__ = "envelope_type_examples"
+    __table_args__ = (
+        one_of("origin", EXAMPLE_ORIGINS),
+        CheckConstraint("attempt >= 1", name="attempt"),
+        named_fk(
+            "envelope_type_examples",
+            "envelope_type",
+            ["envelope_type_id"],
+            "envelope_types",
+            ["id"],
+        ),
+        child_of("documents", "document_id"),
+        child_of("users", "added_by"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    envelope_type_id: Mapped[uuid_col]
+    document_id: Mapped[uuid_col]
+    attempt: Mapped[int]
+    origin: Mapped[str]
+    added_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    added_at: Mapped[tstz_now]
 
 
 # --- A tenant's profile (migration 0029; owner, 2026-12-13) ----------------------------------

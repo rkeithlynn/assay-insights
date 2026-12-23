@@ -167,39 +167,44 @@ def embed_model(deps: Deps) -> EmbedModel:
 
 
 @dataclass(frozen=True)
-class DocumentType:
-    """The document's type as its tenant's admin assigned it: its required fields' names and
-    the reasons it ignores (owner, 2026-12-07). The names are the tenant's wording: matched
-    in code, never logged or put in an event."""
+class EnvelopeType:
+    """The document's envelope type as its tenant gave it (an admin, or the batch's choice at
+    upload): the type's ID and version, the names of the required fields of its forms and the
+    reasons it ignores (owner, 2026-12-22; the demo's document type before). The names are
+    the tenant's wording: matched in code, never logged or put in an event."""
 
     type_id: Any
+    version: int
     required: tuple[str, ...]
     ignore: tuple[str, ...]
 
 
-def document_type(deps: Deps) -> DocumentType | None:
-    """The bound document's active type, from `pipeline.worker_document_type()`, or none."""
+def envelope_type(deps: Deps) -> EnvelopeType | None:
+    """The bound document's active envelope type, from `pipeline.worker_envelope_type()`, or
+    none. The worker reads none of the tables behind it."""
     with deps.engine.begin() as conn:
         row = conn.execute(
             sql(
-                "SELECT type_id, required_fields, ignored_reasons "
-                "FROM pipeline.worker_document_type()"
+                "SELECT envelope_type_id, version, required_fields, ignored_reasons "
+                "FROM pipeline.worker_envelope_type()"
             )
         ).one_or_none()
     if row is None:
         return None
-    return DocumentType(
-        type_id=row.type_id,
+    return EnvelopeType(
+        type_id=row.envelope_type_id,
+        version=int(row.version),
         required=tuple(str(n) for n in row.required_fields or ()),
         ignore=tuple(str(r) for r in row.ignored_reasons or ()),
     )
 
 
-def by_type(review: set[str], kind: DocumentType | None, stored: frozenset[str]) -> dict[str, Any]:
-    """What a document type changes in the final status, in place on `review`, and what the
-    step's event says of it: the number of required fields missing (a reason of its own) and
-    the reasons the type ignored (recorded, never sending the document to review). Nothing
-    for a document with no type, so the event of such a document is as it was."""
+def by_type(review: set[str], kind: EnvelopeType | None, stored: frozenset[str]) -> dict[str, Any]:
+    """What an envelope type changes in the final status, in place on `review`, and what the
+    step's event says of it: the type's ID and the version that was applied, the number of
+    required fields missing (a reason of its own) and the reasons the type ignored
+    (recorded, never sending the document to review). Nothing for a document with no type,
+    so the event of such a document is as it was."""
     if kind is None:
         return {}
     absent = doctypes.missing(kind.required, stored)
@@ -208,7 +213,8 @@ def by_type(review: set[str], kind: DocumentType | None, stored: frozenset[str])
     gone = doctypes.ignored(review, kind.ignore)
     review -= gone
     return {
-        "document_type": str(kind.type_id),
+        "envelope_type": str(kind.type_id),
+        "envelope_type_version": kind.version,
         "required_fields": len(kind.required),
         "required_missing": len(absent),
         "ignored": sorted(gone),
@@ -444,8 +450,8 @@ def embed(doc: Document, deps: Deps, source: Source) -> str:
     if not chunks:
         # Nothing was indexed: the document is never called `ready`.
         review.add(NO_TEXT)
-    # The document's type, if its admin assigned one (owner, 2026-12-07).
-    typed = by_type(review, document_type(deps), source.field_names)
+    # The document's envelope type, if it has one (owner, 2026-12-22).
+    typed = by_type(review, envelope_type(deps), source.field_names)
     status = final_status(review)
     detail = {
         "chunks": len(chunks),

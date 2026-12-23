@@ -318,6 +318,28 @@
         "title": "AppliedOut",
         "type": "object"
       },
+      "AssignIn": {
+        "additionalProperties": false,
+        "properties": {
+          "envelope_type_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envelope Type Id"
+          }
+        },
+        "required": [
+          "envelope_type_id"
+        ],
+        "title": "AssignIn",
+        "type": "object"
+      },
       "AuditEvent": {
         "properties": {
           "action": {
@@ -577,6 +599,33 @@
         "title": "AvailableModel",
         "type": "object"
       },
+      "BatchEnvelopeOut": {
+        "properties": {
+          "batch_id": {
+            "format": "uuid",
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "envelope_type_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envelope Type Id"
+          }
+        },
+        "required": [
+          "batch_id",
+          "envelope_type_id"
+        ],
+        "title": "BatchEnvelopeOut",
+        "type": "object"
+      },
       "BatchIn": {
         "additionalProperties": false,
         "properties": {
@@ -637,6 +686,18 @@
               }
             ],
             "title": "Closes By"
+          },
+          "envelope_type_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envelope Type Id"
           },
           "files": {
             "items": {
@@ -1293,6 +1354,125 @@
         "title": "ConversationOut",
         "type": "object"
       },
+      "DefinitionChange": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sensitive": {
+            "title": "Sensitive",
+            "type": "boolean"
+          },
+          "status": {
+            "default": "active",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sensitive"
+        ],
+        "title": "DefinitionChange",
+        "type": "object"
+      },
+      "DefinitionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "default": "text",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sensitive": {
+            "default": false,
+            "title": "Sensitive",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "DefinitionIn",
+        "type": "object"
+      },
+      "DefinitionList": {
+        "properties": {
+          "definitions": {
+            "items": {
+              "$ref": "#/components/schemas/DefinitionOut"
+            },
+            "title": "Definitions",
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "platform": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformFieldOut"
+            },
+            "title": "Platform",
+            "type": "array"
+          }
+        },
+        "required": [
+          "definitions",
+          "platform",
+          "kinds"
+        ],
+        "title": "DefinitionList",
+        "type": "object"
+      },
+      "DefinitionOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sensitive": {
+            "title": "Sensitive",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "used_by": {
+            "title": "Used By",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "sensitive",
+          "status",
+          "used_by"
+        ],
+        "title": "DefinitionOut",
+        "type": "object"
+      },
       "DiagnosticEvidence": {
         "description": "What the diagnostic file has beside the panel's answer (owner, 2026-12-04; migration\n0023): numbers and codes from fixed lists, and no text of a document. Sent only as\n`assay_schemas.evidence` accepts it.",
         "properties": {
@@ -1379,339 +1559,6 @@
           "evidence"
         ],
         "title": "DiagnosticFile",
-        "type": "object"
-      },
-      "DocTypeAssignIn": {
-        "additionalProperties": false,
-        "properties": {
-          "type_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Type Id"
-          }
-        },
-        "required": [
-          "type_id"
-        ],
-        "title": "DocTypeAssignIn",
-        "type": "object"
-      },
-      "DocTypeChange": {
-        "additionalProperties": false,
-        "properties": {
-          "fields": {
-            "items": {
-              "$ref": "#/components/schemas/DocTypeFieldIn"
-            },
-            "maxItems": 40,
-            "title": "Fields",
-            "type": "array"
-          },
-          "status": {
-            "default": "active",
-            "title": "Status",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "title_hints": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 5,
-            "title": "Title Hints",
-            "type": "array"
-          }
-        },
-        "required": [
-          "title"
-        ],
-        "title": "DocTypeChange",
-        "type": "object"
-      },
-      "DocTypeExpectedField": {
-        "properties": {
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "present": {
-            "title": "Present",
-            "type": "boolean"
-          },
-          "required": {
-            "title": "Required",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name",
-          "kind",
-          "required",
-          "present"
-        ],
-        "title": "DocTypeExpectedField",
-        "type": "object"
-      },
-      "DocTypeFieldIn": {
-        "additionalProperties": false,
-        "properties": {
-          "hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hint"
-          },
-          "kind": {
-            "default": "text",
-            "title": "Kind",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "required": {
-            "default": false,
-            "title": "Required",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "DocTypeFieldIn",
-        "type": "object"
-      },
-      "DocTypeFieldOut": {
-        "properties": {
-          "hint": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hint"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "required": {
-            "title": "Required",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "kind",
-          "required",
-          "hint"
-        ],
-        "title": "DocTypeFieldOut",
-        "type": "object"
-      },
-      "DocTypeIn": {
-        "additionalProperties": false,
-        "properties": {
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "fields": {
-            "items": {
-              "$ref": "#/components/schemas/DocTypeFieldIn"
-            },
-            "maxItems": 40,
-            "title": "Fields",
-            "type": "array"
-          },
-          "status": {
-            "default": "active",
-            "title": "Status",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "title_hints": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 5,
-            "title": "Title Hints",
-            "type": "array"
-          }
-        },
-        "required": [
-          "title",
-          "code"
-        ],
-        "title": "DocTypeIn",
-        "type": "object"
-      },
-      "DocTypeList": {
-        "properties": {
-          "ignorable": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Ignorable",
-            "type": "array"
-          },
-          "never_ignored": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Never Ignored",
-            "type": "array"
-          },
-          "types": {
-            "items": {
-              "$ref": "#/components/schemas/DocTypeOut"
-            },
-            "title": "Types",
-            "type": "array"
-          }
-        },
-        "required": [
-          "types",
-          "ignorable",
-          "never_ignored"
-        ],
-        "title": "DocTypeList",
-        "type": "object"
-      },
-      "DocTypeOut": {
-        "properties": {
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "fields": {
-            "items": {
-              "$ref": "#/components/schemas/DocTypeFieldOut"
-            },
-            "title": "Fields",
-            "type": "array"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "ignored_reasons": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Ignored Reasons",
-            "type": "array"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "title_hints": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Title Hints",
-            "type": "array"
-          }
-        },
-        "required": [
-          "id",
-          "code",
-          "title",
-          "title_hints",
-          "status",
-          "fields",
-          "ignored_reasons"
-        ],
-        "title": "DocTypeOut",
-        "type": "object"
-      },
-      "DocTypeReasonsIn": {
-        "additionalProperties": false,
-        "properties": {
-          "reasons": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 17,
-            "title": "Reasons",
-            "type": "array"
-          }
-        },
-        "required": [
-          "reasons"
-        ],
-        "title": "DocTypeReasonsIn",
-        "type": "object"
-      },
-      "DocTypeSuggestion": {
-        "properties": {
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "score": {
-            "title": "Score",
-            "type": "integer"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "type_id": {
-            "format": "uuid",
-            "title": "Type Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type_id",
-          "code",
-          "title",
-          "score"
-        ],
-        "title": "DocTypeSuggestion",
         "type": "object"
       },
       "DocumentDetail": {
@@ -1979,6 +1826,124 @@
         "title": "DocumentDetail",
         "type": "object"
       },
+      "DocumentEnvelopeView": {
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "applied_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied Version"
+          },
+          "assigned_at": {
+            "title": "Assigned At"
+          },
+          "assigned_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned By"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "envelope_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvelopeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected": {
+            "items": {
+              "$ref": "#/components/schemas/ExpectedFieldOut"
+            },
+            "title": "Expected",
+            "type": "array"
+          },
+          "ignorable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignorable",
+            "type": "array"
+          },
+          "ignored": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored",
+            "type": "array"
+          },
+          "never_ignored": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Never Ignored",
+            "type": "array"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "review": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Review",
+            "type": "array"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestionOut"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "document_id",
+          "envelope_type",
+          "origin",
+          "assigned_at",
+          "assigned_by",
+          "suggestions",
+          "expected",
+          "review",
+          "ignored",
+          "applied",
+          "applied_version",
+          "ignorable",
+          "never_ignored"
+        ],
+        "title": "DocumentEnvelopeView",
+        "type": "object"
+      },
       "DocumentEventOut": {
         "properties": {
           "at": {
@@ -2191,6 +2156,16 @@
             ],
             "title": "Duration Seconds"
           },
+          "envelope_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RowEnvelopeType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "error_code": {
             "anyOf": [
               {
@@ -2294,84 +2269,6 @@
         "title": "DocumentRow",
         "type": "object"
       },
-      "DocumentTypeView": {
-        "properties": {
-          "applied": {
-            "title": "Applied",
-            "type": "boolean"
-          },
-          "document_id": {
-            "format": "uuid",
-            "title": "Document Id",
-            "type": "string"
-          },
-          "expected": {
-            "items": {
-              "$ref": "#/components/schemas/DocTypeExpectedField"
-            },
-            "title": "Expected",
-            "type": "array"
-          },
-          "ignorable": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Ignorable",
-            "type": "array"
-          },
-          "ignored": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Ignored",
-            "type": "array"
-          },
-          "never_ignored": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Never Ignored",
-            "type": "array"
-          },
-          "review": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Review",
-            "type": "array"
-          },
-          "suggestions": {
-            "items": {
-              "$ref": "#/components/schemas/DocTypeSuggestion"
-            },
-            "title": "Suggestions",
-            "type": "array"
-          },
-          "type": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DocTypeOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "document_id",
-          "type",
-          "suggestions",
-          "expected",
-          "review",
-          "ignored",
-          "applied",
-          "ignorable",
-          "never_ignored"
-        ],
-        "title": "DocumentTypeView",
-        "type": "object"
-      },
       "DrewOn": {
         "description": "What an answer drew on (owner, 2026-12-20), for every user: how many of the tenant's\nready documents the answer model was sent anything of, and how many ready documents\nthere were when it was asked. Two numbers.",
         "properties": {
@@ -2389,6 +2286,352 @@
           "ready_documents"
         ],
         "title": "DrewOn",
+        "type": "object"
+      },
+      "EnvelopeChange": {
+        "additionalProperties": false,
+        "properties": {
+          "forms": {
+            "items": {
+              "$ref": "#/components/schemas/FormUseIn"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Forms",
+            "type": "array"
+          },
+          "pages_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Max"
+          },
+          "pages_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Min"
+          },
+          "status": {
+            "default": "active",
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "forms"
+        ],
+        "title": "EnvelopeChange",
+        "type": "object"
+      },
+      "EnvelopeDetail": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "forms": {
+            "items": {
+              "$ref": "#/components/schemas/FormUseOut"
+            },
+            "title": "Forms",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ignored_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored Reasons",
+            "type": "array"
+          },
+          "pages_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Max"
+          },
+          "pages_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Min"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/VersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "title",
+          "status",
+          "version",
+          "current_version",
+          "pages_min",
+          "pages_max",
+          "forms",
+          "ignored_reasons",
+          "versions"
+        ],
+        "title": "EnvelopeDetail",
+        "type": "object"
+      },
+      "EnvelopeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "forms": {
+            "items": {
+              "$ref": "#/components/schemas/FormUseIn"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Forms",
+            "type": "array"
+          },
+          "pages_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Max"
+          },
+          "pages_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Min"
+          },
+          "status": {
+            "default": "active",
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "forms",
+          "code"
+        ],
+        "title": "EnvelopeIn",
+        "type": "object"
+      },
+      "EnvelopeList": {
+        "properties": {
+          "built_in_forms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Built In Forms",
+            "type": "array"
+          },
+          "envelope_types": {
+            "items": {
+              "$ref": "#/components/schemas/EnvelopeOut"
+            },
+            "title": "Envelope Types",
+            "type": "array"
+          },
+          "ignorable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignorable",
+            "type": "array"
+          },
+          "never_ignored": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Never Ignored",
+            "type": "array"
+          }
+        },
+        "required": [
+          "envelope_types",
+          "ignorable",
+          "never_ignored",
+          "built_in_forms"
+        ],
+        "title": "EnvelopeList",
+        "type": "object"
+      },
+      "EnvelopeOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "forms": {
+            "items": {
+              "$ref": "#/components/schemas/FormUseOut"
+            },
+            "title": "Forms",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ignored_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored Reasons",
+            "type": "array"
+          },
+          "pages_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Max"
+          },
+          "pages_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Min"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "title",
+          "status",
+          "version",
+          "current_version",
+          "pages_min",
+          "pages_max",
+          "forms",
+          "ignored_reasons"
+        ],
+        "title": "EnvelopeOut",
+        "type": "object"
+      },
+      "ExpectedFieldOut": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "default": false,
+            "title": "Platform",
+            "type": "boolean"
+          },
+          "present": {
+            "title": "Present",
+            "type": "boolean"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "required",
+          "present"
+        ],
+        "title": "ExpectedFieldOut",
         "type": "object"
       },
       "FieldEvidence": {
@@ -2706,6 +2949,123 @@
         "title": "FieldOut",
         "type": "object"
       },
+      "FieldUseIn": {
+        "additionalProperties": false,
+        "description": "A form's use of a field: one of the tenant's definitions, or one of the platform's\nown fields by its fixed name. Exactly one.",
+        "properties": {
+          "definition_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition Id"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "platform_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Field"
+          },
+          "required": {
+            "default": false,
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "title": "FieldUseIn",
+        "type": "object"
+      },
+      "FieldUseOut": {
+        "properties": {
+          "definition_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition Id"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Field"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "retired": {
+            "default": false,
+            "title": "Retired",
+            "type": "boolean"
+          },
+          "sensitive": {
+            "title": "Sensitive",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "definition_id",
+          "platform_field",
+          "name",
+          "kind",
+          "sensitive",
+          "required",
+          "hint"
+        ],
+        "title": "FieldUseOut",
+        "type": "object"
+      },
       "FileIn": {
         "additionalProperties": false,
         "properties": {
@@ -2871,6 +3231,376 @@
           "files"
         ],
         "title": "FilesIn",
+        "type": "object"
+      },
+      "FormChange": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldUseIn"
+            },
+            "maxItems": 40,
+            "title": "Fields",
+            "type": "array"
+          },
+          "status": {
+            "default": "active",
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_hints": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Title Hints",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "FormChange",
+        "type": "object"
+      },
+      "FormDetail": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldUseOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_hints": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Title Hints",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/VersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "title",
+          "title_hints",
+          "status",
+          "version",
+          "current_version",
+          "fields",
+          "versions"
+        ],
+        "title": "FormDetail",
+        "type": "object"
+      },
+      "FormIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldUseIn"
+            },
+            "maxItems": 40,
+            "title": "Fields",
+            "type": "array"
+          },
+          "status": {
+            "default": "active",
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_hints": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Title Hints",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title",
+          "code"
+        ],
+        "title": "FormIn",
+        "type": "object"
+      },
+      "FormList": {
+        "properties": {
+          "forms": {
+            "items": {
+              "$ref": "#/components/schemas/FormOut"
+            },
+            "title": "Forms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "forms"
+        ],
+        "title": "FormList",
+        "type": "object"
+      },
+      "FormOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldUseOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_hints": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Title Hints",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "title",
+          "title_hints",
+          "status",
+          "version",
+          "current_version",
+          "fields"
+        ],
+        "title": "FormOut",
+        "type": "object"
+      },
+      "FormUseIn": {
+        "additionalProperties": false,
+        "description": "A form's place in an envelope type: one of the tenant's forms, or a built-in form.",
+        "properties": {
+          "built_in_form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built In Form"
+          },
+          "expected": {
+            "default": true,
+            "title": "Expected",
+            "type": "boolean"
+          },
+          "form_type_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form Type Id"
+          },
+          "pages_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Max"
+          },
+          "pages_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Min"
+          }
+        },
+        "title": "FormUseIn",
+        "type": "object"
+      },
+      "FormUseOut": {
+        "properties": {
+          "built_in_form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built In Form"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "boolean"
+          },
+          "form_type_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form Type Id"
+          },
+          "form_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form Version"
+          },
+          "pages_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Max"
+          },
+          "pages_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Min"
+          },
+          "retired": {
+            "default": false,
+            "title": "Retired",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "form_type_id",
+          "form_version",
+          "built_in_form",
+          "code",
+          "title",
+          "expected",
+          "pages_min",
+          "pages_max"
+        ],
+        "title": "FormUseOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -3612,6 +4342,29 @@
         "title": "PdfLink",
         "type": "object"
       },
+      "PlatformFieldOut": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sensitive": {
+            "title": "Sensitive",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "sensitive"
+        ],
+        "title": "PlatformFieldOut",
+        "type": "object"
+      },
       "ProfileForAdmins": {
         "description": "A tenant's profile, as master roles see it: no EIN, its last four digits only.",
         "properties": {
@@ -4075,6 +4828,165 @@
         "title": "ProfileOut",
         "type": "object"
       },
+      "ProposalIn": {
+        "additionalProperties": false,
+        "properties": {
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "title": "ProposalIn",
+        "type": "object"
+      },
+      "ProposalOut": {
+        "properties": {
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "forms": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedForm"
+            },
+            "title": "Forms",
+            "type": "array"
+          },
+          "pages_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Max"
+          },
+          "pages_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages Min"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "document_id",
+          "title",
+          "pages_min",
+          "pages_max",
+          "forms"
+        ],
+        "title": "ProposalOut",
+        "type": "object"
+      },
+      "ProposedField": {
+        "properties": {
+          "definition_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition Id"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sensitive": {
+            "title": "Sensitive",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "sensitive",
+          "definition_id"
+        ],
+        "title": "ProposedField",
+        "type": "object"
+      },
+      "ProposedForm": {
+        "properties": {
+          "built_in_form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built In Form"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "pages_max": {
+            "title": "Pages Max",
+            "type": "integer"
+          },
+          "pages_min": {
+            "title": "Pages Min",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "built_in_form",
+          "title",
+          "pages_min",
+          "pages_max",
+          "fields"
+        ],
+        "title": "ProposedForm",
+        "type": "object"
+      },
       "QuestionIn": {
         "properties": {
           "question": {
@@ -4088,6 +5000,24 @@
           "question"
         ],
         "title": "QuestionIn",
+        "type": "object"
+      },
+      "ReasonsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 17,
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reasons"
+        ],
+        "title": "ReasonsIn",
         "type": "object"
       },
       "RefusedAnswer": {
@@ -4313,6 +5243,31 @@
           "result"
         ],
         "title": "ReviewedOne",
+        "type": "object"
+      },
+      "RowEnvelopeType": {
+        "description": "A document's envelope type on its row of the history: the tenant's own code and\ntitle, for the tenant's own members.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "title"
+        ],
+        "title": "RowEnvelopeType",
         "type": "object"
       },
       "SelectionIn": {
@@ -5016,6 +5971,35 @@
         "title": "StepSummary",
         "type": "object"
       },
+      "SuggestionOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "envelope_type_id": {
+            "format": "uuid",
+            "title": "Envelope Type Id",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "envelope_type_id",
+          "code",
+          "title",
+          "score"
+        ],
+        "title": "SuggestionOut",
+        "type": "object"
+      },
       "TenantChange": {
         "additionalProperties": false,
         "properties": {
@@ -5285,6 +6269,51 @@
         "title": "UploadOut",
         "type": "object"
       },
+      "UsedByList": {
+        "properties": {
+          "envelope_types": {
+            "items": {
+              "$ref": "#/components/schemas/UsedByOut"
+            },
+            "title": "Envelope Types",
+            "type": "array"
+          }
+        },
+        "required": [
+          "envelope_types"
+        ],
+        "title": "UsedByList",
+        "type": "object"
+      },
+      "UsedByOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "title",
+          "status"
+        ],
+        "title": "UsedByOut",
+        "type": "object"
+      },
       "UserChange": {
         "additionalProperties": false,
         "description": "Change the role, or disable or enable the user. At least one field.",
@@ -5433,6 +6462,35 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VersionOut": {
+        "properties": {
+          "created_at": {
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "created_at",
+          "created_by"
+        ],
+        "title": "VersionOut",
         "type": "object"
       }
     },
@@ -6923,6 +7981,62 @@
         "summary": "Close Batch"
       }
     },
+    "/api/batches/{batch_id}/envelope-type": {
+      "put": {
+        "description": "An envelope type for the caller's own open batch, or none: its documents take it.",
+        "operationId": "choose_for_batch_api_batches__batch_id__envelope_type_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchEnvelopeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Choose For Batch"
+      }
+    },
     "/api/batches/{batch_id}/files": {
       "post": {
         "operationId": "register_files_api_batches__batch_id__files_post",
@@ -7197,180 +8311,6 @@
         "summary": "Ask"
       }
     },
-    "/api/document-types": {
-      "get": {
-        "operationId": "list_types_api_document_types_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DocTypeList"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "List Types"
-      },
-      "post": {
-        "operationId": "create_type_api_document_types_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DocTypeIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DocTypeOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Create Type"
-      }
-    },
-    "/api/document-types/{type_id}": {
-      "put": {
-        "operationId": "change_type_api_document_types__type_id__put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "type_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Type Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DocTypeChange"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DocTypeOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Change Type"
-      }
-    },
-    "/api/document-types/{type_id}/ignored-reasons": {
-      "put": {
-        "operationId": "set_ignored_reasons_api_document_types__type_id__ignored_reasons_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "type_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Type Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DocTypeReasonsIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DocTypeOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Set Ignored Reasons"
-      }
-    },
     "/api/documents": {
       "get": {
         "operationId": "list_documents_api_documents_get",
@@ -7472,6 +8412,23 @@
                 }
               ],
               "title": "Reason"
+            }
+          },
+          {
+            "in": "query",
+            "name": "envelope_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(none|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Envelope Type"
             }
           },
           {
@@ -7770,6 +8727,150 @@
         "summary": "Diagnostic File"
       }
     },
+    "/api/documents/{document_id}/envelope": {
+      "get": {
+        "operationId": "document_envelope_api_documents__document_id__envelope_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentEnvelopeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Document Envelope"
+      },
+      "put": {
+        "operationId": "assign_envelope_api_documents__document_id__envelope_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentEnvelopeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Assign Envelope"
+      }
+    },
+    "/api/documents/{document_id}/envelope/apply": {
+      "post": {
+        "description": "Apply the envelope type to a document that needs review, now and with no model call:\nits latest attempt's recorded reasons, less those the type ignores, and a missing\nrequired field read from its stored fields.",
+        "operationId": "apply_envelope_api_documents__document_id__envelope_apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppliedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Apply Envelope"
+      }
+    },
     "/api/documents/{document_id}/pdf-url": {
       "get": {
         "operationId": "pdf_url_api_documents__document_id__pdf_url_get",
@@ -7898,27 +8999,46 @@
         "summary": "Mark Reviewed"
       }
     },
-    "/api/documents/{document_id}/type": {
+    "/api/envelope-types": {
       "get": {
-        "operationId": "document_type_api_documents__document_id__type_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "document_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Document Id",
-              "type": "string"
-            }
-          }
-        ],
+        "operationId": "list_envelope_types_api_envelope_types_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocumentTypeView"
+                  "$ref": "#/components/schemas/EnvelopeList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Envelope Types"
+      },
+      "post": {
+        "operationId": "create_envelope_type_api_envelope_types_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvelopeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeDetail"
                 }
               }
             },
@@ -7940,27 +9060,17 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Document Type"
-      },
-      "put": {
-        "operationId": "assign_type_api_documents__document_id__type_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "document_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Document Id",
-              "type": "string"
-            }
-          }
-        ],
+        "summary": "Create Envelope Type"
+      }
+    },
+    "/api/envelope-types/proposal": {
+      "post": {
+        "operationId": "propose_api_envelope_types_proposal_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DocTypeAssignIn"
+                "$ref": "#/components/schemas/ProposalIn"
               }
             }
           },
@@ -7971,7 +9081,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DocumentTypeView"
+                  "$ref": "#/components/schemas/ProposalOut"
                 }
               }
             },
@@ -7993,20 +9103,488 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Assign Type"
+        "summary": "Propose"
       }
     },
-    "/api/documents/{document_id}/type/apply": {
-      "post": {
-        "operationId": "apply_type_api_documents__document_id__type_apply_post",
+    "/api/envelope-types/{envelope_id}": {
+      "get": {
+        "operationId": "get_envelope_type_api_envelope_types__envelope_id__get",
         "parameters": [
           {
             "in": "path",
-            "name": "document_id",
+            "name": "envelope_id",
             "required": true,
             "schema": {
               "format": "uuid",
-              "title": "Document Id",
+              "title": "Envelope Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Envelope Type"
+      },
+      "put": {
+        "operationId": "change_envelope_type_api_envelope_types__envelope_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "envelope_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Envelope Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvelopeChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Envelope Type"
+      }
+    },
+    "/api/envelope-types/{envelope_id}/ignored-reasons": {
+      "put": {
+        "operationId": "set_ignored_reasons_api_envelope_types__envelope_id__ignored_reasons_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "envelope_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Envelope Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvelopeDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Ignored Reasons"
+      }
+    },
+    "/api/field-definitions": {
+      "get": {
+        "operationId": "list_definitions_api_field_definitions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Definitions"
+      },
+      "post": {
+        "operationId": "create_definition_api_field_definitions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Definition"
+      }
+    },
+    "/api/field-definitions/{definition_id}": {
+      "put": {
+        "operationId": "change_definition_api_field_definitions__definition_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "definition_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Definition Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Definition"
+      }
+    },
+    "/api/forms": {
+      "get": {
+        "operationId": "list_forms_api_forms_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Forms"
+      },
+      "post": {
+        "operationId": "create_form_api_forms_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Form"
+      }
+    },
+    "/api/forms/{form_id}": {
+      "get": {
+        "operationId": "get_form_api_forms__form_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "form_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Form Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Form"
+      },
+      "put": {
+        "operationId": "change_form_api_forms__form_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "form_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Form Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Form"
+      }
+    },
+    "/api/forms/{form_id}/used-by": {
+      "get": {
+        "operationId": "form_used_by_api_forms__form_id__used_by_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "form_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Form Id",
               "type": "string"
             }
           }
@@ -8016,7 +9594,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AppliedOut"
+                  "$ref": "#/components/schemas/UsedByList"
                 }
               }
             },
@@ -8038,7 +9616,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Apply Type"
+        "summary": "Form Used By"
       }
     },
     "/api/me": {

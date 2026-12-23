@@ -40,9 +40,10 @@ FUNCTIONS = {
     "worker_text_version": "app_worker",
     # Migration 0016: the platform's one embedding model.
     "worker_embed_model": "app_worker",
-    # Migration 0026: the grant's document's type, its required fields and the
-    # reasons it ignores (owner, 2026-12-07).
-    "worker_document_type": "app_worker",
+    # Migration 0032 (owner, 2026-12-22; `worker_document_type()` of 0026 before it): the
+    # grant's document's envelope type, its version, its required fields and the reasons
+    # it ignores.
+    "worker_envelope_type": "app_worker",
     # Migration 0031 (owner, 2026-12-22): which tenants have stale vectors to remove.
     # Tenant IDs only, for the sweeper.
     "stale_vector_tenants": APP_TENANT,
@@ -147,19 +148,30 @@ def test_the_lookup_owner_reads_only_the_columns_the_lookups_need(db: TestDb) ->
             "long_price_in",
             "long_price_out",
         },
-        # Migration 0026 (owner, 2026-12-07): what `worker_document_type()` reads. No
+        # Migration 0032 (owner, 2026-12-22): what `worker_envelope_type()` reads. No
         # code, title, hint or kind.
-        "document_types": {"tenant_id", "id", "status"},
-        "document_type_fields": {
+        "field_definitions": {"tenant_id", "id", "name"},
+        "form_type_fields": {
             "tenant_id",
-            "type_id",
-            "name",
+            "form_type_id",
+            "definition_id",
+            "platform_field",
             "required",
             "position",
-            "retired_at",
+            "version_from",
+            "version_to",
         },
-        "document_type_reasons": {"tenant_id", "type_id", "reason", "retired_at"},
-        "document_type_assignments": {"tenant_id", "document_id", "type_id"},
+        "envelope_types": {"tenant_id", "id", "status", "version"},
+        "envelope_type_forms": {
+            "tenant_id",
+            "envelope_type_id",
+            "form_type_id",
+            "form_version",
+            "position",
+            "version_to",
+        },
+        "envelope_type_reasons": {"tenant_id", "envelope_type_id", "reason", "version_to"},
+        "document_envelopes": {"tenant_id", "document_id", "envelope_type_id"},
     }
     with psycopg.connect(db.url) as conn:
         rows = conn.execute(

@@ -38,13 +38,14 @@ import Input from "@cloudscape-design/components/input";
 import Modal from "@cloudscape-design/components/modal";
 import ProgressBar from "@cloudscape-design/components/progress-bar";
 import RadioGroup from "@cloudscape-design/components/radio-group";
+import Select, { type SelectProps } from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator, { type StatusIndicatorProps } from "@cloudscape-design/components/status-indicator";
 import Table from "@cloudscape-design/components/table";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
-import { type BatchOut, call, type FileOut } from "../api/client";
+import { type BatchOut, call, type EnvelopeType, type FileOut } from "../api/client";
 import { Confirm, type ConfirmRequest } from "../components/Confirm";
 import { RowActions } from "../components/RowActions";
 import { messageFor } from "../errors";
@@ -138,6 +139,16 @@ interface Addition {
   added: number | null;
 }
 
+const NO_BATCH_TYPE: SelectProps.Option = { value: "", label: "No type" };
+export const BATCH_TYPE_TEXT =
+  "Optional. Every PDF in this batch is given this envelope type. The forms in each PDF are still found as usual.";
+
+/** A batch's type that is not in the list read (it was made since): shown as chosen all
+ * the same, never as "No type". */
+function chosenElsewhere(id: string | null | undefined): SelectProps.Option {
+  return id ? { value: id, label: "An envelope type" } : NO_BATCH_TYPE;
+}
+
 export function Upload() {
   const { api, me } = useSession();
   const navigate = useNavigate();
@@ -159,6 +170,21 @@ export function Upload() {
   // An addition is running: the picker is off. The ref answers at once, before a render.
   const [adding, setAdding] = useState(false);
   const addingNow = useRef(false);
+  // The tenant's envelope types, for the batch's optional type (owner, 2026-12-22). A list
+  // that cannot be read leaves the choice out: the batch works without one.
+  const [envelopeTypes, setEnvelopeTypes] = useState<EnvelopeType[]>([]);
+  useEffect(() => {
+    const screen = { open: true };
+    call(api.GET("/api/envelope-types")).then(
+      (found) => {
+        if (screen.open) setEnvelopeTypes(found.envelope_types);
+      },
+      () => undefined,
+    );
+    return () => {
+      screen.open = false;
+    };
+  }, [api]);
 
   // The caller's open batch (or the one given), with its files; null when there is none.
   const fetchBatch = useCallback(
@@ -225,6 +251,27 @@ export function Upload() {
       setError(null);
     } catch (caught) {
       setError(messageFor(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // The batch's envelope type: every PDF in the batch takes it, those already added too.
+  const chooseType = async (envelopeTypeId: string | null) => {
+    if (!batch) return;
+    setBusy(true);
+    try {
+      await call(
+        api.PUT("/api/batches/{batch_id}/envelope-type", {
+          params: { path: { batch_id: batch.id } },
+          body: { envelope_type_id: envelopeTypeId },
+        }),
+      );
+      setError(null);
+      await load(batch.id);
+    } catch (caught) {
+      setError(messageFor(caught));
+      await load(batch.id);
     } finally {
       setBusy(false);
     }
@@ -445,6 +492,19 @@ export function Upload() {
         : p.code.replaceAll("_", " "),
   );
 
+  // "No type", then the tenant's active envelope types. The batch's own type stays listed
+  // if it was retired since it was chosen.
+  const typeOptions: SelectProps.Option[] = [
+    NO_BATCH_TYPE,
+    ...envelopeTypes
+      .filter((t) => t.status === "active" || t.id === batch?.envelope_type_id)
+      .map((t) => ({
+        value: t.id,
+        label: `${t.code} · ${t.title}`,
+        description: t.status === "active" ? undefined : "Retired: new PDFs do not take it",
+      })),
+  ];
+
   return (
     <ContentLayout
       header={
@@ -503,6 +563,20 @@ export function Upload() {
               }
             >
               <SpaceBetween size="m">
+                {typeOptions.length > 1 && (
+                  <FormField
+                    label="Envelope type"
+                    description={BATCH_TYPE_TEXT}
+                  >
+                    <Select
+                      ariaLabel="Envelope type"
+                      disabled={busy}
+                      selectedOption={typeOptions.find((o) => o.value === (batch.envelope_type_id ?? "")) ?? chosenElsewhere(batch.envelope_type_id)}
+                      options={typeOptions}
+                      onChange={({ detail }) => void chooseType(detail.selectedOption.value || null)}
+                    />
+                  </FormField>
+                )}
                 <FileDropzone onChange={({ detail }) => void addFiles(detail.value)}>
                   <SpaceBetween size="xxs" alignItems="center">
                     <Box>{adding ? "Adding the files. Wait until they are listed before adding more." : "Drop PDFs and companion files here"}</Box>

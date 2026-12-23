@@ -120,6 +120,21 @@ def _where(filters: AuditFilters) -> tuple[str, dict[str, Any]]:
     return " AND ".join(clauses), params
 
 
+# Targets whose label would be a tenant's own wording (owner, 2026-12-22): a document type's
+# code (the demo's rows, which stay as stored), and a field definition, a form or an envelope
+# type. **A master role is served no label for one**, in Audit history and in its export:
+# the target's ID stands in its place. Held on the server, here, for every row.
+TENANT_WORDED_TARGETS = frozenset({"document_type", "field_definition", "form", "envelope_type"})
+
+
+def label_of(row: Any) -> str | None:
+    """The target label a master role may be served for this row, or none."""
+    if row.target_type in TENANT_WORDED_TARGETS:
+        return None
+    label: str | None = row.target_label
+    return label
+
+
 SELECT = (
     "SELECT a.id, a.at, a.tenant_id, t.name AS tenant_name, a.actor_email, a.actor_role, "
     "a.category, a.action, a.target_type, a.target_id, a.target_label, a.detail, a.outcome, "
@@ -202,7 +217,7 @@ def to_csv(rows: list[Row[Any]]) -> str:
                     row.actor_role,
                     row.category,
                     row.action,
-                    row.target_label or row.target_id,
+                    label_of(row) or row.target_id,
                     row.outcome,
                     row.ip_address,
                     row.user_agent,
