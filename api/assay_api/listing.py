@@ -519,7 +519,11 @@ class Listing:
 
     `no_audit_trail` (owner, 2026-12-22) is part of `no_field`, and is given only when the
     plan names the signed date: the documents that lack what was asked only because they
-    have no audit trail. The answer's line says those in their own words."""
+    have no audit trail. The answer's line says those in their own words.
+
+    `first_shared` (owner, 2026-12-23) is given only for "the first of an order": how many
+    documents share the first place, counted before the rows are cut at `MAX_ROWS`. The
+    rows' own number is not that count: a tie of more than `MAX_ROWS` shows `MAX_ROWS`."""
 
     rows: tuple[Row, ...]
     ready: int
@@ -528,6 +532,7 @@ class Listing:
     not_compared: int
     not_covered: int
     no_audit_trail: int | None = None
+    first_shared: int | None = None
 
     @property
     def not_matched(self) -> int:
@@ -580,6 +585,7 @@ def run(plan: Plan, data: Facts) -> Listing:
         return max(found) if plan.descending else min(found)
 
     ordered = matched
+    first_shared: int | None = None
     if plan.sort:
         keyed = [(sort_value(d[0]), d) for d in matched]
         have = sorted(
@@ -592,6 +598,8 @@ def run(plan: Plan, data: Facts) -> Listing:
         if plan.first:
             # The first of the order, and every document that shares its value.
             ordered = [d for v, d in have if v == have[0][0]] if have else []
+            # Counted here, before the rows are cut: the count is exact whatever is shown.
+            first_shared = len(ordered)
     shown_fields: list[SearchField] = []
     for f in [f for c in plan.conditions for f in c.fields] + list(plan.sort):
         if f not in shown_fields:
@@ -627,6 +635,7 @@ def run(plan: Plan, data: Facts) -> Listing:
         not_compared=not_compared,
         not_covered=len(data.documents) - covered,
         no_audit_trail=no_trail if any(f.signed for f in shown_fields) else None,
+        first_shared=first_shared,
     )
 
 
@@ -667,9 +676,14 @@ def count_sentence(plan: Plan, found: Listing) -> str:
         if not found.rows:
             return f"No ready document has a value to compare for {_sorted_by(plan)}."
         among = "matching documents" if plan.conditions else "ready documents that have a value"
-        shared = len(found.rows)
+        # How many share it, never how many rows are shown (owner, 2026-12-23): the rows
+        # stop at `MAX_ROWS`, and the count does not.
+        shared = len(found.rows) if found.first_shared is None else found.first_shared
         first = "1 is first" if shared == 1 else f"{shared} share the first place"
-        return f"Of {found.matched} {among}, {first}."
+        sentence = f"Of {found.matched} {among}, {first}."
+        if len(found.rows) < shared:
+            sentence += f" The first {len(found.rows)} of them are listed."
+        return sentence
     one = found.matched == 1
     sentence = (
         f"{found.matched} of {found.ready} ready document{'' if found.ready == 1 else 's'} "
