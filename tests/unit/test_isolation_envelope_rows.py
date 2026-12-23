@@ -7,8 +7,10 @@ correct database, and each fails when what it guards is broken.
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,6 +21,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import NullPool
 
 from assay_db.roles import APP_TENANT
+from tests.isolation import envelope_seed
 from tests.isolation import test_rows as rows
 from tests.unit import envelope_rows
 from tests.unit.pgtest import (
@@ -33,6 +36,11 @@ from tests.unit.pgtest import (
 pytestmark = requires_db
 
 AsTenant = Callable[[uuid.UUID | None], Connection]
+
+
+def rules_code(code: str) -> bool:
+    """A code as the database's check takes one (migration 0032)."""
+    return re.fullmatch(r"[A-Z0-9]{1,10}", code) is not None
 
 
 @pytest.fixture(scope="module")
@@ -215,5 +223,182 @@ def test_the_checks_fail_when_what_they_guard_is_broken(
             f"ALTER TABLE assay.{table} ENABLE TRIGGER {trigger}",
             lambda: rows.test_the_database_holds_the_version_rules_for_the_tenants_role(
                 env, as_tenant
+            ),
+        )
+
+
+# --- The seed of the two test tenants (owner, 2026-12-23) -----------------------------------
+
+
+def _counts(name: str, tenant: uuid.UUID) -> dict[str, int]:
+    """How many rows of each envelope table a tenant has, read as the tables' owner."""
+    with psycopg.connect(_conninfo(name)) as conn:
+        out = {}
+        for table in envelope_rows.TABLES:
+            row = conn.execute(
+                f"SELECT count(*) FROM assay.{table} WHERE tenant_id = %s", (tenant,)
+            ).fetchone()
+            assert row is not None
+            out[table] = int(row[0])
+        return out
+
+
+def _seed(name: str, tenant: uuid.UUID) -> bool:
+    """`envelope_seed.ensure` as the Lambda's fixture runs it: as `app_tenant`, committed."""
+    engine = create_engine(
+        "postgresql+psycopg://",
+        creator=lambda: psycopg.connect(_conninfo(name, APP_TENANT)),
+        poolclass=NullPool,
+    )
+    try:
+        with engine.begin() as conn:
+            return envelope_seed.ensure(conn, tenant)
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture(scope="module")
+def seeded(name: str, env: Any) -> dict[uuid.UUID, tuple[dict[str, int], bool, dict[str, int]]]:
+    """Both tenants seeded once: for each, its rows before, what the seed said, its rows
+    after."""
+    out = {}
+    for tenant in (env.tenant_a, env.tenant_b):
+        before = _counts(name, tenant)
+        out[tenant] = (before, _seed(name, tenant), _counts(name, tenant))
+    return out
+
+
+def test_the_seed_gives_a_tenant_a_row_in_every_envelope_table_as_the_tenants_own_role(
+    env: Any, seeded: Any
+) -> None:
+    for tenant in (env.tenant_a, env.tenant_b):
+        before, wrote, after = seeded[tenant]
+        assert wrote is True
+        # A row or two in each of the eleven (two codes: the form's and the envelope type's).
+        assert {table: after[table] - before[table] for table in envelope_rows.TABLES} == {
+            "type_codes": 2,
+            **{table: 1 for table in envelope_rows.TABLES if table != "type_codes"},
+        }
+
+
+def test_the_seed_writes_once(name: str, env: Any, seeded: Any) -> None:
+    for tenant in (env.tenant_a, env.tenant_b):
+        assert _seed(name, tenant) is False
+        assert _seed(name, tenant) is False
+        assert _counts(name, tenant) == seeded[tenant][2]
+
+
+def test_nothing_of_the_seed_is_offered_or_processed(name: str, env: Any, seeded: Any) -> None:
+    with psycopg.connect(_conninfo(name)) as conn:
+        for tenant in (env.tenant_a, env.tenant_b):
+            for table, column, value in rows.SEEDED:
+                found = conn.execute(
+                    f"SELECT status FROM assay.{table} WHERE tenant_id = %s AND {column} = %s",
+                    (tenant, value),
+                ).fetchall()
+                assert found == [("retired",)], table
+            document = conn.execute(
+                "SELECT status, batch_id FROM assay.documents WHERE id = %s",
+                (envelope_seed.document_id(tenant),),
+            ).fetchone()
+            assert document == ("discarded", envelope_seed.batch_id(tenant))
+            # No upload of it and no step of it: nothing to scan, queue or start.
+            for table in ("batch_files", "document_events"):
+                rows_of_it = conn.execute(
+                    f"SELECT count(*) FROM assay.{table} WHERE document_id = %s",
+                    (envelope_seed.document_id(tenant),),
+                ).fetchone()
+                assert rows_of_it == (0,), table
+        # The worker's lookup answers for an active type only: never for the seed's.
+        definition = conn.execute(
+            "SELECT pg_get_functiondef('pipeline.worker_envelope_type()'::regprocedure)"
+        ).fetchone()
+        assert definition is not None and "'active'" in definition[0]
+
+
+def test_the_seed_holds_no_code_the_other_checks_use() -> None:
+    """The checks above it write `ISOTEST...` codes and a field named 'Isolation test' in
+    transactions that are rolled back: the seed's own words are others, so neither meets
+    the other's row."""
+    source = Path(rows.__file__).read_text(encoding="utf-8")
+    assert "ISOTEST" in source
+    for word in (envelope_seed.FORM_CODE, envelope_seed.ENVELOPE_CODE):
+        assert not word.startswith("ISOTEST")
+        assert rules_code(word)
+    assert envelope_seed.FIELD_NAME != "Isolation test"
+
+
+@pytest.mark.parametrize("table", rows.ENVELOPE_TABLES)
+def test_each_tenant_sees_only_its_own_real_rows_on_a_correct_database(
+    env: Any, as_tenant: AsTenant, seeded: Any, table: str
+) -> None:
+    rows.test_each_tenant_has_envelope_rows_and_sees_only_its_own(env, as_tenant, None, table)
+
+
+def test_the_checks_on_real_rows_hold_on_a_correct_database(
+    env: Any, as_tenant: AsTenant, seeded: Any
+) -> None:
+    rows.test_a_tenant_cannot_read_or_change_another_tenants_envelope_rows_by_their_ids(
+        env, as_tenant, None
+    )
+    rows.test_a_tenant_cannot_use_another_tenants_form_or_envelope_type(env, as_tenant, None)
+
+
+def test_the_checks_on_real_rows_fail_when_what_they_guard_is_broken(
+    name: str, env: Any, as_tenant: AsTenant, seeded: Any
+) -> None:
+    """Each break is made and undone by the tables' owner, and a constraint is put back as
+    it was found."""
+    release = as_tenant.release  # type: ignore[attr-defined]
+
+    def broken(statement: str, undo: str, check: Callable[[], None]) -> None:
+        with psycopg.connect(_conninfo(name)) as conn:
+            conn.execute(statement)
+        try:
+            with pytest.raises((AssertionError, pytest.fail.Exception, DBAPIError)):
+                check()
+        finally:
+            release()
+            with psycopg.connect(_conninfo(name)) as conn:
+                conn.execute(undo)
+
+    # A policy that shows every tenant's rows to every tenant: seen at once, now that the
+    # other tenant has rows.
+    for table in rows.ENVELOPE_TABLES:
+        broken(
+            f"CREATE POLICY everyone ON assay.{table} FOR SELECT TO app_tenant USING (true)",
+            f"DROP POLICY everyone ON assay.{table}",
+            lambda table=table: rows.test_each_tenant_has_envelope_rows_and_sees_only_its_own(  # type: ignore[misc]
+                env, as_tenant, None, table
+            ),
+        )
+    # A policy that lets a tenant read and change another tenant's rows by their IDs.
+    for table in ("field_definitions", "form_types", "envelope_types"):
+        broken(
+            f"CREATE POLICY everyone ON assay.{table} TO app_tenant USING (true)",
+            f"DROP POLICY everyone ON assay.{table}",
+            lambda: (
+                rows.test_a_tenant_cannot_read_or_change_another_tenants_envelope_rows_by_their_ids(
+                    env, as_tenant, None
+                )
+            ),
+        )
+    # A foreign key that no longer carries the tenant's own form, or its own envelope type.
+    for table, constraint in (
+        ("envelope_type_forms", "fk_envelope_type_forms_form_version"),
+        ("document_envelopes", "fk_document_envelopes_envelope_type"),
+    ):
+        with psycopg.connect(_conninfo(name)) as conn:
+            found = conn.execute(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = %s "
+                "AND conrelid = %s::regclass",
+                (constraint, f"assay.{table}"),
+            ).fetchone()
+        assert found is not None, constraint
+        broken(
+            f"ALTER TABLE assay.{table} DROP CONSTRAINT {constraint}",
+            f"ALTER TABLE assay.{table} ADD CONSTRAINT {constraint} {found[0]}",
+            lambda: rows.test_a_tenant_cannot_use_another_tenants_form_or_envelope_type(
+                env, as_tenant, None
             ),
         )
