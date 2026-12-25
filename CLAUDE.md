@@ -510,6 +510,35 @@ and none left failing):
 - **Not run: anything in AWS.** No analysis has gone through the API's own role and the
   VPC's endpoint; the measurement ran with the owner's credentials.
 
+**CI on Head 23** (pull request #31, a draft; commit `1513dcc`, 2026-12-25): `portal` and
+`portal-render` passed. **`python`: the unit tests passed, 6,632 with nothing skipped, and
+so did lint, the format check, the type check, line endings and Bandit. The job is red at
+the dependency audit, and it is not this change.**
+
+- **Two advisories published on 2026-12-24 at 23:02 and 23:04 UTC on `pyHanko`'s own
+  list**, both against `pyhanko-certvalidator` up to 0.33.1 (the lock has 0.33.1), both
+  fixed in 0.33.2, which was uploaded at 23:02 UTC the same day:
+  GHSA-q24f-247g-vqxr (high: "Several problems with CRL validation, in particular for
+  indirect CRLs") and GHSA-8pg6-j454-w5cw (low: "Excluded dNSName name constraints with an
+  empty or leading-dot base are not enforced").
+- **`main` is red on the same**: its scheduled Advisories run of 2026-12-25 06:30 UTC
+  failed, where the runs of 2026-12-23 and 2026-12-24 passed.
+- **Nothing was changed for it: a lock change is the owner's.** What the owner decides:
+  - The audit has no exception path for that list (owner, 2026-12-03), so the audit
+    passes again only with 0.33.2 in the lock, or with a decision to give that list an
+    exception path.
+  - Both advisories are about validating a certificate (revocation lists; name
+    constraints). **The signature check validates no certificate, builds no chain and
+    fetches nothing** (`compute_integrity_info`, `validate_sig_integrity`), and no code of
+    ours imports the package: it is named only among the modules the task's main process
+    may never load. Read from the code on 2026-12-25; the evidence for "cannot be reached"
+    is the owner's to judge.
+  - Taking 0.33.2 is a lock change: all eight images rebuild, the worker's entry of
+    `tests/unit/image_packages.json` changes (shown first), and it is the first lock
+    change since 2026-12-22 22:44 UTC, so `exclude-newer = "14 days"` is due with it.
+    **That setting would refuse 0.33.2 itself until 2027-01-07**: the two rules meet, and
+    the owner says which holds.
+
 **The preview** (2026-12-25, read-only, the stack asleep).
 Two previews from scratch folders, this head and the deployed `ac54b88`, compared line by
 line: 28 lines are the same in both (the folder's own noise and the four every wake
