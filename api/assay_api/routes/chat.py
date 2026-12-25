@@ -939,6 +939,9 @@ def ask(
                 **(
                     {} if found.no_audit_trail is None else {"no_audit_trail": found.no_audit_trail}
                 ),
+                # Only for "the first of an order": how many share the first place, which
+                # `shown` is not once the rows are cut.
+                **({} if found.first_shared is None else {"first_shared": found.first_shared}),
             },
             "rows": [
                 {
@@ -1044,6 +1047,7 @@ def ask(
                     "list_not_covered": found.not_covered,
                     "list_no_audit_trail": found.no_audit_trail,
                     "list_rows": len(found.rows),
+                    "list_first_shared": found.first_shared,
                 }
                 if found is not None
                 else {}

@@ -467,6 +467,29 @@ def test_a_sort_alone_gives_the_first_of_the_order_with_every_tie(
     assert body["listing"]["shown"] == 2 and body["listing"]["matched"] == 3
 
 
+def test_the_first_places_count_is_kept_with_the_answer_and_logged_as_a_number(
+    w: World, loans: dict[str, uuid.UUID], caplog: pytest.LogCaptureFixture
+) -> None:
+    """How many share the first place is its own number (owner, 2026-12-23): `shown` and
+    `list_rows` are the rows, which stop at the limit."""
+    caplog.set_level(logging.INFO, logger="assay_api.routes.chat")
+    body = asked(
+        w,
+        "Which application has the longest term?",
+        plan_reply([], sort=[TERM], direction="descending", rows="first"),
+    )
+    counts = stored_log(w, body["id"])["listing"]["counts"]
+    assert (counts["first_shared"], counts["shown"]) == (2, 2)
+    said = [r for r in caplog.records if r.getMessage() == "question answered"][-1].__dict__
+    assert (said["list_first_shared"], said["list_rows"]) == (2, 2)
+    # A list that is not "the first of an order" has no such count.
+    over = plan_reply([([AMOUNT], "above", "300000", "")])
+    other = asked(w, "Which loans are over 300000?", over)
+    assert "first_shared" not in stored_log(w, other["id"])["listing"]["counts"]
+    said = [r for r in caplog.records if r.getMessage() == "question answered"][-1].__dict__
+    assert said["list_first_shared"] is None
+
+
 def test_a_plan_code_will_not_run_is_asked_once_more_without_the_list_tool(
     w: World, loans: dict[str, uuid.UUID], caplog: pytest.LogCaptureFixture
 ) -> None:

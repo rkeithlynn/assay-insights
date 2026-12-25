@@ -437,6 +437,61 @@ def test_at_most_fifty_rows_are_shown_and_the_count_is_still_exact() -> None:
     )
 
 
+def _terms(shared: int, shorter: int) -> Facts:
+    """Made-up applications: `shared` with the longest term, `shorter` each with a term of
+    its own below it."""
+    data = Facts()
+    for n in range(1, shared + shorter + 1):
+        data.documents.append((doc(n), f"f{n}.pdf", None))
+        data.forms[doc(n)] = {"loan_application": 1}
+        term = 360 if n <= shared else n
+        data.values[(doc(n), TERM.id)] = [Found(str(term), 1, Decimal(term))]
+    return data
+
+
+@pytest.mark.parametrize(
+    ("shared", "shorter", "said"),
+    [
+        # The owner's question of 2026-12-23: the count is how many share the first place,
+        # never how many rows are shown.
+        (
+            73,
+            19,
+            "Of 92 ready documents that have a value, 73 share the first place. "
+            "The first 50 of them are listed.",
+        ),
+        (
+            51,
+            0,
+            "Of 51 ready documents that have a value, 51 share the first place. "
+            "The first 50 of them are listed.",
+        ),
+        # Exactly as many as are shown: nothing was left out, and nothing says so.
+        (50, 42, "Of 92 ready documents that have a value, 50 share the first place."),
+        (2, 90, "Of 92 ready documents that have a value, 2 share the first place."),
+        (1, 91, "Of 92 ready documents that have a value, 1 is first."),
+    ],
+)
+def test_the_first_places_count_is_how_many_share_it_and_never_the_limit_of_rows(
+    shared: int, shorter: int, said: str
+) -> None:
+    plan = listing.checked(given(sort=[TERM.id], direction="descending", rows="first"))
+    found = listing.run(plan, _terms(shared, shorter))
+    assert found.first_shared == shared
+    assert len(found.rows) == min(shared, listing.MAX_ROWS) and found.matched == shared + shorter
+    assert listing.count_sentence(plan, found) == said
+
+
+def test_only_the_first_of_an_order_has_a_first_places_count() -> None:
+    every = listing.checked(given(sort=[TERM.id], direction="descending"))
+    assert listing.run(every, _terms(3, 2)).first_shared is None
+    filtered = listing.checked(given([([TERM.id], "above", "1", "")]))
+    assert listing.run(filtered, _terms(3, 2)).first_shared is None
+    # Nothing to compare: nobody is first.
+    none = listing.checked(given(sort=[DATED.id], direction="ascending", rows="first"))
+    assert listing.run(none, _terms(3, 2)).first_shared == 0
+
+
 def test_the_count_is_in_the_codes_own_words() -> None:
     def said(plan: PlanIn) -> str:
         checked = listing.checked(plan)

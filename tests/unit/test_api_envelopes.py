@@ -6,6 +6,8 @@ fixture). They replace the demo's document types: each test of the demo's
 from __future__ import annotations
 
 import datetime as dt
+import json
+import logging
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -256,6 +258,137 @@ def test_who_made_a_version_is_shown_to_admins_only(world: World) -> None:
         assert [v["version"] for v in as_admin] == [v["version"] for v in as_user] == [1]
         assert as_admin[0]["created_by"] is not None
         assert as_user[0]["created_by"] is None
+
+
+def test_who_made_a_version_or_gave_a_type_reaches_tenant_admins_and_nothing_else(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Widening B (owner, 2026-12-22; confirmed 2026-12-23): who made a version and who gave
+    a document its type is that user's email address, read from `users` when a tenant admin
+    asks. It is served to the tenant's own admins and to nobody else, and it is written
+    nowhere: no audit row's target or detail, no log line, no view a master role reads.
+
+    **What this does not say:** the audit row of the action itself names its actor, as
+    every audit row does (`actor_email`; owner, 2026-11-23), and both master roles read
+    audit rows. That is the row's own actor column, and it is the one place allowed below."""
+    caplog.set_level(logging.DEBUG)
+    [(email,)] = rows(world, "SELECT email FROM assay.users WHERE id = %s", world.users["a-admin"])
+    assert "@" in email
+    _, a_form, a_type = loan(world)
+    stored = [(f"amount:{NAMES[0]}", "1.00"), (f"party:{NAMES[1]}", "A made-up borrower")]
+    doc = a_document(world, ["low_split_confidence"], stored)
+    assign = {"envelope_type_id": a_type["id"]}
+    ok(req(world, "PUT", f"/api/documents/{doc}/envelope", "a-admin", json=assign))
+
+    def made_by(body: dict[str, Any]) -> Any:
+        return body["versions"][0]["created_by"]
+
+    def given_by(body: dict[str, Any]) -> Any:
+        return body["assigned_by"]
+
+    reads = (
+        (f"/api/forms/{a_form['id']}", made_by),
+        (f"/api/envelope-types/{a_type['id']}", made_by),
+        (f"/api/documents/{doc}/envelope", given_by),
+    )
+    for path, who in reads:
+        # The tenant's own admin is told who.
+        assert who(ok(req(world, "GET", path, "a-admin"))) == email
+        # A tenant user gets the same answer without it.
+        as_user = req(world, "GET", path, "a-user")
+        assert as_user.status_code == 200 and who(as_user.json()) is None
+        assert email not in as_user.text
+        # Another tenant's members and both master roles get no answer at all.
+        for sub in ("b-admin", "b-user", "m-admin", "m-user"):
+            refusal = req(world, "GET", path, sub)
+            assert refusal.status_code in (403, 404), (path, sub)
+            assert email not in refusal.text
+    # No other route of the slice says it to anyone but that admin's own tenant's admins.
+    for path in ("/api/forms", "/api/envelope-types", "/api/field-definitions"):
+        assert email not in req(world, "GET", path, "a-user").text
+    # "Ignore review reasons for this type" marks the document reviewed, and its event names
+    # who did, as "Mark as reviewed" does (owner, 2026-12-01): to tenant admins only, and in
+    # no master view.
+    reasons = {"reasons": ["low_split_confidence"]}
+    ok(
+        req(
+            world,
+            "PUT",
+            f"/api/envelope-types/{a_type['id']}/ignored-reasons",
+            "a-admin",
+            json=reasons,
+        )
+    )
+    applied = ok(req(world, "POST", f"/api/documents/{doc}/envelope/apply", "a-admin"))
+    assert applied["status"] == "ready"
+    assert email in req(world, "GET", f"/api/documents/{doc}", "a-admin").text
+    assert email not in req(world, "GET", f"/api/documents/{doc}", "a-user").text
+    for sub in ("m-admin", "m-user"):
+        seen = req(world, "GET", f"/api/admin/ingestion/{doc}", sub)
+        assert seen.status_code == 200 and email not in seen.text
+
+    # No audit row holds it but as the row's own actor.
+    like = f"%{email}%"
+    written = rows(
+        world,
+        "SELECT action FROM assay.audit_log WHERE category = 'document' AND ("
+        "coalesce(detail::text, '') ILIKE %s OR coalesce(target_label, '') ILIKE %s "
+        "OR coalesce(target_id, '') ILIKE %s OR coalesce(target_type, '') ILIKE %s)",
+        like,
+        like,
+        like,
+        like,
+    )
+    assert written == []
+    keys = rows(
+        world,
+        "SELECT action FROM assay.audit_log WHERE category = 'document' AND ("
+        "detail::text ILIKE '%%created_by%%' OR detail::text ILIKE '%%assigned_by%%')",
+    )
+    assert keys == []
+    # What a master role is served of those rows: the address only as the row's actor.
+    for sub in ("m-admin", "m-user"):
+        page = ok(
+            req(
+                world,
+                "GET",
+                "/api/admin/audit",
+                sub,
+                params={"category": "document", "page_size": 50},
+            )
+        )
+        ours = [e for e in page["events"] if e["action"].startswith(("form_", "envelope_"))]
+        assert {e["action"] for e in ours} >= {
+            "form_created",
+            "envelope_assigned",
+            "envelope_applied",
+        }
+        for event in ours:
+            assert event["actor_email"] == email
+            rest = {key: value for key, value in event.items() if key != "actor_email"}
+            assert email not in json.dumps(rest)
+
+    # No log line has it.
+    assert not any(email in repr(record.__dict__) for record in caplog.records)
+
+    # No view in schema `platform` reads one of the eleven tables, and no role a master
+    # route signs in as (or a view is owned by) has a grant on one.
+    views = rows(
+        world,
+        "SELECT viewname FROM pg_catalog.pg_views WHERE schemaname = 'platform' "
+        "AND definition ~ %s",
+        "(" + "|".join(TABLES) + ")",
+    )
+    assert views == []
+    for catalog in ("role_table_grants", "role_column_grants"):
+        granted = rows(
+            world,
+            f"SELECT grantee, table_name FROM information_schema.{catalog} "
+            "WHERE table_schema = 'assay' AND table_name = ANY(%s) AND grantee = ANY(%s)",
+            list(TABLES),
+            ["platform_reader", "platform_writer", "platform_view_owner", "audit_writer"],
+        )
+        assert granted == []
 
 
 WRITES: tuple[tuple[str, str, dict[str, Any] | None], ...] = (

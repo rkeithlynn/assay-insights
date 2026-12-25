@@ -926,7 +926,9 @@ Rules for faces:
    5. **Code writes the answer**: the count, always exact, and said when rows were left
       out; and the rows, at most 50, each under its document's name with the values of
       the fields the plan named. For the first of an order, every document that shares
-      the first value is shown. **Above the rows, before the count, stand the conditions
+      the first value is shown, up to the same 50 rows; **the count says how many share it,
+      never how many rows are shown** (owner, 2026-12-23: a tie of more than 50 was
+      counted as 50), and says so when rows were left out. **Above the rows, before the count, stand the conditions
       and the order in the code's own words**, made from the plan that ran: the field, the
       comparison and the value of each condition, and the field the list is sorted by,
       named in full.

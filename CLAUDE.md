@@ -289,6 +289,145 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-23: heads 18 to 20 deployed and merged; Head 21 (the first place's count; widening B held by a test) on `head-21`; two proposals
+
+Where the sections below say Heads 18, 19 or 20 are not deployed or not merged, that the
+audit row of a list answer or slice 2 has no proposal, or that "N share the first place" is
+the number that share it, this is the present state. **Head 21 is committed on `head-21`
+(cut from `main` at `a660f6a`) and not deployed. The stack is asleep at `18cce39`** (read
+2026-12-23, about 05:00 UTC: stack config `sleep` true, the API service 0 wanted and 0
+running, both schedules disabled; the database not yet paused, minutes after the sleep).
+
+**0. Records.**
+
+- **The wake of `53283f4` (Heads 18 and 19)** (owner), update 118: 4 updated, 3 replaced,
+  379 unchanged, as previewed. Migration stays `0031`. Checks 123, 28, 202, 94 and 16.
+  "Awake and verified". Slept as update 119. #26 and #27 merged.
+- **Four questions on the large tenant, Claude Sonnet 4.6** (owner). Signed last month: the
+  condition read 2026-11-01 to 2026-11-30; 83 matched, 5 did not match, 48 had no audit
+  trail. Loan amount above 20,000: 91 matched, 5 did not match, 40 had no such field. The
+  longest term: 2 below. The maturity question: an ordinary answer, drawn on 29 of 136, no
+  list.
+- **The wake of `18cce39` (Head 20), read from Pulumi, GitHub and the migration's log; the
+  owner's own figures are in no message yet.** Update 120 at `18cce39` with a clean tree:
+  15 updated and 359 unchanged by the history's own summary, which counts no replacement
+  (12 previewed). **Migration `0031` to `0032` at 04:29:25 UTC**; its two lines: two tenants
+  had document types, each moved as 1 form and envelope type, 8 field definitions, 8 uses
+  of them, 1 document with a type or cleared. Update 121 is the sleep (4 updated). **#28 is
+  merged: `main` is at `a660f6a`, and its tree is `18cce39`'s.**
+
+**1. The owner's decisions** (2026-12-23).
+
+| What | Decision |
+| --- | --- |
+| Head 19: today's date to the query model with every question | Approved |
+| Head 19: a plan's compared values in the answer's text, shown to later turns of the same conversation | Approved |
+| "The past 30 days" gave two start dates (from 30 or 31 days back) | **Change nothing now. Tighten the words the next time the instructions are measured** |
+| The longest-term answer's "50 share the first place" | Say whether 50 is the true number or the limit of rows; if the limit, fix it in a small head (2 below) |
+| Head 20's five decisions made while building | Accepted. **For slice 2: whether a form may stand more than once in an envelope type** |
+| Widening B | Confirm that a user's email address is served to tenant admins only and reaches no audit row, no log line and no master role, and name the test (3 below) |
+| The isolation checks on empty tables | A one-time seed in the two test tenants, proposed with any access it needs (its own head) |
+| `uv.lock` | Say whether Head 20 changed it (4 below) |
+| The order of work | This head and the seed; a proposal for the audit row of a list answer; the design for slice 2 as a proposal. No code for either proposal |
+
+**2. "50 share the first place" was the limit of rows, not the number that share it.**
+
+- **How it is known.** The sentence took its number from the rows shown
+  (`shared = len(found.rows)`), and the rows are cut at 50 (`ordered[:MAX_ROWS]`). The API's
+  log line for that question (read-only) has `plan_first` true, `list_matched` 92 and
+  `list_rows` 50, and every other list answer of that night also has `list_rows` 50.
+- **So the true number is 50 or more, of the 92, and is recorded nowhere.** The answer's
+  log object in the tenant's bucket has the same 50 rows.
+- **The fault since Head 17**: any tie of more than 50 was counted as 50, with nothing to
+  say rows were left out. A tie of 50 or fewer was counted right.
+- **Head 21, as built** (`api/assay_api/listing.py`, `routes/chat.py`; no migration, no
+  grant, no permission, no portal change):
+  - `Listing.first_shared`: for "the first of an order" only, how many matching documents
+    share the first place, counted before the rows are cut.
+  - The sentence uses it, and says when rows were left out: "Of 92 ready documents that
+    have a value, 73 share the first place. The first 50 of them are listed."
+  - Kept with the answer (`listing.counts.first_shared`, in the tenant's bucket; left out
+    where there is none) and in the log line as a number (`list_first_shared`).
+  - **Known, not changed:** the sentence above the count still reads "Only the first of
+    that order is listed, with every document that shares it." With a tie of more than 50
+    the next sentence corrects it. Other words there would change existing assertions and
+    the portal's line: the owner's to ask for.
+  - An answer stored before this head keeps its text.
+- **No existing assertion changed.** New: five cases and one test in
+  `tests/unit/test_listing.py`
+  (`test_the_first_places_count_is_how_many_share_it_and_never_the_limit_of_rows`,
+  `test_only_the_first_of_an_order_has_a_first_places_count`) and one in
+  `test_api_chat_listing.py`.
+- **One new number on existing paths** (no grant): `list_first_shared` in the API's log
+  line; `first_shared` in the answer's own record in the tenant's bucket. No route returns
+  it: the answer's text says it.
+
+**3. Widening B, confirmed, with what it does not cover.**
+
+- **Served to the tenant's own admins only.** Who made a version (`created_by`) and who
+  gave a document its type (`assigned_by`) is that user's email address, read from `users`
+  when the route is asked. A tenant user gets the same answer with neither. Another
+  tenant's members get 404 and both master roles 403.
+- **Written nowhere.** No audit row's target or detail holds it, and no detail has such a
+  key. No log line has it. No view in schema `platform` reads any of the eleven tables,
+  and `platform_reader`, `platform_writer`, `platform_view_owner` and `audit_writer` hold
+  no grant on one.
+- **What is true beside it, said plainly:**
+  - **The audit row of the action itself names its actor**, as every audit row does
+    (`actor_email`; owner, 2026-11-23), and both master roles read audit rows. So the
+    admin who made a form or gave a type is in that row as its actor. That is the audit
+    record's own column, not widening B's read path.
+  - **"Ignore review reasons for this type" writes a `review` event that names the
+    admin**, as "Mark as reviewed" does (owner, 2026-12-01): shown to tenant admins only,
+    and in no master view.
+- **Held by** `test_who_made_a_version_or_gave_a_type_reaches_tenant_admins_and_nothing_else`
+  (`tests/unit/test_api_envelopes.py`, new with this head): every point above, the two
+  exceptions stated in it. Beside it, as before:
+  `test_who_made_a_version_is_shown_to_admins_only` and the role matrix.
+
+**4. `uv.lock`.** Head 20 did not change it, and neither does this head (no lock file
+differs between `f82fff9` and `main`). **`exclude-newer` is still due with the first head
+that changes the lock**; its date (2026-12-22 22:44 UTC) has passed, so that is the next
+such head, whichever it is.
+
+**5. The two proposals, no code** (both on this branch).
+
+- `proposals/list-answer-audit-row.md`: `chat_audit` gains whether the answer was a list,
+  the plan as codes with no value (a field by its form and fixed name, never its position
+  in the list), the counts, and a refused plan's code. Migration `0033`. No grant and no
+  new read path. Four questions for the owner.
+- `proposals/envelope-types-slice-2.md`: extraction by definition for an assigned type.
+  The split's parts placed in the type's forms in code; one fixed tool with keys `f01` to
+  `f40`; the tenant's names and hints as data; values stored under their definition.
+  **Seven parts wait on the first tenant's envelope kinds** (its part 13). **The
+  measurement that comes first: 360 calls on made-up files, about $1.05, stopping before
+  $1.50** (Claude Haiku 5.5 and Claude Haiku 4.5). Nine widenings and five questions.
+- **Two questions recorded for slice 2** (owner): whether a definition's name may change
+  once values are stored under it (2026-12-22); whether a form may stand more than once in
+  an envelope type (2026-12-23). Both are in the design, each with Claude's view.
+
+**The preview** (2026-12-23, read-only, the stack asleep; two previews from scratch
+folders, this head and the deployed `18cce39`, compared line by line: 35 lines are the
+same in both). What differs: the API's image, replaced for its sources. **From asleep: 2
+to replace, 4 to update, 380 unchanged. From awake: 2, 1 and 383.**
+
+| Operation | Resources |
+| --- | --- |
+| Replace (2) | `assay-dev-api-image`, `assay-dev-api-task` |
+| Update (4) | `assay-dev-api-service`; the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+- **Stop on any of these:** any other image or task definition; the portal build; a role,
+  policy or endpoint; anything created or deleted; a migration.
+- **Checks to expect: 131, 28, 202, 94 and 16** (the head adds no isolation check; 131 by
+  collection and 202 from the probe's constant, read again).
+- **The checkout: the plain detached form**: `git fetch origin`, then
+  `git checkout --detach origin/head-21`.
+- **After the wake:** "Which loan has the longest term?" on the large tenant: the answer
+  gives the number that share the first place, and "The first 50 of them are listed." if
+  it is over 50.
+
+**Tested, Head 21** (2026-12-23, the final tree, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,507 passed, 0 failed** (6,499 at Head 20; 8 new tests and cases). No existing assertion failed at any point. Ruff, the format check, mypy (481 files), Bandit and line endings pass. The portal is not touched. **No billed call.** Read-only in AWS: `dev_sleep.py status`, the stack's history, the API's and the migration function's log lines, two previews.
+
 ### 2026-12-22, late night: slice 1 of envelope types (fields, forms and envelope types by definition; migration `0032`) on `head-20`
 
 Where the sections below say slice 1 is a proposal with no code, that the demo's document
