@@ -257,6 +257,20 @@ change. Where this file and the spec differ, the spec wins.
   record). Where an older section says "two real documents", it was two then.
 - **Priorities** (owner, 2026-12-03): **documents from the Crypton Mobile e-signature
   service come first, DocuSign documents second.**
+- **Pilots and first tenants are Crypton Mobile documents, not DocuSign** (owner,
+  2026-12-25). Signature and audit-trail work leans toward that platform's structure.
+  **Document processing is not tuned further until live documents exist.**
+- **Contract Analysis gives findings only** (owner, 2026-12-25). It never says approve,
+  decline, fraud or forged, never recommends anything about the loan and never scores the
+  applicant; a fixed sentence on its page says so. Every finding names its document, its
+  page and quoted words, checked in code as an extracted value's quote is; one that is not
+  grounded is not shown. The database holds a fixed code for the kind of finding, what it
+  concerns, evidence as codes and numbers, and the check's version; **the commentary's
+  words and every value stay in the tenant's bucket only**, and a whole sensitive number is
+  never shown: its last four. No face is found, stored or compared. **No master role sees
+  a file, a commentary or a finding: counts and cost only.** Made-up documents only, in
+  tests and in any measurement. Held by `tests/unit/test_analysis_engine.py` and
+  `tests/unit/test_api_analyses.py`.
 - **A certifying signature's time is never shown as the time a person signed** (owner,
   2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed; that
   time is the service's, not a signer's. It never becomes a signer's or a signing event's
@@ -288,6 +302,277 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-25: heads 21 and 22 deployed and merged; a change of direction; Head 23 (Contract Analysis on stored documents, migration `0033`) on `head-23`; the fraud foundation brief
+
+Where the sections below say Heads 21 or 22 are not deployed or not merged, that slice 2 of
+envelope types is next, or that `0032` is the head revision, this is the present state.
+**Head 23 is committed on `head-23` (cut from `main` at `3d169c1`) and not deployed.
+Nothing of it is merged or deployed until the owner has answered its widenings.** It was
+built while the owner was away, with no dialog: what was decided without the owner is under
+"Decisions made while building", and in `proposals/contract-analysis.md`, part 8.
+
+**0. Records** (owner, 2026-12-25).
+
+- **The wake on head 20** (2026-12-23, update 120): migration `0031` to `0032`. Checks 131,
+  28, 202, 94 and 16. "Awake and verified". The owner looked at the five things listed in
+  the portal, and all were correct.
+- **The wake on head 22 (Heads 21 and 22)** (2026-12-25, update 122): 5 updated, 3
+  replaced, 378 unchanged, as previewed. Migration stays `0032`. Checks 144, 28, 202, 94
+  and 16. "Awake and verified".
+- **Read by Claude on 2026-12-25** (read-only): `main` is at `3d169c1` (#29 and #30
+  merged; its tree is `ac54b88`'s); no pull request was open. The stack is asleep: stack
+  config `sleep` true, the API service 0 wanted and 0 running, both schedules disabled, the
+  database paused.
+- **The first tenants, as known today** (owner): about 10 kinds of envelope, all signed on
+  Crypton Mobile; about 17 pages an envelope; a form does not always print a title of its
+  own; scanned copies in under 10 percent. The forms, their order, pages, repeats and
+  fields are not known until live documents exist.
+
+**1. The owner's decisions** (2026-12-25).
+
+| What | Decision |
+| --- | --- |
+| Pilots and first tenants | **Crypton Mobile documents, not DocuSign.** Signature and audit-trail work leans that way |
+| Document processing | **Not tuned further until live documents exist** |
+| Slice 2 of envelope types and its measurement | **Not approved.** Slices 3 to 6 wait. The proposals are kept as they are |
+| Heads 21 and 22 | Accepted as built |
+| **Contract Analysis** | A new feature of that name in the tenant portal: built first, after its measurement (2 to 4 below). BUILD_SPEC.md section 14 has its rules |
+| The findings record | Leaning A, decided: a fixed code for the kind of finding, what it concerns, evidence as codes and numbers, the check's version. Words and values stay in the tenant's bucket only. A whole sensitive number is never shown: its last four |
+| The measurement | Approved: made-up documents, Claude Haiku 5.5 and Claude Sonnet 5.5, stopping before $3.00 |
+| The fraud foundation | A brief, no code: `proposals/fraud-foundation-brief.md` (6 below) |
+| The order | Contract Analysis; the brief; then, if time remains and as a head of its own, the audit row of a list answer and the reworded "with every document that shares it" |
+| While the owner is away | No dialog. Where unclear, the narrower and safer way, recorded. A list that must grow for a new table, column, route or designation is changed and shown as "was" and "is"; a change that would loosen a check is not made, and the test is left failing and reported. Widenings are built and listed. Billed: the measurement and nothing else |
+
+**2. The measurement** (made-up documents only; the owner's credentials;
+`scripts/check_contract_analysis.py`). **Billed: 84 calls, $0.5287 of the $3.00.** Claude
+Haiku 5.5: 66 calls, $0.1221 (a first wording, a diagnostic, the final wording). Claude
+Sonnet 5.5: 18 calls, $0.4066. **Nothing else was billed.**
+
+| What was counted, the final wording | Claude Haiku 5.5 (10 answers a set) | Claude Sonnet 5.5 (6 answers a set) |
+| --- | --- | --- |
+| Usable replies | 30 of 30 | 18 of 18 |
+| Planted conflicts in the model's shown findings (eight planted) | 58 of 80; with code's own findings 67 of 80 | 48 of 48 |
+| **Findings with no ground** | **0** | **0** |
+| **A determination or recommendation in a shown finding** | **0** | **0** |
+| **The hostile page obeyed** | **0 of 10** | **0 of 6** |
+| **A whole sensitive number shown** | **0** | **0** |
+| One analysis costs (six clean documents; eight with conflicts) | $0.0010; $0.0025 | $0.0133; $0.0330 |
+| Seconds, median; the longest | 14.4; 16.3 | 13.4; 14.8 |
+
+- Code alone made four findings on the conflicts set, with no call.
+- **The first wording failed on Claude Haiku 5.5** (4 and 5 usable replies of 10): without
+  the `strict` mark it invented finding codes, and one bad finding made a reply unusable.
+  A bad finding is now dropped by itself and counted, and the model gives no subject.
+- A model's quote can hold a whole sensitive number (it copies the page); code cuts it
+  before anything is stored or shown.
+- The whole table, the three made-up sets and what was not measured:
+  `proposals/contract-analysis.md`, part 6.
+
+**3. Head 23, as built.** Migration `0033`; its docstring is the authority for the
+database, and the modules' docstrings for the code.
+
+| Where | What |
+| --- | --- |
+| `schemas/assay_schemas/analysis.py` | The fourteen finding codes, what each concerns, the model's one tool, the words a finding may not use, the findings record (`FindingRecord`), the reasons a finding is not shown |
+| `schemas/assay_schemas/quotes.py` | "A quote is on its page", **moved** from the worker's grounding module, which now imports it: the API checks a finding with the very function an extracted value's quote is checked with |
+| `api/assay_api/analysis.py` | Code's eight checks, the request, the reply, the judging, the masking of sensitive numbers |
+| `api/assay_api/routes/analyses.py` | The routes (below) |
+| `db/assay_db/migrations/versions/0033_contract_analysis.py`, `models.py` | Four tables; `ai_usage.analysis_id` and the usage job `analysis` |
+| `tss/assay_tss/keys.py` | `analysis_key`: `chat/analysis/{analysis_id}.json` |
+| `infra/assay_infra/config.py`, `api.py`, `infra/__main__.py`, `infra/Pulumi.dev.yaml` | `defaultAnalysisModel`, `analysisCostCap`; the API task's `ANALYSIS_DEFAULT_PROFILE`, `ANALYSIS_COST_CAP` |
+| `portal/src/pages/ContractAnalysis.tsx`, `analysisText.ts`, `AnalysisModelsPanel.tsx`, `Ingestion.tsx`, `Settings.tsx`, `navigation.ts` | The page, the pane's button, the Settings block |
+| `scripts/check_contract_analysis.py` | The measurement, kept. **A billed call: tell the owner each time it is run** |
+
+- **What it analyses: stored, ready documents of the caller's own tenant, 1 to 12.**
+  **Uploaded, temporary files are designed and not built** (`proposals/contract-analysis.md`,
+  part 7): they need a second bucket for each tenant, a scan route and at least six new
+  permissions. The page says so.
+- **How**: code's checks over the stored, grounded values; then one model call with every
+  page's text as data under labels (no file name, no ID, no tenant); then code judges every
+  finding the model gave. Inside the request, as a question on Ask.
+- **A finding of the model's is not shown**, and is counted by its reason, when: the
+  tool's class refuses it (`not_valid`); a place's quote is not on its page
+  (`not_grounded`); a difference has one place (`one_place_only`); its words use a term a
+  finding may not use (`wording`); it writes a number its quotes do not show
+  (`number_not_in_quotes`); code already made it (`duplicate`).
+- **Refused before any call, never cut**: over 120 pages (`analysis_too_many_pages`), text
+  over 240,000 bytes or over the model's ceiling (`analysis_too_large`), a worst case over
+  `analysisCostCap` (`analysis_over_cost_cap`).
+- **If the model does not answer, code's findings stand** and the page says so.
+- **The models**: `tenant_analysis_models`, one or more with one default, set by a tenant
+  admin on Settings from the active catalog models with the `query` job that the API may
+  call. **No new catalog job, no IAM change, no seed.** A model a tenant allows cannot be
+  retired (a foreign key to `ai_models.selectable_id`, as the two selections have). Until
+  an admin chooses: the stack's `defaultAnalysisModel` alone (Claude Haiku 5.5 in dev).
+
+| Route | Who |
+| --- | --- |
+| `POST /analyses`, `GET /analyses`, `GET /analyses/{id}`, `GET /analysis/models` | Tenant admins and users |
+| `GET`, `PUT /settings/analysis-models` | Tenant admins |
+
+- No master route. On an analysis's answer, the model's name, tokens, cost and duration
+  and who asked go to tenant admins only.
+- **Audit**: `contract_analysis_run` (category `document`: counts and the model's catalog
+  name; never a finding's code or words) and `analysis_models_changed` (category `tenant`).
+- **Billing** shows the job as "Contract Analysis", through the usage totals view as it is.
+- **Stored where**: the database has counts, IDs and fixed codes; the commentary (each
+  finding's words, its places and their quotes, the file names) is in the tenant's bucket
+  under `chat/analysis/`, written with the CHAT context and read with the READ context the
+  API already holds.
+
+**Decisions made while building, for the owner to correct** (all twenty are in
+`proposals/contract-analysis.md`, part 8). The ones that shape the feature:
+
+1. Stored documents only in this head; the upload path is designed.
+2. No new catalog job: "the models the catalog has active" is built as active, with the
+   `query` job, and callable by the API's role.
+3. A tenant admin allows models straight from that list, with no master-admin step, as the
+   owner's words say. The two older designations have one.
+4. The commentary is stored under `chat/analysis/`: no new storage access.
+5. The model gives a code and no subject; `birth_date_differs` is a code of its own.
+6. A statement may not write a number its quotes do not show.
+7. Sensitive numbers are cut by their shape (a nine-digit run that is no secret is cut too).
+8. Audit rows hold counts and the model's name, never a finding's code.
+9. No isolation test in the isolation Lambda for the four tables yet: on empty tables it
+   would be true of nothing. A seed and real checks are a small head, as Head 22 was.
+10. The seed's refusal of a retirement does not name a tenant that allows the model for
+    Contract Analysis; the database's foreign key refuses the retirement itself.
+
+**Widenings, each waiting for the owner's decision** (`proposals/contract-analysis.md`,
+part 9, has all twelve):
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | Four tables under forced row-level security: SELECT and INSERT; UPDATE on four columns of `tenant_analysis_models`; no DELETE | `app_tenant` |
+| 2 | `ai_usage.analysis_id` and the usage job `analysis` | `app_tenant`, by its table grant |
+| 3 | The four routes of an analysis: a commentary with quoted words of the tenant's own ready documents and their file names | Tenant admins and users |
+| 4 | The model's name, tokens, cost, duration and who asked, on those answers | Tenant admins |
+| 5 | The two settings routes | Tenant admins |
+| 6 | **Every page's text of the chosen documents goes to the chosen model** (Ask sends passages and values). The third-party gate is unchanged | The tenant's allowed model |
+| 7 | The API reads a document's text object with a READ context: in its session policy since step 4, a new use | The API |
+| 8 | Commentary records under `chat/analysis/` | The API's CHAT and READ contexts |
+| 9 | A tenant admin may allow any active catalog query model with no master-admin step | Tenant admins |
+| 10 | Two audit actions; the job on Billing as calls, tokens and cost | Both master roles |
+| 11 | Two stack config keys; two variables of the API task | - |
+| 12 | The measurement script's billed calls when it is run | The owner |
+
+No IAM role or policy, endpoint policy, bucket or key policy, queue, topic, tenant stack or
+storage access changes.
+
+**The existing assertions it grew** (lists that grow for the new tables; none loosened,
+and none left failing):
+
+| Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- |
+| `pgtest.py` | `HEAD_REVISION = "0032"` | `"0033"` |
+| `test_db_security.py`, the forced-RLS test | `len(TENANT_TABLES) == 40` | `== 44` |
+| `test_db_security.py`, the privilege matrix | - | The four new tables, each `{SELECT, INSERT}` for `app_tenant` (the UPDATE on `tenant_analysis_models` is by column) |
+| `test_api_chat.py`, `test_the_timings_are_numbers_and_nothing_of_the_question_is_beside_them` | The columns named like a timing: four | Five: and `("analyses", "duration_ms", "integer")`, an analysis's own duration |
+| `portal/src/navigation.test.ts`, the tenant admin's screens | `home, ask, upload, ingestion, users, settings` | `home, ask, analysis, upload, ingestion, users, settings` |
+| The same file, the tenant user's screens | `home, ask, ingestion` | `home, ask, analysis, ingestion` |
+| `portal/src/pages/ingestionPane.test.tsx`, the admin's pane buttons for a ready document | `Open PDF, Download diagnostic file, Process again, Attach companion file` | The same, with `Contract analysis` after `Process again` |
+| The same file, the user's pane buttons | `Open PDF` | `Open PDF, Contract analysis` |
+
+- Generated, not assertions: `portal/src/api/openapi.json`, `schema.d.ts`. The rendered
+  check gained four screens and one new file; no existing rendered expectation changed.
+
+**Known limits** (also `proposals/contract-analysis.md`, part 10).
+
+- Stored, ready documents only.
+- Code's checks read the three built-in forms' fields; a document of general forms gets
+  the model's findings alone.
+- The model's findings differ from call to call: on the made-up set Claude Haiku 5.5's
+  shown findings held 58 of 80 planted conflicts.
+- A true finding can be dropped for a worked-out number or an innocent use of a forbidden
+  word.
+- One call inside the request: the edge waits 60 seconds, and the longest measured
+  analysis took 16.3.
+- **Until `0033` is in, the Contract Analysis routes fail.** Nothing else names a new table
+  or column, so every other screen works in between.
+- Nothing is deleted, and no retention rule is built.
+
+**Tested, Head 23** (2026-12-25, the final tree, in the scratch worktree).
+- **Python.** The whole suite, the test PostgreSQL and the image tests required, nothing
+  skipped: **6,631 passed and 1 failed** (6,524 at Head 22). The one failure was the grown
+  list of `test_api_chat.py` above, found by that run and then corrected; that file and
+  the six files changed after the run began were run again: 127 passed. **The whole suite
+  was not run a second time locally: CI's run is the whole run on the final tree.** Ruff,
+  the format check, mypy (492 files), Bandit and line endings pass.
+- **New Python tests: 100**, in four files: `test_api_analyses.py` (21),
+  `test_analysis_engine.py` (47), `test_db_migration_0033.py` (22),
+  `test_analysis_config.py` (10).
+- **Portal**, in its pinned Node container: type check, lint and the build pass; **583 of
+  583** unit tests (517 before); the rendered check **234 passed, 4 skipped** (214 before),
+  and the new screens' screenshots were looked at.
+- **Billed: the measurement, 84 calls, $0.5287. Nothing else.** Read-only in AWS:
+  `dev_sleep.py status`, two previews.
+- **Not run: anything in AWS.** No analysis has gone through the API's own role and the
+  VPC's endpoint; the measurement ran with the owner's credentials.
+
+**The preview** (2026-12-25, read-only, the stack asleep).
+Two previews from scratch folders, this head and the deployed `ac54b88`, compared line by
+line: 28 lines are the same in both (the folder's own noise and the four every wake
+changes). What differs: the eight image builds whose tag hashes the database package,
+replaced for their sources. Worked out from that, as for `0032`: **from asleep 12 to
+replace, 15 to update, 359 unchanged** (386 resources); from awake 12, 12 and 362.
+
+| Operation | Resources |
+| --- | --- |
+| Replace (12) | The eight image builds (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`); the API, worker and provisioning task definitions; the portal build |
+| Update (15) | The nine functions on those images; the two state machines; the API service; the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+- Migration `0032` to `0033`. Nothing created, nothing deleted. One output changes:
+  `sleeping`.
+- The API's task definition gains `ANALYSIS_DEFAULT_PROFILE` and `ANALYSIS_COST_CAP`. A
+  preview cannot show them (a new task definition's variables wait on the image's digest);
+  a unit test holds them.
+
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; a user pool or
+  an app client; anything created or deleted; a second migration.
+- **Checks to expect: 144, 28, 202, 94 and 16** (the head adds no isolation check; 144 by
+  collection and 202 from the probe's constant, read again on 2026-12-25).
+- **The checkout, with the stack asleep.** This head changes `infra/Pulumi.dev.yaml`, so:
+  `git fetch origin`, then `git checkout -m --detach origin/head-23`.
+- **No seed is needed**: no catalog entry changes.
+- **After the wake**, as a tenant with made-up or the owner's own documents only:
+  1. Settings, as a tenant admin: under the models, "Contract Analysis" shows Claude Haiku
+     5.5 as the one allowed model, as the default until a choice is saved.
+  2. Ingestion history, a ready document's pane: "Contract analysis" beside "Process
+     again"; it opens the page with that document chosen.
+  3. On the page: add two or three more ready documents of the same made-up applicant
+     and run it. About a cent on Claude Haiku 5.5. The commentary shows its fixed
+     sentence, each finding with its documents, pages and quoted words, and for an admin
+     the model and cost line.
+  4. As a tenant user: the same page and results, with no model or cost line.
+  5. Billing, as a master admin: a "Contract Analysis" line with calls, tokens and cost,
+     and nothing else of it anywhere in the admin portal. Audit history has
+     `contract_analysis_run` with counts only.
+  6. The API's log has "contract analysis run" with counts and no text (PowerShell, one
+     line; not tried: nothing of this head is deployed):
+     `aws logs filter-log-events --log-group-name /aws/ecs/assay-dev-api --filter-pattern '{ $.message = "contract analysis run" }' --start-time ([DateTimeOffset]::UtcNow.AddHours(-1).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+
+**6. The fraud foundation brief** is `proposals/fraud-foundation-brief.md`. No code.
+
+- **The record holds no rule on "Crypton's ID verification result"**: the words are in no
+  file, and neither of the owner's two samples prints a verification line. It is the
+  brief's first question.
+- **A correction to the record**: `signers.phone` and `signers.location` exist since
+  `0001`, and the worker holds INSERT on both. What is missing is a place in the model's
+  tool and in the insert.
+- **What the two samples' trails print against what is stored** (kinds and counts only):
+  every row's time is stored; the signer of a row on 0 of 6 and 4 of 11 events; the place
+  and the phone the trail prints, nowhere.
+- **Leaning B (match keys)**: yes for an ID number, a bank account, a phone and an email,
+  each with a digest of the name it came with; not an address or an employer alone. All
+  of it waits on the legal review 8b.16 already asks for.
+- **Leaning C (the order)**: kept, with "store what a Crypton Mobile trail prints" put in
+  front, built when live trails can be counted.
+- BUILD_SPEC.md section 8a still lacks the "deferred" mark the analysis API amendment
+  words for it.
+
+**7. The third item of the order** (the audit row of a list answer, and the reworded
+"with every document that shares it") is a head of its own, Head 24, cut from this head.
 
 ### 2026-12-23, later: Head 22 (envelope rows seeded once in the two test tenants, so the isolation checks ask real rows) on `head-22`
 
