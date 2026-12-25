@@ -24,9 +24,16 @@ exception until the fix is two weeks old.
 publishes its advisories only on its own repository, so pip-audit's database has none of
 them. The list is read on every run:
 
-- An advisory on it whose range covers the locked version is a failure. **No exception
-  covers it**: the package reads untrusted input, so it is fixed at once or not used.
+- An advisory on it whose range covers the locked version is a failure, unless an entry
+  of `audit-exceptions.toml` covers that advisory in that version of that package and has
+  not expired (owner, 2026-12-25; until that day no exception covered such an advisory).
+- **Such an entry has two things more, and fails the audit without either** (owner,
+  2026-12-25): the day it was added (`added`), with its end date no later than 30 days
+  after it; and the test that pins what the check runs of the package (`test`), which must
+  be the one the list's source names (`reach_test` in `audit-sources.toml`). A list whose
+  source names no such test can have no exception.
 - **A list that cannot be read is a failure**, and so is an entry that cannot be judged.
+  No exception covers either.
 - A source that names a package the lock does not hold is a failure.
 
 It needs the network (pip-audit asks the advisory database, and each list is read from its
@@ -58,8 +65,15 @@ from packaging.version import InvalidVersion, Version
 ROOT = Path(__file__).resolve().parent.parent
 EXCEPTIONS = ROOT / "audit-exceptions.toml"
 KEYS = {"id", "package", "version", "expires", "reason"}
+# What an entry for an advisory on a project's own list must also have (owner, 2026-12-25):
+# the day it was added, and the test that pins what the check runs of the package.
+LIST_KEYS = {"added", "test"}
+# Such an entry ends no later than this many days after it was added.
+LIST_ENTRY_MAX_DAYS = 30
 # A reason is a sentence about reachability, not a word.
 MIN_REASON_CHARS = 40
+# A test file of this repository, written from its root with forward slashes.
+TEST_PATH = re.compile(r"tests/(?:[A-Za-z0-9_]+/)*test_[A-Za-z0-9_]+\.py")
 
 
 @dataclass(frozen=True)
@@ -71,6 +85,12 @@ class Finding:
     id: str
     aliases: tuple[str, ...] = ()
     fix_versions: tuple[str, ...] = ()
+    # Where it was read, when that is not pip-audit's database: "<repository>'s own advisory
+    # list".
+    origin: str = ""
+    # For an advisory on such a list: the test its source names as pinning what the check
+    # runs of the package. An exception for it must name the same test.
+    reach_test: str = ""
 
     @property
     def names(self) -> set[str]:
@@ -84,6 +104,9 @@ class Exception_:
     version: str
     expires: dt.date
     reason: str
+    # Only for an advisory on a project's own list, and required there.
+    added: dt.date | None = None
+    test: str = ""
 
     def covers(self, finding: Finding) -> bool:
         return (
@@ -110,8 +133,11 @@ def exceptions_of(text: str) -> tuple[list[Exception_], list[str]]:
         return [], ["audit-exceptions.toml: `exception` is not a list of entries"]
     for number, entry in enumerate(entries, start=1):
         where = f"exception {number}"
-        if not isinstance(entry, dict) or set(entry) != KEYS:
-            problems.append(f"{where}: it must have exactly {', '.join(sorted(KEYS))}")
+        if not isinstance(entry, dict) or not KEYS <= set(entry) <= KEYS | LIST_KEYS:
+            problems.append(
+                f"{where}: it must have exactly {', '.join(sorted(KEYS))} (and, only for an "
+                f"advisory on a project's own list, {' and '.join(sorted(LIST_KEYS))})"
+            )
             continue
         texts = {key: entry[key] for key in KEYS - {"expires"}}
         if not all(isinstance(value, str) and value.strip() for value in texts.values()):
@@ -124,6 +150,18 @@ def exceptions_of(text: str) -> tuple[list[Exception_], list[str]]:
         if len(" ".join(entry["reason"].split())) < MIN_REASON_CHARS:
             problems.append(f"{where} ({entry['id']}): its reason must say why it is not reachable")
             continue
+        if "added" in entry and type(entry["added"]) is not dt.date:
+            problems.append(
+                f"{where} ({entry['id']}): the day it was added must be a date, as 2026-12-25"
+            )
+            continue
+        named = entry.get("test", "")
+        if "test" in entry and not (isinstance(named, str) and TEST_PATH.fullmatch(named)):
+            problems.append(
+                f"{where} ({entry['id']}): its test must be a test file's path, as "
+                "tests/unit/test_example.py"
+            )
+            continue
         found.append(
             Exception_(
                 id=entry["id"].strip(),
@@ -131,6 +169,8 @@ def exceptions_of(text: str) -> tuple[list[Exception_], list[str]]:
                 version=entry["version"].strip(),
                 expires=entry["expires"],
                 reason=" ".join(entry["reason"].split()),
+                added=entry.get("added"),
+                test=named,
             )
         )
     seen: set[tuple[str, str, str]] = set()
@@ -182,18 +222,65 @@ def judge(
     for finding in findings:
         covering = [e for e in exceptions if e.covers(finding)]
         fixes = ", ".join(finding.fix_versions) or "none yet"
+        on = f", on {finding.origin}" if finding.origin else ""
+        refused = [line for e in covering for line in list_entry_problems(e, finding, today)]
+        if refused:
+            # An entry that may not cover it covers nothing: said once, and not excused.
+            problems += refused
+            continue
         if not covering:
             problems.append(
-                f"{finding.id} in {finding.package} {finding.version} (fixed in: {fixes}): "
+                f"{finding.id} in {finding.package} {finding.version} (fixed in: {fixes}){on}: "
                 "no exception covers it."
             )
         elif all(today <= e.expires for e in covering):
             until = min(e.expires for e in covering).isoformat()
             excused.append(
-                f"{finding.id} in {finding.package} {finding.version} (fixed in: {fixes}): "
+                f"{finding.id} in {finding.package} {finding.version} (fixed in: {fixes}){on}: "
                 f"excepted until {until}."
             )
     return problems, excused
+
+
+def list_entry_problems(exception: Exception_, finding: Finding, today: dt.date) -> list[str]:
+    """What keeps an entry from covering an advisory on a project's own list (owner,
+    2026-12-25). Nothing, for a finding of pip-audit's database: the limit is the list's."""
+    if not finding.origin:
+        return []
+    who = f"{exception.id} ({exception.package} {exception.version})"
+    if not finding.reach_test:
+        return [
+            f"{who}: {finding.origin} names no test that pins what the check runs of the "
+            "package (`reach_test` in audit-sources.toml), so no exception can cover an "
+            "advisory on it."
+        ]
+    problems: list[str] = []
+    if exception.added is None or not exception.test:
+        problems.append(
+            f"{who}: an exception for an advisory on a project's own list must say the day "
+            "it was added (`added`) and name the test that pins what the check runs "
+            f"(`test`): {finding.reach_test}."
+        )
+    if exception.test and exception.test != finding.reach_test:
+        problems.append(
+            f"{who}: its test must be {finding.reach_test}, which {finding.origin}'s source "
+            "names as pinning what the check runs."
+        )
+    if exception.added is not None:
+        if exception.added > today:
+            problems.append(
+                f"{who}: it says it was added on {exception.added.isoformat()}, a day that "
+                "has not come."
+            )
+        days = (exception.expires - exception.added).days
+        if days > LIST_ENTRY_MAX_DAYS:
+            problems.append(
+                f"{who}: it ends {days} days after it was added "
+                f"({exception.added.isoformat()} to {exception.expires.isoformat()}). An "
+                f"exception for an advisory on a project's own list ends no later than "
+                f"{LIST_ENTRY_MAX_DAYS} days after it is added."
+            )
+    return problems
 
 
 # --- A project's own advisory list (owner, 2026-12-02) -------------------------------------------
@@ -201,12 +288,15 @@ def judge(
 # Some projects publish their advisories only on their own repository: the database pip-audit
 # asks then knows nothing of them. `audit-sources.toml` names such a repository and the locked
 # packages its list is about. The list is read on every run, and an advisory on it whose range
-# covers the locked version fails the audit. **No exception covers such an advisory**, and a
-# list that cannot be read, or an entry that cannot be judged, fails the audit too: never a
-# pass on what was not read.
+# covers the locked version is a finding, judged against the dated exceptions as pip-audit's
+# findings are (owner, 2026-12-25). A list that cannot be read, or an entry that cannot be
+# judged, fails the audit whatever the exceptions say: never a pass on what was not read.
 
 SOURCES = ROOT / "audit-sources.toml"
 SOURCE_KEYS = {"repository", "packages", "reason"}
+# Optional: the test that pins what the check runs of the list's packages. Without it no
+# exception can cover an advisory on the list.
+SOURCE_OPTIONAL_KEYS = {"reach_test"}
 # GitHub's API for a repository's published security advisories. A public service's own
 # address, as the advisory database's is inside pip-audit; the repository comes from the file.
 ADVISORY_LIST = "https://api.github.com/repos/{repository}/security-advisories"
@@ -239,6 +329,7 @@ class Unreadable(Exception):
 class Source:
     repository: str
     packages: tuple[str, ...]
+    reach_test: str = ""
 
 
 def sources_of(text: str) -> tuple[list[Source], list[str]]:
@@ -253,10 +344,21 @@ def sources_of(text: str) -> tuple[list[Source], list[str]]:
     problems: list[str] = []
     for number, entry in enumerate(entries, start=1):
         where = f"source {number}"
-        if not isinstance(entry, dict) or set(entry) != SOURCE_KEYS:
+        if (
+            not isinstance(entry, dict)
+            or not SOURCE_KEYS <= set(entry) <= SOURCE_KEYS | SOURCE_OPTIONAL_KEYS
+        ):
             problems.append(f"{where}: it must have exactly {', '.join(sorted(SOURCE_KEYS))}")
             continue
         repository, packages, reason = entry["repository"], entry["packages"], entry["reason"]
+        reach_test = entry.get("reach_test", "")
+        if not isinstance(reach_test, str) or (
+            "reach_test" in entry and not TEST_PATH.fullmatch(reach_test)
+        ):
+            problems.append(
+                f"{where}: its reach_test must be a test file's path, as tests/unit/test_example.py"
+            )
+            continue
         if not isinstance(repository, str) or not REPOSITORY.fullmatch(repository):
             problems.append(f"{where}: its repository must be written as owner/name")
             continue
@@ -270,7 +372,7 @@ def sources_of(text: str) -> tuple[list[Source], list[str]]:
         if not isinstance(reason, str) or len(" ".join(reason.split())) < MIN_REASON_CHARS:
             problems.append(f"{where} ({repository}): its reason must say why the list is read")
             continue
-        found.append(Source(repository, tuple(normal(name) for name in packages)))
+        found.append(Source(repository, tuple(normal(name) for name in packages), reach_test))
     names = [source.repository.casefold() for source in found]
     for name in sorted({name for name in names if names.count(name) > 1}):
         problems.append(f"{name}: it is listed twice")
@@ -299,19 +401,21 @@ def in_range(version: str, written: object) -> bool:
     return inside
 
 
-def judge_list(
+def list_findings(
     source: Source, advisories: object, locked: Mapping[str, str]
-) -> tuple[list[str], int]:
-    """(what fails the audit, how many advisories were judged) for one project's own list,
-    against the locked versions (normalised name -> version)."""
+) -> tuple[list[Finding], list[str], int]:
+    """(the advisories that cover a locked version, what fails the audit whatever the
+    exceptions say, how many advisories were judged) for one project's own list, against the
+    locked versions (normalised name -> version)."""
     where = f"{source.repository}'s own advisory list"
+    found: list[Finding] = []
     problems = [
         f"{where}: `{name}` is not a locked package. Correct the source, or remove it."
         for name in source.packages
         if name not in locked
     ]
     if not isinstance(advisories, list):
-        return [*problems, f"{where} could not be read: it is not a list."], 0
+        return [], [*problems, f"{where} could not be read: it is not a list."], 0
     judged = 0
     for advisory in advisories:
         name = advisory.get("ghsa_id") if isinstance(advisory, dict) else None
@@ -327,6 +431,8 @@ def judge_list(
             if state != "published":
                 # A draft, one in triage, one that was closed: not an advisory in effect.
                 continue
+            # Kept only if the whole advisory can be judged: never half of one.
+            covering: list[Finding] = []
             affected = advisory.get("vulnerabilities")
             if not isinstance(affected, list) or not affected:
                 raise Unreadable("it names no package")
@@ -344,16 +450,41 @@ def judge_list(
                     continue
                 if in_range(version, entry.get("vulnerable_version_range")):
                     fixed = entry.get("patched_versions")
-                    fixes = fixed if isinstance(fixed, str) and fixed.strip() else "none yet"
-                    problems.append(
-                        f"{name} in {normal(called)} {version} (fixed in: {fixes}): on {where}. "
-                        "No exception covers this list: fix it at once, or do not use the "
-                        "package."
+                    covering.append(
+                        Finding(
+                            package=normal(called),
+                            version=version,
+                            id=name,
+                            aliases=_other_names(advisory),
+                            fix_versions=(
+                                (fixed.strip(),) if isinstance(fixed, str) and fixed.strip() else ()
+                            ),
+                            origin=where,
+                            reach_test=source.reach_test,
+                        )
                     )
+            found += covering
             judged += 1
         except Unreadable as exc:
             problems.append(f"{where}: {name} could not be judged: {exc}.")
-    return problems, judged
+    return found, problems, judged
+
+
+def _other_names(advisory: Mapping[str, Any]) -> tuple[str, ...]:
+    """An advisory's CVE name, if the list gives one: an exception may name either."""
+    other = advisory.get("cve_id")
+    return (other,) if isinstance(other, str) and other.strip() else ()
+
+
+def judge_list(
+    source: Source, advisories: object, locked: Mapping[str, str]
+) -> tuple[list[str], int]:
+    """(what fails the audit, how many advisories were judged) for one project's own list
+    when no exception covers anything on it: the list's own failures, then every advisory
+    that covers a locked version. The same two functions the audit itself runs."""
+    found, problems, judged = list_findings(source, advisories, locked)
+    failed, _excused = judge(found, [], dt.date.min)
+    return [*problems, *failed], judged
 
 
 def _get(url: str, token: str | None) -> object:
@@ -407,12 +538,20 @@ def audit_lists(
     locked: Mapping[str, str],
     *,
     read: Callable[[str], list[object]] | None = None,
-) -> tuple[list[str], list[str]]:
-    """(what fails the audit, what was read) for every source in `audit-sources.toml`."""
+) -> tuple[list[str], list[str], list[Finding]]:
+    """(what fails the audit whatever the exceptions say, what was read, the advisories that
+    cover a locked version) for every source in `audit-sources.toml`. The last are judged
+    with pip-audit's findings, against the dated exceptions."""
     read = read or (lambda repository: advisory_list(repository, token=_token()))
     sources, problems = sources_of(SOURCES.read_text(encoding="utf-8"))
     said: list[str] = []
+    found: list[Finding] = []
     for source in sources:
+        if source.reach_test and not (ROOT / source.reach_test).is_file():
+            problems.append(
+                f"{source.repository}'s own advisory list: its reach_test, "
+                f"{source.reach_test}, is not a file of this repository."
+            )
         try:
             advisories = read(source.repository)
         except Unreadable as exc:
@@ -421,15 +560,21 @@ def audit_lists(
                 "The audit does not pass on a list it has not read."
             )
             continue
-        failed, judged = judge_list(source, advisories, locked)
+        covering, failed, judged = list_findings(source, advisories, locked)
         problems += failed
+        found += covering
         versions = ", ".join(f"{name} {locked[name]}" for name in source.packages if name in locked)
-        if not failed:
+        if not failed and not covering:
             said.append(
                 f"{source.repository}'s own advisory list: {judged} read, none covers the "
                 f"locked {versions}."
             )
-    return problems, said
+        elif not failed:
+            said.append(
+                f"{source.repository}'s own advisory list: {judged} read, {len(covering)} "
+                f"against the locked {versions}, each judged against the dated exceptions."
+            )
+    return problems, said, found
 
 
 def _token() -> str | None:
@@ -490,15 +635,22 @@ def audit() -> Mapping[str, Any]:
     return report  # type: ignore[no-any-return]
 
 
+def _today() -> dt.date:
+    """The day an expiry is judged against: today, in UTC."""
+    return dt.datetime.now(dt.UTC).date()
+
+
 def main() -> int:
     exceptions, problems = exceptions_of(EXCEPTIONS.read_text(encoding="utf-8"))
     report = audit()
     findings = findings_of(report)
-    failed, excused = judge(findings, exceptions, dt.datetime.now(dt.UTC).date())
-    problems += failed
     locked = {normal(d["name"]): d["version"] for d in report["dependencies"]}
-    unread, said = audit_lists(locked)
+    unread, said, listed = audit_lists(locked)
     problems += unread
+    # One judging for both kinds of finding: an exception is stale only if neither pip-audit
+    # nor a project's own list reports its advisory any more.
+    failed, excused = judge([*findings, *listed], exceptions, _today())
+    problems += failed
     print(f"Audited {len(report['dependencies'])} locked packages.")
     for line in said:
         print(f"READ      {line}")
@@ -509,8 +661,8 @@ def main() -> int:
     if problems:
         return 1
     print(
-        "ok: no advisory without an exception, no exception that is stale or expired, and "
-        "none on a project's own list."
+        "ok: no advisory without an exception, in the database or on a project's own list, "
+        "and no exception that is stale or expired."
     )
     return 0
 
