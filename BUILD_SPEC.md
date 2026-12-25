@@ -1896,7 +1896,11 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
     worker's extra. The worker image sets `AWS_CA_BUNDLE` to botocore's own file,
     because `certifi` came in with `pyHanko` and botocore would otherwise prefer it.
     The dependency audit reads `pyHanko`'s own advisory list (`audit-sources.toml`)
-    with the CI job's own token, and has no exception path for it.
+    with the CI job's own token. It had no exception path for it until 2026-12-25. Since
+    then (owner) a dated exception may cover an advisory on that list, under a limit: the
+    entry says the day it was added, ends no later than 30 days after it, and names the
+    test that pins what the signature check runs of the package
+    (`tests/unit/test_certvalidator_reach.py`); an entry without either fails the audit.
 - **A specific form type needs evidence** (owner, 2026-12-03; measured twice on made-up
   pages, then applied). As it was, the model called nearly every page about a loan a
   loan application (54 of 130 measured answers), and such a page lost about a third of

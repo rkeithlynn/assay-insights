@@ -152,8 +152,17 @@ change. Where this file and the spec differ, the spec wins.
   exception past its expiry, and on an exception for an advisory the audit no longer reports.
   **It also reads the advisory lists named in `audit-sources.toml`** (`pyHanko`'s own,
   since 2026-12-03), which no public database carries: an advisory there that covers the
-  locked version fails the audit with no exception path, and so does a list that cannot be
-  read.
+  locked version fails the audit, and so does a list that cannot be read. **Until
+  2026-12-25 there was no exception path for such a list. Since then (owner) a dated
+  exception may cover an advisory on it, under a limit:** the reach is proved first (the
+  functions the advisory concerns are named, and a test runs the check on the made-up
+  signed files and fails if they run); the entry says the day it was added and **ends no
+  later than 30 days after it**; and it **names the test that pins what the check runs**
+  of the package (`tests/unit/test_certvalidator_reach.py` for `pyHanko`'s list). **An
+  entry without either fails the audit**, as does one past its end date or one for an
+  advisory that no longer applies. A list that cannot be read fails whatever the entries
+  say. **Two entries stand, for `pyhanko-certvalidator` 0.33.1, until 2027-01-11. On or
+  after 2027-01-07 one head takes 0.33.2, puts in `exclude-newer` and removes both.**
 - **The two-week age rule: npm holds it itself; for Python it is still followed by hand**
   (owner, 2026-12-12 and 2026-12-19). A new release of a dependency is taken once it is two
   weeks old.
@@ -168,7 +177,9 @@ change. Where this file and the spec differ, the spec wins.
     the first head on or after 2026-12-22 22:44 UTC that changes the lock anyway**, and not
     in a head of its own (it changes the lock, so all eight images rebuild). Before that
     time it would move `pyhanko-certvalidator` 0.33.1 (uploaded 2026-12-08 22:44 UTC) back
-    to 0.33.0: **it is not moved back.** Until then what holds the rule for Python is the
+    to 0.33.0: **it is not moved back.** **That head is now named** (owner, 2026-12-25):
+    the one that takes `pyhanko-certvalidator` 0.33.2, on or after 2027-01-07 (the release
+    is two weeks old at 23:02 UTC that day). Until then what holds the rule for Python is the
     check made when a dependency is added or bumped, and the upper bounds in the
     `pyproject.toml` files.
   - **Dependabot: alerts only, and no `dependabot.yml`** (owner, 2026-12-19). Its cooldown
@@ -302,6 +313,142 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-25, evening: Head 25 (the dependency audit: a dated exception for an advisory on a project's own list, under a limit; two entries for `pyhanko-certvalidator`) on `head-25`
+
+Where the working rules or a section below says an advisory on `pyHanko`'s own list fails
+the audit with no exception path, this is the present state. **Committed on `head-25` (cut
+from `main` at `3d169c1`) and not merged. Nothing of it is deployed, and nothing of it can
+be: it changes a script, two config files of the audit, tests and records, and no file an
+image or the portal is built from.**
+
+**Why.** CI's dependency audit has failed on `main` and on every pull request since
+2026-12-25 06:30 UTC. Two advisories published on `pyHanko`'s own list on 2026-12-24
+(23:02 and 23:04 UTC) cover the locked `pyhanko-certvalidator` 0.33.1:
+
+| Advisory | Severity | What | The functions it concerns (every function the fix changes for it) |
+| --- | --- | --- | --- |
+| GHSA-q24f-247g-vqxr | high | Certificate revocation lists: a forged or indirect CRL can clear a revoked certificate | `ValidationContext.record_validation`, `check_validation`, `clear_validation` (`context.py`); `RevinfoManager.record_crl_issuer`, `check_crl_issuer` (`revinfo/manager.py`); `_find_crl_issuer`, `_get_crl_scope_assuming_authority` (`revinfo/validate_crl.py`) |
+| GHSA-8pg6-j454-w5cw | low | An excluded dNSName name constraint that is empty or begins with a dot is not enforced | `dns_tree_contains` (`name_trees.py`) |
+
+The fix, 0.33.2, was uploaded on 2026-12-24 at 23:02 UTC. The functions were read from the
+four commits of the fix (the advisories themselves name none).
+
+**The owner's decisions** (2026-12-25).
+
+| What | Decision |
+| --- | --- |
+| The two-week rule | **Kept. 0.33.2 is not taken yet** |
+| The reach | Proved first: name the functions; a test runs the signature check on the made-up signed files and fails if that package's validation code is called. If it is called, stop |
+| What the trace found (shown in a dialog) | **The check does run code of the package**: nine functions in three modules, none of them the advisories'. The owner: go on, with the test pinning exactly those nine |
+| The exception path | In the form of the image scan's acceptances: the advisory's ID, the package and version, the reason and an end date. An entry past its end date fails the audit, and so does an entry for an advisory that no longer applies. Two entries, ending 2027-01-11 |
+| **A limit on the path, for this list** (in the dialog on the three assertions) | **An entry may end no later than 30 days after it is added, and it must name the test that pins what the signature check runs. An entry without either fails the audit** |
+| The three existing assertions | Approved as shown (below) |
+| **On or after 2027-01-07** | **One head takes 0.33.2, puts in `exclude-newer`, and removes both entries** |
+
+**1. The reach, as traced** (`tests/unit/test_certvalidator_reach.py`, 5 tests).
+
+- **What runs.** Traced over all 185 signature tests (122 runs of the check), then pinned
+  on 14 made-up signed files: nine functions of the package, in three modules.
+
+  | Module | Functions | What it is |
+  | --- | --- | --- |
+  | `sig_validate.py` | `DefaultSignatureValidator.validate_signature`, `_validate_raw` | The signature's raw mathematics: a public key, a digest and a signature value |
+  | `util.py` | `get_pyca_cryptography_hash`, `get_pyca_cryptography_hash_for_signing`, `ConsList.__iter__`, `.cons`, `.empty`, `.sing` | The names of hash algorithms, and a list helper |
+  | `asn1_types.py` | a key-specification wrapper | - |
+
+- **What does not run:** any of the eight functions above, and nothing in `validate.py`,
+  `context.py`, `path.py`, `registry.py`, `name_trees.py`, `revinfo`, `fetchers`, `ltv` or
+  the policy modules. The check validates no certificate and reads no revocation data: it
+  says whether a PDF changed after it was signed, never who signed it.
+- **The fix release changes none of the three modules that run** (it changes `context.py`,
+  `name_trees.py`, `revinfo/manager.py` and `revinfo/validate_crl.py`).
+- **The 14 files:** the test-file command's own six (12, 13, 35, 36, 39, 40), and eight made
+  with `pyHanko`'s signing tools: one signature, a second added later, a certifying one, a
+  document timestamp, **validation data added later** (a document security store, which is
+  where a forged revocation list would arrive), page content replaced later, the tolerated
+  fault, and the tolerated fault with validation data.
+- **The test fails if any other function of the package runs during the check**, the eight
+  by name. Its control calls `dns_tree_contains` on purpose and requires the same watch and
+  rule to name it. It also holds that no code of ours imports the package, and that an
+  entry for the package names only these two advisories, at the locked version, until
+  2027-01-11, with this file as its test.
+- **Known limits of the evidence.** The job runs in the test's own process (the confined
+  child needs Linux), as in every other signature test: the same code at the same locked
+  versions, not the worker's image. The first run of each file is not watched, so that
+  what an import runs is not counted. And it is evidence for the files tried: a kind of
+  signed PDF no test builds is not covered.
+
+**2. The exception path, as built** (`scripts/audit_dependencies.py`).
+
+- An advisory on a project's own list whose range covers the locked version is now a
+  **finding**, judged with pip-audit's findings in one place (`judge`), against the entries
+  of `audit-exceptions.toml`. So the rules are the existing ones: an entry covers one
+  advisory in one version of one package; **the day of the end date is the last day it
+  holds; an entry that covers nothing any more fails the audit** (the lock moved to the
+  fixed release, the advisory was withdrawn, the list no longer has it).
+- **The owner's limit, for an entry that covers an advisory on a list:**
+  - it has `added`, a date, not a day that has not come;
+  - **its end date is no later than 30 days after `added`** (`LIST_ENTRY_MAX_DAYS`);
+  - it has `test`, and that is the test the list's source names as `reach_test` in
+    `audit-sources.toml`, which must be a file of the repository;
+  - **an entry without either, or outside the 30 days, fails the audit**, and a list
+    whose source names no `reach_test` can have no exception at all.
+  - An entry for a finding of pip-audit's database needs neither key, as before.
+- **No entry covers** a list that cannot be read, an advisory on it that cannot be judged,
+  or a source that names a package the lock does not hold. An advisory half of which
+  cannot be judged gives no finding: only its failure.
+- **The two entries** (`audit-exceptions.toml`): each `pyhanko-certvalidator` 0.33.1, added
+  2026-12-25, ending 2027-01-11 (17 days), test `tests/unit/test_certvalidator_reach.py`,
+  with the functions it concerns in its reason. `audit-sources.toml` names the same test
+  for `pyHanko`'s list.
+- **The audit as it ran on 2026-12-25** (read-only, the real list and database): 126
+  locked packages; 12 advisories read on `pyHanko`'s list, 2 against the locked versions;
+  both "excepted until 2027-01-11"; `ok`.
+- `main` takes its day from `_today()`, so a test can give it one.
+
+**3. The existing assertions it changed** (shown in a dialog; approved 2026-12-25;
+`tests/unit/test_audit_advisory_list.py`).
+
+| # | Test | Was | Is |
+| --- | --- | --- | --- |
+| 1 | `test_an_advisory_whose_range_covers_the_locked_version_fails` | "... (fixed in: >= 0.38.2): on <repository>'s own advisory list. No exception covers this list: fix it at once, or do not use the package." | "... (fixed in: >= 0.38.2), on <repository>'s own advisory list: no exception covers it." |
+| 2 | `test_no_exception_can_excuse_an_advisory_on_a_projects_own_list` | The list-judging code never mentions an exception; `main` holds `unread, said = audit_lists(locked)`; an entry that names a list advisory is stale | Renamed `test_an_exception_excuses_an_advisory_on_a_projects_own_list_only_through_the_one_judging`: `main` holds `unread, said, listed = audit_lists(locked)` and `judge([*findings, *listed], exceptions,`; an entry for exactly that advisory, package and version excuses it; with the list no longer reporting it the entry is stale (that assertion is as it was) |
+| 3 | `test_a_list_that_cannot_be_read_fails_the_whole_audit_and_is_never_a_pass` | `audit_lists` returns two values; a covering advisory is one problem and nothing is said | It returns three (the findings last); cases 1 and 2 keep their assertions, with no finding; in case 3 the advisory is the one finding, the line read is "1 read, 1 against the locked example-signing 0.38.2, each judged against the dated exceptions.", and judged with no entry it fails |
+
+- As the owner asked, that file's opening lines record that this replaces "no exception"
+  by the decision of 2026-12-25, and why.
+- **A difference from what the dialog showed, in test 2:** the entry that excuses now also
+  has `added` and `test`, and its list's source a `reach_test`, because the owner's limit
+  (given in the same answer) requires them.
+- No other existing assertion changed. `judge_list` keeps its two values and every one of
+  its fifteen existing calls: it is now the list's own failures followed by what `judge`
+  says of its findings with no entry.
+
+- **Known limit of the 30 days:** the audit reads the entry's own `added` date. An entry
+  renewed by giving it a later `added` date passes; only Git's history shows that. The
+  owner's review of the change is what holds it.
+
+**Lesson.** `pyHanko`'s signing tools run an event loop of their own and leave the process
+with none. The infrastructure mock tests whose stacks are built when their module is
+imported (`test_dev_sleep.py`, `test_dns.py` and others) belong to the loop the suite was
+given at its start (`tests/unit/conftest.py`), and fail with "await wasn't used with
+future" if a test that signs a PDF runs before them. The signature tests there were all
+sort after those files by name; the new reach test sorts before them, and broke dozens
+of them in two whole-suite runs until its fixture put the loop back. **A test file that
+makes signed PDFs and sorts before the infrastructure tests must put the suite's event
+loop back** (`signed_files` in `test_certvalidator_reach.py`).
+
+**4. Dated.**
+
+- **On or after 2027-01-07** (0.33.2 is two weeks old at 23:02 UTC that day): one head
+  takes `pyhanko-certvalidator` 0.33.2, sets uv's `exclude-newer = "14 days"`, and removes
+  both entries. The audit fails on each entry from the day the lock no longer holds
+  0.33.1, so they cannot be left behind. A lock change: every image rebuilds, and
+  `tests/unit/image_packages.json` is shown to the owner first.
+- **2027-01-11:** the last day both entries hold. From 2027-01-12 the audit fails on them.
+
+**Tested, Head 25** (2026-12-25, the final tree, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,555 passed, 0 failed** (6,524 on `main`; 31 new tests: `tests/unit/test_certvalidator_reach.py`, 5, and `test_audit_list_exceptions.py`, 26). With every existing assertion untouched the audit's own test files had 3 failures, the three above and nothing else. Two earlier whole runs were stopped part-way with dozens of failures, every one seen an infrastructure mock test, and the new reach test's doing (the lesson above); the run after the fix had none. Ruff, the format check, mypy (484 files), Bandit and line endings (538 files) pass. The portal is not touched. **CI passed on the code commit, `497010e`** (pull request #33, a draft: `python`, `portal`, `portal-render`); its audit step read both entries as excepted and ended `ok`. **No billed call.** Read-only: the real audit (pip-audit's database and `pyHanko`'s list), GitHub's API for the two advisories and the four commits of the fix.
 
 ### 2026-12-25: heads 21 and 22 deployed and merged; a change of direction; Head 23 (Contract Analysis on stored documents, migration `0033`) on `head-23`; the fraud foundation brief
 
