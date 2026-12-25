@@ -67,6 +67,45 @@ JOBS = ("ingest", "query")
 EMBED_JOB = "embed"
 # Every job a catalog model may have, and every job an AI call may be recorded under.
 CATALOG_JOBS = (*JOBS, EMBED_JOB)
+# Contract Analysis (owner, 2026-12-25; migration 0033): a job an AI call may be recorded
+# under, and a purpose of its own on Billing. It is no catalog job: a model a tenant may
+# allow for it is an active catalog model that has the `query` job, which are the models
+# the API's own role may call.
+ANALYSIS_JOB = "analysis"
+USAGE_JOBS = (*CATALOG_JOBS, ANALYSIS_JOB)
+ANALYSIS_STATUSES = ("complete", "failed")
+# As assay_schemas.analysis has them (a test holds the two alike): the database package
+# does not import the schemas.
+ANALYSIS_FINDING_CODES = (
+    "name_differs",
+    "employer_differs",
+    "income_differs",
+    "amount_differs",
+    "birth_date_differs",
+    "date_differs",
+    "address_differs",
+    "identifier_differs",
+    "statement_contradicted",
+    "figures_do_not_add_up",
+    "dates_out_of_order",
+    "document_expired",
+    "content_missing",
+    "other_concern",
+)
+ANALYSIS_SUBJECTS = (
+    "applicant_name",
+    "employer",
+    "income",
+    "pay",
+    "loan_amount",
+    "amount",
+    "birth_date",
+    "date",
+    "address",
+    "identity_document",
+    "identifier",
+    "other",
+)
 # Who made an AI call (ai_usage.service). Textract is billed by the page and has no tokens.
 AI_SERVICES = ("bedrock", "textract")
 USER_ROLES = ("master-admin", "master-user", "tenant-admin", "tenant-user")
@@ -1120,9 +1159,15 @@ class AiUsage(Base):
 
     __tablename__ = "ai_usage"
     __table_args__ = (
-        one_of("job", CATALOG_JOBS),
+        one_of("job", USAGE_JOBS),
         one_of("service", AI_SERVICES),
         CheckConstraint("input_tokens >= 0 AND output_tokens >= 0", name="tokens"),
+        # A Contract Analysis call names its analysis and nothing else (migration 0033).
+        CheckConstraint(
+            "(job = 'analysis') = (analysis_id IS NOT NULL) AND (analysis_id IS NULL OR "
+            "(document_id IS NULL AND chat_audit_id IS NULL))",
+            name="analysis",
+        ),
         CheckConstraint(
             "(service = 'bedrock' AND model_id IS NOT NULL) OR "
             "(service = 'textract' AND model_id IS NULL AND operation IS NOT NULL "
@@ -1171,6 +1216,155 @@ class AiUsage(Base):
     # it (migration 0030). The API records it for a question's calls; the worker does not
     # yet (it has no grant on the column).
     duration_ms: Mapped[int | None]
+    # The Contract Analysis the call was made for (migration 0033). **No foreign key**, as
+    # the analysis API spec has it for a case (8b.10): a usage row is a cost record and
+    # stays whatever becomes of the analysis.
+    analysis_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+
+
+# --- Contract Analysis (owner, 2026-12-25; migration 0033) ------------------------------------
+
+
+class TenantAnalysisModel(Base):
+    """A model a tenant allows for Contract Analysis, and which of them is its default.
+
+    A tenant admin sets them. While `allowed`, the row references the model's
+    `selectable_id` (`ai_models`, migration 0028): so an allowed model is an active one,
+    and a model any tenant allows cannot be retired, as for the two selections. A model a
+    tenant no longer allows keeps its row with `allowed` false and no such reference:
+    nothing is deleted. A tenant with no allowed row has made no choice yet.
+    """
+
+    __tablename__ = "tenant_analysis_models"
+    __table_args__ = (
+        CheckConstraint(
+            "(allowed AND selectable_id IS NOT NULL AND selectable_id = model_id) OR "
+            "(NOT allowed AND selectable_id IS NULL AND NOT is_default)",
+            name="allowed_is_selectable",
+        ),
+        ForeignKeyConstraint(
+            ["selectable_id"],
+            [f"{SCHEMA}.ai_models.selectable_id"],
+            name="fk_tenant_analysis_models_selectable",
+        ),
+        Index(
+            "uq_tenant_analysis_models_default",
+            "tenant_id",
+            unique=True,
+            postgresql_where=text("is_default"),
+        ),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.tenants.id"), primary_key=True
+    )
+    model_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.ai_models.id"), primary_key=True
+    )
+    selectable_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    allowed: Mapped[bool] = mapped_column(server_default=text("true"))
+    is_default: Mapped[bool] = mapped_column(server_default=text("false"))
+    updated_at: Mapped[tstz_now]
+
+
+class Analysis(Base):
+    """One Contract Analysis: who asked, when, with which model, over how many documents,
+    and how it ended. **Counts, IDs and codes only**: the commentary's words and every value
+    are in the tenant's bucket (`result_key`), and nowhere in the database.
+    """
+
+    __tablename__ = "analyses"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        child_of("users", "requested_by"),
+        one_of("status", ANALYSIS_STATUSES),
+        CheckConstraint("documents BETWEEN 1 AND 12 AND pages >= 0", name="size"),
+        CheckConstraint(
+            "findings >= 0 AND findings_code >= 0 AND findings_model >= 0 "
+            "AND findings = findings_code + findings_model AND checks_run >= 0 "
+            "AND check_version >= 1 AND (duration_ms IS NULL OR duration_ms >= 0)",
+            name="counts",
+        ),
+        CheckConstraint("jsonb_typeof(dropped) = 'object'", name="dropped"),
+        CheckConstraint(
+            "(status = 'complete' AND result_key IS NOT NULL AND error_code IS NULL) OR "
+            "(status = 'failed' AND error_code IS NOT NULL AND error_code ~ '^[a-z_]{1,40}$')",
+            name="outcome",
+        ),
+        Index("ix_analyses_tenant_id_requested_at", "tenant_id", "requested_at"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    requested_by: Mapped[uuid_col]
+    requested_at: Mapped[tstz_now]
+    status: Mapped[str]
+    model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{SCHEMA}.ai_models.id"))
+    documents: Mapped[int]
+    pages: Mapped[int]
+    findings: Mapped[int] = mapped_column(server_default=text("0"))
+    findings_code: Mapped[int] = mapped_column(server_default=text("0"))
+    findings_model: Mapped[int] = mapped_column(server_default=text("0"))
+    # Why findings of the model's were not shown: a fixed reason to a count.
+    dropped: Mapped[Any] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    checks_run: Mapped[int] = mapped_column(server_default=text("0"))
+    check_version: Mapped[int]
+    # Whether the model gave a usable reply (one call of the tool).
+    model_answered: Mapped[bool] = mapped_column(server_default=text("false"))
+    result_key: Mapped[str | None]
+    error_code: Mapped[str | None]
+    duration_ms: Mapped[int | None]
+
+
+class AnalysisDocument(Base):
+    """A document an analysis read, by its place in the analysis's own list (`seq`), at the
+    attempt that was its content then. IDs and numbers only."""
+
+    __tablename__ = "analysis_documents"
+    __table_args__ = (
+        CheckConstraint("seq BETWEEN 1 AND 12 AND attempt >= 1", name="place"),
+        child_of("analyses", "analysis_id"),
+        child_of("documents", "document_id"),
+        UniqueConstraint("tenant_id", "analysis_id", "document_id"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.tenants.id"), primary_key=True
+    )
+    analysis_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    seq: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[uuid_col]
+    attempt: Mapped[int]
+
+
+class AnalysisFinding(Base):
+    """One finding of an analysis, as the database keeps it (the owner's "one findings
+    record", 2026-12-25): a fixed code for the kind of finding, what it concerns, which
+    check made it, evidence as codes and numbers (`assay_schemas.analysis.FindingRecord`),
+    and the check's version. **No word of a document, no value, no quote, no sentence.**"""
+
+    __tablename__ = "analysis_findings"
+    __table_args__ = (
+        one_of("code", ANALYSIS_FINDING_CODES),
+        one_of("subject", ANALYSIS_SUBJECTS),
+        one_of("kind", ("conflict", "concern")),
+        one_of("source", ("code", "model")),
+        CheckConstraint("seq >= 1 AND check_version >= 1", name="place"),
+        CheckConstraint("jsonb_typeof(evidence) = 'object'", name="evidence"),
+        child_of("analyses", "analysis_id"),
+        UniqueConstraint("tenant_id", "analysis_id", "seq"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    analysis_id: Mapped[uuid_col]
+    seq: Mapped[int]
+    code: Mapped[str]
+    subject: Mapped[str]
+    kind: Mapped[str]
+    source: Mapped[str]
+    evidence: Mapped[json_doc]
+    check_version: Mapped[int]
 
 
 # --- Audit trail (section 7a) ----------------------------------------------------------

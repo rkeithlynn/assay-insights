@@ -190,7 +190,8 @@ describe("the document pane", () => {
       .getAllByRole("button")
       .map((b) => b.textContent.trim())
       .filter((t) => t !== "");
-    expect(buttons).toEqual(["Open PDF", "Download diagnostic file", "Process again", "Attach companion file"]);
+    // "Contract analysis" joined them for a ready document (owner, 2026-12-25).
+    expect(buttons).toEqual(["Open PDF", "Download diagnostic file", "Process again", "Contract analysis", "Attach companion file"]);
   });
 
   it("shows a tenant user the same, with no admin's buttons", async () => {
@@ -200,7 +201,8 @@ describe("the document pane", () => {
       .getAllByRole("button")
       .map((b) => b.textContent.trim())
       .filter((t) => t !== "");
-    expect(buttons).toEqual(["Open PDF"]);
+    // "Contract analysis" is for tenant users too (owner, 2026-12-25): it is no admin's button.
+    expect(buttons).toEqual(["Open PDF", "Contract analysis"]);
   });
 
   it("offers Mark as reviewed for a document that needs review", async () => {

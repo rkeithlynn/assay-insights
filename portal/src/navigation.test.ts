@@ -4,8 +4,8 @@ import { canSee, landingFor, navigationWidth, SCREENS, screensFor } from "./navi
 
 describe("navigation", () => {
   it("shows each role only its screens", () => {
-    expect(screensFor("tenant-admin").map((s) => s.id)).toEqual(["home", "ask", "upload", "ingestion", "users", "settings"]);
-    expect(screensFor("tenant-user").map((s) => s.id)).toEqual(["home", "ask", "ingestion"]);
+    expect(screensFor("tenant-admin").map((s) => s.id)).toEqual(["home", "ask", "analysis", "upload", "ingestion", "users", "settings"]);
+    expect(screensFor("tenant-user").map((s) => s.id)).toEqual(["home", "ask", "analysis", "ingestion"]);
     expect(screensFor("master-admin").map((s) => s.id)).toEqual(["tenants", "ingestion", "audit", "billing"]);
     expect(screensFor("master-user").map((s) => s.id)).toEqual(["tenants", "ingestion", "audit", "billing"]);
     expect(screensFor("someone-else")).toEqual([]);

@@ -52,7 +52,7 @@ import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Table, { type TableProps } from "@cloudscape-design/components/table";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 
 import { type Api, call, type DocumentDetail, type DocumentRow, type DocumentStatus, errorFrom } from "../api/client";
 import type { paths } from "../api/schema";
@@ -64,6 +64,7 @@ import { putFile, sha256Hex } from "../upload";
 import { useLoad } from "../useLoad";
 import { rangeOf } from "./Audit";
 import { type ColumnChoice, useColumnDisplay } from "./columns";
+import { TEXT as ANALYSIS_TEXT } from "./analysisText";
 import {
   activityText,
   anyInProgress,
@@ -997,6 +998,7 @@ function DocumentPanel({
   onLearned?: (detail: DocumentDetail) => void;
 }) {
   const { api } = useSession();
+  const navigate = useNavigate();
   // What was loaded, and for which document: a panel opened on another document shows nothing
   // until its own detail arrives.
   const [loaded, setLoaded] = useState<{ id: string; detail?: DocumentDetail; error?: string } | null>(null);
@@ -1208,6 +1210,11 @@ function DocumentPanel({
                     <Button disabled={busy} onClick={processAgain}>
                       Process again
                     </Button>
+                  )}
+                  {/* Contract Analysis (owner, 2026-12-25): for tenant admins and tenant users, for a
+                      ready document only. It opens the page with this document chosen. */}
+                  {detail.status === "ready" && (
+                    <Button onClick={() => void navigate(`/analysis?document=${detail.id}`)}>{ANALYSIS_TEXT.paneButton}</Button>
                   )}
                   {canAct && detail.status === "needs_review" && (
                     <Button disabled={busy} onClick={() => void markReviewed()}>

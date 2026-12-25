@@ -1,0 +1,316 @@
+"""Contract Analysis (owner, 2026-12-25): the finding codes, the model's one tool, and the
+findings record.
+
+An analysis reads several documents of one applicant and says where they disagree or
+raise a concern. **Findings only**: it never says approve, decline, fraud or forged, never
+recommends anything about the loan, and never scores the applicant.
+
+Three things live here, shared by the API (which runs an analysis) and the tests:
+
+- **The fixed lists**: a finding's code, what it concerns, which check made it.
+- **The model's one tool** (`ReportIn`): the model adds what code cannot see, and may
+  answer only with findings of these codes, each with the places it rests on (a document's
+  label, a page, the quoted words). Code then checks every quote against its page.
+- **The findings record** (`FindingRecord`): what the database keeps of a finding. **A
+  fixed code, what it concerns, evidence as codes and numbers, and the check's version.
+  No word of a document, no value, no quote and no sentence**: the commentary's words and
+  every value stay in the tenant's bucket only. That is the class's own shape, as the
+  evidence classes' is (`assay_schemas.evidence`).
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Annotated, Any, Literal, get_args
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+
+from assay_schemas.extraction import strict_schema
+
+# The version of the checks and of the tool's words. Raise it with any change to what a
+# check compares, to a threshold, to a finding code's meaning or to the instructions.
+CHECK_VERSION = 1
+
+# --- The fixed lists ------------------------------------------------------------------------
+
+FindingCode = Literal[
+    # The same fact is stated differently in two places.
+    "name_differs",
+    "employer_differs",
+    "income_differs",
+    "amount_differs",
+    "birth_date_differs",
+    "date_differs",
+    "address_differs",
+    "identifier_differs",
+    # One document says something another contradicts, and no code above names the fact.
+    "statement_contradicted",
+    # Figures that should add up do not.
+    "figures_do_not_add_up",
+    # Dates that should follow each other do not.
+    "dates_out_of_order",
+    # A document's own printed expiry date is before the day of the analysis.
+    "document_expired",
+    # A document refers to something it does not show, or leaves blank what it asks for.
+    "content_missing",
+    # A concern no code above names.
+    "other_concern",
+]
+FINDING_CODES: tuple[str, ...] = get_args(FindingCode)
+
+# The codes a model may give. A printed expiry date against today's date is code's own
+# arithmetic: a model is never asked what day it is.
+ModelCode = Literal[
+    "name_differs",
+    "employer_differs",
+    "income_differs",
+    "amount_differs",
+    "birth_date_differs",
+    "date_differs",
+    "address_differs",
+    "identifier_differs",
+    "statement_contradicted",
+    "figures_do_not_add_up",
+    "dates_out_of_order",
+    "content_missing",
+    "other_concern",
+]
+MODEL_CODES: tuple[str, ...] = get_args(ModelCode)
+
+# A conflict is two places that disagree; a concern is anything else. The page groups its
+# findings by this, and a conflict needs two places.
+CONFLICT, CONCERN = "conflict", "concern"
+Kind = Literal["conflict", "concern"]
+CONFLICTS: frozenset[str] = frozenset(
+    {
+        "name_differs",
+        "employer_differs",
+        "income_differs",
+        "amount_differs",
+        "birth_date_differs",
+        "date_differs",
+        "address_differs",
+        "identifier_differs",
+        "statement_contradicted",
+    }
+)
+
+
+def kind_of(code: str) -> str:
+    return CONFLICT if code in CONFLICTS else CONCERN
+
+
+Subject = Literal[
+    "applicant_name",
+    "employer",
+    "income",
+    "pay",
+    "loan_amount",
+    "amount",
+    "birth_date",
+    "date",
+    "address",
+    "identity_document",
+    "identifier",
+    "other",
+]
+SUBJECTS: tuple[str, ...] = get_args(Subject)
+
+# What a finding of the model's concerns, by its code. The model gives a code and nothing
+# else to say it: asked for a code and a subject, it wrote codes of its own from the two
+# (measured 2026-12-25). A finding of code's own names its subject itself.
+SUBJECT_OF: dict[str, str] = {
+    "name_differs": "applicant_name",
+    "employer_differs": "employer",
+    "income_differs": "income",
+    "amount_differs": "amount",
+    "birth_date_differs": "birth_date",
+    "date_differs": "date",
+    "address_differs": "address",
+    "identifier_differs": "identifier",
+    "statement_contradicted": "other",
+    "figures_do_not_add_up": "amount",
+    "dates_out_of_order": "date",
+    "content_missing": "other",
+    "other_concern": "other",
+}
+
+Source = Literal["code", "model"]
+CODE, MODEL = "code", "model"
+
+# What code compared, for a finding of code's own. A fixed code, never a value.
+Relation = Literal[
+    # Values that should be the same in two documents.
+    "same_in_both",
+    # Gross pay less deductions is the net pay.
+    "gross_less_deductions_is_net",
+    # A yearly income is twelve times the monthly one of the same document.
+    "annual_is_twelve_monthly",
+    # A pay stub's gross pay, brought to a year by its pay period, is the stated yearly income.
+    "stated_income_matches_pay",
+    # A period's end is not before its start.
+    "end_not_before_start",
+    # An expiry date is not before the day of the analysis.
+    "not_expired_today",
+]
+RELATIONS: tuple[str, ...] = get_args(Relation)
+
+# --- Limits ---------------------------------------------------------------------------------
+
+# The most documents one analysis reads, and the most pages over all of them.
+MAX_DOCUMENTS = 12
+MAX_PAGES = 120
+# The most findings a model may give, the most places a finding rests on, and the lengths of
+# its words. A reply over any of them is no answer.
+MAX_MODEL_FINDINGS = 30
+MAX_PLACES = 4
+MAX_STATEMENT_CHARS = 400
+MAX_QUOTE_CHARS = 300
+MAX_LABEL_CHARS = 8
+
+TOOL_NAME = "report_findings"
+TOOL_DESCRIPTION = (
+    "Report each conflict or concern found among the documents, with the places it rests on."
+)
+
+# --- The model's one tool -------------------------------------------------------------------
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class PlaceIn(_Strict):
+    """One place a finding rests on: a document by its label in the data, a page of it, and
+    the words quoted from that page."""
+
+    document: Annotated[str, Field(min_length=1, max_length=MAX_LABEL_CHARS)]
+    page: Annotated[StrictInt, Field(ge=1, le=100_000)]
+    quote: Annotated[str, Field(min_length=1, max_length=MAX_QUOTE_CHARS)]
+
+
+class FindingIn(_Strict):
+    code: ModelCode
+    statement: Annotated[str, Field(min_length=1, max_length=MAX_STATEMENT_CHARS)]
+    places: Annotated[list[PlaceIn], Field(min_length=1, max_length=MAX_PLACES)]
+
+
+class ReportIn(_Strict):
+    findings: Annotated[list[FindingIn], Field(max_length=MAX_MODEL_FINDINGS)]
+
+
+TOOL_SCHEMA: dict[str, Any] = strict_schema(ReportIn)
+
+# --- Words a finding may never use ----------------------------------------------------------
+
+# A finding says what the documents state. It never says what to do about the loan, never
+# judges the applicant and never names a crime (owner, 2026-12-25, rule 1; the analysis API
+# spec's word list, 8b.10). A model's statement with one of these is not shown.
+FORBIDDEN_WORDS: tuple[str, ...] = (
+    "approve",
+    "approved",
+    "approval",
+    "decline",
+    "declined",
+    "deny",
+    "denied",
+    "reject",
+    "rejected",
+    "recommend",
+    "recommended",
+    "recommendation",
+    "recommends",
+    "fraud",
+    "fraudulent",
+    "forged",
+    "forgery",
+    "fake",
+    "faked",
+    "falsified",
+    "counterfeit",
+    "tampered",
+    "suspicious",
+    "untrustworthy",
+    "trustworthy",
+    "creditworthy",
+    "score",
+    "rating",
+    "verified",
+    "authentic",
+    "genuine",
+    "valid",
+    "invalid",
+    "trusted",
+)
+_FORBIDDEN = re.compile(
+    r"(?<![A-Za-z])(?:"
+    + "|".join(sorted(FORBIDDEN_WORDS, key=len, reverse=True))
+    + r")(?![A-Za-z])",
+    re.IGNORECASE,
+)
+
+
+def forbidden_word(text: str) -> str | None:
+    """The first word of `text` a finding may not use, in lower case; nothing if it has
+    none. Whole words only: "validity" and "scored" are other words."""
+    found = _FORBIDDEN.search(text)
+    return found[0].lower() if found else None
+
+
+# --- The findings record --------------------------------------------------------------------
+
+Count = Annotated[StrictInt, Field(ge=0, le=1_000_000)]
+Ordinal = Annotated[StrictInt, Field(ge=1, le=MAX_DOCUMENTS)]
+PageNo = Annotated[StrictInt, Field(ge=1, le=100_000)]
+
+
+class RecordedPlace(_Strict):
+    """A place by numbers: the document's place in the analysis's own list of documents
+    (`analysis_documents.seq`) and a page of it."""
+
+    document: Ordinal
+    page: PageNo
+
+
+class FindingRecord(_Strict):
+    """What the database keeps of one finding: codes and numbers only.
+
+    `places`: where it rests, as numbers. `values`: how many values or quoted places were
+    compared. `distinct`: how many of them differ from each other (for a conflict code's own
+    check). `relation`: what code compared, for a finding of code's own. `by_words`: whether
+    any quote was found by its words and not as written."""
+
+    source: Source
+    places: Annotated[list[RecordedPlace], Field(min_length=1, max_length=8)]
+    values: Count
+    distinct: Count
+    relation: Relation | None = None
+    by_words: StrictBool = False
+
+
+def recorded(raw: Any) -> FindingRecord | None:
+    """A stored record as the class accepts it, or nothing: a record with anything else in
+    it is not sent in part."""
+    try:
+        return FindingRecord.model_validate(raw)
+    except ValueError:
+        return None
+
+
+# Why a model's finding was not shown. A code to a count, in the analysis's own row.
+DropReason = Literal[
+    # Not a finding as the tool's class takes one: a code that is not in the list, a key
+    # the tool does not have, a text over its length. Dropped by itself; the rest stands.
+    "not_valid",
+    # A quote is not on the page it names, or names a document or page that is not in the data.
+    "not_grounded",
+    # A conflict that rests on fewer than two places.
+    "one_place_only",
+    # A statement with a word a finding may not use.
+    "wording",
+    # A statement with a number that none of its own quotes shows.
+    "number_not_in_quotes",
+    # The same code and the same documents as a finding code already made.
+    "duplicate",
+]
+DROP_REASONS: tuple[str, ...] = get_args(DropReason)

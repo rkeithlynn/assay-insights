@@ -399,6 +399,8 @@ api = ApiService(
     sleeping=config.sleeping,
     query_profile_ids=config.api.query_profiles,
     question_cost_cap=config.api.question_cost_cap,
+    analysis_default_profile=config.api.analysis_default_profile,
+    analysis_cost_cap=config.api.analysis_cost_cap,
     query_policy=(
         pulumi.Output.all(
             profiles=query_profiles, embedding=embedding_arn, endpoint=bedrock_endpoint_id

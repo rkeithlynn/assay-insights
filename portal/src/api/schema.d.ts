@@ -238,6 +238,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/analyses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Analyses */
+        get: operations["list_analyses_api_analyses_get"];
+        put?: never;
+        /** Run Analysis */
+        post: operations["run_analysis_api_analyses_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analyses/{analysis_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Analysis */
+        get: operations["get_analysis_api_analyses__analysis_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analysis/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Analysis Models */
+        get: operations["analysis_models_api_analysis_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/mfa-enabled": {
         parameters: {
             query?: never;
@@ -823,6 +875,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/analysis-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Analysis Model Settings */
+        get: operations["analysis_model_settings_api_settings_analysis_models_get"];
+        /** Set Analysis Models */
+        put: operations["set_analysis_models_api_settings_analysis_models_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/limits": {
         parameters: {
             query?: never;
@@ -1020,6 +1090,145 @@ export interface components {
              * @enum {string}
              */
             status: "invited" | "active" | "disabled";
+        };
+        /** AnalysisDocumentOut */
+        AnalysisDocumentOut: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** File Name */
+            file_name: string;
+            /** Received At */
+            received_at?: string | null;
+            /** Seq */
+            seq: number;
+        };
+        /** AnalysisIn */
+        AnalysisIn: {
+            /** Document Ids */
+            document_ids: string[];
+            /** Model Id */
+            model_id?: string | null;
+        };
+        /**
+         * AnalysisModelSettings
+         * @description For a tenant admin: every model that may be allowed, those that are, the default,
+         *     and whether an admin has chosen yet (`chosen`). Not chosen: the one default alone.
+         */
+        AnalysisModelSettings: {
+            /** Allowed */
+            allowed: string[];
+            /** Catalog */
+            catalog: components["schemas"]["ModelPrice"][];
+            /** Chosen */
+            chosen: boolean;
+            /** Default */
+            default: string | null;
+        };
+        /**
+         * AnalysisModels
+         * @description The models the caller's tenant allows for Contract Analysis, and its default.
+         */
+        AnalysisModels: {
+            /** Default */
+            default: string | null;
+            /** Models */
+            models: components["schemas"]["ModelName"][];
+        };
+        /** AnalysisModelsIn */
+        AnalysisModelsIn: {
+            /** Allowed */
+            allowed: string[];
+            /**
+             * Default
+             * Format: uuid
+             */
+            default: string;
+        };
+        /** AnalysisOut */
+        AnalysisOut: {
+            /** Check Version */
+            check_version: number;
+            /** Checks Run */
+            checks_run: number;
+            /** Disclaimer */
+            disclaimer: string;
+            /** Document List */
+            document_list: components["schemas"]["AnalysisDocumentOut"][];
+            /** Documents */
+            documents: number;
+            /** Error */
+            error?: string | null;
+            /** Finding List */
+            finding_list: components["schemas"]["FindingOut"][];
+            /** Findings */
+            findings: number;
+            /** Findings Code */
+            findings_code: number;
+            /** Findings Model */
+            findings_model: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Model Answered */
+            model_answered: boolean;
+            /** Not Shown */
+            not_shown: {
+                [key: string]: number;
+            };
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Requested By */
+            requested_by?: string | null;
+            /** Status */
+            status: string;
+            usage?: components["schemas"]["AnalysisUsage"] | null;
+        };
+        /** AnalysisSummary */
+        AnalysisSummary: {
+            /** Documents */
+            documents: number;
+            /** Error */
+            error?: string | null;
+            /** Findings */
+            findings: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Requested By */
+            requested_by?: string | null;
+            /** Status */
+            status: string;
+        };
+        /**
+         * AnalysisUsage
+         * @description What the analysis's model call cost. For tenant admins only.
+         */
+        AnalysisUsage: {
+            /** Cost */
+            cost: string;
+            /** Duration Ms */
+            duration_ms?: number | null;
+            /** Model */
+            model: string | null;
+            /** Tokens In */
+            tokens_in: number;
+            /** Tokens Out */
+            tokens_out: number;
         };
         /** AnswerOut */
         AnswerOut: {
@@ -2061,6 +2270,23 @@ export interface components {
             /** Files */
             files: components["schemas"]["FileIn"][];
         };
+        /** FindingOut */
+        FindingOut: {
+            /** Code */
+            code: string;
+            /** Kind */
+            kind: string;
+            /** Places */
+            places: components["schemas"]["PlaceOut"][];
+            /** Seq */
+            seq: number;
+            /** Source */
+            source: string;
+            /** Statement */
+            statement: string;
+            /** Subject */
+            subject: string;
+        };
         /** FormChange */
         FormChange: {
             /** Fields */
@@ -2391,6 +2617,30 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ModelName */
+        ModelName: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** ModelPrice */
+        ModelPrice: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Price In */
+            price_in: string;
+            /** Price Out */
+            price_out: string;
+        };
         /**
          * ModelUsed
          * @description A catalog model a step of the document's current content called (owner,
@@ -2462,6 +2712,15 @@ export interface components {
             expires_at: string;
             /** Url */
             url: string;
+        };
+        /** PlaceOut */
+        PlaceOut: {
+            /** Document */
+            document: number;
+            /** Page */
+            page: number;
+            /** Quote */
+            quote: string;
         };
         /** PlatformFieldOut */
         PlatformFieldOut: {
@@ -3698,6 +3957,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_analyses_api_analyses_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisSummary"][];
+                };
+            };
+        };
+    };
+    run_analysis_api_analyses_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_analysis_api_analyses__analysis_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                analysis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    analysis_models_api_analysis_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisModels"];
                 };
             };
         };
@@ -4960,6 +5323,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    analysis_model_settings_api_settings_analysis_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisModelSettings"];
+                };
+            };
+        };
+    };
+    set_analysis_models_api_settings_analysis_models_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisModelsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisModelSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

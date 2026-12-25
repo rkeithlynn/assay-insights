@@ -171,6 +171,13 @@ config:
   # Claude Haiku 5.5 for both (owner, 2026-12-13). A tenant that exists keeps its selection.
   assay-platform:defaultIngestModel: us.anthropic.claude-haiku-5-5
   assay-platform:defaultQueryModel: us.anthropic.claude-haiku-5-5
+  # Contract Analysis (owner, 2026-12-25): the one model allowed for it until a tenant's
+  # admin chooses others on Settings. Claude Haiku 5.5. Must be an aiModels profile ID
+  # with the query job. A stack that does not say has its defaultQueryModel.
+  assay-platform:defaultAnalysisModel: us.anthropic.claude-haiku-5-5
+  # The most one Contract Analysis may cost, in US dollars: an analysis whose one call
+  # could cost more is refused before any model is called. Default 1.00.
+  assay-platform:analysisCostCap: "1.00"
   # The Bedrock spend guard (owner, 2026-11-28): an alarm, sent to the alarms topic, when the
   # account's calls to the models above cost more than this many US dollars in 24 hours, at
   # the prices above (every caller, the isolation probe included). An alert only: it stops

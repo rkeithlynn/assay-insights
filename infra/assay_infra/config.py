@@ -193,6 +193,13 @@ class ApiConfig:
     # 2026-12-13). A question that could cost more is refused before any model is
     # called. A stack that does not say has `DEFAULT_QUESTION_COST_CAP`.
     question_cost_cap: str = "1.00"
+    # Contract Analysis (owner, 2026-12-25). The one model allowed for it until a tenant's
+    # admin chooses (`defaultAnalysisModel`: a catalog profile with the `query` job; a
+    # stack that does not say has its `defaultQueryModel`), and the most one analysis may
+    # cost in US dollars (`analysisCostCap`; a stack that does not say has
+    # `DEFAULT_ANALYSIS_COST_CAP`). `load_config` fills both.
+    analysis_default_profile: str = ""
+    analysis_cost_cap: str = "1.00"
 
 
 @dataclass(frozen=True)
@@ -613,11 +620,45 @@ def question_cost_cap_setting(raw: str | None) -> str:
     return text
 
 
+# The cap per Contract Analysis (`analysisCostCap`; owner, 2026-12-25), in US dollars.
+DEFAULT_ANALYSIS_COST_CAP = "1.00"
+
+
+def analysis_cost_cap_setting(raw: str | None) -> str:
+    """`analysisCostCap` as text: the stack's own, or the default when it does not say."""
+    text = (raw or "").strip() or DEFAULT_ANALYSIS_COST_CAP
+    try:
+        dollars = Decimal(text)
+    except InvalidOperation:
+        raise ValueError("analysisCostCap must be a number of US dollars") from None
+    low, high = QUESTION_COST_CAP_RANGE
+    if not dollars.is_finite() or not low <= dollars <= high:
+        raise ValueError(f"analysisCostCap must be between {low} and {high}")
+    return text
+
+
+def analysis_default_setting(raw: str | None, models: ModelsConfig) -> str:
+    """`defaultAnalysisModel`: the one profile allowed for Contract Analysis until a
+    tenant's admin chooses. The stack's own, or its `defaultQueryModel` when it does not
+    say. It must be a catalog entry with the `query` job that is not retired: those are
+    the models the API's own role may call."""
+    profile = (raw or "").strip() or models.default_query_model
+    entry = next((m for m in models.catalog if m.profile_id == profile), None)
+    if entry is None:
+        raise ValueError("defaultAnalysisModel must be one of the aiModels profile IDs")
+    if QUERY_JOB not in entry.jobs:
+        raise ValueError("defaultAnalysisModel must be an aiModels entry with the query job")
+    if entry.retired:
+        raise ValueError("defaultAnalysisModel must not be an aiModels entry that says retired")
+    return profile
+
+
 def validate_api(cfg: ApiConfig) -> ApiConfig:
     low, high = REVIEW_MANY_MAX_RANGE
     if not low <= cfg.review_many_max <= high:
         raise ValueError(f"reviewManyMax must be between {low} and {high}")
     question_cost_cap_setting(cfg.question_cost_cap)
+    analysis_cost_cap_setting(cfg.analysis_cost_cap)
     return cfg
 
 
@@ -1004,6 +1045,10 @@ def load_config() -> PlatformConfig:
                 review_many_max=conf.require_int("reviewManyMax"),
                 query_profiles=models.query_profiles,
                 question_cost_cap=question_cost_cap_setting(conf.get("questionCostCap")),
+                analysis_default_profile=analysis_default_setting(
+                    conf.get("defaultAnalysisModel"), models
+                ),
+                analysis_cost_cap=analysis_cost_cap_setting(conf.get("analysisCostCap")),
             )
         ),
         edge=validate_edge(

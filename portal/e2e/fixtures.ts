@@ -439,11 +439,99 @@ const PROFILE = {
   updated_at: "2026-12-10T15:04:00Z",
 };
 
+// Contract Analysis (owner, 2026-12-25): made-up documents, findings and models. Two of the
+// analysed documents have one file name, a statement holds markup and asterisks (shown as
+// text), and a quote holds a masked number.
+export const ANALYSIS_ID = "9d2e4f6a-1b3c-4d5e-8f70-a1b2c3d4e5f6";
+export const ANALYSIS_DOCUMENT = DOC(8);
+const ANALYSIS_MODELS = {
+  models: [
+    { id: HAIKU, name: "Claude Haiku" },
+    { id: SONNET, name: "Claude Sonnet" },
+  ],
+  default: HAIKU,
+};
+// No admin has saved a choice yet: the default alone is allowed, and the block says so.
+const ANALYSIS_MODEL_SETTINGS = {
+  catalog: CATALOG.map(({ id, name, price_in, price_out }) => ({ id, name, price_in, price_out })),
+  allowed: [HAIKU],
+  default: HAIKU,
+  chosen: false,
+};
+const ANALYSIS_SUMMARIES = [
+  { id: ANALYSIS_ID, requested_at: "2026-12-24T15:20:00Z", status: "complete", error: null, documents: 3, findings: 3, by: "alexandra.richardson-whitfield@infinityloans.example" },
+  { id: "9d2e4f6a-1b3c-4d5e-8f70-a1b2c3d4e5f7", requested_at: "2026-12-23T10:05:00Z", status: "complete", error: null, documents: 1, findings: 0, by: "ada@example.test" },
+  { id: "9d2e4f6a-1b3c-4d5e-8f70-a1b2c3d4e5f8", requested_at: "2026-12-22T09:00:00Z", status: "failed", error: "record_not_stored", documents: 12, findings: 0, by: "ada@example.test" },
+];
+function analysisSummaries(persona: Persona) {
+  // Who asked: tenant admins only, as the API answers.
+  return ANALYSIS_SUMMARIES.map(({ by, ...summary }) => ({ ...summary, requested_by: persona === "tenant-admin" ? by : null }));
+}
+function analysis(persona: Persona) {
+  return {
+    ...analysisSummaries(persona)[0],
+    document_list: [
+      { seq: 1, document_id: DOC(0), file_name: "smith-package-final-signed-2026-10-28-with-cosigner.pdf", received_at: "2026-11-24T15:50:00Z" },
+      { seq: 2, document_id: DOC(8), file_name: "application-package-8.pdf", received_at: "2026-11-24T15:42:00Z" },
+      { seq: 3, document_id: DOC(9), file_name: "application-package-8.pdf", received_at: "2026-11-24T09:05:00Z" },
+    ],
+    finding_list: [
+      {
+        seq: 1,
+        code: "amount_differs",
+        subject: "loan_amount",
+        kind: "conflict",
+        source: "code",
+        statement: "The loan amount is 250,000.00 in one document and 205,000.00 in another.",
+        places: [
+          { document: 1, page: 1, quote: "Loan amount: $250,000.00" },
+          { document: 2, page: 4, quote: "Amount financed (the amount of credit provided to you or on your behalf): $205,000.00" },
+        ],
+      },
+      {
+        seq: 2,
+        code: "model_conflict",
+        subject: "employer",
+        kind: "conflict",
+        source: "model",
+        statement: "The employer is <b>Example Employer, Inc.</b> on the application and **Example Staffing, LLC** on the pay stub.",
+        places: [
+          { document: 2, page: 2, quote: "Employer: Example Employer, Inc." },
+          { document: 3, page: 1, quote: "EXAMPLE STAFFING, LLC - Statement of Earnings and Deductions" },
+        ],
+      },
+      {
+        seq: 3,
+        code: "model_concern",
+        subject: "deposit_account",
+        kind: "concern",
+        source: "model",
+        statement: "The payment authorization names a deposit account that no other document of the set names.",
+        places: [{ document: 1, page: 6, quote: "Deposit account \u2022\u2022\u2022\u2022 9917" }],
+      },
+    ],
+    findings_code: 1,
+    findings_model: 2,
+    not_shown: { not_grounded: 1, wording: 1 },
+    checks_run: 9,
+    check_version: 1,
+    model_answered: true,
+    disclaimer:
+      "This commentary lists what the documents state and where they disagree or raise a concern. It makes no decision and no recommendation about the loan, and it does not judge the applicant or any document's origin.",
+    // What it cost: tenant admins only, as the API answers.
+    usage: persona === "tenant-admin" ? { model: "Claude Haiku 5.5", tokens_in: 48210, tokens_out: 1304, cost: "0.006021", duration_ms: 21400 } : null,
+  };
+}
+
 function apiResponse(persona: Persona, mfaRequired: boolean, method: string, path: string): unknown {
   if (path === "/api/me") return me(persona, mfaRequired);
   // "Save as a new envelope type" asks what a document's content would make (a POST that
   // changes nothing).
   if (method === "POST" && path === "/api/envelope-types/proposal") return PROPOSAL;
+  // Contract Analysis: a run answers with its findings; saving the allowed models answers
+  // with the choice as saved.
+  if (method === "POST" && path === "/api/analyses") return analysis(persona);
+  if (method === "PUT" && path === "/api/settings/analysis-models") return { ...ANALYSIS_MODEL_SETTINGS, chosen: true };
   if (method !== "GET") return null;
   if (path === "/api/users") return { users: USERS };
   // AI questions (the demo slice of 2026-12-07): one conversation with one cited answer.
@@ -503,6 +591,10 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
       last_day: "2026-12-07",
     };
   }
+  if (path === "/api/analysis/models") return ANALYSIS_MODELS;
+  if (path === "/api/settings/analysis-models") return ANALYSIS_MODEL_SETTINGS;
+  if (path === "/api/analyses") return analysisSummaries(persona);
+  if (/^\/api\/analyses\/[^/]+$/.test(path)) return analysis(persona);
   if (path === "/api/settings/models") {
     return {
       available: { ingest: CATALOG.slice(0, 2), query: CATALOG },
@@ -694,6 +786,25 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
       companion_files: [],
       events: STAGE_3B_PANEL_EVENTS,
       ...STAGE_3B_CONTENT,
+    };
+  }
+  if (path === `/api/documents/${ANALYSIS_DOCUMENT}`) {
+    // A ready document (owner, 2026-12-25): its pane has the "Contract analysis" button.
+    return {
+      ...DOCUMENTS[8],
+      status: "ready",
+      duplicate_of: null,
+      pdf_available: true,
+      attempt: 1,
+      companion: null,
+      companion_files: [],
+      events: EVENTS,
+      parts: [{ start_page: 1, end_page: 20, form_type: "general_form", method: "model", confidence: 0.9 }],
+      fields: [],
+      signers: [],
+      signing_events: [],
+      signature: null,
+      low_confidence_below: null,
     };
   }
   if (/^\/api\/documents\/[^/]+$/.test(path)) {
