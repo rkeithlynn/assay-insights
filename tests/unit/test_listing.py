@@ -939,7 +939,7 @@ def test_the_plan_tool_takes_no_sentence_and_no_other_free_text() -> None:
         (
             given(sort=[TERM.id], direction="descending", rows="first"),
             "No condition. Sorted by Loan application: loan term months, largest first. "
-            "Only the first of that order is listed, with every document that shares it.",
+            "Only the first of that order is listed, with the documents that share it, 50 at most.",
         ),
         (
             given(sort=[AMOUNT.id], direction="ascending"),

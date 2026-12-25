@@ -112,7 +112,7 @@ describe("what ran, in the code's own words (owner, 2026-12-22)", () => {
       "Conditions, every one of which a document had to meet: Loan application: loan amount is above 200000; " +
         `${SIGNED} is from 2026-11-01 to 2026-11-30, both days included. ` +
         `Sorted by ${SIGNED}, latest first. ` +
-        "Only the first of that order is listed, with every document that shares it. 12 matched; ",
+        "Only the first of that order is listed, with the documents that share it, 50 at most. 12 matched; ",
     );
   });
 
@@ -165,7 +165,7 @@ describe("the conditions stand above the rows (owner, 2026-12-22)", () => {
 
   it("treats a sort alone the same way", () => {
     const alone = { ...LIST, conditions: [], sorted_by: "Loan application: loan term months, largest first", first_only: true };
-    const text = "No condition. Sorted by Loan application: loan term months, largest first. Only the first of that order is listed, with every document that shares it. Of 26 ready documents that have a value, 2 share the first place.";
+    const text = "No condition. Sorted by Loan application: loan term months, largest first. Only the first of that order is listed, with the documents that share it, 50 at most. Of 26 ready documents that have a value, 2 share the first place.";
     expect(listingText(alone, text)).not.toContain("Sorted by");
     expect(listingText(alone, "An older answer.")).toContain("No condition. Sorted by Loan application: loan term months, largest first. Only the first of that order is listed");
   });

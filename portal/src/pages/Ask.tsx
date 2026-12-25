@@ -113,7 +113,7 @@ export function listingText(l: Answer["listing"], answer?: string): string | nul
     else ran.push(`Conditions, every one of which a document had to meet: ${conditions.join("; ")}.`);
   }
   if (!stated && l.sorted_by) ran.push(`Sorted by ${l.sorted_by}.`);
-  if (!stated && l.first_only) ran.push("Only the first of that order is listed, with every document that shares it.");
+  if (!stated && l.first_only) ran.push("Only the first of that order is listed, with the documents that share it, 50 at most.");
   return (
     `Searched all ${documents(l.ready_documents).replace(" ", " ready ")} by ${fields}: ${l.fields.join("; ")}. ` +
     (ran.length > 0 ? `${ran.join(" ")} ` : "") +

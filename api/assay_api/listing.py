@@ -42,7 +42,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
-from assay_schemas import extraction
+from assay_schemas import extraction, listaudit
 
 TOOL_NAME = "list_documents"
 TOOL_DESCRIPTION = "Give the plan for a list, a count, a filter or a largest or smallest."
@@ -834,7 +834,11 @@ def plan_words(stored: Any) -> PlanWords | None:
     return PlanWords(tuple(conditions), sorted_by, first)
 
 
-FIRST_ONLY = "Only the first of that order is listed, with every document that shares it."
+# "With every document that shares it" was untrue of a tie of more than `MAX_ROWS` (owner,
+# 2026-12-25): the count's sentence says how many share the place and how many are listed.
+FIRST_ONLY = (
+    f"Only the first of that order is listed, with the documents that share it, {MAX_ROWS} at most."
+)
 
 
 def ran_sentences(words: PlanWords) -> list[str]:
@@ -863,6 +867,48 @@ def said_above(plan: Plan) -> str:
     if words is None:  # pragma: no cover - a checked plan always has words
         raise ValueError("a checked plan has no words")
     return " ".join(ran_sentences(words))
+
+
+def audit_plan(plan: Plan) -> dict[str, Any]:
+    """The plan for the question's audit row (owner, 2026-12-25): codes, and no value. Each
+    field by its form's fixed type and its own fixed name, never by its place in the list
+    or its label. Made through the shared class, so nothing else can be in it."""
+
+    def codes(fields: Sequence[SearchField]) -> list[str]:
+        return [listaudit.field_code(f.form, f.name) for f in fields]
+
+    return listaudit.PlanRecord.model_validate(
+        {
+            "conditions": [
+                {"fields": codes(c.fields), "comparison": c.comparison, "kind": c.kind}
+                for c in plan.conditions
+            ],
+            "sort": (
+                {
+                    "fields": codes(plan.sort),
+                    "direction": "descending" if plan.descending else "ascending",
+                }
+                if plan.sort
+                else None
+            ),
+            "first": plan.first,
+        }
+    ).model_dump()
+
+
+def audit_counts(found: Listing) -> dict[str, Any]:
+    """A list answer's numbers for its audit row, through the shared class."""
+    return listaudit.CountsRecord(
+        ready=found.ready,
+        matched=found.matched,
+        not_matched=found.not_matched,
+        no_field=found.no_field,
+        not_compared=found.not_compared,
+        not_covered=found.not_covered,
+        rows=len(found.rows),
+        first_shared=found.first_shared,
+        no_audit_trail=found.no_audit_trail,
+    ).model_dump()
 
 
 def log_codes(plan: Plan) -> dict[str, Any]:
