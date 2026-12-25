@@ -8,3 +8,55 @@
 # fails when the audit reports an advisory that no entry here covers, when an entry is past
 # its expiry, and when an entry names an advisory the audit no longer reports (remove it).
 # An entry covers one advisory in one version of one package, and nothing else.
+#
+# Since 2026-12-25 (owner) the same entries cover an advisory on a project's own list
+# (`audit-sources.toml`), in the form of the image scan's acceptances: the advisory's ID, the
+# package and its version, the reason and an end date. The day of the expiry is the last day
+# an entry holds. Until that day no exception covered such an advisory.
+#
+# The owner's limit on such an entry (2026-12-25): it says the day it was added (`added`)
+# and ends no later than 30 days after it, and it names the test that pins what the check
+# runs of the package (`test`: the one its list's source names as `reach_test`). An entry
+# without either fails the audit. Before one is written, that test shows that the code the
+# advisory concerns is not run: `tests/unit/test_certvalidator_reach.py`.
+#
+# pyhanko-certvalidator 0.33.1, two advisories of 2026-12-24 (owner, 2026-12-25). The fix,
+# 0.33.2, was uploaded on 2026-12-24 at 23:02 UTC and is two weeks old on 2027-01-07. On or
+# after that day one head takes 0.33.2, sets uv's `exclude-newer`, and removes both entries
+# (the audit fails on each of them from the day the lock no longer holds 0.33.1).
+
+[[exception]]
+id = "GHSA-q24f-247g-vqxr"
+package = "pyhanko-certvalidator"
+version = "0.33.1"
+added = 2026-12-25
+expires = 2027-01-11
+test = "tests/unit/test_certvalidator_reach.py"
+reason = """
+Certificate revocation lists: a forged or indirect CRL can clear a revoked certificate. The \
+functions it concerns are ValidationContext.record_validation, check_validation and \
+clear_validation (context.py), RevinfoManager.record_crl_issuer and check_crl_issuer \
+(revinfo/manager.py), and _find_crl_issuer and _get_crl_scope_assuming_authority \
+(revinfo/validate_crl.py). The signature check validates no certificate and reads no \
+revocation data: it says whether a PDF changed after it was signed, never who signed it. \
+tests/unit/test_certvalidator_reach.py runs the check on every made-up signed file, one \
+with validation data added among them, and fails if any function of the package runs but \
+nine in sig_validate.py, util.py and asn1_types.py (the signature's raw mathematics, hash \
+names and a list helper), which the fixed release does not change. No code of ours imports \
+the package. The fix is younger than two weeks (the owner keeps the two-week rule)."""
+
+[[exception]]
+id = "GHSA-8pg6-j454-w5cw"
+package = "pyhanko-certvalidator"
+version = "0.33.1"
+added = 2026-12-25
+expires = 2027-01-11
+test = "tests/unit/test_certvalidator_reach.py"
+reason = """
+Name constraints: an excluded dNSName constraint that is empty or begins with a dot is not \
+enforced. The function it concerns is dns_tree_contains (name_trees.py), which runs only \
+while a certificate's path is validated. The signature check validates no certificate \
+path: tests/unit/test_certvalidator_reach.py runs the check on every made-up signed file \
+and fails if that function, or anything else in name_trees.py, runs. No code of ours \
+imports the package. The fix is younger than two weeks (the owner keeps the two-week \
+rule)."""
