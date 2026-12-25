@@ -362,6 +362,17 @@ record it here.
 
 ## 9. Widenings, each for the owner's decision
 
+**All twelve were approved by the owner on 2026-12-25**, with two open items and one head
+that followed:
+
+- **Open, for widening 9:** a ceiling for each tenant, set by a master admin, on the
+  models its admin may allow for Contract Analysis. Not built.
+- **Open:** a fixed finding code for a document that holds instructions, shown in code's
+  own words. Today such a finding is dropped for its wording. Nothing changes now.
+- **The four tables' isolation test in AWS** (decision 19 of part 8): built as Head 26, a
+  seed written once in the two test tenants and eight checks, as Head 22 was.
+- **Uploaded files (part 7): the owner is reading it. No code.**
+
 | # | What | Who |
 | --- | --- | --- |
 | 1 | Four tables, forced row-level security; SELECT and INSERT on each; UPDATE on four columns of `tenant_analysis_models`; no DELETE | `app_tenant` |

@@ -271,6 +271,9 @@ change. Where this file and the spec differ, the spec wins.
 - **Pilots and first tenants are Crypton Mobile documents, not DocuSign** (owner,
   2026-12-25). Signature and audit-trail work leans toward that platform's structure.
   **Document processing is not tuned further until live documents exist.**
+- **Crypton's ID verification result is not included for now** (owner, 2026-12-13; the
+  record lacked it until 2026-12-25). Nothing reads, stores, shows or compares it: not the
+  pipeline, not Contract Analysis, not the fraud foundation.
 - **Contract Analysis gives findings only** (owner, 2026-12-25). It never says approve,
   decline, fraud or forged, never recommends anything about the loan and never scores the
   applicant; a fixed sentence on its page says so. Every finding names its document, its
@@ -313,6 +316,60 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-25, evening: the owner's answers on Heads 23 and 24; the stack awake on `head-24`
+
+Where the two sections below say the twelve widenings wait for a decision, that Heads 23 and
+24 are not deployed, or that CI's dependency audit is red with nothing changed for it, this
+is the present state.
+
+**0. Read from Pulumi, not from a message of the owner's** (2026-12-25, about 22:45 UTC,
+read-only). Stack update 124, about 22:20 UTC, at `29636dd` (`head-24`) with a clean tree:
+15 updated, 359 unchanged by the history's own summary, which counts no replacement (12
+previewed). `dev_sleep.py status`: awake, the API service 1 wanted and 1 running, both
+schedules enabled. **So Heads 23 and 24 are deployed in dev. The owner's own figures for
+that wake (the migrations, the checks) are in no message yet.** The owner had said: "I may
+wake on head 24 to test it before the audit head is merged. Nothing merges until CI is
+green."
+
+**1. The owner's decisions** (2026-12-25).
+
+| What | Decision |
+| --- | --- |
+| The dependency audit | First, as a small head from `main`: Head 25 (the section below). Then Heads 23 and 24 are brought up to it, so their CI is green |
+| Head 23, widenings 1 to 12 | **Approved** |
+| Widening 9 (a tenant admin allows any active catalog query model) | **Open item: a ceiling for each tenant, set by a master admin** |
+| Widening 11 | The two config keys and the two task variables are named with their values (2 below) |
+| The four new tables | They have no isolation test in AWS. **Build the seed and the real checks as a small head, as Head 22 was** (Head 26) |
+| A finding that reports instructions inside a document | It is dropped today, for its wording. **Open item: a fixed finding code for it, with code's own words. Nothing changes now** |
+| **The owner's rule of 2026-12-13, which the record lacked** | **Crypton's ID verification result is not included for now** (working rules) |
+| The upload path; the fraud foundation brief | The owner is reading both. **No code for either** |
+| Merging | **Nothing merges until CI is green** |
+
+**2. Widening 11, named.**
+
+| Where | Name | Value in dev |
+| --- | --- | --- |
+| Stack config | `assay-platform:defaultAnalysisModel` | `us.anthropic.claude-haiku-5-5` (a catalog profile with the `query` job; a stack that leaves it out has its `defaultQueryModel`) |
+| Stack config | `assay-platform:analysisCostCap` | `"1.00"` (US dollars for one analysis) |
+| The API task's environment | `ANALYSIS_DEFAULT_PROFILE` | `us.anthropic.claude-haiku-5-5` |
+| The API task's environment | `ANALYSIS_COST_CAP` | `1.00` |
+
+**3. Open items from these answers** (nothing built for either).
+
+- **A ceiling on a tenant's Contract Analysis models, set by a master admin** (widening 9).
+  Today a tenant admin may allow any active catalog model that has the `query` job and that
+  the API may call, with no master-admin step. To be designed: for each tenant, the models
+  a master admin makes available for Contract Analysis, as `tenant_models` does for ingest
+  and query; a tenant admin then allows only among those.
+- **A fixed finding code for a document that holds instructions** (rule 7 of the feature).
+  Today the model's finding that reports such a page is dropped for its wording and
+  counted, so the page shows nothing of it. To be designed: one fixed code, found by code
+  or reported by the model, shown in code's own words and never the page's.
+
+**4. Brought up to the audit head.** `head-23` and `head-24` each take `head-25` by a merge
+(no force push). The merge changes no file an image or the portal is built from: the audit
+script, its two config files, tests and records.
 
 ### 2026-12-25, evening: Head 25 (the dependency audit: a dated exception for an advisory on a project's own list, under a limit; two entries for `pyhanko-certvalidator`) on `head-25`
 
