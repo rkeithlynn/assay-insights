@@ -317,6 +317,110 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-25, night: Head 26 (Contract Analysis rows seeded once in the two test tenants, and the isolation checks on its four tables) on `head-26`
+
+Where the sections below say the four tables of migration `0033` have no isolation test in
+AWS, or give the isolation Lambda's count as 144, this is the present state once this head
+is deployed. **Committed on `head-26` (cut from `head-24`, which holds Heads 23 to 25) and
+not deployed.** No migration, no grant, no permission, no product code: only
+`tests/isolation` and its unit tests. As Head 22 was for the envelope tables.
+
+- **The owner's ask** (2026-12-25): "The four new tables have no isolation test in AWS.
+  Build the seed and the real checks as a small head, as head 22 was."
+- **Access it needs: none new.** The isolation Lambda signs in as `app_tenant`, which holds
+  SELECT and INSERT on the four tables and on `batches` and `documents`, and SELECT on the
+  catalog. The seed uses those grants, under row-level security, for the tenant its
+  session is set to.
+- **What it writes, once a tenant** (`tests/isolation/analysis_seed.py`, through the
+  `analysis_rows` fixture; one transaction, so all of it or none):
+
+  | Table | Row |
+  | --- | --- |
+  | `tenant_analysis_models` | 1: a catalog model, **not allowed** (`allowed` false, no default). A tenant that already has a row for that model keeps its own |
+  | `analyses` | 1: **`failed`**, code `isolation_seed`, 1 document, 1 finding of code's own, no model answered, no record in the bucket |
+  | `analysis_documents` | 1: the seed's own document |
+  | `analysis_findings` | 1: code `other_concern`, subject `other`, source `code`, empty evidence |
+  | `batches`, `documents` | 1 each: a closed batch and a **discarded** document, with no upload and no object |
+
+- **Once:** a tenant that has the seed's analysis (a fixed ID made from the tenant's) is
+  left as it is; every later run writes nothing.
+- **Nothing of it is offered, run or billed.**
+  - The API reads only rows that allow (`WHERE ... AND allowed`), so the tenant's models
+    for Contract Analysis are what they were, and "an admin has chosen" stays as it was.
+  - No model was called: no usage row (nothing on Billing), no audit row.
+  - The document is discarded: in no history view by default, with no `batch_files` row
+    and no event, so nothing scans, queues or starts it.
+- **Nothing removes it**: `app_tenant` has no DELETE on any tenant table. **The two test
+  tenants keep these rows**: their Contract Analysis page lists one analysis as "Not
+  stored", and the history's batch filter lists "Isolation tests: contract analysis seed".
+- **The isolation Lambda: 152 tests** (144 before, by collection; 8 new in
+  `tests/isolation/test_rows.py`):
+  - each tenant has rows in each of the four tables and every row it sees is its own (4);
+  - a tenant cannot read another tenant's analysis, its documents or its findings by the
+    analysis's ID, and the one change it holds a grant for (which models it allows) finds
+    no row of the other tenant (1);
+  - a row that names another tenant is refused by row-level security in each of the four
+    tables (1);
+  - a finding or a document row of its own that names the other tenant's analysis, and its
+    own analysis given the other tenant's document, are each refused by the database's
+    foreign keys (1);
+  - an analysis, its documents and its findings are never changed, a model row never
+    changes whose it is, and nothing is deleted: each refused for want of a grant (1).
+- **No existing assertion changed.**
+- **Held before a deploy** by `tests/unit/test_isolation_analysis_rows.py` (14 new tests),
+  against a real PostgreSQL as `app_tenant`: the seed gives a tenant exactly one row in
+  each table, writes once, leaves nothing offered, run or billed, keeps a row a tenant
+  already has, and says so and writes nothing when the catalog is empty; each check passes
+  on a correct database and fails when what it guards is broken (a policy that shows or
+  takes every tenant's rows, on each of the four tables; a foreign key taken away and put
+  back as it was found; a grant to change or delete).
+
+**Decisions made while building, for the owner to correct.**
+
+1. **A failed analysis, not a complete one.** A complete one needs a record in the tenant's
+   bucket, which the seed would have to write through a storage session.
+2. **A model row that does not allow.** An allowed row would change which models the two
+   test tenants offer, and would mark them as having chosen.
+3. **A document of the seed's own**, not the envelope seed's and not the worker probe's:
+   nothing of either changes.
+4. **Written with SQL of its own**, not the API's write path: the isolation image holds
+   `assay_db` and no `assay_api`.
+5. **The seed needs one model in the catalog.** With none it raises by name
+   (`NoCatalogModel`) and writes nothing; dev has six.
+
+**Known limits.**
+
+- The first run after the deploy writes the rows; if that write fails, the eight new tests
+  fail by the fixture's error and the 144 others are unaffected.
+- One row a table. The checks do not try `ai_usage.analysis_id`, which the tenant's role
+  reads under the policy `ai_usage` always had.
+- A new stack's two test tenants get the seed at their first isolation run.
+
+**The preview** (2026-12-25, read-only, the stack awake at `29636dd`; this head and the
+deployed tree previewed from scratch folders and compared line by line: 32 lines are the
+same in both, the folder's own noise). What differs: the isolation-tests image, replaced
+for its sources. **From awake: 1 to replace, 1 to update, 384 unchanged. From asleep: 1,
+5 and 380.** The merge of Head 25 changes no file an image or the portal is built from.
+
+| Operation | Resources |
+| --- | --- |
+| Replace (1) | `assay-dev-isolation-tests-image` |
+| Update (1, and 4 on a wake from asleep) | `assay-dev-isolation-tests-fn`; from asleep also the API service, the two schedules and the `api-5xx` alarm's actions |
+
+- **Stop on any of these:** any other image or task definition; the portal build; a role,
+  policy or endpoint; anything created or deleted; a migration (the revision stays `0034`).
+- **Checks to expect: 152, 28, 202, 94 and 16** (152 by collection and 202 from the probe's
+  constant, read from the code on 2026-12-25).
+- **The checkout: the plain detached form** (this head does not change the stack's config
+  beyond what `head-24` deployed): `git fetch origin`, then
+  `git checkout --detach origin/head-26`. From asleep, the `-m` form
+  (`git checkout -m --detach origin/head-26`) if Git refuses over the `sleep` line.
+- **After the wake:** as Isolation Test A's admin, the Contract Analysis page lists one
+  analysis as "Not stored", and Settings shows the same models for Contract Analysis as
+  before; the history's batch filter lists "Isolation tests: contract analysis seed".
+
+**Tested, Head 26** (2026-12-25, the final tree, in the scratch worktree; `head-26` holds Heads 23 to 26). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,727 passed, 0 failed** (6,682 at Head 24; 31 new with Head 25 and 14 with this head). No existing assertion failed at any point. Ruff, the format check, mypy (499 files), Bandit and line endings (555 files) pass. The portal is not touched by Heads 25 and 26. **CI passed on all four pull requests** (`python`, `portal`, `portal-render` each): #33 (`head-25`) 6,555 tests; #31 (`head-23`, at `792bb98`) 6,663; #32 (`head-24`, at `fe49b1a`) 6,713; #34 (`head-26`, at `68185c8`) 6,727. **Not run by Claude: anything in AWS** (the seed first writes at the wake's isolation run). **No billed call.** Read-only in AWS: `dev_sleep.py status`, the stack's history, two previews.
+
 ### 2026-12-25, evening: the owner's answers on Heads 23 and 24; the stack awake on `head-24`
 
 Where the two sections below say the twelve widenings wait for a decision, that Heads 23 and
