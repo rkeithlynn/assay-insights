@@ -14,7 +14,7 @@ from psycopg import errors
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
-from tests.isolation import envelope_seed
+from tests.isolation import analysis_seed, envelope_seed
 from tests.isolation.conftest import Env
 
 AsTenant = Callable[[uuid.UUID | None], Connection]
@@ -460,6 +460,179 @@ def test_a_tenant_cannot_use_another_tenants_form_or_envelope_type(
             with pytest.raises(IntegrityError) as raised:
                 as_tenant(own).execute(text(statement), values)
             assert isinstance(raised.value.orig, errors.ForeignKeyViolation), statement
+
+
+# --- Contract Analysis (migration 0033; owner, 2026-12-25) ---------------------------------------
+#
+# Each test tenant holds a row in every one of the four tables, written once by
+# `analysis_seed` (the `analysis_rows` fixture): an analysis that failed before any model
+# was called, its one document, one finding of code's own, and a model it does not allow.
+
+ANALYSIS_TABLES = (
+    "tenant_analysis_models",
+    "analyses",
+    "analysis_documents",
+    "analysis_findings",
+)
+
+
+@pytest.mark.parametrize("table", ANALYSIS_TABLES)
+def test_each_tenant_has_analysis_rows_and_sees_only_its_own(
+    env: Env, as_tenant: AsTenant, analysis_rows: None, table: str
+) -> None:
+    assert table in ANALYSIS_TABLES  # the name goes into SQL; it is one of ours
+    for own, other in _pairs(env):
+        conn = as_tenant(own)
+        tenants = (
+            conn.execute(text(f"SELECT DISTINCT tenant_id FROM assay.{table}")).scalars().all()
+        )
+        # It has rows of the table, and every row it sees is its own. The other tenant has
+        # rows of it too: the same line holds for it, with the pair the other way round.
+        assert tenants == [own], table
+        count = conn.execute(
+            text(f"SELECT count(*) FROM assay.{table} WHERE tenant_id = :id"), {"id": other}
+        ).scalar_one()
+        assert count == 0, table
+
+
+# Where the other tenant's seeded analysis would show, by its ID.
+ANALYSIS_BY_ID = (
+    ("analyses", "id"),
+    ("analysis_documents", "analysis_id"),
+    ("analysis_findings", "analysis_id"),
+)
+# The one change the tenant's role holds a grant for in the four tables: which models it
+# allows. Tried on the other tenant's rows.
+DISALLOW = (
+    "UPDATE assay.tenant_analysis_models SET allowed = false, selectable_id = NULL, "
+    "is_default = false, updated_at = now() WHERE tenant_id = :id"
+)
+
+
+def test_a_tenant_cannot_read_or_change_another_tenants_analysis_rows(
+    env: Env, as_tenant: AsTenant, analysis_rows: None
+) -> None:
+    for own, other in _pairs(env):
+        theirs = analysis_seed.analysis_id(other)
+        assert theirs != analysis_seed.analysis_id(own)
+        # The other tenant sees its own seeded analysis in each table: what follows is not
+        # true of rows that are not there.
+        for table, column in ANALYSIS_BY_ID:
+            seen = (
+                as_tenant(other)
+                .execute(
+                    text(f"SELECT count(*) FROM assay.{table} WHERE {column} = :id"),
+                    {"id": theirs},
+                )
+                .scalar_one()
+            )
+            assert seen == 1, table
+        conn = as_tenant(own)
+        for table, column in ANALYSIS_BY_ID:
+            seen = conn.execute(
+                text(f"SELECT count(*) FROM assay.{table} WHERE {column} = :id"), {"id": theirs}
+            ).scalar_one()
+            assert seen == 0, table
+        # The statement is allowed, and finds no row of the other tenant to change.
+        assert conn.execute(text(DISALLOW), {"id": other}).rowcount == 0
+
+
+def test_a_tenant_cannot_write_an_analysis_row_for_another(
+    env: Env, as_tenant: AsTenant, analysis_rows: None
+) -> None:
+    """Each of the four tables refuses a row that names another tenant, by row-level
+    security. The values are the session's own tenant's, so nothing else stands in the way."""
+    for own, other in _pairs(env):
+        mine = as_tenant(own)
+        user = mine.execute(text("SELECT id FROM assay.users ORDER BY id LIMIT 1")).scalar_one()
+        model = mine.execute(
+            text("SELECT id FROM assay.ai_models ORDER BY id LIMIT 1")
+        ).scalar_one()
+        values = {
+            "tid": other,
+            "user": user,
+            "model": model,
+            "analysis": analysis_seed.analysis_id(own),
+            "document": analysis_seed.document_id(own),
+        }
+        for statement in (
+            "INSERT INTO assay.tenant_analysis_models (tenant_id, model_id, allowed) "
+            "VALUES (:tid, :model, false)",
+            "INSERT INTO assay.analyses (tenant_id, requested_by, status, model_id, documents, "
+            "pages, check_version, error_code) "
+            "VALUES (:tid, :user, 'failed', :model, 1, 0, 1, 'isolation_test')",
+            "INSERT INTO assay.analysis_documents (tenant_id, analysis_id, seq, document_id, "
+            "attempt) VALUES (:tid, :analysis, 2, :document, 1)",
+            "INSERT INTO assay.analysis_findings (tenant_id, analysis_id, seq, code, subject, "
+            "kind, source, evidence, check_version) VALUES (:tid, :analysis, 2, "
+            "'other_concern', 'other', 'concern', 'code', CAST('{}' AS jsonb), 1)",
+        ):
+            with pytest.raises(ProgrammingError) as raised:
+                as_tenant(own).execute(text(statement), values)
+            assert isinstance(raised.value.orig, errors.InsufficientPrivilege), statement
+            assert "row-level security" in str(raised.value.orig), statement
+
+
+def test_a_tenant_cannot_use_another_tenants_analysis_or_document(
+    env: Env, as_tenant: AsTenant, analysis_rows: None
+) -> None:
+    """A finding or a document row of its own that names the other tenant's analysis, and
+    its own analysis given the other tenant's document: each is refused by the database,
+    whose foreign keys carry the tenant. Nothing is committed."""
+    for own, other in _pairs(env):
+        attempts = (
+            (
+                "INSERT INTO assay.analysis_findings (tenant_id, analysis_id, seq, code, "
+                "subject, kind, source, evidence, check_version) VALUES (:tid, :analysis, 2, "
+                "'other_concern', 'other', 'concern', 'code', CAST('{}' AS jsonb), 1)",
+                {"tid": own, "analysis": analysis_seed.analysis_id(other)},
+            ),
+            (
+                "INSERT INTO assay.analysis_documents (tenant_id, analysis_id, seq, "
+                "document_id, attempt) VALUES (:tid, :analysis, 2, :document, 1)",
+                {
+                    "tid": own,
+                    "analysis": analysis_seed.analysis_id(other),
+                    "document": analysis_seed.document_id(own),
+                },
+            ),
+            (
+                "INSERT INTO assay.analysis_documents (tenant_id, analysis_id, seq, "
+                "document_id, attempt) VALUES (:tid, :analysis, 2, :document, 1)",
+                {
+                    "tid": own,
+                    "analysis": analysis_seed.analysis_id(own),
+                    "document": analysis_seed.document_id(other),
+                },
+            ),
+        )
+        for statement, values in attempts:
+            with pytest.raises(IntegrityError) as raised:
+                as_tenant(own).execute(text(statement), values)
+            assert isinstance(raised.value.orig, errors.ForeignKeyViolation), statement
+
+
+# What the tenant's role has no grant for: an analysis, its documents and its findings are
+# never changed, a model row never changes whose it is, and nothing is deleted.
+ANALYSIS_NEVER = (
+    "UPDATE assay.analyses SET status = 'complete'",
+    "UPDATE assay.analyses SET findings = 0",
+    "UPDATE assay.analysis_documents SET attempt = 2",
+    "UPDATE assay.analysis_findings SET code = 'name_differs'",
+    "UPDATE assay.analysis_findings SET evidence = CAST('{}' AS jsonb)",
+    "UPDATE assay.tenant_analysis_models SET model_id = model_id",
+    "UPDATE assay.tenant_analysis_models SET tenant_id = tenant_id",
+    *(f"DELETE FROM assay.{table}" for table in ANALYSIS_TABLES),
+)
+
+
+def test_an_analysis_never_changes_and_nothing_of_it_is_deleted(
+    env: Env, as_tenant: AsTenant, analysis_rows: None
+) -> None:
+    for statement in ANALYSIS_NEVER:
+        with pytest.raises(ProgrammingError) as raised:
+            as_tenant(env.tenant_a).execute(text(statement))
+        assert isinstance(raised.value.orig, errors.InsufficientPrivilege), statement
 
 
 # --- A tenant's profile (migration 0029; owner, 2026-12-13) --------------------------------------
