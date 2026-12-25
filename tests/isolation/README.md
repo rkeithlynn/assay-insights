@@ -229,6 +229,27 @@ Its two writes, on the first run in a tenant, each produce a scan result. The sc
 ignores results for exactly that key at INFO, so they raise no alarm. Every other inbox key
 that is not a registered upload still logs at ERROR and raises the alarm.
 
+## Rows the tests keep in the two test tenants
+
+Besides the worker probe's fixture documents (`worker_fixture.py`), each test tenant holds
+**one row in every one of the eleven envelope tables of migration 0032**, written once by
+`envelope_seed.py` through the `envelope_rows` fixture (owner, 2026-12-23). Until then the
+checks that a tenant sees no other tenant's envelope rows were true of empty tables.
+
+- Written as `app_tenant`, for the tenant the session is set to, in one transaction, with
+  the grants that role already holds. A tenant that has the seed's form code is left as it
+  is, so every later run writes nothing.
+- A field definition, a form (`ISOSEEDF`) and an envelope type (`ISOSEEDE`), **all
+  `retired`**: no screen offers them and the worker's lookup never answers with them. They
+  show as retired in the two test tenants' Settings.
+- A document of its own, `discarded`, in a closed batch of its own, with that envelope
+  type and its example. It has no upload and no object: nothing scans, queues or starts
+  it, and it is in no history view by default.
+- **Nothing removes the rows**: `app_tenant` has no DELETE on any tenant table.
+
+`tests/unit/test_isolation_envelope_rows.py` runs the seed and the checks on it against a
+real PostgreSQL, and shows each check failing when what it guards is broken.
+
 ## Adding a test
 
 - Put it in this directory; the runner image copies the whole directory.

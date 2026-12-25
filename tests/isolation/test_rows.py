@@ -14,6 +14,7 @@ from psycopg import errors
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
+from tests.isolation import envelope_seed
 from tests.isolation.conftest import Env
 
 AsTenant = Callable[[uuid.UUID | None], Connection]
@@ -355,6 +356,110 @@ def test_the_database_holds_the_version_rules_for_the_tenants_role(
     with pytest.raises(IntegrityError) as raised:
         conn.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
     assert isinstance(raised.value.orig, errors.CheckViolation)
+
+
+# --- The same tables, asked of real rows (owner, 2026-12-23) ---------------------------------
+#
+# Each test tenant holds one row in every one of the eleven tables, written once by
+# `envelope_seed` (the `envelope_rows` fixture). Until then the checks above were true of
+# empty tables, whatever the policies said.
+
+
+@pytest.mark.parametrize("table", ENVELOPE_TABLES)
+def test_each_tenant_has_envelope_rows_and_sees_only_its_own(
+    env: Env, as_tenant: AsTenant, envelope_rows: None, table: str
+) -> None:
+    assert table in ENVELOPE_TABLES  # the name goes into SQL; it is one of ours
+    for own, other in _pairs(env):
+        conn = as_tenant(own)
+        tenants = (
+            conn.execute(text(f"SELECT DISTINCT tenant_id FROM assay.{table}")).scalars().all()
+        )
+        # It has rows of the table, and every row it sees is its own. The other tenant has
+        # rows of it too: the same line holds for it, with the pair the other way round.
+        assert tenants == [own], table
+        count = conn.execute(
+            text(f"SELECT count(*) FROM assay.{table} WHERE tenant_id = :id"), {"id": other}
+        ).scalar_one()
+        assert count == 0, table
+
+
+# The seed's rows a session can name by something fixed: the table, the column, the value.
+SEEDED = (
+    ("field_definitions", "name", envelope_seed.FIELD_NAME),
+    ("form_types", "code", envelope_seed.FORM_CODE),
+    ("envelope_types", "code", envelope_seed.ENVELOPE_CODE),
+)
+# A change the tenant's role holds the grant for, tried on a row of the other tenant.
+REACHES = {
+    "field_definitions": "UPDATE assay.field_definitions SET status = 'active' WHERE id = :id",
+    "form_types": "UPDATE assay.form_types SET status = 'active' WHERE id = :id",
+    "envelope_types": "UPDATE assay.envelope_types SET status = 'active' WHERE id = :id",
+}
+
+
+def _seeded(conn: Connection) -> dict[str, uuid.UUID]:
+    """The IDs of the session's own tenant's seeded rows."""
+    found = {}
+    for table, column, value in SEEDED:
+        ids = (
+            conn.execute(
+                text(f"SELECT id FROM assay.{table} WHERE {column} = :value"), {"value": value}
+            )
+            .scalars()
+            .all()
+        )
+        # Exactly its own: a second one would be another tenant's seeded row.
+        assert len(ids) == 1, table
+        found[table] = ids[0]
+    return found
+
+
+def test_a_tenant_cannot_read_or_change_another_tenants_envelope_rows_by_their_ids(
+    env: Env, as_tenant: AsTenant, envelope_rows: None
+) -> None:
+    for own, other in _pairs(env):
+        theirs = _seeded(as_tenant(other))
+        conn = as_tenant(own)
+        assert set(theirs.values()).isdisjoint(_seeded(conn).values())
+        for table, row_id in theirs.items():
+            seen = conn.execute(
+                text(f"SELECT count(*) FROM assay.{table} WHERE id = :id"), {"id": row_id}
+            ).scalar_one()
+            assert seen == 0, table
+            # The statement is allowed, and finds no row to change.
+            assert conn.execute(text(REACHES[table]), {"id": row_id}).rowcount == 0, table
+
+
+def test_a_tenant_cannot_use_another_tenants_form_or_envelope_type(
+    env: Env, as_tenant: AsTenant, envelope_rows: None
+) -> None:
+    """A row of its own that names the other tenant's form, and its own document given the
+    other tenant's envelope type: each is refused by the database, whose foreign keys carry
+    the tenant. Nothing is committed."""
+    for own, other in _pairs(env):
+        theirs = _seeded(as_tenant(other))
+        mine = _seeded(as_tenant(own))
+        attempts = (
+            (
+                "INSERT INTO assay.envelope_type_forms (tenant_id, envelope_type_id, position, "
+                "form_type_id, form_version, version_from) "
+                "VALUES (:tid, :envelope, 1, :form, 1, 1)",
+                {"tid": own, "envelope": mine["envelope_types"], "form": theirs["form_types"]},
+            ),
+            (
+                "UPDATE assay.document_envelopes SET envelope_type_id = :envelope "
+                "WHERE document_id = :document",
+                {
+                    "envelope": theirs["envelope_types"],
+                    "document": envelope_seed.document_id(own),
+                },
+            ),
+        )
+        for statement, values in attempts:
+            with pytest.raises(IntegrityError) as raised:
+                as_tenant(own).execute(text(statement), values)
+            assert isinstance(raised.value.orig, errors.ForeignKeyViolation), statement
 
 
 # --- A tenant's profile (migration 0029; owner, 2026-12-13) --------------------------------------

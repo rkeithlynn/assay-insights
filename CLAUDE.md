@@ -289,6 +289,102 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-23, later: Head 22 (envelope rows seeded once in the two test tenants, so the isolation checks ask real rows) on `head-22`
+
+Where the section below or slice 1's says the isolation checks on the envelope tables are
+true of empty tables, or gives the isolation Lambda's count as 131, this is the present
+state once this head is deployed. **Committed on `head-22` (cut from `head-21`) and not
+deployed.** No migration, no grant, no permission, no product code: only
+`tests/isolation` and its unit tests.
+
+- **The owner's ask** (2026-12-23): a one-time seed in the two test tenants, so that "sees
+  no other tenant's rows" is checked against real rows, with any access it needs stated.
+- **Access it needs: none new.** The isolation Lambda already signs in as `app_tenant`,
+  which holds SELECT and INSERT on the eleven tables and on `batches` and `documents`, and
+  already writes fixture rows in the two test tenants (`worker_fixture.py`). The seed uses
+  those grants, under row-level security, for the tenant its session is set to.
+- **What it writes, once a tenant** (`tests/isolation/envelope_seed.py`, through the
+  `envelope_rows` fixture; one transaction, so all of it or none):
+
+  | Table | Rows |
+  | --- | --- |
+  | `type_codes` | 2: `ISOSEEDF` (a form) and `ISOSEEDE` (an envelope type) |
+  | `field_definitions` | 1, "Isolation seed field", **retired** |
+  | `form_types`, `form_type_versions`, `form_type_fields` | 1 each: a **retired** form at version 1 that uses the field |
+  | `envelope_types`, `envelope_type_versions`, `envelope_type_forms`, `envelope_type_reasons` | 1 each: a **retired** envelope type at version 1 that holds the form and ignores one reason |
+  | `document_envelopes`, `envelope_type_examples` | 1 each, for a document of the seed's own |
+  | `batches`, `documents` | 1 each: a closed batch and a **discarded** document, with no upload and no object |
+
+- **Once:** a tenant that has the code `ISOSEEDF` is left as it is; every later run writes
+  nothing.
+- **Nothing of it is offered or processed.** Retired means no screen offers the field, the
+  form or the type, the API gives the type to no document, and the worker's lookup answers
+  for an active type only. The document is discarded: in no history view by default, with
+  no `batch_files` row and no event, so nothing scans, queues or starts it.
+- **Nothing removes it**: `app_tenant` has no DELETE on any tenant table. **The two test
+  tenants keep these rows**: their Settings lists the field, the form and the envelope type
+  as retired, the history's envelope filter lists the type as retired, and the batch
+  filter lists "Isolation tests: envelope seed".
+- **No audit row** is written for it, as for the worker fixture's rows: it is written by
+  the test fixture, not through the API.
+- **The isolation Lambda: 144 tests** (131 before, by collection; 13 new in
+  `tests/isolation/test_rows.py`):
+  - each tenant has rows in each of the eleven tables and every row it sees is its own (11);
+  - a tenant cannot read another tenant's seeded field, form or envelope type by its ID,
+    and a change it holds the grant for finds no row of the other tenant (1);
+  - a row of its own that names the other tenant's form, and its own document given the
+    other tenant's envelope type, are each refused by the database's foreign keys (1).
+- **No existing assertion changed.** The fifteen checks of slice 1 stand as they are; they
+  now also run against tables that hold rows.
+- **Held before a deploy** by `tests/unit/test_isolation_envelope_rows.py` (17 new tests),
+  against a real PostgreSQL as `app_tenant`: the seed gives a tenant exactly one row in
+  each table (two codes), writes once, and leaves nothing offered or processed; each new
+  check passes on a correct database and fails when what it guards is broken (a policy
+  that shows every tenant's rows, on each of the eleven tables; a foreign key taken away
+  and put back as it was found).
+
+**Decisions made while building, for the owner to correct.**
+
+1. **Retired, not active.** An active envelope type would make Upload offer a type picker
+   in the two test tenants, which the owner uses for verification.
+2. **A document of the seed's own**, not one of the worker probe's fixture documents:
+   nothing of the probe changes.
+3. **Three checks beyond the one asked for** (by ID, and the two foreign keys): the rows
+   make them possible, and each is a real refusal.
+4. **Written with SQL of its own**, not the API's write path: the isolation image holds
+   `assay_db` and no `assay_schemas`, which that path imports. The database's version rules
+   hold the rows to the right shape all the same.
+
+**Known limits.**
+
+- The first run after the deploy writes the rows; if that write fails, the thirteen new
+  tests fail by the fixture's error and the fifteen older ones are unaffected.
+- The seed gives each table one row (two codes). It does not try the worker's lookup,
+  which has no positive control in the probe yet.
+- A new stack's two test tenants get the seed at their first isolation run.
+
+**The preview** (2026-12-23, read-only, the stack asleep; this head and the deployed
+`18cce39` previewed from scratch folders and compared line by line). What differs: the
+API's image (Head 21) and the isolation-tests image. **Heads 21 and 22 together, from
+asleep: 3 to replace, 5 to update, 378 unchanged. From awake: 3, 2 and 381.** This head
+alone on top of Head 21: 1 to replace, 1 to update.
+
+| Operation | Resources |
+| --- | --- |
+| Replace (3) | `assay-dev-api-image`, `assay-dev-api-task` (Head 21); `assay-dev-isolation-tests-image` |
+| Update (5) | `assay-dev-api-service`; `assay-dev-isolation-tests-fn`; the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+- **Stop on any of these:** any other image or task definition; the portal build; a role,
+  policy or endpoint; anything created or deleted; a migration.
+- **Checks to expect: 144, 28, 202, 94 and 16.**
+- **The checkout: the plain detached form**: `git fetch origin`, then
+  `git checkout --detach origin/head-22` (it holds Heads 21 and 22; for Head 21 alone,
+  `origin/head-21`).
+- **After the wake:** as Isolation Test A's admin, Settings lists one retired field, form
+  and envelope type whose names begin "Isolation seed"; Upload offers no type picker.
+
+**Tested, Head 22** (2026-12-23, the final tree, in the scratch worktree; `head-22` holds Heads 21 and 22). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,524 passed, 0 failed** (6,507 at Head 21; 17 new tests). No existing assertion failed at any point. Ruff, the format check, mypy (482 files), Bandit and line endings pass. The isolation collection (144) and the probe's constant (202) were read from the code. **Not run by Claude: anything in AWS** (the seed first writes at the wake's isolation run). **No billed call.** Read-only in AWS: one preview.
+
 ### 2026-12-23: heads 18 to 20 deployed and merged; Head 21 (the first place's count; widening B held by a test) on `head-21`; two proposals
 
 Where the sections below say Heads 18, 19 or 20 are not deployed or not merged, that the

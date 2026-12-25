@@ -31,6 +31,7 @@ from assay_db.connect import DbTarget, iam_engine
 from assay_tss import keys
 from assay_tss.client import TssClient
 from assay_tss.models import StorageAccess, StorageContext, source_identity
+from tests.isolation import envelope_seed
 
 DB_USER = "app_tenant"  # assay_db.roles.APP_TENANT
 # Fail fast: an unreachable endpoint must not look like a refusal.
@@ -315,6 +316,15 @@ def engine() -> Iterator[Engine]:
         yield db
     finally:
         db.dispose()
+
+
+@pytest.fixture(scope="session")
+def envelope_rows(env: Env, engine: Engine) -> None:
+    """Each test tenant has a row in every envelope table (owner, 2026-12-23): written once,
+    as `app_tenant`, and left as it is on every later run (`envelope_seed.ensure`)."""
+    for tenant_id in (env.tenant_a, env.tenant_b):
+        with engine.begin() as conn:
+            envelope_seed.ensure(conn, tenant_id)
 
 
 @pytest.fixture
