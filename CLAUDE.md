@@ -326,6 +326,50 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-26, night: Head 30 (made-up test files 51 and 52, for Contract Analysis's checks in code) on `head-30`
+
+Where the section below or Head 28's says no made-up test file raises a trail finding or a
+check-digit finding, this is the present state. **Committed on `head-30` (cut from
+`head-29`) and nothing of it deploys**: a script and tests. `head-30` holds Heads 27 to 30.
+
+- **The owner's choice** (2026-12-26, in a dialog, asked what to go on with while the upload
+  path's plan waits): made-up test files for Head 28.
+- **`uv run scripts/make_test_files.py --fresh` now also writes** (`analysis_files`):
+
+  | File | What it is |
+  | --- | --- |
+  | `51-trail-other-signers.pdf` | The package (Ivy Testperson, TEST-051) under an audit trail written as a history table, in file 37's form. The trail names two signers, Rex Otherperson and Kit Thirdperson, with one email address; neither is the application's applicant; and the document is recorded as completed five hours before the second of them signed. Its rows are in the order of their times |
+  | `52-id-check-digit.pdf` | A loan application (Nia Testperson, TEST-052), a passport page and the certificate. The passport's machine-readable zone (two lines of 44) gives a birth date one digit away from the one its check digits were worked out for |
+
+- **What each should show.** The forms and the stored signers are the pipeline's; the
+  findings below are code's, from what is stored.
+
+  | File | Its pane | A Contract Analysis of it alone, from code |
+  | --- | --- | --- |
+  | 51 | 3 pages from the text layer; Loan application, Paystub and E-signature audit trail, each "By rule"; two signers, Rex Otherperson and Kit Thirdperson, both with `household@example.test`, signed 14:17:05 and 19:33:48 UTC; five signing events, among them "The document has been completed" at 14:20:00 UTC | **A conflict**: the trail names as signer Rex Otherperson and Kit Thirdperson, the application names Ivy Testperson, and no signer has an applicant's name. **Two concerns**: one email address for two signers the trail names differently; and the document recorded as completed (14:20:00 UTC) before the signing by Kit Thirdperson (19:33:48 UTC). Each on page 3, "Found by a check in code" |
+  | 52 | 3 pages from the text layer; Loan application, Identity document and E-signature audit trail, each "By rule"; the passport number shown as its last four | **One concern**: the machine-readable zone on page 2 has 2 check digits that do not match the characters they check: the date of birth; the zone as a whole. The zone is quoted with the passport number cut to "2001". Nothing is said of OCR: the page has a text layer |
+
+  - The model may add findings of its own to either. On 52 it may also report the birth
+    date itself (the page prints 1980-01-01 and the zone 800107).
+- **What code finds in file 51 rests on what the signers step stored**, which is a model's
+  reading of the trail. **Look at the document's pane first**: if a signer has no email
+  address, or the "completed" row was stored under a signer, the matching finding is not
+  made. On file 37, which has this form, the model returned both signers with their email
+  addresses in 10 answers of 10 and the "completed" row with no signer in 19 of 20.
+- **One IP address for both signers is in file 51's trail on purpose** (198.51.100.7), and
+  no finding says so.
+- **The file-set assertion of `test_make_test_files.py` gained both files**, under the
+  owner's standing approval of 2026-11-30 for a test file the owner asked for. **No other
+  existing assertion changed.** The walk of `test_placed_text_pages.py` does not read them,
+  as it does not read 49 and 50.
+- **The script is in no image and no build's hash**: a wake on `head-30` deploys exactly
+  what a wake on `head-28` deploys. The preview, the stops and the checks to expect are
+  Head 28's. The checkout: `git fetch origin`, then `git checkout --detach origin/head-30`.
+- **What a run costs** (told before it is made): each file's processing about a quarter of
+  a cent on Claude Haiku 5.5, no Textract page; each analysis about a cent.
+
+**Tested, Head 30** (2026-12-26, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,848 passed, 0 failed** (6,838 at Head 28; 10 new tests, `tests/unit/test_make_test_files_analysis.py`). The passport page's name line was changed after that run began; the new test file and the test-file tests were run again on the final tree and pass. Ruff, the format check, mypy (506 files) and line endings pass. The portal is not touched. **Not run: anything in AWS**: neither file has been through the pipeline or an analysis. **No billed call.**
+
 ### 2026-12-26, evening: CI on Head 28; where a commentary lives; the upload path's plan (no code) on `head-29`
 
 Where the section below says the upload path is built next, or that where a commentary must
