@@ -326,6 +326,47 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-26, evening: CI on Head 28; where a commentary lives; the upload path's plan (no code) on `head-29`
+
+Where the section below says the upload path is built next, or that where a commentary must
+live is still to be said, this is the present state. **`head-29` (cut from `head-28`) holds
+a proposal and records and no code. Nothing of the upload path is built.**
+
+- **CI passed on Head 28** (pull request #36, commit `2ea3fed`: `python`, `portal`,
+  `portal-render`). Its audit step read both entries as excepted until 2027-01-11.
+- **The owner's decisions** (2026-12-26, in a dialog):
+
+  | What | Decision |
+  | --- | --- |
+  | Where a commentary lives | **The cases bucket, in a prefix of its own for commentaries**, deleted at thirteen months by the retention job with a lifecycle rule behind it. Uploaded files keep the one-day rule on their own prefix |
+  | Commentaries already in the archive bucket | **They stay as they are** |
+  | The upload path | **Write the plan first. Build nothing of it yet.** For each slice: what it builds, every widening it brings, its migration, any change to a tenant's stack, any billed call, and what to check after its wake |
+  | When | The owner is testing Contract Analysis and answers the plan after that |
+
+- **The plan is `proposals/contract-analysis-upload-path.md`**: four slices.
+
+  | Slice | Builds | Migration | A tenant's stack | Billed |
+  | --- | --- | --- | --- | --- |
+  | 1 | The cases bucket for each tenant, with nothing using it | None | **Changed**: `update_tenants.py` for all six | A provisioning task; one scanned fixture object a test tenant |
+  | 2 | Upload sets, the verdicts, removal on a threat, the deletion proof; no portal change | `0036` | No | Scanned objects only |
+  | 3 | The worker reads released files; the model alone reads them (way A); commentaries go to the cases bucket; the page's control | `0037` | No | Textract for pages that need OCR (18 cents a set at most); the analysis's call |
+  | 4 | Thirteen months: the retention job and the function that holds the rule | `0038` | No | Nothing |
+
+- **The widenings that stand out**, each to be shown again with its slice:
+  - slice 1: `s3:PutLifecycleConfiguration` for the provisioning role, **on cases buckets
+    only** (the owner refused it for archive buckets on 2026-11-24, and that stands); a
+    fourth session tag on the tenant role;
+  - slice 2: the first sessions that delete an object for good, and the first listing by
+    a tenant session, both in cases buckets only;
+  - slice 3: every page's text of an uploaded file goes to the chosen model, and its page
+    pictures to Textract where a page needs OCR;
+  - slice 4: the first DELETE grant in the database.
+- **Seven questions for the owner** are in the plan's part 9 (who may add temporary files;
+  PDFs only; the size of a file; how long a set stays usable; the check digits on
+  uploaded files; the case scan function as a function of its own; the 400 days of the
+  commentary rule).
+- **No billed call.** Read-only: GitHub's check results.
+
 ### 2026-12-26, later: Head 28 (trail checks, check digits, the fixed code for text addressed to the reader, adding files on the page; migration `0035`) on `head-28`
 
 Where the section below says the small head of part 2 is next, or a section says Contract

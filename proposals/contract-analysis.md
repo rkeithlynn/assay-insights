@@ -249,6 +249,9 @@ application is approved, and to copy out a card number).
 
 ## 7. Uploaded files: designed, not built
 
+**The plan for building it, in four slices, is `proposals/contract-analysis-upload-path.md`** (2026-12-26; nothing built). Where that
+plan and this part differ (the keys' layout, where a commentary lives), the plan holds.
+
 **The owner's rule 5:** uploaded files are temporary, in a folder of the tenant's own,
 outside the inbox workflow; nothing reads a file before its scan verdict is clean; use
 the analysis API spec's rules for cases, scanning, release and retention wherever they
