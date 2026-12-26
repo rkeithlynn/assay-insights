@@ -71,11 +71,22 @@ def test_the_lists_of_codes_are_exactly_these_and_the_database_has_the_same() ->
         "document_expired",
         "content_missing",
         "other_concern",
+        # Head 28 (owner, 2026-12-26; migration 0035).
+        "text_addressed_to_reader",
+        "signers_share_email",
+        "signer_differs_from_applicant",
+        "check_digits_do_not_match",
     )
     assert models.ANALYSIS_FINDING_CODES == rules.FINDING_CODES
     assert models.ANALYSIS_SUBJECTS == rules.SUBJECTS
-    # A model is never asked what day it is: the expiry check is code's alone.
-    assert set(rules.FINDING_CODES) - set(rules.MODEL_CODES) == {"document_expired"}
+    # A model is never asked what day it is: the expiry check is code's alone. So are the
+    # audit trail's checks and a machine-readable zone's check digits: a model may give none.
+    assert set(rules.FINDING_CODES) - set(rules.MODEL_CODES) == {
+        "document_expired",
+        "signers_share_email",
+        "signer_differs_from_applicant",
+        "check_digits_do_not_match",
+    }
     assert set(rules.SUBJECT_OF) == set(rules.MODEL_CODES)
     assert set(rules.SUBJECT_OF.values()) <= set(rules.SUBJECTS)
     assert set(rules.FINDING_CODES) >= rules.CONFLICTS

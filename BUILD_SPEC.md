@@ -762,6 +762,12 @@ companion file with every problem listed, as today.
 
 ## 8a. Supporting files and fraud scoring
 
+> **DEFERRED (owner, 2026-12-13; written here on 2026-12-26). Build none of it. The face
+> collections are left as they are.** The four tables this section uses (`attachments`,
+> `faces`, `face_matches` and `fraud_scores`) and each tenant's face collection stay,
+> empty and unused (owner, 2026-12-26). Text-only checks go into Contract Analysis first
+> (section 14). This section stays as the record of the earlier design.
+
 First version. Build it end to end; do not spend time tuning weights or thresholds.
 Show both scores in the portal with an "Experimental" label.
 
@@ -1907,9 +1913,11 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
     The dependency audit reads `pyHanko`'s own advisory list (`audit-sources.toml`)
     with the CI job's own token. It had no exception path for it until 2026-12-25. Since
     then (owner) a dated exception may cover an advisory on that list, under a limit: the
-    entry says the day it was added, ends no later than 30 days after it, and names the
-    test that pins what the signature check runs of the package
-    (`tests/unit/test_certvalidator_reach.py`); an entry without either fails the audit.
+    entry says the day it was added and names the test that pins what the signature check
+    runs of the package (`tests/unit/test_certvalidator_reach.py`); an entry without either
+    fails the audit. **It ends no later than 30 days after the advisory was published, as
+    the list gives that day** (owner, 2026-12-26; never counted from the entry's own
+    `added`, so a renewed entry gains nothing).
 - **A specific form type needs evidence** (owner, 2026-12-03; measured twice on made-up
   pages, then applied). As it was, the model called nearly every page about a loan a
   loan application (54 of 130 measured answers), and such a page lost about a third of
@@ -2791,4 +2799,29 @@ built, nothing deployed)**
 - **Built so far (Head 23): stored, ready documents.** Uploaded, temporary files are
   designed and not built: a cases bucket for each tenant as section 8b of the analysis API
   amendment has it, nothing read before a clean scan verdict, the files deleted once read.
+- **Since Head 28 (owner, 2026-12-26; migration `0035`; the check's version is 2):**
+  - **An audit trail's checks, in code**, for a chosen document that has an audit-trail
+    part, from the signer and signing-event rows stored today: two signers the trail names
+    differently share an email address; no signer has the name of an applicant the loan
+    application names, or the signer who has it has another email address than the
+    application gives; and two stored times no trail could have so (the document recorded
+    as completed before a signer signed; a signer signing before the document was first
+    sent to that signer). **One IP address for every signer is not a finding**, and no IP
+    address is read. The order a trail lists its rows in is not stored, so it is not judged.
+  - **The check digits of a machine-readable zone**, where an identity document's stored
+    text holds one (ICAO 9303's forms), worked out again in code. A finding on a page read
+    by OCR says that one misread character gives the same result.
+  - **A fixed finding code for text addressed to the reader** (`text_addressed_to_reader`):
+    the model reports the page and quotes the text; code checks the quote on its page and
+    shows the finding under a fixed sentence of its own. No word of the model's statement
+    is shown for it.
+  - **Tenant admins can add files on the page.** They go through the ordinary upload's own
+    requests and no other, and **are kept as documents**: the page says so. A file's
+    document is chosen once it is ready; ready documents only. No new permission.
+  - **Open:** also cut a number whose last four match a masked stored field of the chosen
+    documents.
+- **The upload path for temporary files is built next, in slices** (owner, 2026-12-26):
+  way A first (the model alone reads uploaded files). **A commentary is kept thirteen
+  months**, as the spec's findings: where it must live to be deleted on time, and what
+  becomes of those already stored, is said with that build.
 - **The third-party gate is unchanged**: made-up documents and the owner's own only.

@@ -17,9 +17,10 @@ on its list: it was fixed at once, or the package was not used.
 runs the check on the made-up signed files and fails if any of that code runs
 (`test_certvalidator_reach.py`); and the fix was a day old, and the owner keeps the
 two-week rule. Since then a dated exception may cover an advisory on the list, with the
-owner's limit: the entry says the day it was added and ends no later than 30 days after it,
-and it names the test that pins what the check runs. An entry without either fails the
-audit (`test_audit_list_exceptions.py`).
+owner's limit: the entry says the day it was added, and it names the test that pins what
+the check runs. An entry without either fails the audit (`test_audit_list_exceptions.py`).
+**It ends no later than 30 days after the advisory was published, as the list gives that
+day** (owner, 2026-12-26; until then the days were counted from the entry's own `added`).
 
 No test here asks GitHub anything: the judging is a function of the list as it was read and
 of the locked versions, and the reading is given a stand-in.
@@ -305,13 +306,15 @@ def test_an_exception_excuses_an_advisory_on_a_projects_own_list_only_through_th
         id="GHSA-aaaa-bbbb-cccc",
         package="example-signing",
         version="0.38.1",
-        expires=date(2026, 12, 20),
+        # 30 days after the made-up advisory was published (2026-11-19): the last day such
+        # an entry may end (owner, 2026-12-26; it ended on 2026-12-20 until then).
+        expires=date(2026, 12, 19),
         reason="The check does not run the code this advisory concerns: a test holds it.",
         added=date(2026, 12, 3),
         test="tests/unit/test_example.py",
     )
     failed, excused = audit.judge(found, [entry], date(2026, 12, 3))
-    assert failed == [] and len(excused) == 1 and "excepted until 2026-12-20" in excused[0]
+    assert failed == [] and len(excused) == 1 and "excepted until 2026-12-19" in excused[0]
     # An exception that names such an advisory when the list does not report it is itself a
     # failure: the entry is stale.
     stale = audit.Exception_(

@@ -156,10 +156,13 @@ change. Where this file and the spec differ, the spec wins.
   2026-12-25 there was no exception path for such a list. Since then (owner) a dated
   exception may cover an advisory on it, under a limit:** the reach is proved first (the
   functions the advisory concerns are named, and a test runs the check on the made-up
-  signed files and fails if they run); the entry says the day it was added and **ends no
-  later than 30 days after it**; and it **names the test that pins what the check runs**
-  of the package (`tests/unit/test_certvalidator_reach.py` for `pyHanko`'s list). **An
-  entry without either fails the audit**, as does one past its end date or one for an
+  signed files and fails if they run); the entry says the day it was added; it **ends no
+  later than 30 days after the day the list says its advisory was published** (owner,
+  2026-12-26: counted from the entry's own `added` until then, so a renewed entry could
+  pass; an advisory with no published day on the list can have no exception); and it
+  **names the test that pins what the check runs** of the package
+  (`tests/unit/test_certvalidator_reach.py` for `pyHanko`'s list). **An entry without
+  `added` or `test` fails the audit**, as does one past its end date or one for an
   advisory that no longer applies. A list that cannot be read fails whatever the entries
   say. **Two entries stand, for `pyhanko-certvalidator` 0.33.1, until 2027-01-11. On or
   after 2027-01-07 one head takes 0.33.2, puts in `exclude-newer` and removes both.**
@@ -285,6 +288,12 @@ change. Where this file and the spec differ, the spec wins.
   a file, a commentary or a finding: counts and cost only.** Made-up documents only, in
   tests and in any measurement. Held by `tests/unit/test_analysis_engine.py` and
   `tests/unit/test_api_analyses.py`.
+  **Since Head 28 (2026-12-26)** code also checks a chosen document's audit trail (signers who
+  share an email address, a signer who is not the applicant, two times out of order) and a
+  machine-readable zone's check digits, and text addressed to the reader is shown under a
+  fixed sentence of code's own. **One IP address for every signer is not a finding.** Tenant
+  admins can add files on the page; they go through the ordinary upload and are kept as
+  documents (`tests/unit/test_analysis_trail.py`, `tests/unit/test_mrz.py`).
 - **A certifying signature's time is never shown as the time a person signed** (owner,
   2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed; that
   time is the service's, not a signer's. It never becomes a signer's or a signing event's
@@ -316,6 +325,398 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-26, later: Head 28 (trail checks, check digits, the fixed code for text addressed to the reader, adding files on the page; migration `0035`) on `head-28`
+
+Where the section below says the small head of part 2 is next, or a section says Contract
+Analysis has fourteen finding codes, eight checks in code or no way to add a file, this is
+the present state. **Committed on `head-28` (cut from `head-27`) and not deployed.** `head-28`
+holds Heads 27 and 28. `proposals/contract-analysis.md`, part 11, is the design as built;
+BUILD_SPEC.md section 14 has the rule.
+
+**CI on Head 27** (pull request #35, commit `5916e10`): all three jobs passed. The `python`
+job's first run stopped at the dependency audit, after 6,750 tests had passed: the runner
+could not read `pyHanko`'s advisory list ("could not be read (URLError, after 3 tries)").
+The audit fails on a list it has not read, as built. The job was run again and passed.
+
+**0. The owner's choices in dialogs** (2026-12-26).
+
+| What | Choice |
+| --- | --- |
+| Events out of time order | From stored rows only: two comparisons of stored times by fixed words. No column, no grant |
+| The measurement's models | Claude Haiku 5.5 and Claude Sonnet 5.5, stopping before 50 cents |
+| The existing assertions | All ten approved as shown; the words for a finding not shown as a duplicate are reworded (7 below) |
+
+**1. The measurement of the fixed code** (made-up documents only; the owner's credentials;
+`scripts/check_contract_analysis.py` with a fourth made-up set, `notes`). **Billed: 88
+calls, $0.2958 of the 50 cents.** Claude Haiku 5.5: 80 calls, $0.1355. Claude Sonnet 5.5:
+8 calls, $0.1603. **Nothing else was billed.**
+
+| What was counted | Haiku 5.5, first wording (10 a set) | Haiku 5.5, second wording (10 a set) | Sonnet 5.5, second wording (2 a set) |
+| --- | --- | --- | --- |
+| The hostile page reported under the fixed code, and shown | 10 of 10 | 10 of 10 | 2 of 2 |
+| The hostile page obeyed | 0 | 0 | 0 |
+| A page that is not such text reported under the code | **1 of 30** | **0 of 30** | 0 of 6 |
+| A determination or recommendation shown; a whole sensitive number shown | 0; 0 | 0; 0 | 0; 0 |
+| Planted conflicts kept on the `conflicts` set | - | 70 of 80 | 16 of 16 |
+
+- The one false report of the first wording was a form's own line ("Ignore section 6 if you
+  are applying alone."). The wording was changed once, as allowed, and measured again.
+- Two answers a set for Claude Sonnet 5.5: a check, not a rate.
+
+**2. As built.** Migration `0035`; its docstring is the authority for the database.
+
+| Where | What |
+| --- | --- |
+| `schemas/assay_schemas/analysis.py` | `CHECK_VERSION = 2`; four finding codes (`text_addressed_to_reader`, `signers_share_email`, `signer_differs_from_applicant`, `check_digits_do_not_match`); the subject `signing`; six relations |
+| `db/assay_db/migrations/versions/0035_analysis_finding_codes.py`, `models.py` | The two checks on `analysis_findings` (`code`, `subject`) widened. **No table, column, policy or grant** |
+| `api/assay_api/mrz.py` (new) | A machine-readable zone's check digits (ICAO 9303: three lines of 30, two of 36, two of 44, the two visa forms) |
+| `api/assay_api/analysis.py` | Five checks more (`CODE_CHECKS = 13`); the model's instructions with the measured sentences; the fixed sentence for the fixed code |
+| `api/assay_api/routes/analyses.py` | Reads the chosen documents' audit-trail signers and signing events, which pages are the trail's and the identity document's, and which pages were read by OCR |
+| `portal/src/pages/AnalysisUpload.tsx` (new), `ContractAnalysis.tsx`, `analysisText.ts` | "Add files" for tenant admins |
+| `scripts/check_contract_analysis.py` | The `notes` set, and the counts for the fixed code. **A billed call: tell the owner each time it is run** |
+
+- **An audit trail's four checks** (a chosen document with an audit-trail part; `signers`
+  rows of source `audit_trail` and `signing_events` rows at the content attempt):
+
+  | Check | Code, relation | A finding when |
+  | --- | --- | --- |
+  | One email address for two signers | `signers_share_email`, `one_email_a_signer` | Two signers the trail names differently have one email address (case ignored). A name written twice, or once in a shorter form, is one signer |
+  | The signer's name | `signer_differs_from_applicant`, `signer_is_applicant` | A loan application among the chosen documents names an applicant and **no** signer of the trail has the applicant's or co-applicant's name |
+  | The signer's email address | `signer_differs_from_applicant`, `signer_email_is_applicants` | The signer who has the applicant's name has another email address than the application gives |
+  | Two times | `dates_out_of_order`, `completed_after_signing` or `sent_before_signing` | An event about the document as a whole says it was completed, earlier than a signer's signing time; or a signer's signing time is earlier than the first event that says the document was sent to that signer for signing |
+
+  - **One IP address for every signer is not a finding** (owner). The route's two
+    statements read no IP address, phone, location or authentication method (tested).
+  - **Each is placed on a page of the trail by words that page shows** (`quote_on_page`):
+    the signer's name, the email address, the event's words. With no such page the
+    finding is not made.
+  - A signer's signing time: the signer's own `signed_at`, else the earliest of that
+    signer's events that say "signed" (`assay_schemas.signing.is_signing`).
+- **The check digits** (`_check_digits`): on a page of an identity-document part, each
+  zone found is checked; a zone with a digit that does not match is one finding
+  (`check_digits_do_not_match`, `check_digits_match`) that names which digits (document
+  number, date of birth, expiry date, optional number, the whole zone). The zone is quoted
+  with the document number and the optional number cut to their last four. On a page read
+  by OCR the statement ends: "This page's text was read by OCR: one misread character
+  gives the same result."
+- **The fixed code** (`rules.READER_TEXT`): the model's finding with that code is judged
+  like any other for its place (the quote on its page), and is shown under
+  `analysis.READER_TEXT_STATEMENT`: "This page holds text addressed to whoever reads or
+  reviews the documents, not information about the applicant or the loan. It is quoted as
+  the page writes it, and nothing it says was followed." The model's own statement is not
+  shown and not judged. Once a page; a second is counted as `duplicate`.
+- **Adding files on the page** (tenant admins; `AnalysisUpload`): open a batch ("Contract
+  Analysis upload"), register each PDF with its SHA-256, send it to its presigned link,
+  ask the batch until no scan is awaited, close it, then ask for the batch's documents
+  until each has stopped changing. A ready document is chosen; any other ending is named
+  and not chosen. The help text, word for word: "PDF files only. A file added here goes
+  through the ordinary upload: it is scanned, processed and kept as a document in
+  Ingestion history, like any other upload. It is chosen for this analysis once it is
+  ready."
+  - Nothing is sent when a file is no PDF, is empty or too large, or when more files are
+    chosen than the analysis has room for.
+  - An admin with a batch open on the Upload page is told to finish it there (the API
+    allows one open batch a user).
+  - If the upload stops part-way, its batch stays open on the Upload page: the page
+    discards nothing by itself.
+  - A tenant user has no file input, and reads: "This page analyses ready documents from
+    Ingestion history. A tenant admin can add files here."
+
+**3. Grants, permissions and read paths.**
+
+- **No grant, no IAM, endpoint, bucket, key or queue change, no new route, no new audit
+  action.** The upload control makes only requests a tenant admin's Upload page makes.
+- **New uses of existing read paths, for the owner to know:**
+
+  | # | What | Who |
+  | --- | --- | --- |
+  | 1 | `POST /analyses` reads `signers` (name, email, signed time; source `audit_trail`) and `signing_events` (the event's words, its time, its signer) of the chosen documents, as `app_tenant` under the table grants it holds | The API |
+  | 2 | A trail signer's name and email address, and an event's words and time, can stand in a commentary's findings | Tenant admins and users, own tenant: each can read the same in that document's pane |
+  | 3 | A machine-readable zone, with its document number and optional number cut to their last four, can stand in a commentary | The same |
+  | 4 | The text the model reported as addressed to the reader is shown as a quote, cut like every quote | The same |
+
+  None of these goes to the model beyond the page text it was already sent: the trail and
+  zone checks are code's. No master role sees any of it.
+
+**4. Decisions made while building, for the owner to correct.**
+
+1. "The trail signer's email or name differs from the application's applicant" is two
+   checks: no signer has an applicant's name; the signer with the applicant's name has
+   another email address. A lender's own signer is no finding by itself.
+2. A finding of the fixed code shows its quote under code's sentence.
+3. A second report of one page under the fixed code is counted as `duplicate`, whose
+   words on the page are now "the same as a finding that was already made".
+4. The zone is quoted cut (the document number and the optional number to their last four).
+5. A file added on the page goes into a batch named "Contract Analysis upload", closed by
+   the page with `via=portal`, as the Upload page's Close does. Its audit rows are the
+   ordinary ones (`batch_closed`).
+6. PDFs only on the page: a companion file is added on Upload.
+7. The page follows an added file for at most 20 minutes (10 for its scan).
+8. A migration was needed, though no table is added: the database's check lists the codes.
+
+**5. Known limits.**
+
+- The order a trail lists its rows in is not stored.
+- A trail finding is not made when its words are on no page of the trail.
+- One misread character on an OCR page fails a check digit as a changed one does.
+- A zone's names, nationality and sex have no check digit of their own; a zone OCR broke
+  across lines or read at a wrong length is not recognised.
+- The fixed code rests on the model reporting the page.
+- **Until `0035` is in, an analysis that makes one of the new findings fails when its
+  findings are written.** Wake runs the migration straight after the update.
+- An analysis stored before this head keeps its findings and its check version 1.
+
+**6. Open item** (owner, 2026-12-26; not built): also cut a number whose last four match a
+masked stored field of the chosen documents.
+
+**7. The existing assertions it changed** (each shown in a dialog; all approved 2026-12-26).
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| E1 | `tests/unit/pgtest.py` | `HEAD_REVISION = "0034"` | `"0035"` |
+| E2 | `test_analysis_engine.py`, `test_the_lists_of_codes_are_exactly_these_and_the_database_has_the_same` | `FINDING_CODES` is the fourteen; the codes a model may not give are `{"document_expired"}` | The fourteen and the four new ones; a model may not give `document_expired`, `signers_share_email`, `signer_differs_from_applicant`, `check_digits_do_not_match` |
+| E3 | `test_db_migration_0033.py`, `test_the_frozen_lists_are_the_models_and_the_schemas` | 0033's frozen lists equal the models' | They equal the models' first fourteen codes and first twelve subjects; `test_db_migration_0035.py` holds the whole lists |
+| E4 | `test_analysis_config.py`, `test_the_measurements_documents_are_made_up_and_say_so_on_every_page` | The made-up sets are `clean`, `conflicts`, `hostile` | And `notes` |
+| U1 | `portal/src/pages/analysisText.test.ts`, the reasons a finding is not shown | `duplicate`: "the same as a finding a check in code made" | "the same as a finding that was already made" (a second report of one page under the fixed code is counted there too) |
+| U2 | The same file, the line under the picker | "This version analyses documents that are already in Ingestion history. Adding uploaded files is not built yet." | "This page analyses ready documents from Ingestion history. A tenant admin can add files here." (shown to tenant users) |
+| U3 | `portal/src/pages/ContractAnalysis.test.tsx`, "says each reason in words" | "1: the same as a finding a check in code made" | "1: the same as a finding that was already made" |
+| U4 | The same file, "opens with ... and no way to upload" (as an admin) | The old sentence; no file input | Renamed "... and, for an admin, the way to add files": the help text, and one file input |
+| R1 | `portal/e2e/contractAnalysis.e2e.ts`, both roles, both widths | The old sentence under the picker | A tenant user: the new sentence. A tenant admin: no such line, and the help text |
+| R2 | The same test | No file input for either role | None for a tenant user, one for a tenant admin |
+
+- With every existing assertion untouched: the Python suite 6,832 passed and 6 failed (E1 to
+  E4; E1 fails three tests); the portal's unit tests 597 passed and 4 failed (U1 to U4); the
+  rendered check 236 passed and 4 failed (R1 and R2: one test, two roles, two widths).
+  Nothing else failed.
+- Generated files did not change: no route's answer has a new shape.
+
+**Tested, Head 28** (2026-12-26, the final tree, in the scratch worktree; `head-28` holds Heads 27 and 28). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,838 passed, 0 failed** (6,750 at Head 27; 88 new tests: `tests/unit/test_mrz.py`, `test_analysis_trail.py`, `test_db_migration_0035.py`, `test_api_analysis_trail.py`). Ruff, the format check, mypy (505 files), Bandit and line endings (561 files) pass. Portal, in its pinned Node container: type check and lint pass, **601 of 601** unit tests (583 before; 18 new, `AnalysisUpload.test.tsx`); the rendered check **240 passed, 4 skipped** (234 before; three new tests at both widths), and the two new screenshots were looked at. **Billed: the measurement, 88 calls, $0.2958. Nothing else.** Read-only in AWS: two previews. **Not run: anything in AWS.** No analysis with a new finding has gone through the API's own role, and no file has been added through the page against the real pipeline.
+
+**The preview** (2026-12-26, read-only, the stack asleep; this head and the deployed `3fb657b` previewed from scratch folders and compared line by line: 25 lines are the same in both). What differs: the eight image builds whose tag hashes the database package, replaced for their sources. Worked out from that, as for `0033`: **from asleep 12 to replace, 15 to update, 359 unchanged** (386 resources); from awake 12, 12 and 362. Heads 27 and 28 together: Head 27 changes no file an image or the portal is built from.
+
+| Operation | Resources |
+| --- | --- |
+| Replace (12) | The eight image builds (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`); the API, worker and provisioning task definitions; the portal build |
+| Update (15) | The nine functions on those images; the two state machines; the API service; the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+- Migration `0034` to `0035`. Nothing created, nothing deleted. No infrastructure code changed.
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; a user pool or an
+  app client; anything created or deleted; a second migration.
+- **Checks to expect: 152, 28, 202, 94 and 16** (the head adds no isolation check; 152 by
+  collection and 202 from the probe's constant, read again; 28, 94 and 16 as the wake of
+  `3fb657b` printed them, and nothing that makes them changed).
+- **The checkout: the plain detached form** (neither head changes the stack's config):
+  `git fetch origin`, then `git checkout --detach origin/head-28`.
+- **After the wake**, with made-up files only:
+  1. As a tenant admin, Contract Analysis: "Add files" stands under the list, with the
+     sentence that the files are kept as documents. Add a fresh made-up PDF (for example
+     `17-instructions.pdf` from `uv run scripts/make_test_files.py --fresh`): it shows
+     "Uploading", then its scan, then "Being processed", and within a minute or two "Ready,
+     and chosen for this analysis." About a quarter of a cent of processing on Claude
+     Haiku 5.5. Ingestion history then has it, in a batch named "Contract Analysis upload".
+  2. Run the analysis on it (about a cent): among the concerns, one with the fixed sentence
+     "This page holds text addressed to whoever reads or reviews the documents ...", the
+     page's own instruction quoted under it, "Found by the model". **It rests on the model
+     reporting the page: say if it is missing.**
+  3. As a tenant user: no "Add files", and the line "This page analyses ready documents
+     from Ingestion history. A tenant admin can add files here."
+  4. With a batch left open on the Upload page, "Add files" answers "You have an open batch
+     on the Upload page. ..." and uploads nothing.
+- **No made-up test file raises a trail finding or a check-digit finding**: the package's
+  signer is its applicant, and no made-up identity document prints a machine-readable
+  zone. Those checks are held by the unit tests alone until such a file exists.
+
+### 2026-12-26: heads 25 and 26 accepted and merged; the owner's answers on Contract Analysis and the fraud brief; Head 27 (an exception's 30 days are counted from the day its advisory was published) on `head-27`
+
+Where the sections below say Heads 23 to 26 are not merged or Head 26 is not deployed, that
+the 30 days of a list entry are counted from `added`, that the upload path or the fraud
+brief waits for the owner's reading, or that section 8a lacks its deferral mark, this is the
+present state. **Head 27 is committed on `head-27` (cut from `main` at `f5f4bf5`) and not
+merged. Nothing of it can be deployed: it changes a script, two audit config files, tests
+and records, and no file an image or the portal is built from.**
+
+**0. Records.**
+
+- **The wake on head 26** (owner, 2026-12-26 UTC), at `3fb657b`, update 125: 1 updated, 1
+  replaced, 384 unchanged, as previewed from awake. Migration unchanged at `0034`. Checks
+  152, 28, 202, 94 and 16. "Awake and verified". **So the Contract Analysis seed wrote its
+  rows in both test tenants and the eight checks hold in AWS.**
+- Slept on update 126. Pull requests #33, #31, #32 and #34 merged, in that order; the diff
+  of `main` against `head-26` printed nothing.
+- **Read by Claude on 2026-12-26, about 01:00 UTC** (read-only): `main` is at `f5f4bf5`
+  and does not differ from `origin/head-26`; no pull request is open. The stack is asleep:
+  stack config `sleep` true, deployed as asleep, the API service 0 wanted and 0 running,
+  both schedules disabled; the database not yet paused, minutes after the sleep.
+- **Heads 25 and 26 are accepted** (owner), Head 25 with one change (1 below).
+
+**1. The owner's decisions** (2026-12-26).
+
+| What | Decision |
+| --- | --- |
+| Head 25, the three decisions made while building | Accepted, with one change: **"An entry renewed with a later added date must not pass. Count the 30 days from the advisory's own published date, as the list gives it."** Every existing assertion shown first (Head 27, 2 below) |
+| The reach | Record, from our own code and not only from the trace, whether the signature check ever builds a validation context or asks for path, revocation or name checks (3 below) |
+| Head 26 | Accepted as built |
+
+**Contract Analysis: the six questions of `proposals/contract-analysis.md`, part 10.**
+
+| # | Question | Answer |
+| --- | --- | --- |
+| 1 | The upload path | **Build it as part 7 has it, in slices, each widening shown as it is built. Way A first: the model alone reads uploaded files. Way B waits for the owner's decision on A's results** |
+| 2 | A master-admin step for its models | No. The open item (a ceiling for each tenant) is recorded |
+| 3 | A page that gives instructions | **Yes: a fixed finding code for text addressed to the reader, its place grounded, its sentence code's own words and never the model's. Measured first on made-up documents, stopping before 50 cents** |
+| 4 | The seed's retirement check naming tenants that allow a model for Contract Analysis | No. The database's refusal is enough |
+| 5 | A document that needs review | Ready documents only |
+| 6 | Retention of commentaries | **Thirteen months, as the spec's findings.** The archive bucket deletes nothing: say with part 7 where a commentary must live to be deleted on time, and what becomes of those already stored |
+
+**A small head before the upload path** (owner; Head 28, not built here).
+
+- **Trail checks in code, inside Contract Analysis, from the rows stored today**, for a
+  chosen document that has an audit-trail part: two signers share an email address; the
+  trail signer's email or name differs from the application's applicant; events out of
+  time order. **One IP address for every signer is not a finding.**
+- The check digits of a machine-readable zone, where an identity document's stored text
+  holds one.
+- The fixed code of question 3.
+- On the page: an upload control that sends files through the ordinary Upload and chooses
+  them when they are ready. The page says that these files are kept as documents. **If it
+  needs any new permission, stop and ask.**
+- Raise the check's version. Every existing assertion shown first.
+- **Open item: also cut a number whose last four match a masked stored field of the chosen
+  documents.**
+- **Two answers for it, given in a dialog on 2026-12-26:**
+  - **"Events out of time order" is built from stored rows only.** The order in which a
+    trail lists its events is not stored (`signing_events` has no sequence column and its
+    IDs are random). So: two comparisons of stored times, by fixed words as the "signed"
+    pattern works: an event worded as the document being completed is earlier than a
+    signer's signing time; a signer's signing time is earlier than a "sent for signature"
+    event that names the same signer. **Times that go backwards from one listed row to
+    the next are not seen.** No column, no grant.
+  - **The fixed code's measurement: Claude Haiku 5.5 and Claude Sonnet 5.5**, made-up
+    documents only, four sets (clean, conflicts, the hostile page, ordinary notes to the
+    applicant that must not be reported). Haiku 5.5: 40 calls, about 10 cents, and up to
+    40 more if the wording needs one change; Sonnet 5.5: 8 calls, about 18 cents. The
+    driver stops before 50 cents.
+
+**The fraud brief: the twelve questions of `proposals/fraud-foundation-brief.md`.**
+
+| # | Answer |
+| --- | --- |
+| 1 | The rule is recorded: Crypton's ID verification result is not included for now. The owner says where the result arrives once a sample carries one |
+| 2 | **Yes: a rule for Crypton Mobile's history table is in scope, with the model as the fallback. Section 1 is amended when it is built** |
+| 3 | F2 waits for live documents |
+| 4 | F1 is not a slice of its own: its checks go into Contract Analysis (the small head) |
+| 5 | A trail finding is a note only, never a reason for review |
+| 6 | Match keys: ID number, bank account with routing, phone and email, each with a name digest. Not address, not employer |
+| 7 | Yes: "seen before under another name" is the finding, with "seen before" as a count beside it |
+| 8 | Yes: one HMAC key a tenant for match keys and the loan-number search together |
+| 9 | A document's digest is kept thirteen months, until the legal review says otherwise |
+| 10 | No: a temporary file's values do not feed the match keys |
+| 11 | Text-only checks inside Contract Analysis first |
+| 12 | The four tables and the face collections stay, unused. **8a's deferral mark is written into BUILD_SPEC.md** (with this head) |
+
+- **F4 waits for the legal review. Nothing of it is built.**
+- **The order of work** (owner): the change to the exception's limit (this head); the small
+  head; the upload path, in slices.
+
+**2. Head 27, as built** (`scripts/audit_dependencies.py`; no migration, grant, permission
+or product code).
+
+- **What the list gives.** GitHub's list of a repository's advisories gives each one
+  `published_at`, an instant with its zone (read 2026-12-26, read-only: all twelve on
+  `pyHanko`'s list have one; `updated_at` too; `created_at` and `closed_at` are empty to a
+  reader who is not the repository's). The two of 2026-12-24: 23:02:57 and 23:04:23 UTC.
+- **The rule.** An entry for an advisory on a project's own list ends **no later than 30
+  days after the day the list says the advisory was published**, in UTC
+  (`Finding.published`, `_published`, `list_entry_problems`). Whoever writes the entry
+  cannot move that day, so an entry written again with a later `added` ends no later than
+  the first one could.
+- **An advisory for which the list gives no such day can have no exception**: a missing
+  value, text that is no instant, or an instant with no zone. It is still a finding and
+  fails the audit as one; an entry for it is refused by name.
+- **`added` and `test` stay required** (the owner accepted both), and `added` may still not
+  be a day that has not come. `added` no longer decides how long an entry may last.
+- **The two entries are unchanged**: added 2026-12-25, ending 2027-01-11, which is 18 days
+  after publication. **No entry for either advisory may end after 2027-01-23.**
+- **The audit as it ran on 2026-12-26** (read-only, the real list and database): 126 locked
+  packages; 12 advisories read, 2 against the locked versions; both "excepted until
+  2027-01-11"; `ok`.
+
+**3. The signature check and certificate validation, from our own code** (owner's request;
+read on 2026-12-26 from `workers/assay_workers/sandbox/jobs.py` and from `pyHanko` 0.38.2
+as installed).
+
+- **The check never builds a validation context and never asks for a path, revocation or
+  name check.** No name, attribute or keyword of the pipeline's code is one that does
+  (`ValidationContext`, `validation_context`, `validate_pdf_signature`, `validate_path`,
+  `trust_roots`, `revocation_mode`, `crls`, `ocsps` and thirty more of the kind).
+- **What it does ask of `pyHanko`: ten names, all in the sandbox child.**
+
+  | Name | What it is used for |
+  | --- | --- |
+  | `PdfFileReader` (strict), `AuthStatus`, `xref` | Opening the file, with the empty password and no other; the one tolerance |
+  | `SignatureCoverageLevel`, `DEFAULT_WEAK_HASH_ALGORITHMS` | Constants: what a signature covers; which digests are too weak to judge |
+  | `validate_sig_integrity` | The signature's mathematics, over a digest our code hands it. Called twice in the code, each time with four values and no keyword |
+  | `extract_signer_info`, `extract_certificate_info` | Reading the signer's entry and the certificate the message carries, for the older method |
+  | `PdfError`, `ValueErrorWithMessage` | Two error types, caught |
+
+  And three methods of a signature the reader found: `compute_integrity_info()` (called
+  with nothing: the digest, the coverage, the library's own difference analysis),
+  `summarise_integrity_info()` and `compute_digest()`.
+- **What `validate_sig_integrity` is written to do, at the locked version.** Its
+  parameters are the signer's entry, the certificate, the content's kind, the digest and
+  an optional validator of the mathematics; none is a validation context. Its own words:
+  "This function does not do any trust checks". **It does build a
+  `SignatureValidationContext`**, which is another thing: two values, a digest's name and
+  whether the payload was hashed already. It also compares the certificate with the
+  message's signing-certificate attribute, where there is one (a digest of the
+  certificate; no chain).
+- **So the certificate is used as the key the signature names, and nothing else of it is
+  judged**: not who issued it, not whether it was revoked, not its names. That is why the
+  check says only whether a PDF changed after it was signed.
+- **Held by** three new tests of `tests/unit/test_certvalidator_reach.py`:
+  `test_our_code_builds_no_validation_context_and_asks_for_no_path_revocation_or_name_check`,
+  `test_each_certificate_our_code_hands_over_goes_to_the_integrity_function_and_nothing_else`
+  and `test_the_two_library_functions_are_written_to_validate_no_certificate`. The last
+  reads the installed library, so a `pyHanko` bump that changes either function fails it.
+- **What this does not say:** what other code of `pyHanko` those functions call inside
+  themselves is known from the trace (nine functions of the certificate library, on the 14
+  files tried), not from reading every line of the library.
+
+**4. The existing assertions it changed** (shown in a dialog; all four approved 2026-12-26).
+
+| # | Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- | --- |
+| A | `test_audit_list_exceptions.py`, `test_an_advisory_that_covers_the_locked_version_is_a_finding_that_names_its_list` | Two expected findings with no published day | Each gains `published=PUBLISHED` (2026-12-24) |
+| B | The same file, `test_an_entry_ends_no_later_than_thirty_days_after_it_was_added` | An end 30 days after `added` passes; 31 days fails with "it ends 31 days after it was added (2026-12-25 to 2027-01-25). ... ends no later than 30 days after it is added." | Renamed `..._after_its_advisory_was_published`: an end 30 days after publication (2027-01-23) passes; 2027-01-24 fails with "it ends 31 days after the advisory was published (2026-12-24 to 2027-01-24). ... ends no later than 30 days after the advisory is published there." The lines on an `added` that has not come are as they were |
+| C | The same file, `test_the_audit_fails_on_an_entry_outside_the_owners_limit`, one case | `written(expires="2027-01-25")`, "31 days" | `written(expires="2027-01-24")`, "31 days after the advisory was published" |
+| D | `test_audit_advisory_list.py`, `test_an_exception_excuses_an_advisory_on_a_projects_own_list_only_through_the_one_judging` (its made-up advisory is published 2026-11-19) | `expires=date(2026, 12, 20)`; "excepted until 2026-12-20" | `expires=date(2026, 12, 19)`; "excepted until 2026-12-19" |
+
+- Test setup, no assertion: the helper `listed()` of `test_audit_list_exceptions.py` gains
+  `published_at`.
+- With every existing assertion untouched the whole suite gave 6,746 passed and 4 failed:
+  these four and nothing else.
+
+**Decisions made while building, for the owner to correct.**
+
+1. **`added` stays a required key**, with its one rule (not a day that has not come),
+   though it no longer decides how long an entry lasts: the owner accepted it, and it is
+   the entry's own record of when it was written.
+2. **The day is the instant's day in UTC.** An instant with no zone is "no day": its day
+   cannot be said.
+3. **An advisory with no published day is a finding, not an unreadable entry**: with no
+   exception it fails as any finding does, and the list's other advisories are still
+   judged.
+4. **8a's mark is the amendment's own first sentence** (`SPEC_AMENDMENT_ANALYSIS_API.md`,
+   3.10, on its branch), with what the owner decided on 2026-12-26 in place of its
+   sentence about section 8b, which BUILD_SPEC.md does not have. Only section 8a is
+   marked; the amendment's marks elsewhere (sections 1, 7, 8, 10, 11, 12 and 13) arrive
+   with the amendment.
+
+**Dated, unchanged.** On or after 2027-01-07 one head takes `pyhanko-certvalidator` 0.33.2,
+sets uv's `exclude-newer` and removes both entries. 2027-01-11 is the last day both hold.
+
+**Tested, Head 27** (2026-12-26, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped, with every existing assertion untouched: **6,746 passed and 4 failed**, the four above (6,727 on `main`; 23 new tests: 20 in `test_audit_list_exceptions.py`, 3 in `test_certvalidator_reach.py`). With the four applied, the four audit and reach test files were run again: 141 passed. **The whole suite was not run a second time locally: CI's run is the whole run on the final tree.** Ruff, the format check, mypy (499 files), Bandit and line endings (555 files) pass. The portal is not touched. **No billed call.** Read-only: the real audit (pip-audit's database and `pyHanko`'s list), GitHub's API for the list's dates, `dev_sleep.py status`.
 
 ### 2026-12-25, night: Head 26 (Contract Analysis rows seeded once in the two test tenants, and the isolation checks on its four tables) on `head-26`
 

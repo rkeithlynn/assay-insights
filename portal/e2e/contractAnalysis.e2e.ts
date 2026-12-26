@@ -7,14 +7,17 @@
  * Each page is also saved whole as a screenshot (`screens/` in the output directory).
  */
 
-import { expect, type Page, test, type TestInfo } from "@playwright/test";
+import { type BrowserContext, expect, type Page, type Route, test, type TestInfo } from "@playwright/test";
 
-import { ANALYSIS_DOCUMENT, open, signIn } from "./fixtures";
+import { ANALYSIS_DOCUMENT, HOSTS, open, signIn } from "./fixtures";
 
 const DISCLAIMER =
   "This commentary lists what the documents state and where they disagree or raise a concern. It makes no decision and no recommendation about the loan, and it does not judge the applicant or any document's origin.";
 // Words the page never uses in its own words; the fixed sentence alone says "recommendation".
 const NEVER = /\b(approv|declin|deny|denie|fraud|forged|fake|verified|authentic|genuine|valid|invalid|trusted|score|rating|suspicio)/i;
+
+const ADD_FILES_HELP =
+  "PDF files only. A file added here goes through the ordinary upload: it is scanned, processed and kept as a document in Ingestion history, like any other upload. It is chosen for this analysis once it is ready.";
 
 function shot(info: TestInfo, file: string): string {
   return `${info.project.outputDir}/screens/${file}`;
@@ -30,10 +33,17 @@ for (const persona of ["tenant-admin", "tenant-user"] as const) {
     await open(page, persona, "/analysis");
     await expect(page.getByRole("link", { name: "Contract Analysis" })).toBeVisible();
     await expect(page.getByTestId("analysis-disclaimer")).toHaveText(DISCLAIMER);
-    await expect(page.getByTestId("analysis-only-history")).toHaveText(
-      "This version analyses documents that are already in Ingestion history. Adding uploaded files is not built yet.",
-    );
-    await expect(page.locator('input[type="file"]')).toHaveCount(0);
+    // Adding files (owner, 2026-12-26) is a tenant admin's: a tenant user has no file input.
+    if (persona === "tenant-admin") {
+      await expect(page.getByTestId("analysis-only-history")).toHaveCount(0);
+      await expect(page.getByText(ADD_FILES_HELP)).toBeVisible();
+      await expect(page.locator('input[type="file"]')).toHaveCount(1);
+    } else {
+      await expect(page.getByTestId("analysis-only-history")).toHaveText(
+        "This page analyses ready documents from Ingestion history. A tenant admin can add files here.",
+      );
+      await expect(page.locator('input[type="file"]')).toHaveCount(0);
+    }
 
     // Only ready documents are offered: two of the ten the list answered.
     const picker = page.getByTestId("analysis-picker");
@@ -129,6 +139,151 @@ for (const persona of ["tenant-admin", "tenant-user"] as const) {
     await expect(page.getByTestId("analysis-result")).toHaveCount(0);
   });
 }
+
+const UPLOAD_BATCH = "0c490d9d-5e1b-4c2a-9d77-0000000028b1";
+const UPLOADED = "00000000-0000-4000-8000-000000002801";
+
+/** The ordinary upload's routes, for one file added on the Contract Analysis page: a batch is
+ * opened, the file registered and stored, the batch closed, and its document is ready. Every
+ * request is kept, in order. Everything else goes on to `signIn`'s routes. */
+async function serveUpload(context: BrowserContext, { open: openAnswer = 201 } = {}): Promise<string[]> {
+  const requests: string[] = [];
+  let name = "";
+  const batch = () => ({
+    id: UPLOAD_BATCH,
+    name: "Contract Analysis upload",
+    status: "open",
+    opened_by: "Ada Lovelace",
+    mine: true,
+    opened_at: "2026-12-26T14:00:00Z",
+    closed_at: null,
+    pdf_count: name ? 1 : 0,
+    closes_by: "2026-12-27T14:00:00Z",
+    files: [],
+    problems: [],
+  });
+  await context.route("**/*", async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const method = request.method();
+    if (url.host !== HOSTS.tenant) return route.fallback();
+    const said = `${method} ${url.pathname}${url.search}`;
+    if (method === "POST" && url.pathname === "/api/batches") {
+      requests.push(said);
+      if (openAnswer !== 201) return route.fulfill({ status: 409, json: { detail: "batch_already_open" } });
+      return route.fulfill({ status: 201, json: batch() });
+    }
+    if (method === "POST" && url.pathname === `/api/batches/${UPLOAD_BATCH}/files`) {
+      requests.push(said);
+      const body = request.postDataJSON() as { files: { name: string }[] };
+      name = body.files[0]?.name ?? "";
+      return route.fulfill({
+        status: 201,
+        json: {
+          files: [
+            {
+              id: UPLOADED,
+              name,
+              kind: "pdf",
+              upload: { url: `http://${HOSTS.tenant}/stored/${UPLOADED}`, method: "PUT", headers: { "Content-Type": "application/pdf" }, expires_at: "2026-12-26T14:15:00Z" },
+            },
+          ],
+        },
+      });
+    }
+    if (method === "PUT" && url.pathname === `/stored/${UPLOADED}`) {
+      requests.push(said);
+      return route.fulfill({ status: 200, body: "" });
+    }
+    if (method === "GET" && url.pathname === `/api/batches/${UPLOAD_BATCH}`) {
+      requests.push(said);
+      return route.fulfill({ json: batch() });
+    }
+    if (method === "POST" && url.pathname === `/api/batches/${UPLOAD_BATCH}/close`) {
+      requests.push(said);
+      return route.fulfill({ json: { ...batch(), status: "closed", closed_at: "2026-12-26T14:01:00Z" } });
+    }
+    if (method === "GET" && url.pathname === "/api/documents" && url.searchParams.get("batch_id") === UPLOAD_BATCH) {
+      requests.push(`${method} ${url.pathname}?batch_id`);
+      const document = {
+        id: UPLOADED,
+        received_at: "2026-12-26T14:00:30Z",
+        batch_id: UPLOAD_BATCH,
+        batch_name: "Contract Analysis upload",
+        file_name: name,
+        page_count: 3,
+        size_bytes: 2309,
+        has_companion: false,
+        status: "ready",
+        error_code: null,
+        forms_found: 3,
+        completed_at: "2026-12-26T14:01:40Z",
+        duration_seconds: 40,
+        uploaded_by: "Ada Lovelace",
+        attempt: 1,
+        review: [],
+      };
+      return route.fulfill({ json: { documents: [document], total: 1, page: 1, page_size: 50, start: "", end: "" } });
+    }
+    return route.fallback();
+  });
+  return requests;
+}
+
+const MADE_UP_PDF = { name: "made-up-application.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\n% made up\n", "latin1") };
+
+test("a tenant admin adds a file on the page: it goes through the ordinary upload and is chosen once it is ready", async ({ page, context }, info) => {
+  await signIn(context, "tenant-admin");
+  const requests = await serveUpload(context);
+  await open(page, "tenant-admin", "/analysis");
+  const upload = page.getByTestId("analysis-upload");
+  // The page says that these files are kept as documents.
+  await expect(page.getByText(ADD_FILES_HELP)).toBeVisible();
+  await expect(page.getByTestId("analysis-only-history")).toHaveCount(0);
+  await upload.locator('input[type="file"]').setInputFiles([MADE_UP_PDF]);
+  await expect(upload.getByTestId("analysis-upload-files").getByRole("listitem")).toHaveText([
+    "made-up-application.pdf: Ready, and chosen for this analysis.",
+  ]);
+  await expect(page.getByTestId("analysis-chosen")).toContainText("made-up-application.pdf");
+  await expect(page.getByRole("button", { name: "Run analysis" })).toBeEnabled();
+  // The Upload page's own requests, in its order, and no other.
+  expect(requests).toEqual([
+    "POST /api/batches",
+    `POST /api/batches/${UPLOAD_BATCH}/files`,
+    `PUT /stored/${UPLOADED}`,
+    `GET /api/batches/${UPLOAD_BATCH}`,
+    `POST /api/batches/${UPLOAD_BATCH}/close?via=portal`,
+    "GET /api/documents?batch_id",
+  ]);
+  expect(await sidewaysScroll(page), "the page does not scroll sideways").toBeLessThanOrEqual(0);
+  await upload.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: shot(info, `${info.project.name}-tenant-admin-analysis-file-added.png`), animations: "disabled" });
+});
+
+test("a tenant admin with a batch open on the Upload page is told to finish it there", async ({ page, context }, info) => {
+  await signIn(context, "tenant-admin");
+  const requests = await serveUpload(context, { open: 409 });
+  await open(page, "tenant-admin", "/analysis");
+  const upload = page.getByTestId("analysis-upload");
+  await upload.locator('input[type="file"]').setInputFiles([MADE_UP_PDF]);
+  await expect(upload.getByTestId("analysis-upload-error")).toHaveText(
+    "You have an open batch on the Upload page. Close or discard it there first, then add the files here again.",
+  );
+  expect(requests).toEqual(["POST /api/batches"]);
+  await expect(page.getByTestId("analysis-chosen")).toContainText("No document is chosen yet.");
+  await upload.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: shot(info, `${info.project.name}-tenant-admin-analysis-batch-open.png`), animations: "disabled" });
+});
+
+test("a tenant user has no file input on the page", async ({ page, context }) => {
+  await signIn(context, "tenant-user");
+  await open(page, "tenant-user", "/analysis");
+  await expect(page.getByTestId("analysis-only-history")).toHaveText(
+    "This page analyses ready documents from Ingestion history. A tenant admin can add files here.",
+  );
+  await expect(page.getByTestId("analysis-upload")).toHaveCount(0);
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+});
 
 test("an earlier analysis opens again, with its findings", async ({ page, context }) => {
   await signIn(context, "tenant-user");
