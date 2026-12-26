@@ -14,11 +14,16 @@
 # package and its version, the reason and an end date. The day of the expiry is the last day
 # an entry holds. Until that day no exception covered such an advisory.
 #
-# The owner's limit on such an entry (2026-12-25): it says the day it was added (`added`)
-# and ends no later than 30 days after it, and it names the test that pins what the check
-# runs of the package (`test`: the one its list's source names as `reach_test`). An entry
-# without either fails the audit. Before one is written, that test shows that the code the
-# advisory concerns is not run: `tests/unit/test_certvalidator_reach.py`.
+# The owner's limit on such an entry (2026-12-25): it says the day it was added (`added`),
+# and it names the test that pins what the check runs of the package (`test`: the one its
+# list's source names as `reach_test`). An entry without either fails the audit. Before one
+# is written, that test shows that the code the advisory concerns is not run:
+# `tests/unit/test_certvalidator_reach.py`.
+#
+# It ends no later than 30 days after the advisory was published, as the list itself gives
+# that day (owner, 2026-12-26). Never counted from `added`: an entry written again with a
+# later `added` ends no later than the first one could. Both advisories below were published
+# on 2026-12-24 (23:02 and 23:04 UTC), so no entry for either may end after 2027-01-23.
 #
 # pyhanko-certvalidator 0.33.1, two advisories of 2026-12-24 (owner, 2026-12-25). The fix,
 # 0.33.2, was uploaded on 2026-12-24 at 23:02 UTC and is two weeks old on 2027-01-07. On or

@@ -1907,9 +1907,11 @@ The plan is approved, with the decisions below. `CLAUDE.md` ("Start here") has t
     The dependency audit reads `pyHanko`'s own advisory list (`audit-sources.toml`)
     with the CI job's own token. It had no exception path for it until 2026-12-25. Since
     then (owner) a dated exception may cover an advisory on that list, under a limit: the
-    entry says the day it was added, ends no later than 30 days after it, and names the
-    test that pins what the signature check runs of the package
-    (`tests/unit/test_certvalidator_reach.py`); an entry without either fails the audit.
+    entry says the day it was added and names the test that pins what the signature check
+    runs of the package (`tests/unit/test_certvalidator_reach.py`); an entry without either
+    fails the audit. **It ends no later than 30 days after the advisory was published, as
+    the list gives that day** (owner, 2026-12-26; never counted from the entry's own
+    `added`, so a renewed entry gains nothing).
 - **A specific form type needs evidence** (owner, 2026-12-03; measured twice on made-up
   pages, then applied). As it was, the model called nearly every page about a loan a
   loan application (54 of 130 measured answers), and such a page lost about a third of

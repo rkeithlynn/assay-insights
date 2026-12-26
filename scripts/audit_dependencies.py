@@ -28,10 +28,13 @@ them. The list is read on every run:
   of `audit-exceptions.toml` covers that advisory in that version of that package and has
   not expired (owner, 2026-12-25; until that day no exception covered such an advisory).
 - **Such an entry has two things more, and fails the audit without either** (owner,
-  2026-12-25): the day it was added (`added`), with its end date no later than 30 days
-  after it; and the test that pins what the check runs of the package (`test`), which must
-  be the one the list's source names (`reach_test` in `audit-sources.toml`). A list whose
-  source names no such test can have no exception.
+  2026-12-25): the day it was added (`added`); and the test that pins what the check runs
+  of the package (`test`), which must be the one the list's source names (`reach_test` in
+  `audit-sources.toml`). A list whose source names no such test can have no exception.
+- **Such an entry ends no later than 30 days after the advisory was published, as the list
+  itself gives that day** (`published_at`; owner, 2026-12-26). Until then the 30 days were
+  counted from the entry's own `added`, so an entry given a later `added` could be renewed
+  for ever. An advisory for which the list gives no such day can have no exception.
 - **A list that cannot be read is a failure**, and so is an entry that cannot be judged.
   No exception covers either.
 - A source that names a package the lock does not hold is a failure.
@@ -68,7 +71,9 @@ KEYS = {"id", "package", "version", "expires", "reason"}
 # What an entry for an advisory on a project's own list must also have (owner, 2026-12-25):
 # the day it was added, and the test that pins what the check runs of the package.
 LIST_KEYS = {"added", "test"}
-# Such an entry ends no later than this many days after it was added.
+# Such an entry ends no later than this many days after the advisory was published, as the
+# list gives that day (owner, 2026-12-26: never counted from the entry's own `added`, which
+# whoever renews the entry writes).
 LIST_ENTRY_MAX_DAYS = 30
 # A reason is a sentence about reachability, not a word.
 MIN_REASON_CHARS = 40
@@ -91,6 +96,9 @@ class Finding:
     # For an advisory on such a list: the test its source names as pinning what the check
     # runs of the package. An exception for it must name the same test.
     reach_test: str = ""
+    # For an advisory on such a list: the day the list says it was published, in UTC. None
+    # when the list gives no such day that can be read: no exception can then cover it.
+    published: dt.date | None = None
 
     @property
     def names(self) -> set[str]:
@@ -266,19 +274,27 @@ def list_entry_problems(exception: Exception_, finding: Finding, today: dt.date)
             f"{who}: its test must be {finding.reach_test}, which {finding.origin}'s source "
             "names as pinning what the check runs."
         )
-    if exception.added is not None:
-        if exception.added > today:
-            problems.append(
-                f"{who}: it says it was added on {exception.added.isoformat()}, a day that "
-                "has not come."
-            )
-        days = (exception.expires - exception.added).days
+    if exception.added is not None and exception.added > today:
+        problems.append(
+            f"{who}: it says it was added on {exception.added.isoformat()}, a day that "
+            "has not come."
+        )
+    # The 30 days are the advisory's, not the entry's: an entry written again with a later
+    # `added` ends no later than the first one could (owner, 2026-12-26).
+    if finding.published is None:
+        problems.append(
+            f"{who}: {finding.origin} gives no day on which {finding.id} was published "
+            "(`published_at`), so the days an exception may last cannot be counted and no "
+            "exception can cover it."
+        )
+    else:
+        days = (exception.expires - finding.published).days
         if days > LIST_ENTRY_MAX_DAYS:
             problems.append(
-                f"{who}: it ends {days} days after it was added "
-                f"({exception.added.isoformat()} to {exception.expires.isoformat()}). An "
+                f"{who}: it ends {days} days after the advisory was published "
+                f"({finding.published.isoformat()} to {exception.expires.isoformat()}). An "
                 f"exception for an advisory on a project's own list ends no later than "
-                f"{LIST_ENTRY_MAX_DAYS} days after it is added."
+                f"{LIST_ENTRY_MAX_DAYS} days after the advisory is published there."
             )
     return problems
 
@@ -461,6 +477,7 @@ def list_findings(
                             ),
                             origin=where,
                             reach_test=source.reach_test,
+                            published=_published(advisory),
                         )
                     )
             found += covering
@@ -474,6 +491,22 @@ def _other_names(advisory: Mapping[str, Any]) -> tuple[str, ...]:
     """An advisory's CVE name, if the list gives one: an exception may name either."""
     other = advisory.get("cve_id")
     return (other,) if isinstance(other, str) and other.strip() else ()
+
+
+def _published(advisory: Mapping[str, Any]) -> dt.date | None:
+    """The day the list says an advisory was published, in UTC: GitHub gives `published_at`
+    as an instant with its zone ("2026-12-24T23:02:57Z"). None for anything else: a missing
+    value, a time with no zone, text that is no time."""
+    given = advisory.get("published_at")
+    if not isinstance(given, str):
+        return None
+    try:
+        instant = dt.datetime.fromisoformat(given.strip())
+    except ValueError:
+        return None
+    if instant.tzinfo is None:
+        return None
+    return instant.astimezone(dt.UTC).date()
 
 
 def judge_list(
