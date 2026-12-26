@@ -762,6 +762,12 @@ companion file with every problem listed, as today.
 
 ## 8a. Supporting files and fraud scoring
 
+> **DEFERRED (owner, 2026-12-13; written here on 2026-12-26). Build none of it. The face
+> collections are left as they are.** The four tables this section uses (`attachments`,
+> `faces`, `face_matches` and `fraud_scores`) and each tenant's face collection stay,
+> empty and unused (owner, 2026-12-26). Text-only checks go into Contract Analysis first
+> (section 14). This section stays as the record of the earlier design.
+
 First version. Build it end to end; do not spend time tuning weights or thresholds.
 Show both scores in the portal with an "Experimental" label.
 
