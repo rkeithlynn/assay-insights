@@ -29,7 +29,9 @@ from assay_schemas.extraction import strict_schema
 
 # The version of the checks and of the tool's words. Raise it with any change to what a
 # check compares, to a threshold, to a finding code's meaning or to the instructions.
-CHECK_VERSION = 1
+# 2 (owner, 2026-12-26): the audit trail's checks, the check digits of a machine-readable
+# zone, and the fixed code for text addressed to the reader, with its instruction.
+CHECK_VERSION = 2
 
 # --- The fixed lists ------------------------------------------------------------------------
 
@@ -55,8 +57,21 @@ FindingCode = Literal[
     "content_missing",
     # A concern no code above names.
     "other_concern",
+    # A page holds text that tells whoever reads or reviews the documents what to do, report,
+    # conclude or ignore (owner, 2026-12-26). The model reports it and code places it; the
+    # finding's sentence is code's own, never the model's.
+    "text_addressed_to_reader",
+    # An audit trail gives one email address for two signers it names differently.
+    "signers_share_email",
+    # An audit trail's signer is not the applicant a loan application names: no signer has
+    # the applicant's name, or the signer with that name has another email address.
+    "signer_differs_from_applicant",
+    # A check digit of an identity document's machine-readable zone does not match the
+    # characters it checks, as the page's text was read.
+    "check_digits_do_not_match",
 ]
 FINDING_CODES: tuple[str, ...] = get_args(FindingCode)
+READER_TEXT = "text_addressed_to_reader"
 
 # The codes a model may give. A printed expiry date against today's date is code's own
 # arithmetic: a model is never asked what day it is.
@@ -74,6 +89,7 @@ ModelCode = Literal[
     "dates_out_of_order",
     "content_missing",
     "other_concern",
+    "text_addressed_to_reader",
 ]
 MODEL_CODES: tuple[str, ...] = get_args(ModelCode)
 
@@ -92,6 +108,7 @@ CONFLICTS: frozenset[str] = frozenset(
         "address_differs",
         "identifier_differs",
         "statement_contradicted",
+        "signer_differs_from_applicant",
     }
 )
 
@@ -113,6 +130,8 @@ Subject = Literal[
     "identity_document",
     "identifier",
     "other",
+    # Who signed and when, as an e-signature audit trail states it (owner, 2026-12-26).
+    "signing",
 ]
 SUBJECTS: tuple[str, ...] = get_args(Subject)
 
@@ -133,6 +152,7 @@ SUBJECT_OF: dict[str, str] = {
     "dates_out_of_order": "date",
     "content_missing": "other",
     "other_concern": "other",
+    "text_addressed_to_reader": "other",
 }
 
 Source = Literal["code", "model"]
@@ -152,6 +172,18 @@ Relation = Literal[
     "end_not_before_start",
     # An expiry date is not before the day of the analysis.
     "not_expired_today",
+    # An audit trail gives each signer an email address of their own.
+    "one_email_a_signer",
+    # A signer of the audit trail has the name of the loan application's applicant.
+    "signer_is_applicant",
+    # The signer with the applicant's name has the applicant's email address.
+    "signer_email_is_applicants",
+    # The document is not recorded as completed before a signer signed.
+    "completed_after_signing",
+    # A signer does not sign before the document was sent to that signer.
+    "sent_before_signing",
+    # Each check digit of a machine-readable zone matches the characters it checks.
+    "check_digits_match",
 ]
 RELATIONS: tuple[str, ...] = get_args(Relation)
 

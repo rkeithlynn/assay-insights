@@ -118,8 +118,10 @@ def analysis(conn: psycopg.Connection, db: TestDb, model_id: uuid.UUID) -> uuid.
 
 def test_the_frozen_lists_are_the_models_and_the_schemas() -> None:
     frozen = revision()
-    assert frozen.CODES == models.ANALYSIS_FINDING_CODES
-    assert frozen.SUBJECTS == models.ANALYSIS_SUBJECTS
+    # The lists as 0033 froze them: the first fourteen codes and the first twelve subjects.
+    # Migration 0035 added to both, and its own test holds the whole lists.
+    assert models.ANALYSIS_FINDING_CODES[:14] == frozen.CODES
+    assert models.ANALYSIS_SUBJECTS[:12] == frozen.SUBJECTS
     assert frozen.TABLES == TABLES
 
 

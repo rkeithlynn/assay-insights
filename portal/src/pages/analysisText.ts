@@ -3,7 +3,8 @@
  *
  * Every sentence the page and its Settings block show in their own words is a constant of
  * this module (`DISCLAIMER`, `TEXT`, `NOT_SHOWN_REASONS`, `STATUS_TEXT`, `SOURCE_TEXT`,
- * `GROUPS`), so one test can read them all: none may use a word of `FORBIDDEN` (the page
+ * `GROUPS`, `UPLOAD_STEP_TEXT`, `UPLOAD_OUTCOME`), so one test can read them all: none may
+ * use a word of `FORBIDDEN` (the page
  * lists findings; it never judges the loan, the applicant or a document's origin). The
  * fixed sentence at the top is the one place that names what the page does not do.
  *
@@ -40,7 +41,21 @@ export const TEXT = {
   rangeNeeded: "Choose a time range.",
   loading: "Loading…",
   noneInRange: "No ready document was received in this time range. Choose a longer range to reach older documents.",
-  onlyHistory: "This version analyses documents that are already in Ingestion history. Adding uploaded files is not built yet.",
+  onlyHistory: "This page analyses ready documents from Ingestion history. A tenant admin can add files here.",
+  // Adding files (tenant admins; owner, 2026-12-26). They go through the ordinary upload.
+  addFiles: "Add files",
+  addFilesHelp:
+    "PDF files only. A file added here goes through the ordinary upload: it is scanned, processed and kept as a document in Ingestion history, like any other upload. It is chosen for this analysis once it is ready.",
+  chooseFiles: "Choose files",
+  uploadBatchName: "Contract Analysis upload",
+  uploadOnlyPdf: "Only a PDF file can be added here. A companion file is added on the Upload page.",
+  uploadNothingSent: "No file was uploaded. Take these out and choose the files again:",
+  uploadNoRoom: "12 documents are chosen: remove one before adding a file.",
+  uploadBatchOpen: "You have an open batch on the Upload page. Close or discard it there first, then add the files here again.",
+  uploadLeftOpen: "The upload did not finish. Its batch is open on the Upload page: finish or discard it there.",
+  uploadLostTrack:
+    "The files are uploaded and are being processed, but this page could not follow them further. Choose them from the list when they are ready.",
+  uploadFiles: "Files added",
   retry: "Retry",
   // The model and the run.
   model: "Model",
@@ -80,6 +95,38 @@ export const TEXT = {
   settingsNoCatalog: "No model can be allowed for Contract Analysis yet. Contact Assay Insights.",
 } as const;
 
+/** What the page says while added files are on their way. */
+export const UPLOAD_STEP_TEXT = {
+  sending: "Uploading the files.",
+  scanning: "The files are uploaded and are being scanned.",
+  processing: "The files are being processed. Keep this page open: each is chosen once it is ready.",
+} as const;
+export type UploadStep = keyof typeof UPLOAD_STEP_TEXT;
+
+/** What became of one added file, by its key: a document's final status, or the page's own. */
+export const UPLOAD_OUTCOME: Record<string, string> = {
+  sending: "Uploading.",
+  scanning: "Uploaded. Waiting for its scan.",
+  processing: "Being processed.",
+  ready: "Ready, and chosen for this analysis.",
+  ready_no_room: "Ready, but 12 documents are already chosen. Remove one, then choose it from the list.",
+  needs_review: "Needs review, so it is not chosen. Only ready documents can be analysed.",
+  duplicate: "The same file is already kept as a document, so it is not chosen. Choose that document from the list.",
+  failed: "Could not be processed, so it is not chosen. See Ingestion history.",
+  on_hold: "On hold, so it is not chosen. See Ingestion history.",
+  quarantined: "Quarantined, so it is not chosen.",
+  discarded: "Discarded, so it is not chosen.",
+  slow: "Still being processed. Choose it from the list when it is ready.",
+};
+export const UPLOAD_OUTCOME_OTHER = "Not chosen. See Ingestion history.";
+
+/** "The analysis has room for 3 more documents. Choose at most 3 files." */
+export function tooManyText(room: number): string {
+  return room === 1
+    ? "The analysis has room for 1 more document. Choose 1 file."
+    : `The analysis has room for ${room} more documents. Choose at most ${room} files.`;
+}
+
 /** The two groups of findings, in the order the page shows them. */
 export const GROUPS = [
   { kind: "conflict", title: "Conflicts" },
@@ -98,7 +145,7 @@ export const NOT_SHOWN_REASONS: Record<string, string> = {
   one_place_only: "a difference that rested on one place only",
   wording: "its statement used a word a finding may not use",
   number_not_in_quotes: "its statement gave a number its quotes do not show",
-  duplicate: "the same as a finding a check in code made",
+  duplicate: "the same as a finding that was already made",
   not_valid: "it was not in the form a finding must have",
 };
 export const NOT_SHOWN_OTHER = "for a reason this page does not know";
@@ -156,6 +203,11 @@ export function ownWords(): string[] {
     NOT_SHOWN_OTHER,
     ...Object.values(STATUS_TEXT),
     STATUS_OTHER,
+    ...Object.values(UPLOAD_STEP_TEXT),
+    ...Object.values(UPLOAD_OUTCOME),
+    UPLOAD_OUTCOME_OTHER,
+    tooManyText(1),
+    tooManyText(3),
   ];
 }
 
