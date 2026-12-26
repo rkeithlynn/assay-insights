@@ -8,8 +8,18 @@ global databases list none of them, so pip-audit cannot see them. The owner's de
 - **if the list cannot be read, the audit fails**;
 - only the token CI already has for GitHub, and no AWS credentials in CI.
 
-`pyHanko` reads untrusted input, so no dated exception covers an advisory against it: it is
-fixed at once, or the package is not used.
+`pyHanko` reads untrusted input. Until 2026-12-25 no dated exception covered an advisory
+on its list: it was fixed at once, or the package was not used.
+
+**That rule was replaced by the owner's decision of 2026-12-25.** Why: two advisories of
+2026-12-24 cover the locked `pyhanko-certvalidator`, both about validating a certificate
+(its revocation lists, its name constraints), which the signature check does not do; a test
+runs the check on the made-up signed files and fails if any of that code runs
+(`test_certvalidator_reach.py`); and the fix was a day old, and the owner keeps the
+two-week rule. Since then a dated exception may cover an advisory on the list, with the
+owner's limit: the entry says the day it was added and ends no later than 30 days after it,
+and it names the test that pins what the check runs. An entry without either fails the
+audit (`test_audit_list_exceptions.py`).
 
 No test here asks GitHub anything: the judging is a function of the list as it was read and
 of the locked versions, and the reading is given a stand-in.
@@ -132,10 +142,11 @@ def test_an_advisory_whose_range_covers_the_locked_version_fails(audit: ModuleTy
         source(audit), [advisory()], LOCKED | {"example-signing": "0.38.1"}
     )
     assert judged == 1
+    # Approved by the owner on 2026-12-25: an entry can now cover such an advisory, so the
+    # line no longer says that none can.
     assert problems == [
-        "GHSA-aaaa-bbbb-cccc in example-signing 0.38.1 (fixed in: >= 0.38.2): on "
-        f"{REPOSITORY}'s own advisory list. No exception covers this list: fix it at once, "
-        "or do not use the package."
+        "GHSA-aaaa-bbbb-cccc in example-signing 0.38.1 (fixed in: >= 0.38.2), on "
+        f"{REPOSITORY}'s own advisory list: no exception covers it."
     ]
 
 
@@ -274,16 +285,35 @@ def test_a_source_that_names_a_package_the_lock_does_not_hold_fails(audit: Modul
     ]
 
 
-def test_no_exception_can_excuse_an_advisory_on_a_projects_own_list(audit: ModuleType) -> None:
-    """The dated exceptions are judged against what pip-audit reports, and nothing of a
-    project's own list goes through them: the two are never joined."""
+def test_an_exception_excuses_an_advisory_on_a_projects_own_list_only_through_the_one_judging(
+    audit: ModuleType,
+) -> None:
+    """Until 2026-12-25 the two were never joined: no exception covered an advisory on a
+    project's own list. The owner's decision of that day joins them in one place: what the
+    lists report is judged with what pip-audit reports, against the same dated exceptions."""
+    date = __import__("datetime").date
     source_text = SCRIPT.read_text(encoding="utf-8")
-    judging = source_text[source_text.index("def judge_list(") : source_text.index("def _get(")]
-    assert "exception" not in judging.lower().replace("no exception covers this list", "")
     main = source_text[source_text.index("def main() -> int:") :]
-    assert "unread, said = audit_lists(locked)" in main and "problems += unread" in main
-    # An exception that names such an advisory is itself a failure: the audit does not report
-    # it, so the entry is stale.
+    assert "unread, said, listed = audit_lists(locked)" in main and "problems += unread" in main
+    assert "judge([*findings, *listed], exceptions," in main
+    pinned = audit.Source(REPOSITORY, ("example-signing",), "tests/unit/test_example.py")
+    found, problems, _judged = audit.list_findings(
+        pinned, [advisory()], LOCKED | {"example-signing": "0.38.1"}
+    )
+    assert problems == []
+    entry = audit.Exception_(
+        id="GHSA-aaaa-bbbb-cccc",
+        package="example-signing",
+        version="0.38.1",
+        expires=date(2026, 12, 20),
+        reason="The check does not run the code this advisory concerns: a test holds it.",
+        added=date(2026, 12, 3),
+        test="tests/unit/test_example.py",
+    )
+    failed, excused = audit.judge(found, [entry], date(2026, 12, 3))
+    assert failed == [] and len(excused) == 1 and "excepted until 2026-12-20" in excused[0]
+    # An exception that names such an advisory when the list does not report it is itself a
+    # failure: the entry is stale.
     stale = audit.Exception_(
         id="GHSA-aaaa-bbbb-cccc",
         package="example-signing",
@@ -405,22 +435,31 @@ def test_a_list_that_cannot_be_read_fails_the_whole_audit_and_is_never_a_pass(
     def unreadable(repository: str) -> list[object]:
         raise audit.Unreadable("HTTP 403, after 3 tries")
 
-    problems, said = audit.audit_lists(LOCKED, read=unreadable)
-    assert said == []
+    problems, said, found = audit.audit_lists(LOCKED, read=unreadable)
+    assert said == [] and found == []
     assert problems == [
         f"{REPOSITORY}'s own advisory list could not be read (HTTP 403, after 3 tries). "
         "The audit does not pass on a list it has not read."
     ]
     # Read, with nothing against the locked version: said, and no problem.
-    problems, said = audit.audit_lists(LOCKED, read=lambda repository: [advisory()])
-    assert problems == []
+    problems, said, found = audit.audit_lists(LOCKED, read=lambda repository: [advisory()])
+    assert problems == [] and found == []
     assert said == [
         f"{REPOSITORY}'s own advisory list: 1 read, none covers the locked example-signing 0.38.2."
     ]
-    # Read, with an advisory against it: a problem, and nothing said in its favour.
+    # Read, with an advisory against it (approved by the owner on 2026-12-25): it is what
+    # the list reports against the lock, to be judged against the dated exceptions with what
+    # pip-audit reports. With no entry it fails.
     covering = [advisory("GHSA-aaaa-bbbb-0001", ("example-signing", "<= 0.38.2", ">= 0.38.3"))]
-    problems, said = audit.audit_lists(LOCKED, read=lambda repository: covering)
-    assert said == [] and len(problems) == 1 and "GHSA-aaaa-bbbb-0001" in problems[0]
+    problems, said, found = audit.audit_lists(LOCKED, read=lambda repository: covering)
+    assert problems == []
+    assert [finding.id for finding in found] == ["GHSA-aaaa-bbbb-0001"]
+    assert said == [
+        f"{REPOSITORY}'s own advisory list: 1 read, 1 against the locked example-signing "
+        "0.38.2, each judged against the dated exceptions."
+    ]
+    [failed] = audit.judge(found, [], __import__("datetime").date(2026, 12, 25))[0]
+    assert failed.startswith("GHSA-aaaa-bbbb-0001") and failed.endswith("no exception covers it.")
 
 
 # --- The file -------------------------------------------------------------------------------------
