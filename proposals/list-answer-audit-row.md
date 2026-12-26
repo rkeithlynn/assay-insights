@@ -1,5 +1,12 @@
 # The audit row of a list answer (proposal, 2026-12-23)
 
+**Built on 2026-12-25 as Head 24, migration `0034`** (owner: "as proposed (the counts, a
+refused plan's code, the listed documents' IDs, at most 50)"). Not deployed. Where this
+file says `0033`, the migration is `0034`: Contract Analysis took `0033`. As built, with
+the owner's three answers: `answered_by`, `list_plan`, `list_counts`, `plan_refused`, and a
+fifth column, `listed_doc_ids`. The class is `assay_schemas.listaudit`. What follows is the
+proposal as it was written.
+
 **A proposal for the owner's decision. No code, no migration and no billed call was made
 for it.** Asked for on 2026-12-22 (decision 2 on Head 17) and again on 2026-12-23: that the
 audit row of a question records that its answer was a list, with the plan's field and

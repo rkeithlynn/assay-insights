@@ -460,7 +460,7 @@ def test_a_sort_alone_gives_the_first_of_the_order_with_every_tie(
     )
     assert body["answer"] == (
         "No condition. Sorted by Loan application: loan term months, largest first. "
-        "Only the first of that order is listed, with every document that shares it. "
+        "Only the first of that order is listed, with the documents that share it, 50 at most. "
         "Of 3 ready documents that have a value, 2 share the first place.\n\n"
         "- loan-one.pdf: loan term months 360\n- loan-three.pdf: loan term months 360"
     )

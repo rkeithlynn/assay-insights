@@ -507,6 +507,125 @@ loop back** (`signed_files` in `test_certvalidator_reach.py`).
 
 **Tested, Head 25** (2026-12-25, the final tree, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,555 passed, 0 failed** (6,524 on `main`; 31 new tests: `tests/unit/test_certvalidator_reach.py`, 5, and `test_audit_list_exceptions.py`, 26). With every existing assertion untouched the audit's own test files had 3 failures, the three above and nothing else. Two earlier whole runs were stopped part-way with dozens of failures, every one seen an infrastructure mock test, and the new reach test's doing (the lesson above); the run after the fix had none. Ruff, the format check, mypy (484 files), Bandit and line endings (538 files) pass. The portal is not touched. **CI passed on the code commit, `497010e`** (pull request #33, a draft: `python`, `portal`, `portal-render`); its audit step read both entries as excepted and ended `ok`. **No billed call.** Read-only: the real audit (pip-audit's database and `pyHanko`'s list), GitHub's API for the two advisories and the four commits of the fix.
 
+### 2026-12-25, later: Head 24 (the audit row of a list answer, migration `0034`; "with the documents that share it, 50 at most") on `head-24`
+
+Where the section below says the third item of the order is still to come, where
+`proposals/list-answer-audit-row.md` says the audit row has no proposal built or names
+migration `0033`, or where a section gives the sentence "with every document that shares
+it", this is the present state. **Committed on `head-24` (cut from `head-23`) and not
+deployed.** `head-24` holds Heads 23 and 24: one wake on it deploys both; a wake on
+`head-23` deploys Contract Analysis alone. Built while the owner was away, with no dialog.
+
+- **The owner's ask** (2026-12-25): "the audit row of a list answer as proposed (the
+  counts, a refused plan's code, the listed documents' IDs, at most 50), and reword 'with
+  every document that shares it' (untrue when more than 50 share first place)". A head of
+  its own, if time remained. Migrations are numbered in the order built: Contract Analysis
+  took `0033`, so this is `0034`.
+
+**As built** (migration `0034`, whose docstring is the authority; the class is
+`assay_schemas.listaudit`).
+
+| Column of `chat_audit` | Holds |
+| --- | --- |
+| `answered_by` | `passages` (the model's answer from the search) or `list` (code's answer from a plan) |
+| `list_plan` | For a list only: the plan as codes (`PlanRecord`). **No value** |
+| `list_counts` | For a list only: ready, matched, not matched, no such field, not compared, not covered, rows shown; and, where they apply, how many share the first place and how many have no audit trail (`CountsRecord`) |
+| `listed_doc_ids` | For a list only: the IDs of the documents the answer listed, in the answer's order, 50 at most. `retrieved_doc_ids` keeps the documents of the search's passages |
+| `plan_refused` | One of the ten fixed codes, when the model's plan was refused and the question was asked once more without the list tool. The answer is then `passages` |
+
+- **A field is named by a code that does not move**: its form's fixed type and its own
+  fixed name (`loan_application.loan_amount`; `audit_trail.signed_date` for the signed
+  date). Never its place in the field list (`F12`) and never its label. The class accepts
+  only the 34 codes of the fields a plan may name.
+- **No value is in the row**: not the amount compared with, not a range's dates, not a
+  text. A test plants a text, two dates and two amounts in plans and requires each row's
+  every leaf to be a number, a true or false, nothing, or a fixed code.
+- **The database checks the shape**: the three of a list are there together, for a list
+  and for nothing else; the two records are JSON objects; at most 50 IDs; a refused plan's
+  code is one of the ten and goes with `passages`. What is inside a record is held by the
+  shared classes, the only way the API makes one.
+- Written with the row the route already writes, in the same transaction. A question
+  asked before `0034` has all five empty.
+- **The sentence** (`listing.FIRST_ONLY`, and the portal's small line): "Only the first of
+  that order is listed, with the documents that share it, 50 at most." The count's
+  sentence after it still says how many share the place and how many are listed. An
+  answer stored before this head keeps its text.
+
+**Grants, permissions and read paths.**
+
+- **No grant**: `app_tenant` writes the five under the table-level grant it holds, as for
+  the timings of `0030`. No policy, no view, no function.
+- **No read path**: no route returns any of the five, and no master role, lookup role,
+  the worker or a view in schema `platform` has one (a test tries each).
+- **New in the database, for the owner to know** (the proposal's question 3, answered by
+  the owner's ask): the IDs of the documents a user's list answer listed. Before, they
+  were only with the answer in the tenant's bucket.
+- No IAM, endpoint, bucket, key, queue or tenant stack change.
+
+**The existing assertions it changed.**
+
+| Where | Was | Is |
+| --- | --- | --- |
+| `tests/unit/pgtest.py` | `HEAD_REVISION = "0033"` | `"0034"` |
+| `tests/unit/test_listing.py`, `test_what_stands_above_the_rows_is_the_codes_words_for_the_plan`, the sort-alone case | "... Only the first of that order is listed, with every document that shares it." | "... with the documents that share it, 50 at most." |
+| `tests/unit/test_api_chat_listing.py`, `test_a_sort_alone_gives_the_first_of_the_order_with_every_tie` | The same sentence in the answer | The new sentence. The rows, the count and every other line are as they were |
+| `portal/src/pages/askListing.test.tsx`, two expected lines | The same sentence | The new sentence |
+
+- The first grows for the migration. **The other four are the sentence the owner asked to
+  have reworded**: each still asserts the whole line, with the new words. No check was
+  removed or loosened.
+
+**Decisions made while building, for the owner to correct.**
+
+1. **The words**: "with the documents that share it, 50 at most". True of any tie.
+2. **A fifth column** for the listed documents, beside the proposal's four.
+3. **`listed_doc_ids` holds the documents of the rows shown**, so at most 50 by
+   construction; a tie of 73 lists 50 IDs, and `list_counts.first_shared` says 73.
+4. **An answer that could not be produced is `passages`**: nothing was listed.
+5. **The class refuses a field code it does not know.** When a tenant's own fields become
+   searchable (slice 3), a field is to be named by its definition's ID: decided then.
+
+**Known limits.**
+
+- **Until `0034` is in, asking a question fails** (its audit row names the new columns),
+  as it did until `0030`. Wake runs the migration straight after the update: ask nothing
+  in between.
+- The row says what ran, not what was meant.
+- A question that fails before its audit row is written records nothing, as today.
+
+**Tested, Head 24** (2026-12-25, the final tree, in its own scratch worktree, against the
+second test PostgreSQL; `head-24` holds Heads 23 and 24). The whole Python suite, the test
+PostgreSQL and the image tests required, nothing skipped: **6,682 passed, 0 failed** (6,632
+at Head 23; the new ones are `tests/unit/test_list_answer_audit.py`, 49 tests). With every
+existing assertion but the head revision untouched, the list and chat tests had 2 failures:
+the two Python expectations of the sentence above, and nothing else. Ruff, the format
+check, mypy (495 files), Bandit and line endings pass. Portal, in its pinned Node
+container: type check and lint pass, **583 of 583** unit tests. **The rendered check was
+not run locally for this head** (one sentence of the Ask page changed; no rendered
+expectation holds it): CI's `portal-render` is that run. **No billed call.** Read-only in
+AWS: one preview.
+
+**The preview** (2026-12-25, read-only, the stack asleep; this head and the deployed
+`ac54b88` previewed from scratch folders and compared line by line: 28 lines are the same
+in both). What differs: the eight image builds, as for Head 23. **Heads 23 and 24
+together, from asleep: 12 to replace, 15 to update, 359 unchanged.** This head alone on top
+of Head 23 deployed, from awake: the same 12 to replace and 12 to update (the database
+package and the portal's Ask page changed).
+
+- Migration `0032` to `0034` (both), or `0033` to `0034`.
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; a user pool or
+  an app client; anything created or deleted; a third migration.
+- **Checks to expect: 144, 28, 202, 94 and 16** (no isolation check added).
+- **The checkout, with the stack asleep** (`head-24` holds Head 23's change to
+  `infra/Pulumi.dev.yaml`): `git fetch origin`, then
+  `git checkout -m --detach origin/head-24`.
+- **After the wake**, on a tenant with built-in forms among its ready documents:
+  1. "Which loan has the longest term?": the answer reads "... with the documents that
+     share it, 50 at most.", then the count.
+  2. A list question, and an ordinary one: both answer as before.
+  3. The rows cannot be read from outside the VPC (no route returns them, by design). The
+     API's log line "question answered" still has the plan's codes for 30 days.
+
 ### 2026-12-25: heads 21 and 22 deployed and merged; a change of direction; Head 23 (Contract Analysis on stored documents, migration `0033`) on `head-23`; the fraud foundation brief
 
 Where the sections below say Heads 21 or 22 are not deployed or not merged, that slice 2 of

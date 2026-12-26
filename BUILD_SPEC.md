@@ -930,10 +930,19 @@ Rules for faces:
       the fields the plan named. For the first of an order, every document that shares
       the first value is shown, up to the same 50 rows; **the count says how many share it,
       never how many rows are shown** (owner, 2026-12-23: a tie of more than 50 was
-      counted as 50), and says so when rows were left out. **Above the rows, before the count, stand the conditions
+      counted as 50), and says so when rows were left out. The sentence above them says
+      "with the documents that share it, 50 at most" (owner, 2026-12-25: "every document"
+      was untrue of a larger tie). **Above the rows, before the count, stand the conditions
       and the order in the code's own words**, made from the plan that ran: the field, the
       comparison and the value of each condition, and the field the list is sorted by,
       named in full.
+   5a. **The question's audit row says how it was answered** (owner, 2026-12-25;
+      migration `0034`; `assay_schemas.listaudit`): `passages` or `list`; for a list the
+      plan as codes (each field by its form's fixed type and its own fixed name, the
+      comparison, the kind, the sort; **no value**), the answer's counts, and the IDs of
+      the documents it listed, 50 at most; and a refused plan's fixed code. Written with
+      the row, by the tenant's own session. No route returns them, and no master role,
+      lookup role or view has them.
    6. **Every list answer says what it searched and what it did not**, for every user,
       where any other answer says what it drew on: the fields that were treated as the
       asked thing; of the tenant's ready documents, how many matched, how many had no

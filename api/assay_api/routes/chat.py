@@ -31,6 +31,7 @@ from assay_api.requestinfo import request_info
 from assay_api.routes.batches import StorageDep
 from assay_api.security import Caller, TenantMember
 from assay_db import audit
+from assay_schemas import listaudit
 from assay_tss import keys
 from assay_tss.client import TssRequestError
 from assay_tss.models import StorageAccess, StorageContext
@@ -955,11 +956,27 @@ def ask(
                 for r in found.rows
             ],
         }
+    audit_list: dict[str, Any] = {
+        "answered_by": listaudit.PASSAGES,
+        "list_plan": None,
+        "list_counts": None,
+        "listed": None,
+    }
+    if plan is not None and found is not None:
+        audit_list = {
+            "answered_by": listaudit.LIST,
+            "list_plan": json.dumps(listing.audit_plan(plan)),
+            "list_counts": json.dumps(listing.audit_counts(found)),
+            "listed": [r.document_id for r in found.rows],
+        }
     conn.execute(
         text(
             "INSERT INTO assay.chat_audit (id, tenant_id, conversation_id, user_id, asked_at, "
-            "retrieved_doc_ids, log_s3_key, model_id, db_wait_ms, search_ms) VALUES (:id, "
-            ":tenant, :conversation, :user, :at, :docs, :key, :model, :db_wait, :search)"
+            "retrieved_doc_ids, log_s3_key, model_id, db_wait_ms, search_ms, answered_by, "
+            "list_plan, list_counts, listed_doc_ids, plan_refused) VALUES (:id, "
+            ":tenant, :conversation, :user, :at, :docs, :key, :model, :db_wait, :search, "
+            ":answered_by, CAST(:list_plan AS jsonb), CAST(:list_counts AS jsonb), "
+            ":listed, :plan_refused)"
         ),
         {
             "id": message_id,
@@ -972,6 +989,11 @@ def ask(
             "model": model.model_id,
             "db_wait": caller.db_wait_ms,
             "search": search_ms,
+            # What answered it, and a list answer's own record (migration 0034): the plan as
+            # codes with no value, the counts, and the listed documents' IDs in the answer's
+            # order. A refused plan leaves its fixed code, and the answer is then passages.
+            **audit_list,
+            "plan_refused": plan_refused,
         },
     )
     _usage(

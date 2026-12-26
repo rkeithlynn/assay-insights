@@ -1117,6 +1117,24 @@ class ChatConversation(Base):
     created_at: Mapped[tstz_now]
 
 
+# What answered a question, and why code would not run a plan (migration 0034). The same
+# lists as `assay_schemas.listaudit` (a test holds them alike).
+ANSWERED_BY = ("passages", "list")
+PLAN_REFUSALS = (
+    "nothing_asked",
+    "too_many_conditions",
+    "no_field",
+    "unknown_field",
+    "kinds_differ",
+    "unknown_comparison",
+    "comparison_not_for_kind",
+    "value_not_read",
+    "sort_incomplete",
+    "first_without_sort",
+)
+MAX_LISTED_DOCS = 50
+
+
 class ChatAudit(Base):
     __tablename__ = "chat_audit"
     __table_args__ = (
@@ -1128,6 +1146,23 @@ class ChatAudit(Base):
             "(db_wait_ms IS NULL OR db_wait_ms >= 0) AND (search_ms IS NULL OR search_ms >= 0) "
             "AND (total_ms IS NULL OR total_ms >= 0)",
             name="timings",
+        ),
+        # What answered the question, and a list answer's own record (migration 0034).
+        one_of("answered_by", ANSWERED_BY),
+        CheckConstraint(
+            "(answered_by IS NOT DISTINCT FROM 'list') = (list_plan IS NOT NULL) "
+            "AND (list_plan IS NULL) = (list_counts IS NULL) "
+            "AND (list_plan IS NULL) = (listed_doc_ids IS NULL) "
+            "AND (list_plan IS NULL OR jsonb_typeof(list_plan) = 'object') "
+            "AND (list_counts IS NULL OR jsonb_typeof(list_counts) = 'object') "
+            f"AND (listed_doc_ids IS NULL OR cardinality(listed_doc_ids) <= {MAX_LISTED_DOCS})",
+            name="list_answer",
+        ),
+        CheckConstraint(
+            "plan_refused IS NULL OR (plan_refused IN ("
+            + ", ".join(f"'{code}'" for code in PLAN_REFUSALS)
+            + ") AND answered_by IS NOT DISTINCT FROM 'passages')",
+            name="plan_refused",
         ),
     )
 
@@ -1147,6 +1182,15 @@ class ChatAudit(Base):
     db_wait_ms: Mapped[int | None]
     search_ms: Mapped[int | None]
     total_ms: Mapped[int | None]
+    # A list answer's audit record (migration 0034; `assay_schemas.listaudit`): what answered
+    # the question; for a list the plan as codes (no value), its counts and the IDs of the
+    # documents it listed, 50 at most; and a refused plan's fixed code. Empty for a question
+    # asked before the migration.
+    answered_by: Mapped[str | None]
+    list_plan: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    list_counts: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    listed_doc_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(UUID(as_uuid=True)))
+    plan_refused: Mapped[str | None]
 
 
 class AiUsage(Base):
