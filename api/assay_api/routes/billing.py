@@ -32,7 +32,13 @@ from assay_db import audit
 router = APIRouter(prefix="/admin")
 
 # How a job and a service read on the page and in the export.
-JOB_NAMES = {"ingest": "Ingest", "embed": "Embed", "query": "AI query"}
+JOB_NAMES = {
+    "ingest": "Ingest",
+    "embed": "Embed",
+    "query": "AI query",
+    # Contract Analysis (owner, 2026-12-25): a purpose of its own.
+    "analysis": "Contract Analysis",
+}
 TEXTRACT = "Amazon Textract (pages)"
 EXPORT_TARGET = ("billing", "Billing CSV")
 CSV_COLUMNS = ("tenant", "model", "job", "calls", "tokens_in", "tokens_out", "cost_usd")

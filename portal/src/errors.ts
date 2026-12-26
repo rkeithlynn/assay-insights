@@ -74,6 +74,17 @@ const MESSAGES: Record<string, string> = {
   storage_unavailable: "Storage did not respond. Try again in a minute.",
   pdf_not_available: "This document's PDF is not available to view.",
   document_not_found: "That document was not found.",
+  // Contract Analysis (owner, 2026-12-25).
+  analysis_model_not_available: "That model is not available for Contract Analysis. Choose another.",
+  document_not_ready: "One of the documents is not ready. Only ready documents can be analysed.",
+  document_given_twice: "A document was chosen twice.",
+  analysis_too_many_pages: "The documents have more pages together than one analysis reads (120). Choose fewer.",
+  analysis_too_large:
+    "The documents have more text together than this model reads at once. Choose fewer documents, or a model with more room.",
+  analysis_over_cost_cap: "This analysis could cost more than the limit for one analysis. Choose fewer documents or another model.",
+  document_text_unavailable: "A document's text could not be read. Try again.",
+  analysis_not_available: "Contract Analysis is not available on this system.",
+  analysis_not_found: "That analysis was not found.",
   // Build step 6, second half: process again, mark as reviewed, the companion file.
   not_reprocessable: "This document cannot be processed again.",
   attempt_running: "This document is being processed, or was a few minutes ago. Try again shortly.",

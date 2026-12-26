@@ -785,6 +785,8 @@ def test_the_timings_are_numbers_and_nothing_of_the_question_is_beside_them(
     )
     assert [tuple(r) for r in kinds] == [
         ("ai_usage", "duration_ms", "integer"),
+        # A Contract Analysis's own duration (migration 0033).
+        ("analyses", "duration_ms", "integer"),
         ("chat_audit", "db_wait_ms", "integer"),
         ("chat_audit", "search_ms", "integer"),
         ("chat_audit", "total_ms", "integer"),

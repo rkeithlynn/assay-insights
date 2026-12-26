@@ -2,7 +2,8 @@
  * Settings (tenant admin; BUILD_SPEC.md sections 7b and 11): two dropdowns, the ingest model
  * and the AI query model, listing only the models available to the tenant, each with its
  * price per million tokens. The API rejects any other model. Above them, the organization's
- * profile (`OrganizationProfile`; owner, 2026-12-13); below them, its page limit
+ * profile (`OrganizationProfile`; owner, 2026-12-13); below them, the models a Contract
+ * Analysis may use (`AnalysisModelsPanel`; owner, 2026-12-25) and its page limit
  * (`PageLimit`).
  */
 
@@ -23,6 +24,7 @@ import { call, type CatalogModel, type SettingsModels, type TenantLimits } from 
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
+import { AnalysisModelsPanel } from "./AnalysisModelsPanel";
 import { EnvelopeSettings } from "./EnvelopeSettings";
 import { parsePages } from "./limits";
 import { pricePerMillion } from "./price";
@@ -125,6 +127,7 @@ export function Settings() {
             )}
           </Container>
         )}
+        <AnalysisModelsPanel />
         <PageLimit />
         <EnvelopeSettings />
       </SpaceBetween>

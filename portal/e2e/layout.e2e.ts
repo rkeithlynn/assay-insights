@@ -533,7 +533,69 @@ const SCREENS: Screen[] = [
       await page.getByTestId("answer-usage").waitFor();
     },
   },
+  {
+    // Contract Analysis (owner, 2026-12-25) as a tenant admin: a document chosen, an analysis
+    // run, and its result: two conflicts and a concern, and what it cost.
+    id: "tenant-admin-analysis",
+    persona: "tenant-admin",
+    path: "/analysis",
+    ready: "application-package-8.pdf",
+    setup: async (page) => {
+      await runAnalysis(page);
+      await expect(page.getByTestId("analysis-usage")).toBeVisible();
+    },
+  },
+  {
+    // The same as a tenant user: the findings, and nothing of what it cost.
+    id: "tenant-user-analysis",
+    persona: "tenant-user",
+    path: "/analysis",
+    ready: "application-package-8.pdf",
+    setup: async (page) => {
+      await runAnalysis(page);
+      await expect(page.getByTestId("analysis-usage")).toHaveCount(0);
+    },
+  },
+  {
+    // The page as it opens: the fixed sentence, the picker and the earlier analyses.
+    id: "tenant-admin-analysis-picker",
+    persona: "tenant-admin",
+    path: "/analysis",
+    ready: "application-package-8.pdf",
+    setup: async (page) => {
+      await page.getByTestId("analysis-earlier").getByText("Not stored", { exact: true }).waitFor();
+      await expect(page.getByTestId("analysis-disclaimer")).toBeVisible();
+    },
+  },
+  {
+    // Settings: the models a Contract Analysis may use, under the two model designations.
+    id: "tenant-admin-settings-analysis-models",
+    persona: "tenant-admin",
+    path: "/settings",
+    ready: "Claude Sonnet",
+    setup: async (page) => {
+      const block = page.getByTestId("analysis-models");
+      await block.getByText("Allowed models", { exact: true }).waitFor();
+      await block.scrollIntoViewIfNeeded();
+      await expect(block.getByTestId("analysis-models-not-chosen")).toHaveText(
+        "No choice has been made yet: Claude Haiku alone is allowed until you save one.",
+      );
+      await expect(block.getByRole("checkbox", { name: /^Claude Haiku/ })).toBeChecked();
+      await expect(block.getByRole("checkbox", { name: /^Claude Opus/ })).not.toBeChecked();
+    },
+  },
 ];
+
+/** Choose a ready document on the Contract Analysis page, run an analysis and wait for its
+ * result: two conflicts and one concern. */
+async function runAnalysis(page: Page): Promise<void> {
+  await page.getByRole("checkbox", { name: /^Choose application-package-8\.pdf/ }).check();
+  await page.getByRole("button", { name: "Run analysis" }).click();
+  const result = page.getByTestId("analysis-result");
+  await result.getByTestId("analysis-counts").waitFor();
+  await expect(result.getByTestId("analysis-conflicts").getByTestId("analysis-finding")).toHaveCount(2);
+  await expect(result.getByTestId("analysis-concerns").getByTestId("analysis-finding")).toHaveCount(1);
+}
 
 /** The history's columns beside an open document (`BESIDE_THE_PANE`). */
 const PANE_COLUMNS = ["File name", "Status"];

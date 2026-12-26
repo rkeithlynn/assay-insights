@@ -81,6 +81,12 @@ APP_TENANT_READ_WRITE = frozenset(TENANT_TABLES) - {
     # Migration 0031: read and add only. A removal's record is never changed
     # (tests/unit/test_db_migration_0031.py).
     "vector_removals",
+    # Contract Analysis (migration 0033): written once; the allowed models' UPDATE is by
+    # column.
+    "tenant_analysis_models",
+    "analyses",
+    "analysis_documents",
+    "analysis_findings",
 }
 
 SEL, INS, UPD, DEL = "SELECT", "INSERT", "UPDATE", "DELETE"
@@ -115,6 +121,10 @@ EXPECTED_PRIVILEGES: dict[str, dict[str, set[str]]] = {
         # Migration 0031 (owner, 2026-12-21): the sweeper adds a row for each attempt whose
         # stale vectors it removed. No UPDATE, no DELETE.
         "vector_removals": {SEL, INS},
+        "tenant_analysis_models": {SEL, INS},
+        "analyses": {SEL, INS},
+        "analysis_documents": {SEL, INS},
+        "analysis_findings": {SEL, INS},
     },
     # The pipeline's worker task (migration 0010): otherwise column-level only, and bound to
     # one document by its policies (tests/unit/test_db_worker.py).
@@ -183,7 +193,7 @@ def test_every_table_except_ai_models_has_tenant_id_and_forced_rls(db: TestDb) -
     assert set(tables) == {*TENANT_TABLES, "ai_models"}
     # 33 since migration 0031 (`vector_removals`; owner, 2026-12-21). 32 since 0029
     # (`tenant_profile`; owner, 2026-12-13). 31 since 0026.
-    assert len(TENANT_TABLES) == 40
+    assert len(TENANT_TABLES) == 44
     for name, (rls, forced, has_tenant_id, policies) in tables.items():
         if name == "ai_models":
             assert not has_tenant_id

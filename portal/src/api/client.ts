@@ -44,6 +44,14 @@ export type IngestionDetail = Schemas["IngestionDetail"];
 // AI questions (the demo slice of 2026-12-07).
 export type Conversation = Schemas["ConversationOut"];
 export type Answer = Schemas["AnswerOut"];
+// Contract Analysis (owner, 2026-12-25): a run with its findings, the list of earlier
+// runs, the models a run may use, and a tenant admin's choice of them.
+export type AnalysisOut = Schemas["AnalysisOut"];
+export type AnalysisSummary = Schemas["AnalysisSummary"];
+export type AnalysisFinding = Schemas["FindingOut"];
+export type AnalysisDocument = Schemas["AnalysisDocumentOut"];
+export type AnalysisModels = Schemas["AnalysisModels"];
+export type AnalysisModelSettings = Schemas["AnalysisModelSettings"];
 // Envelope types, slice 1 (owner, 2026-12-22): fields, forms, envelope types.
 export type FieldDefinition = Schemas["DefinitionOut"];
 export type DefinitionList = Schemas["DefinitionList"];

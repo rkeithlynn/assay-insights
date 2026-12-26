@@ -478,6 +478,8 @@ row commit in the same transaction.
 | `document` | `companion_replaced`, `companion_attached`, `companion_replace_rejected` (checked and refused: invalid, infected, or not what was registered), `companion_replace_expired` (never arrived, or never scanned) | The scan Lambda and the sweeper; every request ends in exactly one of these |
 | `document` | `file_removed` (one a file: a companion or a PDF), `batch_closed`, `batch_discarded` (each with the batch and document IDs, the file's kind, how it was done: `close_dialog`, `row_menu`, `portal`, `upload_script`, `not_stated` or `system`, a fixed reason code, the counts for a batch, and the session: the sign-in's `session_started` row ID; never a file name or document text) | The API (tenant admins; `via` is the caller's claim) and the sweeper (a batch open 24 hours; the actor is the system) |
 | `document` | `field_definition_created`, `field_definition_changed`, `form_created`, `form_changed`, `envelope_type_created`, `envelope_type_changed`, `envelope_type_reasons_changed`, `envelope_assigned`, `envelope_applied`, `batch_envelope_chosen` (envelope types, slice 1, 2026-12-22: IDs, versions, counts and reason codes; never a code, a title or a field's name, which are the tenant's wording) | The API (tenant admins) |
+| `document` | `contract_analysis_run` (Contract Analysis, 2026-12-25: the analysis's ID, how many documents, pages and findings, the model's catalog name, whether the model answered, how it ended and the check's version; never a finding's code or words, a file name or a value) | The API (tenant admins and users) |
+| `tenant` | `analysis_models_changed` (the catalog names of the models a tenant allows for Contract Analysis and its default, before and after) | The API (tenant admins) |
 
 - `detail` holds the values before and after. Never store passwords, tokens or codes.
 - **A row whose target is a tenant's own definition (`document_type`, `field_definition`,
@@ -2745,3 +2747,39 @@ built, nothing deployed)**
   - The isolation run checks the deployed set-up client (its flows, session, tokens and
     attributes; every other programmatic sign-in refused; the pool has those two clients
     and no other), and rehearses a set-up after an admin's reset on the replica.
+
+**Contract Analysis: findings among one applicant's documents (owner, 2026-12-25; migration
+`0033`; `proposals/contract-analysis.md` is the design and says what is built)**
+
+- **What it is.** A page of its own in the tenant portal, and a button in a document's
+  pane. A person chooses documents of one applicant and one of the tenant's allowed
+  models; the platform returns a commentary on where the documents disagree or raise a
+  concern. Tenant admins and users run analyses and read their own tenant's results.
+- **Findings only.** A finding says what the documents state and where. It never says
+  approve, decline, fraud or forged, never recommends anything about the loan and never
+  scores the applicant. A fixed sentence on the page says so, and a finding whose words
+  use a term of the fixed list is not shown.
+- **Every finding is grounded**: a document, a page and quoted words, checked in code with
+  the rule an extracted value's quote is checked with (`assay_schemas.quotes`). A finding
+  whose quote is not on its page is not shown.
+- **Code first.** Values that disagree across the documents and pay arithmetic are found
+  in code from the stored, grounded values. A model adds what code cannot see, through one
+  tool with fixed finding codes, and code judges every finding it gave.
+- **One findings record.** The database holds, for each finding, a fixed code for its
+  kind, what it concerns, evidence as codes and numbers, and the check's version. The
+  commentary's words and every value stay in the tenant's bucket only. A whole sensitive
+  number is never shown: its last four.
+- **A fourth designation of models for each tenant**: the models allowed for Contract
+  Analysis, one or more, with one default, set by a tenant admin from the active catalog
+  models the API may call. A model a tenant allows cannot be retired. Until an admin
+  chooses, the stack's default analysis model alone is allowed.
+- **No master role sees a file, a commentary or a finding**: calls, tokens and cost under
+  a job of its own on Billing, and audit rows of counts.
+- **A document's words are data, never instructions**, and no file name goes to a model.
+  No face is found, stored or compared: an identity document is read as text only.
+- **Each analysis has a usage row** (job `analysis`) **and a cost reservation** before its
+  call (`analysisCostCap`). Cost and model lines show to tenant admins only.
+- **Built so far (Head 23): stored, ready documents.** Uploaded, temporary files are
+  designed and not built: a cases bucket for each tenant as section 8b of the analysis API
+  amendment has it, nothing read before a clean scan verdict, the files deleted once read.
+- **The third-party gate is unchanged**: made-up documents and the owner's own only.

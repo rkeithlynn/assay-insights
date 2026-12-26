@@ -104,6 +104,11 @@ class Settings:
     # The most one question may cost, in US dollars (stack config `questionCostCap`;
     # owner, 2026-12-13). From the task's environment, never from code.
     question_cost_cap: Decimal | None = None
+    # Contract Analysis (owner, 2026-12-25): the one profile allowed until a tenant's
+    # admin chooses (stack config `defaultAnalysisModel`), and the most one analysis may
+    # cost in US dollars (`analysisCostCap`). Both from the task's environment.
+    analysis_default_profile: str | None = None
+    analysis_cost_cap: Decimal | None = None
     # The longest a tenant session may last from its sign-in, in seconds (owner,
     # 2026-12-13): the app clients' refresh token lifetime, from the program's one
     # setting for both. A tenant token with an older `auth_time` is refused.
@@ -145,6 +150,10 @@ class Settings:
             ),
             question_cost_cap=(
                 _dollars(env, "QUESTION_COST_CAP") if env.get("QUESTION_COST_CAP") else None
+            ),
+            analysis_default_profile=env.get("ANALYSIS_DEFAULT_PROFILE") or None,
+            analysis_cost_cap=(
+                _dollars(env, "ANALYSIS_COST_CAP") if env.get("ANALYSIS_COST_CAP") else None
             ),
             session_max_age_seconds=_whole_number(env, "SESSION_MAX_AGE_SECONDS"),
         )

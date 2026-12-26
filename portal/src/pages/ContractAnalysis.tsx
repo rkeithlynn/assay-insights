@@ -1,0 +1,504 @@
+/**
+ * Contract Analysis (owner, 2026-12-25), for tenant admins and tenant users: choose 1 to 12
+ * of the tenant's ready documents and a model, run an analysis, and read its findings:
+ * what the documents state, where they disagree and what raises a concern, each with the
+ * page and the quoted words it rests on.
+ *
+ * The page lists findings and nothing else. Every sentence of its own is a constant of
+ * `analysisText.ts`, which a test reads. A finding's statement and a quote are a
+ * document's or a model's words: React puts them in as text, never as HTML, and nothing
+ * here reads markdown. What an analysis cost is sent to tenant admins only, and shown only
+ * when it was sent.
+ */
+
+import Alert from "@cloudscape-design/components/alert";
+import Box from "@cloudscape-design/components/box";
+import Button from "@cloudscape-design/components/button";
+import Checkbox from "@cloudscape-design/components/checkbox";
+import Container from "@cloudscape-design/components/container";
+import ContentLayout from "@cloudscape-design/components/content-layout";
+import type { DateRangePickerProps } from "@cloudscape-design/components/date-range-picker";
+import FormField from "@cloudscape-design/components/form-field";
+import Header from "@cloudscape-design/components/header";
+import Pagination from "@cloudscape-design/components/pagination";
+import Select, { type SelectProps } from "@cloudscape-design/components/select";
+import SpaceBetween from "@cloudscape-design/components/space-between";
+import Table, { type TableProps } from "@cloudscape-design/components/table";
+import TokenGroup from "@cloudscape-design/components/token-group";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
+
+import { type AnalysisFinding, type AnalysisOut, type AnalysisSummary, call, type DocumentRow } from "../api/client";
+import { messageFor } from "../errors";
+import { useSession } from "../session";
+import { useLoad } from "../useLoad";
+import {
+  countsText,
+  DISCLAIMER,
+  documentLabels,
+  findingsOf,
+  GROUPS,
+  isDocumentId,
+  MAX_DOCUMENTS,
+  notShown,
+  openLabel,
+  placeLabel,
+  quoted,
+  receivedTime,
+  requestedText,
+  resultHeading,
+  runMessage,
+  SOURCE_TEXT,
+  statusText,
+  TEXT,
+  usageText,
+} from "./analysisText";
+import { DEFAULT_RANGE, PAGE_SIZE, RangeField, receivedRangeOf } from "./Ingestion";
+
+const WRAP = { overflowWrap: "anywhere" } as const;
+const ONE_LINE = { whiteSpace: "nowrap" } as const;
+const PLAIN_LIST = { margin: 0, paddingInlineStart: "1.4em" } as const;
+
+/** A chosen document: what the picker shows of it, and its ID for the run. */
+export interface Chosen {
+  id: string;
+  file_name: string;
+  received_at: string | null;
+}
+
+function chosenOf(document: { id: string; file_name: string; received_at?: string | null }): Chosen {
+  return { id: document.id, file_name: document.file_name, received_at: document.received_at ?? null };
+}
+
+/** One finding: its statement, each place it rests on with the quoted words, and who made it. */
+function Finding({
+  finding,
+  labels,
+  documentIds,
+  onOpen,
+}: {
+  finding: AnalysisFinding;
+  labels: ReadonlyMap<number, string>;
+  documentIds: ReadonlyMap<number, string>;
+  onOpen: (documentId: string, page: number) => void;
+}) {
+  const source = SOURCE_TEXT[finding.source];
+  return (
+    <div data-testid="analysis-finding">
+      <div style={WRAP} data-testid="analysis-statement">
+        {finding.statement}
+      </div>
+      <ul style={PLAIN_LIST}>
+        {finding.places.map((place, i) => {
+          const documentId = documentIds.get(place.document);
+          const where = placeLabel(labels, place);
+          return (
+            <li key={i} style={WRAP}>
+              {documentId ? (
+                <Button variant="inline-link" iconName="file" onClick={() => onOpen(documentId, place.page)}>
+                  {where}
+                </Button>
+              ) : (
+                where
+              )}{" "}
+              <span data-testid="analysis-quote">{quoted(place.quote)}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {source && (
+        <Box variant="small" color="text-body-secondary" data-testid="analysis-source">
+          {source}
+        </Box>
+      )}
+    </div>
+  );
+}
+
+/** One analysis: its documents, its findings in two groups, the counts, and for a tenant
+ * admin what it cost. Exported for the tests. */
+export function AnalysisResult({
+  result,
+  onOpen,
+}: {
+  result: AnalysisOut;
+  onOpen: (documentId: string, page?: number) => void;
+}) {
+  const labels = useMemo(() => documentLabels(result.document_list), [result.document_list]);
+  const documentIds = useMemo(() => new Map(result.document_list.map((d) => [d.seq, d.document_id])), [result.document_list]);
+  const hidden = notShown(result.not_shown);
+  const failed = result.status === "failed";
+  return (
+    <SpaceBetween size="m">
+      {failed && (
+        <Alert type="error" data-testid="analysis-not-stored">
+          {TEXT.notStored}
+        </Alert>
+      )}
+      {!result.model_answered && (
+        <Alert type="info" data-testid="analysis-model-did-not-answer">
+          {TEXT.modelDidNotAnswer}
+        </Alert>
+      )}
+      <div data-testid="analysis-documents">
+        <Box variant="h3">{TEXT.resultDocuments}</Box>
+        <ol style={PLAIN_LIST}>
+          {result.document_list.map((document) => (
+            <li key={document.seq} value={document.seq} style={WRAP}>
+              <Button variant="inline-link" iconName="file" onClick={() => onOpen(document.document_id)}>
+                {labels.get(document.seq) ?? document.file_name}
+              </Button>
+            </li>
+          ))}
+        </ol>
+      </div>
+      {GROUPS.map((group) => {
+        const findings = findingsOf(result.finding_list, group.kind);
+        if (findings.length === 0) return null;
+        return (
+          <div key={group.kind} data-testid={`analysis-${group.kind}s`}>
+            <Box variant="h3">{group.title}</Box>
+            <SpaceBetween size="s">
+              {findings.map((finding) => (
+                <Finding key={finding.seq} finding={finding} labels={labels} documentIds={documentIds} onOpen={onOpen} />
+              ))}
+            </SpaceBetween>
+          </div>
+        );
+      })}
+      {result.finding_list.length === 0 && !failed && (
+        <Box data-testid="analysis-nothing-found">{result.model_answered ? TEXT.nothingFound : TEXT.nothingFoundByChecks}</Box>
+      )}
+      <Box data-testid="analysis-counts">{countsText(result)}</Box>
+      {hidden && (
+        <div data-testid="analysis-not-shown">
+          <Box>{hidden.heading}</Box>
+          <ul style={PLAIN_LIST}>
+            {hidden.lines.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {result.usage && (
+        <Box variant="small" color="text-body-secondary" data-testid="analysis-usage">
+          {usageText(result.usage)}
+        </Box>
+      )}
+    </SpaceBetween>
+  );
+}
+
+export function ContractAnalysis() {
+  const { api, me } = useSession();
+  const isAdmin = me.role === "tenant-admin";
+  const [params] = useSearchParams();
+  const wanted = params.get("document");
+
+  // The picker: ready documents by when they were received, the newest first. It opens on the
+  // last 7 days; a longer range reaches older documents.
+  const [draft, setDraft] = useState<DateRangePickerProps.Value | null>(DEFAULT_RANGE);
+  const [range, setRange] = useState<DateRangePickerProps.Value>(DEFAULT_RANGE);
+  const [rangeError, setRangeError] = useState(false);
+  const [page, setPage] = useState(1);
+  const [chosen, setChosen] = useState<Chosen[]>([]);
+  const [pickError, setPickError] = useState<string | null>(null);
+  const fetchDocuments = useCallback(async () => {
+    const { from, to } = receivedRangeOf(range);
+    const found = await call(
+      api.GET("/api/documents", {
+        params: { query: { from, to, status: ["ready"], sort: "-received", page, page_size: PAGE_SIZE } },
+      }),
+    );
+    if (typeof found === "string") throw new Error("expected JSON");
+    return found;
+  }, [api, range, page]);
+  const documents = useLoad(fetchDocuments);
+  // Only ready documents are offered, whatever the list answered.
+  const ready = useMemo(() => (documents.data?.documents ?? []).filter((d) => d.status === "ready"), [documents.data]);
+
+  // `/analysis?document=<id>` (the button in a document's pane): that document is chosen to
+  // begin with. It is taken from the list when it is there, and asked for by its ID when not.
+  const preChosen = useRef(false);
+  const listSettled = documents.data !== null || documents.error !== null;
+  useEffect(() => {
+    if (preChosen.current || !isDocumentId(wanted) || !listSettled) return;
+    preChosen.current = true;
+    const listed = documents.data?.documents.find((d) => d.id === wanted);
+    const found = listed
+      ? Promise.resolve(chosenOf(listed))
+      : call(api.GET("/api/documents/{document_id}", { params: { path: { document_id: wanted } } })).then(chosenOf);
+    found.then(
+      (document) => setChosen((now) => (now.some((c) => c.id === document.id) ? now : [...now, document].slice(0, MAX_DOCUMENTS))),
+      (caught: unknown) => setPickError(messageFor(caught)),
+    );
+  }, [api, wanted, listSettled, documents.data]);
+
+  const full = chosen.length >= MAX_DOCUMENTS;
+  const toggle = (document: DocumentRow, on: boolean) =>
+    setChosen((now) => {
+      const without = now.filter((c) => c.id !== document.id);
+      return on && without.length < MAX_DOCUMENTS ? [...without, chosenOf(document)] : without;
+    });
+
+  // The model: one of those the tenant allows, the default chosen to begin with.
+  const fetchModels = useCallback(async () => call(api.GET("/api/analysis/models")), [api]);
+  const models = useLoad(fetchModels);
+  const [modelChoice, setModelChoice] = useState<string | null>(null);
+  const modelOptions: SelectProps.Option[] = (models.data?.models ?? []).map((m) => ({ value: m.id, label: m.name }));
+  const modelOption = modelOptions.find((o) => o.value === (modelChoice ?? models.data?.default)) ?? null;
+  const noModel = models.data !== null && modelOptions.length === 0;
+
+  // Earlier analyses, and the one that is shown.
+  const fetchEarlier = useCallback(async () => call(api.GET("/api/analyses")), [api]);
+  const earlier = useLoad(fetchEarlier);
+  const [result, setResult] = useState<AnalysisOut | null>(null);
+  const [running, setRunning] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const shown = useRef<HTMLDivElement>(null);
+  const shownId = result?.id ?? null;
+  useEffect(() => {
+    // A result is shown above the list it may have been chosen from: move to it.
+    if (shownId !== null) shown.current?.focus();
+  }, [shownId]);
+
+  const run = async () => {
+    if (chosen.length === 0 || !modelOption?.value) return;
+    setRunning(true);
+    setRunError(null);
+    try {
+      const out = await call(
+        api.POST("/api/analyses", { body: { document_ids: chosen.map((c) => c.id), model_id: modelOption.value } }),
+      );
+      setResult(out);
+      await earlier.reload();
+    } catch (caught) {
+      setRunError(runMessage(caught));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const openEarlier = async (summary: AnalysisSummary) => {
+    setOpening(summary.id);
+    setOpenError(null);
+    try {
+      setResult(await call(api.GET("/api/analyses/{analysis_id}", { params: { path: { analysis_id: summary.id } } })));
+    } catch (caught) {
+      setOpenError(messageFor(caught));
+    } finally {
+      setOpening(null);
+    }
+  };
+
+  const openPdf = async (documentId: string, pageNo?: number) => {
+    setOpenError(null);
+    try {
+      const link = await call(api.GET("/api/documents/{document_id}/pdf-url", { params: { path: { document_id: documentId } } }));
+      window.open(pageNo === undefined ? link.url : `${link.url}#page=${pageNo}`, "_blank", "noopener,noreferrer");
+    } catch (caught) {
+      setOpenError(messageFor(caught));
+    }
+  };
+
+  const pickerColumns: TableProps.ColumnDefinition<DocumentRow>[] = [
+    {
+      id: "choose",
+      header: TEXT.columnChoose,
+      width: 90,
+      cell: (d) => {
+        const isChosen = chosen.some((c) => c.id === d.id);
+        return (
+          <Checkbox
+            checked={isChosen}
+            disabled={!isChosen && full}
+            ariaLabel={`${TEXT.columnChoose} ${d.file_name}, ${receivedTime(d.received_at)}`}
+            onChange={({ detail }) => toggle(d, detail.checked)}
+          />
+        );
+      },
+    },
+    { id: "file_name", header: TEXT.columnFileName, cell: (d) => <span style={WRAP}>{d.file_name}</span> },
+    { id: "received", header: TEXT.columnReceived, cell: (d) => <span style={ONE_LINE}>{receivedTime(d.received_at)}</span> },
+    { id: "pages", header: TEXT.columnPages, cell: (d) => d.page_count ?? "-" },
+  ];
+
+  const earlierColumns: TableProps.ColumnDefinition<AnalysisSummary>[] = [
+    {
+      id: "requested",
+      header: TEXT.columnRequested,
+      cell: (a) => (
+        <Button
+          variant="inline-link"
+          ariaLabel={openLabel(a.requested_at)}
+          loading={opening === a.id}
+          onClick={() => void openEarlier(a)}
+        >
+          {requestedText(a.requested_at)}
+        </Button>
+      ),
+    },
+    { id: "documents", header: TEXT.columnDocuments, cell: (a) => a.documents },
+    { id: "findings", header: TEXT.columnFindings, cell: (a) => a.findings },
+    { id: "status", header: TEXT.columnStatus, cell: (a) => <span style={ONE_LINE}>{statusText(a.status)}</span> },
+    // Who asked: the API sends it to tenant admins only.
+    ...(isAdmin
+      ? [{ id: "requested_by", header: TEXT.columnRequestedBy, cell: (a: AnalysisSummary) => <span style={WRAP}>{a.requested_by ?? "-"}</span> }]
+      : []),
+  ];
+
+  const pages = documents.data ? Math.max(1, Math.ceil(documents.data.total / PAGE_SIZE)) : 1;
+
+  return (
+    <ContentLayout header={<Header variant="h1" description={TEXT.description}>{TEXT.title}</Header>}>
+      <SpaceBetween size="m">
+        <div data-testid="analysis-disclaimer">
+          <Alert type="info">{result && result.disclaimer !== "" ? result.disclaimer : DISCLAIMER}</Alert>
+        </div>
+        <Container header={<Header variant="h2">{TEXT.newAnalysis}</Header>}>
+          <SpaceBetween size="m">
+            <FormField label={TEXT.documents} description={TEXT.documentsHelp}>
+              <div data-testid="analysis-chosen">
+                {chosen.length === 0 ? (
+                  <Box color="text-body-secondary">{TEXT.chosenNone}</Box>
+                ) : (
+                  <TokenGroup
+                    items={chosen.map((c) => ({
+                      label: c.file_name,
+                      description: `${TEXT.columnReceived} ${receivedTime(c.received_at)}`,
+                      dismissLabel: `${TEXT.remove} ${c.file_name}, ${receivedTime(c.received_at)}`,
+                    }))}
+                    onDismiss={({ detail }) => setChosen((now) => now.filter((_, i) => i !== detail.itemIndex))}
+                  />
+                )}
+                {full && <Box color="text-body-secondary">{TEXT.chosenFull}</Box>}
+              </div>
+            </FormField>
+            {pickError && (
+              <Alert type="error" dismissible onDismiss={() => setPickError(null)}>
+                {pickError}
+              </Alert>
+            )}
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!draft) {
+                  setRangeError(true);
+                  return;
+                }
+                setRangeError(false);
+                setPage(1);
+                // A new object each time, so that Apply asks again for a range that counts back from now.
+                setRange({ ...draft });
+              }}
+            >
+              <SpaceBetween direction="horizontal" size="s" alignItems="end">
+                <RangeField value={draft} onChange={setDraft} errorText={rangeError ? TEXT.rangeNeeded : undefined} />
+                <span data-testid="analysis-range-apply">
+                  <Button formAction="submit">{TEXT.apply}</Button>
+                </span>
+              </SpaceBetween>
+            </form>
+            {documents.error ? (
+              <Alert type="error" action={<Button onClick={() => void documents.reload()}>{TEXT.retry}</Button>}>
+                {documents.error}
+              </Alert>
+            ) : (
+              <div data-testid="analysis-picker">
+                <Table
+                  variant="embedded"
+                  header={<Header variant="h3">{TEXT.readyDocuments}</Header>}
+                  columnDefinitions={pickerColumns}
+                  items={ready}
+                  trackBy="id"
+                  wrapLines
+                  loading={documents.data === null}
+                  loadingText={TEXT.loading}
+                  empty={TEXT.noneInRange}
+                  pagination={
+                    pages > 1 ? (
+                      <Pagination currentPageIndex={page} pagesCount={pages} onChange={({ detail }) => setPage(detail.currentPageIndex)} />
+                    ) : undefined
+                  }
+                />
+              </div>
+            )}
+            <Box color="text-body-secondary" data-testid="analysis-only-history">
+              {TEXT.onlyHistory}
+            </Box>
+            {models.error ? (
+              <Alert type="error" action={<Button onClick={() => void models.reload()}>{TEXT.retry}</Button>}>
+                {models.error}
+              </Alert>
+            ) : noModel ? (
+              <Alert type="warning" data-testid="analysis-no-model">
+                {TEXT.noModel}
+              </Alert>
+            ) : (
+              <FormField label={TEXT.model}>
+                <Select
+                  selectedOption={modelOption}
+                  options={modelOptions}
+                  placeholder={TEXT.modelPlaceholder}
+                  loadingText={TEXT.loading}
+                  statusType={models.data === null ? "loading" : "finished"}
+                  onChange={({ detail }) => setModelChoice(detail.selectedOption.value ?? null)}
+                />
+              </FormField>
+            )}
+            <SpaceBetween direction="horizontal" size="s" alignItems="center">
+              <Button
+                variant="primary"
+                loading={running}
+                disabled={chosen.length === 0 || modelOption === null}
+                onClick={() => void run()}
+              >
+                {TEXT.run}
+              </Button>
+              {running && <Box data-testid="analysis-running">{TEXT.running}</Box>}
+            </SpaceBetween>
+            {runError && (
+              <Alert type="error" dismissible onDismiss={() => setRunError(null)}>
+                <span data-testid="analysis-run-error">{runError}</span>
+              </Alert>
+            )}
+          </SpaceBetween>
+        </Container>
+        {openError && (
+          <Alert type="error" dismissible onDismiss={() => setOpenError(null)}>
+            {openError}
+          </Alert>
+        )}
+        {result && (
+          <div ref={shown} tabIndex={-1} style={{ outline: "none" }} data-testid="analysis-result">
+            <Container header={<Header variant="h2">{resultHeading(result.requested_at)}</Header>}>
+              <AnalysisResult result={result} onOpen={(documentId, pageNo) => void openPdf(documentId, pageNo)} />
+            </Container>
+          </div>
+        )}
+        <Container header={<Header variant="h2" description={TEXT.earlierHelp}>{TEXT.earlier}</Header>}>
+          {earlier.error ? (
+            <Alert type="error" action={<Button onClick={() => void earlier.reload()}>{TEXT.retry}</Button>}>
+              {earlier.error}
+            </Alert>
+          ) : (
+            <div data-testid="analysis-earlier">
+              <Table
+                variant="embedded"
+                columnDefinitions={earlierColumns}
+                items={earlier.data ?? []}
+                trackBy="id"
+                wrapLines
+                loading={earlier.data === null}
+                loadingText={TEXT.loading}
+                empty={TEXT.earlierNone}
+              />
+            </div>
+          )}
+        </Container>
+      </SpaceBetween>
+    </ContentLayout>
+  );
+}

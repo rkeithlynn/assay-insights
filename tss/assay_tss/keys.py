@@ -18,6 +18,7 @@ a tenant uploaded.
     derived/text/{doc_id}.json                               per-page text
     derived/fields/{doc_id}.json                             extracted fields
     chat/{conversation_id}/{message_id}.json                 question, passages, answer
+    chat/analysis/{analysis_id}.json                         a Contract Analysis's commentary
 
 A PDF's document ID is its upload's file ID, so `inbox/{batch_id}/{doc_id}` and
 `quarantine/{doc_id}.pdf` name the same document. A companion file is paired with its PDF
@@ -148,6 +149,17 @@ def fields_key(doc_id: uuid.UUID) -> str:
 
 def chat_key(conversation_id: uuid.UUID, message_id: uuid.UUID) -> str:
     return f"{CHAT_PREFIX}{_id(conversation_id)}/{_id(message_id)}.json"
+
+
+# A Contract Analysis's commentary (owner, 2026-12-25): its findings' words, places and
+# quoted words. Under chat/, so that it is written with the CHAT access and read with the
+# READ access the API already holds: a prefix of its own would be a new access kind and a
+# wider read session. "analysis" is no ID, so the key can never be a conversation's.
+ANALYSIS_PREFIX = f"{CHAT_PREFIX}analysis/"
+
+
+def analysis_key(analysis_id: uuid.UUID) -> str:
+    return f"{ANALYSIS_PREFIX}{_id(analysis_id)}.json"
 
 
 # --- Vector keys: the key of one chunk's vector in a tenant's index -------------------------

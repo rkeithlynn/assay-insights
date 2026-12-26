@@ -304,6 +304,10 @@ class ApiService(pulumi.ComponentResource):
         # The most one question may cost, in US dollars (stack config `questionCostCap`;
         # owner, 2026-12-13). Handed to the task with the query profiles.
         question_cost_cap: str | None = None,
+        # Contract Analysis (owner, 2026-12-25): the one profile allowed until a tenant's
+        # admin chooses, and the most one analysis may cost. Given with the query profiles.
+        analysis_default_profile: str | None = None,
+        analysis_cost_cap: str | None = None,
         # The refresh token lifetime in hours (assay_infra.auth.REFRESH_TOKEN_HOURS): the
         # one setting that drives both the app clients and the API's refusal of a
         # tenant token whose sign-in is older (owner, 2026-12-13).
@@ -517,6 +521,16 @@ class ApiService(pulumi.ComponentResource):
                         **(
                             {"QUESTION_COST_CAP": question_cost_cap}
                             if question_cost_cap is not None
+                            else {}
+                        ),
+                        **(
+                            {"ANALYSIS_DEFAULT_PROFILE": analysis_default_profile}
+                            if analysis_default_profile
+                            else {}
+                        ),
+                        **(
+                            {"ANALYSIS_COST_CAP": analysis_cost_cap}
+                            if analysis_cost_cap is not None
                             else {}
                         ),
                     }

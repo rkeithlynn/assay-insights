@@ -13,6 +13,7 @@ from assay_api.database import Databases
 from assay_api.query import S3VectorIndex
 from assay_api.routes import (
     admin,
+    analyses,
     audit,
     auth_events,
     batches,
@@ -29,6 +30,7 @@ from assay_api.routes import (
     profile,
     users,
 )
+from assay_api.routes.analyses import Analysing
 from assay_api.routes.chat import Answering
 from assay_api.services import (
     CognitoAdmin,
@@ -61,6 +63,9 @@ def create_app(
     # The query (owner, 2026-12-07). Left out by tests that never ask a question, and when
     # the stack gives the API no query profile: asking then answers 503.
     answering: Answering | None = None,
+    # Contract Analysis (owner, 2026-12-25). Left out by tests that never run one, and when
+    # the stack gives the API no query profile: its routes then answer 503.
+    analysing: Analysing | None = None,
     # The longest a tenant session may last, from its sign-in (owner, 2026-12-13): the
     # refresh lifetime. Left out by tests that do not look at a session's age.
     session_max_age_seconds: int | None = None,
@@ -89,6 +94,7 @@ def create_app(
     app.state.session_max_age_seconds = session_max_age_seconds
     app.state.review_many_max = review_many_max
     app.state.answering = answering
+    app.state.analysing = analysing
     for router in (
         health.router,
         me.router,
@@ -104,6 +110,7 @@ def create_app(
         document_actions.router,
         ingestion.router,
         chat.router,
+        analyses.router,
         envelopes.router,
         billing.router,
     ):
@@ -133,6 +140,16 @@ def app_from_env() -> FastAPI:
                 question_cost_cap=settings.question_cost_cap,
             )
             if settings.query_profiles and settings.vector_dimensions
+            else None
+        ),
+        analysing=(
+            Analysing(
+                bedrock=BotoBedrock(region=region),
+                profiles=frozenset(settings.query_profiles),
+                default_profile=settings.analysis_default_profile,
+                cost_cap=settings.analysis_cost_cap,
+            )
+            if settings.query_profiles
             else None
         ),
     )
