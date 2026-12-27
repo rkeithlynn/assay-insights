@@ -1310,10 +1310,18 @@ class AiUsage(Base):
         ),
         CheckConstraint("step IS NULL OR step ~ '^[a-z_]{1,32}$'", name="step"),
         CheckConstraint("duration_ms IS NULL OR duration_ms >= 0", name="duration"),
+        # A call made while reading a draft package names its package and nothing else
+        # (migration 0039), and is the ingest job's.
+        CheckConstraint(
+            "package_id IS NULL OR (job = 'ingest' AND document_id IS NULL AND attempt IS NULL "
+            "AND chat_audit_id IS NULL AND analysis_id IS NULL AND summary_id IS NULL)",
+            name="package",
+        ),
         child_of("documents", "document_id"),
         child_of("chat_audit", "chat_audit_id"),
         Index("ix_ai_usage_tenant_id_document_id", "tenant_id", "document_id"),
         Index("ix_ai_usage_tenant_id_at", "tenant_id", "at"),
+        Index("ix_ai_usage_tenant_id_package_id", "tenant_id", "package_id"),
     )
 
     id: Mapped[uuid_pk]
@@ -1351,6 +1359,9 @@ class AiUsage(Base):
     analysis_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     # The Envelope summary the call was made for (migration 0036). No foreign key, as above.
     summary_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    # The draft package the call was made for (migration 0039). **No foreign key**, for the
+    # same reason: the cost record stays whatever becomes of the package.
+    package_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
 
 # --- Contract Analysis (owner, 2026-12-25; migration 0033) ------------------------------------
@@ -1664,6 +1675,57 @@ class PackageGrant(Base):
     created_at: Mapped[tstz_now]
     expires_at: Mapped[tstz]
     ended_at: Mapped[tstz | None]
+
+
+PACKAGE_READ_OUTCOMES = ("read", "failed")
+# What a read counted, each a whole-number column of its own.
+PACKAGE_READ_COUNTS = (
+    "files",
+    "pages",
+    "pages_ocr",
+    "pages_unread",
+    "fields",
+    "fields_flagged",
+    "model_calls",
+)
+
+
+class PackageRead(Base):
+    """The record of one read of one draft package (migration 0039): when, how it ended,
+    and seven counts. **No text, no value and no file name, and no column that could hold
+    one** but `reason`, which a check holds to a code's form. Insert-only: the worker task
+    writes the row for the package its session is bound to, and reads none; the tenant's
+    role reads its own tenant's, and may write one for a read whose task died first.
+    """
+
+    __tablename__ = "package_reads"
+    __table_args__ = (
+        one_of("outcome", PACKAGE_READ_OUTCOMES),
+        CheckConstraint(
+            "(outcome = 'read' AND reason IS NULL) OR "
+            "(outcome = 'failed' AND reason IS NOT NULL AND reason ~ '^[a-z][a-z0-9_]{1,39}$')",
+            name="reason",
+        ),
+        CheckConstraint(
+            " AND ".join(f"{column} >= 0" for column in PACKAGE_READ_COUNTS), name="counts"
+        ),
+        child_of("packages", "package_id"),
+        Index("ix_package_reads_tenant_id_package_id", "tenant_id", "package_id"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    package_id: Mapped[uuid_col]
+    at: Mapped[tstz_now]
+    outcome: Mapped[str]
+    reason: Mapped[str | None]
+    files: Mapped[int] = mapped_column(server_default=text("0"))
+    pages: Mapped[int] = mapped_column(server_default=text("0"))
+    pages_ocr: Mapped[int] = mapped_column(server_default=text("0"))
+    pages_unread: Mapped[int] = mapped_column(server_default=text("0"))
+    fields: Mapped[int] = mapped_column(server_default=text("0"))
+    fields_flagged: Mapped[int] = mapped_column(server_default=text("0"))
+    model_calls: Mapped[int] = mapped_column(server_default=text("0"))
 
 
 # --- Audit trail (section 7a) ----------------------------------------------------------

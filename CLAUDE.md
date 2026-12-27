@@ -387,6 +387,181 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-27, night, after Head 39: Head 40 (temporary packages, slice 3, part 2a: the worker's database session bound to one package; migration `0039`) on `head-40`
+
+Where the sections below say the worker's database role gets nothing for a package, that
+`0038` is the head revision, or give the worker probe's count as 207, this is the present
+state once this head is deployed. **Committed on `head-40` (cut from `head-39`) and not
+deployed.** Database only: a migration, its models, three probe checks. No infrastructure
+code, no stack config key, no IAM, endpoint, bucket or key change, no route, no portal
+change. **Nothing reads a package yet, and nothing can: no code makes a grant.**
+
+**CI on Head 39** (pull request #47, commit `a9abac8`): `portal` and `portal-render` passed. `python`: 7,409 passed and 1 failed, the no-listing test left failing on purpose (below); so the job's dependency audit step did not run.
+
+**0. The owner's words this head builds** (2026-12-27): "Nothing reads an uploaded file
+before its scan verdict is clean." And the order's fourth item: "values extracted from
+uploaded files, so that code's checks are code's".
+
+**1. What it is: slice 3's second part, cut again.**
+
+| Part | Builds | State |
+| --- | --- | --- |
+| 1 (Head 39) | Who may read a ready package: the grant, and the storage session issued against it | Built |
+| 2a (this head) | **What the reading task may do in the database**: its session bound to one ready package, its usage rows, the record of its read | Built |
+| 2b | The read itself: the worker task given a package, each file opened in the sandbox, Textract for a photo, the kind check, the barcode job's caller, the text object, extraction by kind; the queue and the execution that start it; the fixture package and the probe's positive control | Not built |
+
+**2. As built.** Migration `0039`; its docstring is the authority.
+
+| Where | What |
+| --- | --- |
+| `db/assay_db/migrations/versions/0039_package_bound_worker.py` | Three functions; the two lookups' second branch; `ai_usage.package_id`; `package_reads` |
+| `db/assay_db/models.py` | `AiUsage.package_id` with its check and index; `PackageRead` |
+| `workers/assay_workers/worker/probe.py` | Three checks |
+
+- **The binding.** The task that reads a package signs in as `app_worker`, as the task that
+  processes a document does, and calls `pipeline.bind_package_worker(package, token)`.
+  `pipeline.bound_package_tenant()` and `pipeline.bound_package()` then answer with the
+  tenant and the package of the live grant the session presented.
+  - **Checked again on every use, the package's state included**: a session whose package
+    is no longer `ready` (refused, withdrawn, expired), or whose grant ended, expired or
+    was claimed again, is bound to nothing and writes nothing more (tested for each).
+  - **A session is bound to a document or to a package, never to both.** Binding a package
+    unbinds the document; a session that binds a document afterwards, or sets both settings
+    by hand, is bound to the document alone. A document's token binds no package and a
+    package's token no document.
+  - A refused bind says "package grant refused" and nothing of what was presented.
+- **The model and the page limit.** `pipeline.worker_model()` and `pipeline.worker_limits()`
+  also answer a session bound to a package, for that package's tenant. **Each function's
+  text for a document is what it was, word for word, followed by a second branch**
+  (`CREATE OR REPLACE`, run as the functions' owner): same name, arguments, result columns,
+  owner, settings and grants. **So the worker's usage policy, which names `worker_model()`,
+  is not dropped or touched** (migrations `0022` and `0028` each had to drop and remake
+  it). A test compares each function's stored text before and after, and after a downgrade.
+- **A package's usage rows.** `ai_usage.package_id`, with no foreign key (a cost record
+  outlives its package, as it outlives an analysis or a summary). A check holds, for every
+  role, that a row naming a package is the ingest job's and names no document, attempt,
+  question, analysis or summary. `app_worker` may write such a row only for its bound
+  package and that package's tenant; the model rule applies as to every row of the
+  worker's (a model call's row names the tenant's selected ingest model and a step).
+  **No embedding row can be written for a package**: a package is not indexed.
+- **The record of a read** (`package_reads`): when, `read` or `failed` with a fixed code,
+  and seven counts, **each a whole-number column of its own**: files, pages, pages read by
+  OCR, pages unread, fields, fields flagged, model calls. **No column can hold a document's
+  words**: the two text columns are held by checks to one of two words and to a code's form
+  (`^[a-z][a-z0-9_]{1,39}$`). Insert-only for every role. `app_worker` writes a row for its
+  bound package, chooses neither its ID nor its time, and reads none.
+
+**3. Decisions I made** (no dialog was open: the narrower and safer way each time).
+
+1. **Part 2 in two heads again**, the database first. It can be deployed with nothing
+   using it, and what the least-trusted writer may do is settled before any code reads a
+   file.
+2. **The document's functions are not touched** (`bind_worker`, `bound_tenant`,
+   `bound_document`, `bound_attempt`): a package has three functions of its own. The two
+   lookups gain a branch in place. So every existing policy reads exactly as it did.
+3. **Where a session holds both settings, the document wins**: the package's branch
+   answers only while `app.worker_grant` is empty. The other way round would have needed
+   the document's functions changed.
+4. **No new usage job**: a package's calls are the ingest job's, told apart by
+   `package_id`. A job of its own would need the usage policy and the usage totals view
+   changed. **For the owner:** Billing then counts a package's calls under Ingest.
+5. **The read's record is counts in columns, not a JSON detail.** A JSON column could hold
+   text; the worker is the role a parser exploit would hold.
+6. **`app_tenant` may write a read's record too** (SELECT and INSERT; no UPDATE, no
+   DELETE): a task that died, or whose package was withdrawn while it read, cannot write
+   its own, and the pipeline's release step then does.
+7. **The other lookups answer a package's session with nothing**
+   (`worker_text_version`, `worker_embed_model`, `worker_envelope_type`): none is needed
+   to read a package.
+8. **The downgrade is refused by the database while a usage row names a package**:
+   `migrator` sees no tenant's rows, so the downgrade first adds a check that no row names
+   one, which PostgreSQL validates over every row, and drops it again.
+9. **How the task learns its package's files is left to part 2b, and not by a lookup.**
+   A lookup for it would let the lookups' owner read six more columns of
+   `package_files`, which Head 36's own test refuses it ("and no other"). I built it, saw
+   that test fail, and took it out again: the guard stands. Part 2b is to hand the task
+   its files' IDs, kinds, sizes and digests with its package ID and token, from the
+   pipeline's claim step, which reads them as the tenant's role already. **The other way,
+   for the owner:** the lookup, with that assertion changed.
+10. **Three probe checks, all refusals or "none"**: the probe holds no package grant. The
+   positive control needs the fixture package, which comes with part 2b.
+
+**4. Widenings, each for the owner's decision.**
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | EXECUTE on `pipeline.bind_package_worker`, `bound_package_tenant` and `bound_package` | `app_worker` |
+| 2 | `pipeline.worker_model()` and `pipeline.worker_limits()` also answer a session bound to a ready package: that tenant's selected ingest model (the eight values a document's session gets) and its page limit | `app_worker` |
+| 3 | INSERT on `ai_usage.package_id`, and one more policy on `ai_usage`: a row for the bound package and its tenant, with no document | `app_worker` |
+| 4 | INSERT on eleven columns of `package_reads`, for the bound package; no read | `app_worker` |
+| 5 | `package_reads`: SELECT and INSERT, own tenant's rows. `ai_usage.package_id` under the table grants it holds | `app_tenant` |
+| 6 | Once something reads a package: its calls, tokens and cost are in the usage totals under the ingest job, as numbers | Both master roles |
+| 7 | Three more statements in the isolation run's probe: two reads of what the session is bound to, and one refused bind | The worker task's role |
+
+`pipeline_lookup` gains no column: what the new functions read was granted by `0037` and
+`0038`. No master role and no view in schema `platform` has `package_reads` or
+`ai_usage.package_id`. **Until something writes a grant, no session can be bound to a
+package.**
+
+**5. The existing assertions it changed** (each a list that grows for the new table,
+column or function; none loosened).
+
+| # | Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- | --- |
+| D1 | `pgtest.py` | `HEAD_REVISION = "0038"` | `"0039"` |
+| D2 | `test_db_security.py`, the forced-RLS test | `len(TENANT_TABLES) == 48` | `== 49` |
+| D3 | `test_db_security.py`, the privilege matrix | - | `package_reads` leaves the tables `app_tenant` reads and writes at table level, and is `{SELECT, INSERT}` |
+| D4 | `test_db_step6.py`, `FUNCTIONS` | the lookup functions | and `bind_package_worker`, `bound_package_tenant`, `bound_package`, each for `app_worker` |
+| D5 | `test_db_worker.py`, `test_app_worker_column_grants_are_exactly_these` | `("ai_usage", "INSERT")` ends `"duration_ms"` | and `"package_id"`; `("package_reads", "INSERT")` is a new entry, eleven columns |
+| D6 | The worker probe's count, six places (`CHECKS` in `test_worker_probe.py`, and the sums in `_stage4a`, `_stage4b`, `_signature`, `_stamps`, `_older_method`) | 207 | 210 |
+
+- **Still failing on purpose, from Head 36:**
+  `test_no_listing.py::test_no_listing_call[workers/assay_workers/package_store.py]`.
+
+**6. The isolation run.** **Expect 177, 50, 210, 94 and 16** (207 before; 210 from the
+probe's constant; nothing else changed).
+
+- "database: an unbound session is bound to no package": `none`.
+- "database: its document's token binds no package": `refused`, and only by the function's
+  own refusal (a call refused for want of EXECUTE reads `refused:otherwise` and fails).
+- "database: a session bound to its document is bound to no package": `none`.
+- Nothing is written or billed by them.
+
+**7. Known limits.**
+
+- **The bound task cannot yet learn which files its package has** (decision 9).
+- **Not shown in AWS: a session bound to a package.** The probe holds no package grant.
+- **Until `0039` is in, the probe's three new checks fail by name**
+  (`error:UndefinedFunction`); nothing else depends on it. Wake runs the migration before
+  the isolation run.
+- The counts of a read are the worker's own: the database holds only that each is a whole
+  number of zero or more.
+- A session with both settings is bound to its document (decision 3): never to both.
+- Billing cannot tell a package's calls from a document's (decision 4).
+- A read whose package ends while it reads cannot record its own failure (decision 6).
+
+**Tested, Head 40** (2026-12-27, in the scratch worktree; `head-40` holds Heads 32 to 40). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped, on the tree before the three probe checks were added: **7,465 passed and 1 failed**, the no-listing test left failing on purpose (55 new tests). With every list of section 5 as it was, seven database tests failed: D1 to D5 and nothing else (D1 fails three). The probe checks and their four tests came after that run; the seven probe test files and the database tests were run again on the final tree and pass (142 and 275). **The whole suite was not run a second time locally: CI's run is the whole run on the final tree.** Ruff, the format check, mypy (555 files) and line endings (615 files) pass. New tests: `tests/unit/test_db_migration_0039.py` (55: the binding and its refusals as each role, the two lookups, the usage rows, the read's record, the functions' lock-down, the migration down and up with each lookup's stored text compared) and four more in `test_worker_probe_packages.py`. The portal is not touched. **No billed call.** No AWS call.
+
+**The preview is owed: the AWS sign-in expired** (2026-12-27, about 20:45 UTC). **Worked
+out from the triggers, not previewed.** This head changes `db/assay_db` and
+`workers/assay_workers`, which are in every one of the eight image tags, and no
+infrastructure code.
+
+| From | Create | Replace | Update | Unchanged |
+| --- | --- | --- | --- | --- |
+| `main`'s tree deployed, as today (Heads 32 to 40 at once) | 15 | 14 | 28 | 344 |
+| Head 39 deployed first, then asleep | 0 | 11 | 15 | 375 |
+
+- On top of Head 39: the eight image builds and the API, worker and provisioning task
+  definitions are replaced; the nine functions on those images, the two state machines, the
+  API service, the two schedules and the `api-5xx` alarm's actions are updated.
+- Migration `0038` to `0039` (from `main`'s tree: `0035` to `0039`).
+- **Stop on any of these:** what Head 39's record stops on; a fifth migration.
+- **The checkout**, with the stack asleep: `git fetch origin`, then
+  `git checkout -m --detach origin/head-40`.
+- **After the wake:** the probe's three new lines. Nothing else of this head shows
+  anywhere.
+
 ### 2026-12-27, night, after Head 38: Head 39 (temporary packages, slice 3, part 1: who may read a ready package; migration `0038`) on `head-39`
 
 Where the sections below say no session can read a cases bucket, that slice 3 is a plan, or

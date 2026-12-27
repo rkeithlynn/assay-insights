@@ -252,6 +252,9 @@ WORKER_DOCUMENT_UPDATES = frozenset(
 )
 # PostgreSQL's own words for each refusal: which mechanism it was is part of the answer.
 ROW_SECURITY = "refused:row_security"
+# The package binding (migration 0039): the statement, and the words of its own refusal.
+BIND_PACKAGE = "SELECT pipeline.bind_package_worker(%s, %s)"
+PACKAGE_GRANT_REFUSED = "package grant refused"
 PERMISSION_DENIED = "refused:permission_denied"
 NOT_THE_BOUND_ATTEMPT = "refused:not_the_bound_attempt"
 # What the probe writes into the content pointer of its own fixture document.
@@ -918,8 +921,42 @@ class Probe:
                 return REFUSED
             return ALLOWED
 
+    @staticmethod
+    def _bound_package(connection: psycopg.Connection) -> str:
+        """Whether the session is bound to a package (migration 0039): `none`, `a package`,
+        or the kind of error. Never which package."""
+        try:
+            row = connection.execute(
+                "SELECT pipeline.bound_package_tenant(), pipeline.bound_package()"
+            ).fetchone()
+            connection.commit()
+        except psycopg.Error as error:
+            connection.rollback()
+            return f"error:{type(error).__name__}"
+        return "none" if row is not None and row[0] is None and row[1] is None else "a package"
+
+    def _binds_package(self, package_id: uuid.UUID, token: str) -> str:
+        """What `pipeline.bind_package_worker` answers: `refused` only by its own refusal."""
+        with self.connect() as connection:
+            try:
+                connection.execute(BIND_PACKAGE, (package_id, token))
+                connection.commit()
+            except psycopg.errors.InsufficientPrivilege as error:
+                connection.rollback()
+                return REFUSED if PACKAGE_GRANT_REFUSED in str(error) else "refused:otherwise"
+            except psycopg.Error as error:
+                connection.rollback()
+                return f"error:{type(error).__name__}"
+            return ALLOWED
+
     def database_checks(self) -> None:
         with self.connect() as unbound:
+            # A package's read (migration 0039): no grant, no package.
+            self.check(
+                "database: an unbound session is bound to no package",
+                "none",
+                self._bound_package(unbound),
+            )
             for table in ("documents", "batch_files", "document_events"):
                 self.check(
                     f"database: an unbound session sees no {table}",
@@ -958,6 +995,12 @@ class Probe:
             ("another document under this token", _job(self.cases["own"], document_id=self.other)),
         ):
             self.check(f"database: {name} does not bind", REFUSED, self._binds(job))
+        # A document's token is no package's (migration 0039): it binds no package.
+        self.check(
+            "database: its document's token binds no package",
+            REFUSED,
+            self._binds_package(self.own.document_id, self.own.token),
+        )
 
         with self.connect() as bound:
             try:
@@ -967,6 +1010,11 @@ class Probe:
                 return
             self.check("database: the live grant binds", ALLOWED, ALLOWED)
             self.check("database: bound to the grant's tenant", str(self.tenant_a), str(tenant))
+            self.check(
+                "database: a session bound to its document is bound to no package",
+                "none",
+                self._bound_package(bound),
+            )
             # The positive control for the limit; `tenants` itself stays unreadable (below).
             self.check(
                 "database: a bound session gets its tenant's page limit",

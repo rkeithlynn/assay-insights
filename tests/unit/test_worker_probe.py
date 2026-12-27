@@ -613,7 +613,7 @@ STAGE_3_TABLES = (
 # And 1: /resolve refuses the worker (chat); and 1: the usage totals view, 2026-12-07; and
 # 1: /resolve refuses the worker (vector_cleanup), 2026-12-22. And 3 for a draft package's
 # read (2026-12-27): refused by name, and twice by the grant lookup.
-CHECKS = 207
+CHECKS = 210
 
 
 def failed(checks: list[worker_probe.Check]) -> list[str]:
