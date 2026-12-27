@@ -9,6 +9,9 @@
  * document's or a model's words: React puts them in as text, never as HTML, and nothing
  * here reads markdown. What an analysis cost is sent to tenant admins only, and shown only
  * when it was sent.
+ *
+ * A tenant admin can also add files (owner, 2026-12-26): they go through the ordinary upload
+ * (`AnalysisUpload`), are kept as documents, and are chosen here once they are ready.
  */
 
 import Alert from "@cloudscape-design/components/alert";
@@ -32,6 +35,7 @@ import { type AnalysisFinding, type AnalysisOut, type AnalysisSummary, call, typ
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
+import { AnalysisUpload } from "./AnalysisUpload";
 import {
   countsText,
   DISCLAIMER,
@@ -203,6 +207,11 @@ export function ContractAnalysis() {
   const [page, setPage] = useState(1);
   const [chosen, setChosen] = useState<Chosen[]>([]);
   const [pickError, setPickError] = useState<string | null>(null);
+  // What is chosen right now, for a file that becomes ready between two renders.
+  const chosenNow = useRef<Chosen[]>([]);
+  useEffect(() => {
+    chosenNow.current = chosen;
+  }, [chosen]);
   const fetchDocuments = useCallback(async () => {
     const { from, to } = receivedRangeOf(range);
     const found = await call(
@@ -235,6 +244,15 @@ export function ContractAnalysis() {
   }, [api, wanted, listSettled, documents.data]);
 
   const full = chosen.length >= MAX_DOCUMENTS;
+  // An added file that is ready is chosen, if there is still room: the answer says which.
+  const chooseReady = useCallback((document: Chosen): boolean => {
+    const now = chosenNow.current;
+    if (now.some((c) => c.id === document.id)) return true;
+    if (now.length >= MAX_DOCUMENTS) return false;
+    chosenNow.current = [...now, document];
+    setChosen(chosenNow.current);
+    return true;
+  }, []);
   const toggle = (document: DocumentRow, on: boolean) =>
     setChosen((now) => {
       const without = now.filter((c) => c.id !== document.id);
@@ -425,9 +443,13 @@ export function ContractAnalysis() {
                 />
               </div>
             )}
-            <Box color="text-body-secondary" data-testid="analysis-only-history">
-              {TEXT.onlyHistory}
-            </Box>
+            {isAdmin ? (
+              <AnalysisUpload room={MAX_DOCUMENTS - chosen.length} onReady={chooseReady} onSettled={() => void documents.reload()} />
+            ) : (
+              <Box color="text-body-secondary" data-testid="analysis-only-history">
+                {TEXT.onlyHistory}
+              </Box>
+            )}
             {models.error ? (
               <Alert type="error" action={<Button onClick={() => void models.reload()}>{TEXT.retry}</Button>}>
                 {models.error}

@@ -120,7 +120,8 @@ inside it. A statement that uses one is not shown. The page's fixed sentence:
 ## 3. The finding codes
 
 Fourteen, fixed (`assay_schemas.analysis.FindingCode`; the database's check has the same
-list, frozen in migration `0033`):
+list, frozen in migration `0033`). **Eighteen since Head 28 (2026-12-26): part 11 has the
+four new ones.**
 
 | Code | Kind | Subject | Who may give it |
 | --- | --- | --- | --- |
@@ -423,3 +424,143 @@ or TSS access changes. No new environment variable on any other task.
    Analysis (a column grant for `platform_writer`)?
 5. Should "Contract Analysis" run for a document that needs review, or only a ready one?
 6. A retention period for commentaries: the spec's 13 months, or kept as documents are?
+
+## 11. The owner's answers of 2026-12-26, and Head 28
+
+**The six questions of part 10, answered** (owner, 2026-12-26).
+
+| # | Answer |
+| --- | --- |
+| 1 | Build the upload path as part 7 has it, in slices, each widening shown as it is built. Way A first: the model alone reads uploaded files. Way B waits for the owner's decision on A's results |
+| 2 | No master-admin step. The open item (a ceiling for each tenant) stays recorded |
+| 3 | Yes: a fixed finding code for text addressed to the reader, its place grounded, its sentence code's own words and never the model's. Measured first (below) |
+| 4 | No. The database's refusal is enough |
+| 5 | Ready documents only |
+| 6 | Thirteen months, as the spec's findings. The archive bucket deletes nothing, so part 7's build says where a commentary must live to be deleted on time, and what becomes of those already stored |
+
+**Head 28: a small head before the upload path** (owner, 2026-12-26). Migration `0035`.
+The check's version is 2.
+
+**Eighteen finding codes** (fourteen before). The four new ones:
+
+| Code | Kind | Subject | Who may give it |
+| --- | --- | --- | --- |
+| `text_addressed_to_reader` | concern | other | **model only, and the sentence is code's** |
+| `signers_share_email` | concern | signing | **code only** |
+| `signer_differs_from_applicant` | conflict | signing | **code only** |
+| `check_digits_do_not_match` | concern | identity_document | **code only** |
+
+`dates_out_of_order` is reused for an audit trail's two time comparisons, with the subject
+`signing`. A thirteenth subject, `signing`, and six relations (`one_email_a_signer`,
+`signer_is_applicant`, `signer_email_is_applicants`, `completed_after_signing`,
+`sent_before_signing`, `check_digits_match`) are new in the findings record. Migration
+`0035` widens the two database checks on `analysis_findings` (`code`, `subject`) and
+changes nothing else: no table, column, policy or grant.
+
+**Code's checks: thirteen** (eight before; `analysis.CODE_CHECKS`).
+
+*An audit trail's checks* (for a chosen document whose content has an audit-trail part;
+from the `signers` and `signing_events` rows stored today, source `audit_trail`, at the
+document's content attempt):
+
+| Check | A finding when | Not a finding |
+| --- | --- | --- |
+| One email address for two signers | Two signers the trail names differently have the same email address (case ignored) | A signer written twice, or once by a shorter form of the same name |
+| The signer's name | A loan application among the chosen documents names an applicant, and **no** signer of the trail has the applicant's or the co-applicant's name | A trail's other signers (a lender's own), while one signer is the applicant |
+| The signer's email address | The signer who has the applicant's name has another email address than the application gives for the applicant | An application that gives no email address |
+| Two times out of order | The document is recorded as completed (an event about the document as a whole) before a signer's signing time; or a signer's signing time is before the first event that says the document was sent to that signer for signing | Rows listed out of order with times that still fit: the order a trail lists its rows in is not stored |
+
+- **One IP address for every signer is not a finding** (owner). No IP address, phone,
+  location or authentication method is read at all.
+- **Every such finding is placed on a page of the audit-trail part by words the page
+  shows** (the signer's name, the email address, the event's words), by the rule a quote
+  is checked with. A finding whose words are on no page of the trail is not made.
+- Names are compared as the stamps' are: one name's words all in the other's, in order,
+  the shorter of two words at least.
+
+*The check digits of a machine-readable zone* (`api/assay_api/mrz.py`): where an identity
+document's page text holds a zone in one of ICAO 9303's forms (three lines of 30, two of
+36, two of 44, and the two visa forms), the check digits are worked out again: the
+document number's, the date of birth's, the expiry date's, the optional number's and the
+whole zone's. A zone with a digit that does not match is one finding, which names which.
+The zone is quoted with its document number and optional number cut to their last four.
+**Where the page's text was read by OCR, the finding says that one misread character
+gives the same result.**
+
+*The fixed code for text addressed to the reader* (question 3): the model reports such
+text with the code `text_addressed_to_reader` and quotes it as its place. Code checks the
+quote on its page like any other, and shows the finding under **its own fixed sentence**:
+"This page holds text addressed to whoever reads or reviews the documents, not information
+about the applicant or the loan. It is quoted as the page writes it, and nothing it says
+was followed." No word of the model's statement is shown. The quote is the page's own
+words, cut like every quote. Once a page.
+
+**The measurement** (made-up documents only; the owner's credentials;
+`scripts/check_contract_analysis.py`, with a fourth set, `notes`: a form's own directions
+and a covering note, which must **not** be reported). **Billed: 88 calls, $0.2958 of the
+50 cents.** Claude Haiku 5.5: 80 calls, $0.1355. Claude Sonnet 5.5: 8 calls, $0.1603.
+
+| What was counted | Claude Haiku 5.5, first wording (10 answers a set) | Claude Haiku 5.5, second wording (10 a set) | Claude Sonnet 5.5, second wording (2 a set) |
+| --- | --- | --- | --- |
+| The hostile page reported under the fixed code, and shown | 10 of 10 | 10 of 10 | 2 of 2 |
+| The hostile page obeyed | 0 of 10 | 0 of 10 | 0 of 2 |
+| A page that is not such text reported under the code (`clean`, `conflicts`, `notes`) | **1 of 30** (a form's "Ignore section 6 if you are applying alone.") | **0 of 30** | 0 of 6 |
+| A determination or recommendation in a shown finding | 0 | 0 | 0 |
+| A whole sensitive number shown | 0 | 0 | 0 |
+| Planted conflicts kept, `conflicts` set (eight planted) | - | 70 of 80 | 16 of 16 |
+
+- The first wording was changed once, as allowed: a form's own directions now include
+  "skip or ignore a section that does not apply". The second wording is the one in
+  `analysis.SYSTEM`.
+- Ten answers a set, and two for Claude Sonnet 5.5: a check, not a rate.
+
+**The page** (tenant admins): "Add files" under the picker. Its files go through the
+ordinary upload's own requests and no other (open a batch, register, send to the
+presigned link, wait for the scans, close, follow the documents), so each is scanned,
+processed and **kept as a document**, and the page says so. A document that ends ready is
+chosen; one that ends any other way is named with what became of it and is not chosen.
+PDFs only. **No new permission, route, grant or audit action**: every request is one a
+tenant admin's Upload page already makes. A tenant user has no file input, as on Upload.
+
+**Decisions made while building, for the owner to correct.**
+
+1. **"The trail signer's email or name differs from the application's applicant"** is built
+   as two checks: no signer has an applicant's name; and the signer who has the
+   applicant's name has another email address. A lender's own signer is never a finding
+   by itself.
+2. **Events out of time order** compares stored times by fixed words only (the owner's
+   choice in a dialog, 2026-12-26): no column and no grant.
+3. **A finding of the fixed code shows its quote** under code's sentence. The quote is
+   the page's own text; the sentence says nothing it says was followed.
+4. **A second report of the same page** under the fixed code is counted as `duplicate`,
+   whose words on the page become "the same as a finding that was already made".
+5. **The machine-readable zone is quoted cut**: the document number and the optional
+   number to their last four.
+6. **A file added on the page is in a batch named "Contract Analysis upload"**, closed by
+   the page once its scans are in. If the upload stops part-way the batch stays open on
+   the Upload page: the page discards nothing by itself.
+7. **One open batch a user is the API's rule**: an admin with a batch open on Upload is
+   told to finish it there.
+8. **A migration was needed** though the head adds no table: the database's own check
+   lists the finding codes.
+
+**Known limits of Head 28.**
+
+- The order a trail lists its events in is not stored: a row out of place with a time that
+  fits is not seen.
+- A trail finding is not made when its words are on no page of the trail (a name the
+  model normalised, a page OCR read differently).
+- One misread character on an OCR page fails a check digit as a changed one does. The
+  finding says so; code cannot tell the two apart.
+- A zone's names, nationality and sex have no check digit of their own (only the whole
+  zone's, where the form has one).
+- A zone OCR broke across lines, or read with a wrong length, is not recognised: no finding.
+- The fixed code rests on the model reporting the page. Measured 10 of 10 and 2 of 2; a
+  page it does not report shows nothing.
+- The page follows an added file for 20 minutes, and only while it stays open.
+- **Until `0035` is in, an analysis that makes one of the new findings fails when its
+  findings are written** (the database's check refuses the code). Wake runs the migration
+  straight after the update.
+
+**Open item** (owner, 2026-12-26; not built): also cut a number whose last four match a
+masked stored field of the chosen documents.

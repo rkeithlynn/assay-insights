@@ -91,6 +91,11 @@ ANALYSIS_FINDING_CODES = (
     "document_expired",
     "content_missing",
     "other_concern",
+    # Migration 0035 (owner, 2026-12-26).
+    "text_addressed_to_reader",
+    "signers_share_email",
+    "signer_differs_from_applicant",
+    "check_digits_do_not_match",
 )
 ANALYSIS_SUBJECTS = (
     "applicant_name",
@@ -105,6 +110,8 @@ ANALYSIS_SUBJECTS = (
     "identity_document",
     "identifier",
     "other",
+    # Migration 0035 (owner, 2026-12-26).
+    "signing",
 )
 # Who made an AI call (ai_usage.service). Textract is billed by the page and has no tokens.
 AI_SERVICES = ("bedrock", "textract")

@@ -185,7 +185,7 @@ describe("a result's lines", () => {
       one_place_only: "a difference that rested on one place only",
       wording: "its statement used a word a finding may not use",
       number_not_in_quotes: "its statement gave a number its quotes do not show",
-      duplicate: "the same as a finding a check in code made",
+      duplicate: "the same as a finding that was already made",
       not_valid: "it was not in the form a finding must have",
     });
     const all = notShown({ not_valid: 6, duplicate: 5, number_not_in_quotes: 4, wording: 3, one_place_only: 2, not_grounded: 1 });
@@ -195,7 +195,7 @@ describe("a result's lines", () => {
       "2: a difference that rested on one place only",
       "3: its statement used a word a finding may not use",
       "4: its statement gave a number its quotes do not show",
-      "5: the same as a finding a check in code made",
+      "5: the same as a finding that was already made",
       "6: it was not in the form a finding must have",
     ]);
     expect(notShown({ wording: 1 })).toEqual({
@@ -306,9 +306,7 @@ describe("the navigation", () => {
   });
 
   it("says the fixed line under the picker and the words for no model", () => {
-    expect(TEXT.onlyHistory).toBe(
-      "This version analyses documents that are already in Ingestion history. Adding uploaded files is not built yet.",
-    );
+    expect(TEXT.onlyHistory).toBe("This page analyses ready documents from Ingestion history. A tenant admin can add files here.");
     expect(TEXT.noModel).toBe("No model is available for Contract Analysis. A tenant admin can choose the models on Settings.");
     expect(TEXT.running).toBe("Analysing the documents. This can take up to a minute.");
     expect(TEXT.modelDidNotAnswer).toBe("The model's part could not be produced. The findings below are from the checks in code only.");

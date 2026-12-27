@@ -49,7 +49,7 @@ from assay_api.security import Caller, TenantAdmin, TenantMember
 from assay_db import audit
 from assay_db.models import ANALYSIS_JOB
 from assay_schemas import analysis as rules
-from assay_schemas.extraction import ID_DOCUMENT, LOAN_APPLICATION, PAYSTUB
+from assay_schemas.extraction import AUDIT_TRAIL, ID_DOCUMENT, LOAN_APPLICATION, PAYSTUB
 from assay_tss import keys
 from assay_tss.models import StorageAccess, StorageContext
 
@@ -357,7 +357,7 @@ DOCUMENTS = (
     "FROM assay.documents WHERE id = ANY(:ids)"
 )
 PARTS = (
-    "SELECT p.document_id, p.form_type FROM assay.document_parts p "
+    "SELECT p.document_id, p.form_type, p.start_page, p.end_page FROM assay.document_parts p "
     "JOIN assay.documents d ON d.tenant_id = p.tenant_id AND d.id = p.document_id "
     "AND p.attempt = d.content_attempt "
     "WHERE p.document_id = ANY(:ids) ORDER BY p.document_id, p.start_page"
@@ -375,6 +375,29 @@ FACTS = (
     "AND (f.label_check IS NULL OR NOT (f.label_check = ANY(:flagged))) "
     "ORDER BY f.document_id, f.page_no, f.id"
 )
+
+
+# What a chosen document's audit trail states (owner, 2026-12-26): its signers and its
+# events, as the pipeline stored them at the document's content attempt. Never a signature
+# stamp, never the companion file's signers, and **no IP address**: one address for every
+# signer is not a finding, so none is read.
+SIGNERS = (
+    "SELECT s.id, s.document_id, s.name, s.email, s.signed_at FROM assay.signers s "
+    "JOIN assay.documents d ON d.tenant_id = s.tenant_id AND d.id = s.document_id "
+    "AND s.attempt = d.content_attempt "
+    "WHERE s.document_id = ANY(:ids) AND s.source = 'audit_trail' "
+    "ORDER BY s.document_id, s.signed_at NULLS LAST, s.name NULLS LAST, s.id"
+)
+EVENTS = (
+    "SELECT e.document_id, e.signer_id, e.event, e.occurred_at FROM assay.signing_events e "
+    "JOIN assay.documents d ON d.tenant_id = e.tenant_id AND d.id = e.document_id "
+    "AND e.attempt = d.content_attempt "
+    "WHERE e.document_id = ANY(:ids) "
+    "ORDER BY e.document_id, e.occurred_at NULLS LAST, e.id"
+)
+# The most signers and events of one document an analysis reads.
+MAX_SIGNERS = 50
+MAX_EVENTS = 500
 
 
 def _chosen_model(caller: Caller, analysing: Analysing, wanted: uuid.UUID | None) -> Any:
@@ -419,6 +442,20 @@ def _documents(caller: Caller, ids: Sequence[uuid.UUID]) -> list[Any]:
     return ordered
 
 
+def _ocr_pages(raw: bytes | None) -> frozenset[int]:
+    """The numbers of a text object's pages whose text was read by OCR."""
+    try:
+        stored = json.loads(raw or b"null")
+    except ValueError:
+        return frozenset()
+    pages = stored.get("pages") if isinstance(stored, dict) else None
+    return frozenset(
+        number
+        for number, page in enumerate(pages if isinstance(pages, list) else [], start=1)
+        if isinstance(page, dict) and page.get("source") == "ocr"
+    )
+
+
 def _pages(raw: bytes | None, document_id: uuid.UUID) -> dict[int, str] | None:
     """A text object's pages, each by its number: only its source text."""
     if raw is None:
@@ -444,17 +481,17 @@ def _pages(raw: bytes | None, document_id: uuid.UUID) -> dict[int, str] | None:
 def _read_docs(
     caller: Caller, analysing: Analysing, ctx: StorageContext, rows: Sequence[Any]
 ) -> list[analysis.Doc]:
-    def one(row: Any) -> dict[int, str] | None:
+    def one(row: Any) -> tuple[dict[int, str] | None, frozenset[int]]:
         try:
             raw = analysing.texts.get(ctx, keys.text_key(row.id), row.text_version_id)
         except Exception as exc:  # by its name only: a key or a message could hold an ID
             log.error("a text object could not be read", extra={"error": type(exc).__name__})
-            return None
-        return _pages(raw, row.id)
+            return None, frozenset()
+        return _pages(raw, row.id), _ocr_pages(raw)
 
     with ThreadPoolExecutor(max_workers=min(READ_TOGETHER, len(rows))) as pool:
         texts = list(pool.map(one, rows))
-    if any(pages is None for pages in texts):
+    if any(pages is None for pages, _ocr in texts):
         raise HTTPException(
             status_code=http.HTTP_502_BAD_GATEWAY, detail="document_text_unavailable"
         )
@@ -465,18 +502,48 @@ def _read_docs(
             file_name=row.file_name,
             received_at=row.received_at,
             pages=pages or {},
+            ocr_pages=ocr,
         )
-        for n, (row, pages) in enumerate(zip(rows, texts, strict=True), start=1)
+        for n, (row, (pages, ocr)) in enumerate(zip(rows, texts, strict=True), start=1)
     ]
     by_id = {doc.document_id: doc for doc in docs}
     ids = [doc.document_id for doc in docs]
     forms: dict[uuid.UUID, list[str]] = {}
+    where: dict[tuple[uuid.UUID, str], list[int]] = {}
     for part in caller.conn.execute(text(PARTS), {"ids": ids}).all():
         found = forms.setdefault(part.document_id, [])
         if part.form_type not in found:
             found.append(part.form_type)
+        if part.form_type in (AUDIT_TRAIL, ID_DOCUMENT):
+            # Only pages the document's text has: a part's range is the pipeline's own.
+            pages_of = where.setdefault((part.document_id, part.form_type), [])
+            pages_of.extend(
+                number
+                for number in range(int(part.start_page), int(part.end_page) + 1)
+                if number in by_id[part.document_id].pages and number not in pages_of
+            )
     for document_id, found in forms.items():
         by_id[document_id].forms = tuple(found)
+        by_id[document_id].trail_pages = tuple(where.get((document_id, AUDIT_TRAIL), ()))
+        by_id[document_id].id_pages = tuple(where.get((document_id, ID_DOCUMENT), ()))
+    place: dict[uuid.UUID, int] = {}
+    for s in caller.conn.execute(text(SIGNERS), {"ids": ids}).all():
+        doc = by_id[s.document_id]
+        if len(doc.signers) < MAX_SIGNERS:
+            place[s.id] = len(doc.signers)
+            doc.signers.append(analysis.Signer(s.name, s.email, s.signed_at))
+    for e in caller.conn.execute(text(EVENTS), {"ids": ids}).all():
+        doc = by_id[e.document_id]
+        # An event of a signer that was not read (a companion file's, or one over the most)
+        # is no event of this trail.
+        if e.signer_id is not None and e.signer_id not in place:
+            continue
+        if len(doc.events) < MAX_EVENTS and isinstance(e.event, str):
+            doc.events.append(
+                analysis.TrailEvent(
+                    None if e.signer_id is None else place[e.signer_id], e.event, e.occurred_at
+                )
+            )
     for r in caller.conn.execute(
         text(FACTS),
         {"ids": ids, "forms": list(FORMS), "flagged": list(query.FLAGGED_LABEL_CHECKS)},

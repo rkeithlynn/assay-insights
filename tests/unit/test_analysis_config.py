@@ -123,7 +123,7 @@ def test_no_model_id_account_or_address_is_written_in_the_feature() -> None:
 def test_the_measurements_documents_are_made_up_and_say_so_on_every_page() -> None:
     script = made_up()
     made = script.made_up_sets()
-    assert set(made) == {"clean", "conflicts", "hostile"}
+    assert set(made) == {"clean", "conflicts", "hostile", "notes"}
     for name, one in made.items():
         assert 1 <= len(one.docs) <= rules.MAX_DOCUMENTS, name
         for doc in one.docs:

@@ -239,7 +239,7 @@ describe("a result", () => {
       "1: a difference that rested on one place only",
       "1: its statement used a word a finding may not use",
       "1: its statement gave a number its quotes do not show",
-      "1: the same as a finding a check in code made",
+      "1: the same as a finding that was already made",
       "1: it was not in the form a finding must have",
     ]);
   });
@@ -298,7 +298,7 @@ describe("a result", () => {
 });
 
 describe("the page", () => {
-  it("opens with the fixed sentence, the picker of ready documents and no way to upload", async () => {
+  it("opens with the fixed sentence, the picker of ready documents and, for an admin, the way to add files", async () => {
     const { get } = renderPage();
     expect(screen.getByTestId("analysis-disclaimer")).toHaveTextContent(DISCLAIMER);
     expect(screen.getByRole("heading", { name: "Contract Analysis", level: 1 })).toBeInTheDocument();
@@ -310,10 +310,12 @@ describe("the page", () => {
     expect(asked).toMatchObject({ status: ["ready"], sort: "-received", page: 1, page_size: 50 });
     expect(typeof asked?.from).toBe("string");
     expect(typeof asked?.to).toBe("string");
-    expect(screen.getByTestId("analysis-only-history")).toHaveTextContent(
-      "This version analyses documents that are already in Ingestion history. Adding uploaded files is not built yet.",
-    );
-    expect(document.querySelector('input[type="file"]')).toBeNull();
+    // A tenant admin (owner, 2026-12-26): the page says that added files are kept as documents.
+    expect(screen.queryByTestId("analysis-only-history")).toBeNull();
+    expect(screen.getByText(
+      "PDF files only. A file added here goes through the ordinary upload: it is scanned, processed and kept as a document in Ingestion history, like any other upload. It is chosen for this analysis once it is ready.",
+    )).toBeInTheDocument();
+    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
     expect(screen.getByText("No document is chosen yet.")).toBeInTheDocument();
     expect(runButton()).toBeDisabled();
     expect(await screen.findByText("No analysis has been run yet.")).toBeInTheDocument();
