@@ -170,6 +170,28 @@ summary/{summary_id}.json          an Envelope summary's words the tenant's summ
 
 Each slice's widenings are listed with its head, as the plan has them.
 
+**Slice 1 as built (Head 35, 2026-12-27).** The record is CLAUDE.md, "Head 35". Where it
+differs from part 4 of the upload path's plan:
+
+- Four prefixes and four lifecycle rules (31, 31, 400 and 400 days), where the plan had
+  three with one day on `uploads/`: files are now kept for the tenant's period, and the
+  Envelope summary's words get a prefix of their own.
+- No fixture object: nothing can write to a cases bucket until slice 2 gives a session an
+  access kind for it. So nothing was scanned.
+- The bucket's settings as deployed are read by the provisioning role's probe, which is
+  also the one check that shows a cases bucket exists.
+- The fourth session tag is optional in the trust policy, so the storage service of before
+  is admitted while an update is under way.
+- The storage service logs how full STS says a session's packed policy is.
+- `update_tenants.py` checks the cases bucket's plan after an update.
+- The way back for the trust policy is written in the head's record, as the owner asked.
+
+**What slice 2 starts from.** No access kind for the cases bucket, no scan routing for it
+(the scan rule matches `<prefix>-t-` buckets), no database table, no key builder but
+`cases_upload_key`. Its first decisions: the access kinds (an upload kind that may PUT
+under `uploads/{package}/`, a case-reading kind, a removal kind), who routes a cases
+bucket's scan results, and the `packages` and `package_files` tables.
+
 ## 6. Retention
 
 | What | Default | Limits | Built |

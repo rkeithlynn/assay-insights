@@ -2905,6 +2905,35 @@ written as the work goes)**
   across a package, with the PDF417 barcode on the back of a driver's license decoded in
   the sandbox; then both pages take a package in place of stored documents.
 
+**Temporary packages, slice 1: each tenant's cases bucket (Head 35, 2026-12-27;
+`proposals/contract-analysis-upload-path.md`, part 4, as changed by
+`proposals/draft-packages-and-contract-analysis.md`, part 5)**
+
+- Each business tenant has a second bucket, `<prefix>-c-<8 hex>` (the same 8 hex digits as
+  its bucket): what is uploaded for a draft package and what is made from it. Block Public
+  Access; SSE-KMS with the tenant's key and Bucket Keys; **no versioning and no Object
+  Lock**; a second GuardDuty malware protection plan, on `uploads/` only; CORS for a PUT
+  from the tenant portal.
+- Its layout: `uploads/{package_id}/{file_id}`, `text/`, `commentary/`, `summary/`. No key
+  holds a file name.
+- **Lifecycle rules exist on cases buckets only, as a backstop at each rule's longest
+  limit** (31, 31, 400 and 400 days). A tenant's own period is kept by the jobs that delete
+  on time and record each removal; a rule is never the proof.
+- **No role may set a lifecycle rule on a tenant's archive bucket.** The provisioning
+  role's one lifecycle statement names `<prefix>-c-*`.
+- Its bucket policy admits the tenant role tagged for that tenant, the scan role (read and
+  tag under `uploads/`) and the provisioning role (settings, never an object). The
+  break-glass role is not admitted.
+- The tenant role's sessions carry a fourth tag, `cases_bucket`; the trust policy admits it
+  only when it names a cases bucket; the role's template names the cases bucket by that
+  tag. **In slice 1 no access kind exists for it: every session is refused everything
+  there**, which `tests/isolation` shows for each kind.
+- No database column: the bucket's name is derived from the tenant's ID.
+- Known limits: the bucket's settings can be read only by the provisioning role, so its
+  probe is what shows them and what shows that the bucket exists; scan results for a cases
+  bucket are routed nowhere until slice 2; each tenant uses two of the account's protected
+  buckets (1,000 a Region by default).
+
 **Contract Analysis: a group checked against an envelope type (Head 34, 2026-12-27;
 `proposals/draft-packages-and-contract-analysis.md`, part 3)**
 
