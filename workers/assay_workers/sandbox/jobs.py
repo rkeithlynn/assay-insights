@@ -29,6 +29,11 @@ print only numbers on standard output. The child writes no file for either:
   and annotations included), for the parent to send to Textract. The PNG is written with
   `zlib` alone; there is no image library here.
 - `pageprobe`: misbehaves on the page channel on request, for the same tests as `selftest`.
+- `barcode`: the text of the PDF417 barcode in a picture (a PNG or a JPEG), as the back of a
+  driver's license carries one (owner, 2026-12-27). The picture is wrapped in a one-page PDF
+  (`pictures`), drawn by PDFium, and read by `zxing-cpp`, which is imported inside the one
+  function that reads and nowhere else. One record: the text, or a code for why there is
+  none. No face is located, measured or compared, here or anywhere.
 
 Everything in a record is untrusted when it reaches the parent, which checks it against a
 strict model and its own caps (`runner`). The caps here only keep an honest child inside
@@ -1782,8 +1787,89 @@ def pageprobe(path: Path, channel: BinaryIO, *_: str) -> dict[str, Any]:
 
 
 # Jobs that are given the page channel: `job(path, channel, *arguments)`.
+# --- barcode --------------------------------------------------------------------------------
+
+# A picture file is read whole into memory: an upload's picture is 10 MB at most.
+MAX_PICTURE_BYTES = 12 * 1024 * 1024
+# The longer side a picture is drawn at for the reader: a phone's photograph is drawn smaller.
+MAX_DRAWN_SIDE = 6000
+# A PDF417 symbol holds under 2 KB of text; what is sent on is cut here.
+MAX_BARCODE_BYTES = 4096
+PICTURE_NOT_READ = "picture_not_read"
+PICTURE_TOO_LARGE = "picture_too_large"
+NO_BARCODE = "no_barcode"
+
+
+def _drawn_greys(pdf_bytes: bytes, longer_side: int) -> tuple[bytes, int, int] | None:
+    """A one-page PDF drawn in greys, a byte a pixel, with its width and height. None if
+    PDFium will not open or draw it."""
+    import pypdfium2
+
+    try:
+        pdf = pypdfium2.PdfDocument(pdf_bytes)
+    except pypdfium2.PdfiumError:
+        return None
+    try:
+        page = pdf[0]
+        try:
+            bitmap = page.render(
+                scale=min(1.0, MAX_DRAWN_SIDE / max(longer_side, 1)), grayscale=True
+            )
+            try:
+                width, height, stride = bitmap.width, bitmap.height, bitmap.stride
+                raw = bytes(bitmap.buffer)
+            finally:
+                bitmap.close()
+        finally:
+            page.close()
+    except pypdfium2.PdfiumError:
+        return None
+    finally:
+        pdf.close()
+    if stride != width:
+        raw = b"".join(raw[row * stride : row * stride + width] for row in range(height))
+    return raw[: width * height], width, height
+
+
+def _barcode(path: Path) -> tuple[str | None, str]:
+    """The first PDF417 barcode a picture holds: no problem and its text, or a code and no
+    text. The text is the symbol's own bytes, one character a byte."""
+    from assay_workers.sandbox import pictures
+
+    if path.stat().st_size > MAX_PICTURE_BYTES:
+        return PICTURE_TOO_LARGE, ""
+    try:
+        wrapped = pictures.wrapped(path.read_bytes())
+    except pictures.NotRead as refused:
+        return refused.code, ""
+    drawn = _drawn_greys(wrapped.pdf, max(wrapped.width, wrapped.height))
+    if drawn is None:
+        return PICTURE_NOT_READ, ""
+    pixels, width, height = drawn
+    # Imported here and nowhere else: only a child that reads a barcode loads the reader.
+    import zxingcpp
+
+    found = zxingcpp.read_barcodes(
+        memoryview(pixels).cast("B", shape=(height, width)),
+        formats=zxingcpp.BarcodeFormats(zxingcpp.BarcodeFormat.PDF417),
+    )
+    for one in found:
+        content = bytes(one.bytes)[:MAX_BARCODE_BYTES]
+        if one.valid and content:
+            return None, content.decode("latin-1")
+    return NO_BARCODE, ""
+
+
+def barcode(path: Path, channel: BinaryIO) -> dict[str, Any]:
+    """The PDF417 barcode in the picture at `path`, as one record."""
+    problem, content = _barcode(path)
+    _emit(channel, {"kind": "barcode", "page": 1, "problem": problem, "text": content})
+    return {"pages": 1}
+
+
 PAGE_JOBS: dict[str, Callable[..., dict[str, Any]]] = {
     "text": text,
     "render": render,
     "pageprobe": pageprobe,
+    "barcode": barcode,
 }

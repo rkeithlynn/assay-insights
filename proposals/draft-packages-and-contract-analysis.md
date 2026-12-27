@@ -320,14 +320,47 @@ The database holds each rule and its limits for every role (a check on the table
 shorter period is saved, the page says what it will remove; a change writes an audit row.
 Commentaries already in the archive bucket stay as they are: nothing there can be deleted.
 
-## 7. The name across a package (a plan)
+## 7. The name across a package
 
 The applicant's name on the application, on the pay stub, on the front of the ID, and in
-the PDF417 barcode on the back of a driver's license. The barcode is decoded in the sandbox
-child, from the picture, and its fields are data like every extracted value. **No face is
-located, cropped, measured or compared; no image goes to a Claude model.** A barcode or
-image library must be two weeks old; the first head that changes the lock puts in
-`exclude-newer`. If no acceptable library exists, this part stops and the owner is told.
+the PDF417 barcode on the back of a driver's license. **No face is located, cropped,
+measured or compared; no image goes to a Claude model.**
+
+### The barcode, as built (Head 38)
+
+- **Read in the sandbox child, from the picture** (`sandbox/jobs.py`, the page job
+  `barcode`). A PNG's own compressed rows, or a JPEG whole, are wrapped in a one-page PDF
+  written by hand (`sandbox/pictures.py`); PDFium, which already reads every uploaded PDF
+  there, draws it in greys; `zxing-cpp` is asked for PDF417 and nothing else. One record
+  leaves the child: a text, or a fixed code.
+- **One library was added, and no image library.** `zxing-cpp` 3.2.2 was 17 days old, with
+  no advisory. Pillow was not taken: its one current release has an open advisory, and an
+  exception needs the owner first.
+- **What the barcode says is read by plain code** (`assay_schemas/aamva.py`): family name,
+  given names, date of birth, issue and expiry dates, the number, the address. Its values
+  are data like every extracted value.
+- **The comparison is the one Contract Analysis already uses** (`analysis.names_agree`). On
+  the specimen (files 55 and 57) the back agrees with the application's applicant; a back
+  in another person's name (file 59) does not.
+- **Nothing says a card is genuine**: a barcode is as easy to print as a front.
+
+### Still to build
+
+- **The job's caller**: the worker's reading of a ready package (part 5, slice 3) calls it
+  for a file whose chosen kind is the back of a photo ID, and stores what it says with the
+  package's other values. The probe gains its check then.
+- **The finding**: when both pages take a package, code compares the name the application
+  gives with the pay stub's, the ID front's and the barcode's, and a difference is a
+  finding of code's, placed on each file. A back with no readable barcode is said as that,
+  never as a difference.
+
+### Known limits
+
+- A real card has not been read: the specimen's barcode is clean and drawn by the same
+  library that reads it.
+- HEIC, a PNG of 16 bits a sample and an interlaced PNG are not read. The upload accepts
+  JPEG and PNG only; a phone that saves HEIC must be set to JPEG, or the file is refused.
+- A JPEG's orientation tag is not read: the reader tries the picture turned.
 
 ## 8. Questions for the owner
 

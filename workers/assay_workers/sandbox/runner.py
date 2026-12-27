@@ -133,6 +133,9 @@ CHILD_ONLY_MODULES = (
     "tzlocal",
     "uritools",
     "yarl",
+    # The barcode reader (owner, 2026-12-27): loaded only by the child that reads a picture's
+    # barcode.
+    "zxingcpp",
 )
 
 
@@ -321,6 +324,7 @@ RESULTS: dict[str, type[_Result]] = {
     "text": PagesResult,
     "render": PagesResult,
     "pageprobe": PagesResult,
+    "barcode": PagesResult,
 }
 
 
@@ -898,6 +902,60 @@ def render(
         limits=limits or RENDER_LIMITS,
         spawn=spawn,
     )
+
+
+# --- A picture's barcode ----------------------------------------------------------------------
+
+MAX_BARCODE_CHARS = 4096
+MAX_BARCODE_RECORD_BYTES = 64 * 1024
+NOT_A_PICTURE = "not_a_picture"
+PICTURE_NOT_READ = "picture_not_read"
+PICTURE_TOO_LARGE = "picture_too_large"
+NO_BARCODE = "no_barcode"
+
+
+class BarcodeRecord(_Result):
+    """What the child read of a picture's barcode: its text, or a code from a fixed set for
+    why there is none. The text is untrusted content, like a page's."""
+
+    kind: Literal["barcode"]
+    page: Literal[1]
+    problem: Literal["not_a_picture", "picture_not_read", "picture_too_large", "no_barcode"] | None
+    text: str = Field(max_length=MAX_BARCODE_CHARS)
+
+    @model_validator(mode="after")
+    def _a_text_or_a_problem(self) -> BarcodeRecord:
+        if (self.problem is None) == (self.text == ""):
+            raise ValueError("a barcode's text or a problem, never both and never neither")
+        return self
+
+
+def barcode(
+    source: Path,
+    *,
+    limits: Limits | None = None,
+    spawn: ChannelSpawn = spawn_with_channel,
+) -> BarcodeRecord:
+    """The PDF417 barcode in a picture (a PNG or a JPEG), read in one confined child: its
+    text, or why there is none. The only place a picture is opened, and the only place the
+    barcode reader is loaded, is that child. Raises `SandboxError` if the child did not end
+    well."""
+    got: list[BarcodeRecord] = []
+    _pages(
+        "barcode",
+        source,
+        [],
+        expect=[1],
+        model=BarcodeRecord,
+        check=lambda record: record,
+        handle=got.append,
+        max_record=MAX_BARCODE_RECORD_BYTES,
+        limits=limits or RENDER_LIMITS,
+        spawn=spawn,
+    )
+    if len(got) != 1:
+        raise SandboxBadOutput
+    return got[0]
 
 
 def pageprobe(

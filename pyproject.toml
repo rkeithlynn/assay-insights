@@ -16,6 +16,10 @@ dependencies = [
 package = false
 # Never use the Python installed on the machine (BUILD_SPEC.md section 2).
 python-preference = "only-managed"
+# The two-week age rule (owner, 2026-12-12 and 2026-12-27): a release younger than 14 days is
+# not resolved. The one way past it is the dependency rule's own: an advisory that untrusted
+# input can reach is fixed at once, by hand, with the owner's word.
+exclude-newer = "14 days"
 
 [tool.uv.sources]
 assay-api = { workspace = true }

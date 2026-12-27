@@ -605,9 +605,10 @@ def test_the_libraries_are_imported_inside_the_childs_three_functions_only() -> 
         jobs._signature_count,
     ):
         assert inside(function) == [], function.__name__
-    # In the whole module, four functions import any of the child's libraries: the two
-    # that judge a signed file, the one that reads a signature of the older method, and
-    # the one that names the kind of a parser's refusal.
+    # In the whole module, five functions import any of the child's libraries: the two
+    # that judge a signed file, the one that reads a signature of the older method, the
+    # one that names the kind of a parser's refusal, and (owner, 2026-12-27) the one that
+    # reads a picture's barcode.
     module = ast.parse(Path(inspect.getsourcefile(jobs) or "").read_text(encoding="utf-8"))
     importing: set[str] = set()
     for node in ast.walk(module):
@@ -616,7 +617,7 @@ def test_the_libraries_are_imported_inside_the_childs_three_functions_only() -> 
             names += [a.name for n in ast.walk(node) if isinstance(n, ast.Import) for a in n.names]
             if any(name.split(".")[0] in child_only for name in names):
                 importing.add(node.name)
-    assert importing == {"_judged", "_older_judged", "_sha1_signature", "_refusal"}
+    assert importing == {"_judged", "_older_judged", "_sha1_signature", "_refusal", "_barcode"}
     # Both are among the libraries the task's main process must never load.
     assert {"asn1crypto", "pyhanko"} <= set(child_only)
     # Nothing new is installed for it: the three are in the image since the first check.

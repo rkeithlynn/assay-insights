@@ -401,7 +401,7 @@ def test_the_child_refuses_a_page_job_without_a_channel() -> None:
         ["child", "text", "/x.pdf", "2", "1", "2"],
     ):
         assert child._page_job(argv) is None, argv
-    assert set(jobs.PAGE_JOBS) == {"text", "render", "pageprobe"}
+    assert set(jobs.PAGE_JOBS) == {"text", "render", "pageprobe", "barcode"}
     assert not set(jobs.PAGE_JOBS) & set(jobs.JOBS)
 
 

@@ -35,6 +35,9 @@ dependencies = [
 worker = [
     "pypdfium2>=5.15.2,<5.16",
     "pyhanko>=0.38.2,<0.39",
+    # The PDF417 barcode on the back of a license, read from a picture in the sandbox child
+    # (owner, 2026-12-27). No image library comes with it: PDFium draws the picture.
+    "zxing-cpp>=3.2,<3.3",
 ]
 
 [tool.uv.sources]
