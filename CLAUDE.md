@@ -330,6 +330,188 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-27: updates 128 and 129 read; the owner's answers on the baseline; Head 31 (the no-finding sentence, the picker's 12 months) on `head-31`; the OpenSSL read; the acceptances' plan; the pilot list
+
+Where the sections below say the stack is awake, that the owner wakes on `head-30`, or that
+the picker opens on seven days, this is the present state. **Head 31 is committed on
+`head-31` (cut from `head-30`) and not deployed. The stack is asleep at `main`'s tree**
+(update 129). `head-31` holds Heads 27 to 31: **the owner wakes once, on it.**
+
+**0. Updates 128 and 129, read from Pulumi's state, ECR, the functions and task definitions
+as deployed, and the portal's bucket** (read-only, 2026-12-27, about 01:05 UTC).
+
+- **Update 128 (00:52 UTC) was a sleep started from the main folder while it was checked out
+  at `33848b6` (`head-29`), and it failed.** That tree holds Head 28's code. What it did
+  before it failed:
+
+  | What | Done by update 128 |
+  | --- | --- |
+  | Seven image build commands (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline-worker`, `isolation-tests`) | **Replaced: each built Head 28's image and pushed it to ECR under a new tag** (00:52:28 to 00:52:30 UTC) |
+  | The `pipeline` image's build command | **Not replaced.** No request for that repository reached ECR. This is where the update failed; why is in the owner's terminal, not in any record read here |
+  | The portal build | **Replaced: Head 28's portal was built and uploaded** (00:53:02 UTC). `index.html` pointed at it for about seven minutes |
+  | The `api-5xx` alarm's actions | Switched off (the one update it counted) |
+  | Every function, every task definition, the API service, both schedules | **Untouched**: the update stopped before any of them |
+
+- **Update 129 (00:59 UTC), the owner's sleep at `f5f4bf5`:** its eight replacements are those
+  seven image build commands and the portal build, each put back to `main`'s tag. The seven
+  images were already in ECR under those tags, so nothing was built. **The eighth is the
+  portal build, not an image: it uploaded `main`'s portal again** (00:59:43 UTC). The three
+  updates are the two schedules and the API service's count.
+- **Before update 129 the state's build commands pointed at Head 28's tags** for those seven
+  images and the portal, with the old entries marked for deletion; the `pipeline` image's
+  still pointed at `main`'s.
+- **Nothing of Head 28 is in use** (read from AWS, not from the state):
+  - all 13 functions run the image digests the state held before update 128, each last
+    modified on 2026-12-18, 2026-12-25 or 2026-12-26;
+  - the API's task definition is revision 52, the worker's 43 and the provisioning task's
+    41, each registered on 2026-12-25, and the two state machines name those revisions;
+  - the portal's `index.html` (00:59:43 UTC) names `main`'s script.
+- **What update 128 left behind, harmless:** seven images of Head 28 in ECR under their
+  source tags, and Head 28's portal script in the portal's bucket, unreferenced (older
+  hashed files are kept by design). **A wake on `head-30` or `head-31` finds those seven
+  images under exactly its own tags and uses them as they are; it builds and pushes the
+  `pipeline` image only.**
+- **For those seven minutes** a browser that loaded the tenant portal got Head 28's pages
+  ("Add files" among them) against `main`'s API. The page makes only requests `main`'s API
+  serves, and no analysis could write a new finding code: the API was `main`'s.
+- **The lesson is the existing one**: a sleep or a wake deploys the tree the main folder
+  holds. `dev_sleep.py` prints the commit first (Head 11).
+
+**1. The owner's answers on the baseline report** (2026-12-27).
+
+| What | Decision |
+| --- | --- |
+| The no-finding sentence | Approved as proposed. **In a dialog the same day: the checks-only sentence gets the same addition** |
+| The picker | **The default only**: the last 12 months, newest first, 50 a page, in the portal. **The search by file name and its new route are not approved now: an open item** |
+| The OpenSSL finding | Read it (3 below). Change no version |
+| The 80 image-scan acceptances | A short plan (4 below). **The 14 that have had their one extension get no second one** |
+| Head 28's eight decisions and Head 27's four | Listed for the owner, one line each, in the report of this day |
+| Left open, for before a pilot | The cut of a number whose last four match a masked stored field; the ceiling on a tenant's Contract Analysis models; the set-up client's tokens |
+| Unchanged, nothing called for | How the two items before a real tenant are settled; the plan's seven questions; companion signers and the trail; envelope types slice 2; the analysis API; the full sleep variant |
+| The AWS questions on retention | **Not sent. That stays with the owner** |
+| The three things never seen about sign-in | **Closed**, unless something breaks |
+| Owed by Claude | Stands: the date words at the next measurement of those instructions; AWS's price for a scanned object when slice 1 is built |
+| The pilot list | Written as a proposal, no code: `proposals/pilot-list.md` (5 below). **The next block of work while features wait on live documents and the legal review** |
+
+**2. Head 31, as built** (portal only; no migration, no grant, no permission, no route).
+
+| Where | What |
+| --- | --- |
+| `portal/src/pages/analysisText.ts` | `nothingFound`: "No conflict or concern was found among these documents. That is what this analysis found, not everything that could be found." `nothingFoundByChecks`: "The checks in code found no conflict or concern among these documents. That is what these checks found, not everything that could be found." |
+| `portal/src/pages/Ingestion.tsx` | `LAST_12_MONTHS`; `receivedRangeOf` reads it as the same day and time a year earlier (365 or 366 days; the API takes 400); `RangeField` takes the ranges it offers, the histories' six by default |
+| `portal/src/pages/ContractAnalysis.tsx` | The picker opens on `PICKER_RANGE` (the last 12 months) and offers the histories' six ranges and that one |
+
+- **The histories and Billing are as they were**: their filter does not offer the new range
+  (tested).
+- The list is still the newest first, 50 a page, ready documents only.
+- **The two existing assertions it changed** (shown in a dialog; both approved 2026-12-27):
+
+  | # | Where (`portal/src/pages/`) | Was | Is |
+  | --- | --- | --- | --- |
+  | 1 | `analysisText.test.ts`, "says the fixed line under the picker and the words for no model" | `TEXT.nothingFound` is "No conflict or concern was found among these documents." | The whole new sentence |
+  | 2 | `ContractAnalysis.test.tsx`, the result with no finding | `toHaveTextContent("No conflict or concern was found among these documents.")`, which still passed on part of the text | `toHaveTextContent(TEXT.nothingFound)` |
+
+  With both untouched the unit tests gave 604 passed and 1 failed (the first); the rendered
+  check passed whole. No assertion held the checks-only sentence's words.
+- **Open item, not approved** (owner, 2026-12-27): a search by file name in the picker. As
+  proposed it needs a new route (`POST /documents/search`), because the words must travel in
+  a request body: CloudFront, the WAF and the load balancer log every request's URL, and a
+  file name is tenant content.
+
+**Tested, Head 31** (2026-12-27, in the scratch worktree). Portal, in its pinned Node container: type check and lint pass; **605 of 605** unit tests (601 at Head 28; 4 new, `analysisPicker.test.tsx`); the rendered check **240 passed, 4 skipped** (one expectation added: the picker reads "Last 12 months"), and the picker's screenshot was looked at. **The Python suite was not run locally for this head**: no Python file, script or test changed since `294fef0`, where CI ran it whole; CI's run on this head is the whole run. Line endings pass. **No billed call.**
+
+**The preview for a wake on `head-31`, from asleep** (read-only, 2026-12-27). The same 36 lines as `head-30`'s preview of the same hour, with the same eight image tags; only the portal build's hash differs. Against the deployed tree it differs in the eight image builds alone (28 lines the same in both). **12 to replace, 15 to update, 359 unchanged**, as for `head-30`. Seven of the eight images are in ECR already (update 128): only the `pipeline` image is built and pushed.
+
+| Operation | Resources |
+| --- | --- |
+| Replace (12) | The eight image builds (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`); the API, worker and provisioning task definitions; the portal build |
+| Update (15) | The nine functions on those images; the two state machines; the API service; the two schedules and the `api-5xx` alarm's actions |
+
+- Migration `0034` to `0035`. Nothing created, nothing deleted.
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; a user pool or an
+  app client; anything created or deleted; a second migration.
+- **Checks to expect: 152, 28, 202, 94 and 16** (152 by collection and 202 from the probe's
+  constant, read 2026-12-26; nothing that makes a check changed in this head).
+- **The checkout**, with the main folder at `main` and asleep (no head since `main` changes
+  the stack's config): `git fetch origin`, then `git checkout --detach origin/head-31`.
+- **After the wake:** Head 28's and Head 30's lists, below; and two more:
+  1. Contract Analysis opens with "Last 12 months" in the Received field, and lists ready
+     documents older than a week.
+  2. An analysis of one clean made-up document (about a tenth of a cent on Claude Haiku
+     5.5): "No conflict or concern was found among these documents. That is what this
+     analysis found, not everything that could be found."
+
+**3. CVE-2026-120664 in OpenSSL, read** (owner's item 14; read-only; no version changed).
+
+- **What it is** (OpenSSL's advisory of 2026-12-22, which rates it **Low**; the scanner's
+  database says High): verifying a certificate chain whose leaf carries an invalid RFC 3779
+  address extension can take up to about a minute of CPU. **Only an application whose
+  verify callback accepts verification errors is exposed**; the chain is rejected in the
+  end; no memory is corrupted or disclosed.
+- **A fixed version exists upstream as code, not as a release**: the fix is in OpenSSL's
+  public repository, and OpenSSL 3.5.11 is scheduled for 2027-01-26. Debian has no fixed
+  package ("postponed: minor issue, fix along with next DSA").
+- **Our use cannot reach it**, checked inside the deployed API, worker and provisioning
+  images (2026-12-27):
+  - the only thing that links the system OpenSSL (3.5.10) is Python's own `ssl` module;
+    no installed package links it (`psycopg`'s wheel carries a copy of its own, which the
+    scan does not see, as recorded on 2026-12-12);
+  - Python's `ssl` module offers no way to set a verify callback: a context has a verify
+    mode and flags and nothing else, and the compiled module imports neither call that
+    would replace certificate verification or hook the certificate store. With no
+    callback, verification stops at the first error;
+  - our code turns verification off nowhere (the one TLS setting in our sources is the
+    database's `verify-full`), and nothing in an image accepts a client's certificate;
+  - `oscrypto` in the worker image names the call, for its own TLS client, which nothing
+    uses: the signature check runs with no network and fetches nothing.
+- **CVE-2026-159452 in `libsqlite3-0`** (first listed 2026-12-26) is one more FTS5 overflow
+  of the kind read on 2026-12-21; Debian marks it "no-dsa (Minor issue)", fixed in SQLite
+  3.55.0. Nothing of ours loads SQLite.
+- **Dated by this:** once Debian ships OpenSSL's fix (after 2027-01-26), the finding has a
+  fix and fails the scan until the base digest that carries it is taken.
+
+**4. The 80 image-scan acceptances that end on 2027-01-11: the plan** (owner's item 13; read
+2026-12-27 with the project's own scanner; nothing changed).
+
+| Group | Entries | Does a newer digest or release clear it today? | What remains |
+| --- | --- | --- | --- |
+| Debian, high, no fix (`python:3.14-slim`) | 58 | **No.** A newer digest of the tag exists (`6d1ef73b…`); the scanner finds the same 67 findings in it and it clears none | All 58, still with no fix |
+| Debian, critical, no fix (the two Perl IDs) | 2 | No: the same digest | Both |
+| Lambda base (Amazon Linux fixes that no AWS base carries) | 14 | **No.** The pinned digest is still the newest | All 14, each with a fix that exists |
+| Go, in the provisioning image's two Pulumi binaries | 6 | **No.** No provider release is newer than 7.58.0; the CLI 3.283.0 still has `golang.org/x/net` 0.62.0 | All 6 |
+
+- **On 2027-01-11 itself the scan is green as things are**: that day is the last day every
+  entry holds. The question is 2027-01-12.
+- **What the head of 2027-01-07 does** (beside `pyhanko-certvalidator` 0.33.2, `exclude-newer`
+  and the two audit entries):
+  1. Reads both tags again and takes the newest digest of each (the rule); shows
+     `image_packages.json` and the two digests of `test_image_layers.py` first.
+  2. Scans every image locally, and removes each entry the new images no longer need (a
+     stale entry fails the scan).
+  3. For what is still found, needs the owner's word, **which is wanted before that head**:
+     - **The 58:** a high finding with no fix fails nothing when it has no entry: it is
+       listed. So the scan stays green if the entries are removed, or if they are renewed by
+       exact ID with a new date. Renewing keeps the written reason and the reach check with
+       each finding. Either way a finding that gains a fix fails until the base is moved.
+     - **The two Perl criticals:** a critical finding fails with or without a fix. Green
+       needs the owner's exception renewed for those two IDs (the search for the module
+       stays in the scan and in the tests), or a base that clears them.
+     - **The six Go entries:** green needs them renewed by exact ID, or a Pulumi release
+       that carries the fixes in both binaries and is two weeks old, which cannot exist by
+       2027-01-07 (it would have had to be published by 2026-12-24).
+     - **The 14 Lambda entries get no second extension.** If AWS publishes a base that
+       carries the fixes by then, the head takes it and the entries go. **If not, nothing
+       the head may do makes those lines green**: the fixes exist, no AWS base has them,
+       and no Dockerfile may have an upgrade step. From 2027-01-12 the scheduled scan is
+       then red on those lines until the base arrives. It blocks no CI run and no deploy.
+  4. Every changed date and entry changes `test_image_scan_acceptances.py`'s classes: each
+     existing assertion is shown first.
+
+**5. The pilot list** is `proposals/pilot-list.md`: every item the records file under pilot,
+with why a pilot needs it, its size, its widenings and the order Claude would build in.
+Five questions at its end; the first (the dev stack, or a new one) decides the size of a
+third of it. **No code.**
+
 ### 2026-12-26, night, later: the owner's test of Contract Analysis as deployed; the upload path's plan accepted as a design and paused; three open items
 
 Where the sections below say the upload path's plan waits for the owner's answer, or that

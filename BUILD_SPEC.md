@@ -2833,7 +2833,11 @@ built, nothing deployed)**
   commentary cannot be deleted at thirteen months while it lives in the archive bucket
   (no role deletes a version there, and it has no lifecycle rule); and a file added on
   the page is kept as a document.
-- **Open, not built** (owner, 2026-12-26): with no finding the page should also say that
-  this is what was found, and not everything that could be; the document picker's
-  default range and a search by file name.
+- **With no finding the page says what that does not mean** (owner, 2026-12-27; Head 31):
+  "No conflict or concern was found among these documents. That is what this analysis
+  found, not everything that could be found." The sentence for the checks in code alone
+  ends the same way.
+- **The document picker opens on the last 12 months** (owner, 2026-12-27; Head 31), newest
+  first, 50 a page. **Open, not approved:** a search by file name, which needs a route of
+  its own (the words must not travel in a URL, which the edge logs).
 - **The third-party gate is unchanged**: made-up documents and the owner's own only.

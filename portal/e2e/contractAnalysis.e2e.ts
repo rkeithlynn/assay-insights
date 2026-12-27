@@ -33,6 +33,9 @@ for (const persona of ["tenant-admin", "tenant-user"] as const) {
     await open(page, persona, "/analysis");
     await expect(page.getByRole("link", { name: "Contract Analysis" })).toBeVisible();
     await expect(page.getByTestId("analysis-disclaimer")).toHaveText(DISCLAIMER);
+    // The picker opens on the last 12 months (owner, 2026-12-27), not on the histories' 7 days.
+    await expect(page.getByText("Last 12 months", { exact: true })).toBeVisible();
+    await expect(page.getByText("Last 7 days", { exact: true })).toHaveCount(0);
     // Adding files (owner, 2026-12-26) is a tenant admin's: a tenant user has no file input.
     if (persona === "tenant-admin") {
       await expect(page.getByTestId("analysis-only-history")).toHaveCount(0);

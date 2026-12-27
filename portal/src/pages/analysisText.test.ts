@@ -311,7 +311,9 @@ describe("the navigation", () => {
     expect(TEXT.running).toBe("Analysing the documents. This can take up to a minute.");
     expect(TEXT.modelDidNotAnswer).toBe("The model's part could not be produced. The findings below are from the checks in code only.");
     expect(TEXT.notStored).toBe("The analysis ran but its commentary could not be stored. Run it again.");
-    expect(TEXT.nothingFound).toBe("No conflict or concern was found among these documents.");
+    expect(TEXT.nothingFound).toBe(
+      "No conflict or concern was found among these documents. That is what this analysis found, not everything that could be found.",
+    );
     expect(TEXT.run).toBe("Run analysis");
     expect(TEXT.paneButton).toBe("Contract analysis");
   });

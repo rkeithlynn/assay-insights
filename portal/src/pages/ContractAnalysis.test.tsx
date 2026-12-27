@@ -279,7 +279,7 @@ describe("a result", () => {
     second.unmount();
     const empty = { finding_list: [], findings: 0, findings_code: 0, findings_model: 0, not_shown: {} };
     const third = render(<AnalysisResult result={result(empty)} onOpen={() => undefined} />);
-    expect(screen.getByTestId("analysis-nothing-found")).toHaveTextContent("No conflict or concern was found among these documents.");
+    expect(screen.getByTestId("analysis-nothing-found")).toHaveTextContent(TEXT.nothingFound);
     expect(screen.queryByTestId("analysis-conflicts")).toBeNull();
     expect(screen.queryByTestId("analysis-concerns")).toBeNull();
     third.unmount();

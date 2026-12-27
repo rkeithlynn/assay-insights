@@ -57,7 +57,7 @@ import {
   TEXT,
   usageText,
 } from "./analysisText";
-import { DEFAULT_RANGE, PAGE_SIZE, RangeField, receivedRangeOf } from "./Ingestion";
+import { LAST_12_MONTHS, PAGE_SIZE, RangeField, RELATIVE_OPTIONS, receivedRangeOf } from "./Ingestion";
 
 const WRAP = { overflowWrap: "anywhere" } as const;
 const ONE_LINE = { whiteSpace: "nowrap" } as const;
@@ -69,6 +69,11 @@ export interface Chosen {
   file_name: string;
   received_at: string | null;
 }
+
+/** What the document picker opens with, and the ranges it offers: the histories' own and
+ * the last 12 months. */
+export const PICKER_RANGE = LAST_12_MONTHS;
+export const PICKER_OPTIONS: DateRangePickerProps.RelativeOption[] = [...RELATIVE_OPTIONS, LAST_12_MONTHS];
 
 function chosenOf(document: { id: string; file_name: string; received_at?: string | null }): Chosen {
   return { id: document.id, file_name: document.file_name, received_at: document.received_at ?? null };
@@ -199,10 +204,11 @@ export function ContractAnalysis() {
   const [params] = useSearchParams();
   const wanted = params.get("document");
 
-  // The picker: ready documents by when they were received, the newest first. It opens on the
-  // last 7 days; a longer range reaches older documents.
-  const [draft, setDraft] = useState<DateRangePickerProps.Value | null>(DEFAULT_RANGE);
-  const [range, setRange] = useState<DateRangePickerProps.Value>(DEFAULT_RANGE);
+  // The picker: ready documents by when they were received, the newest first, 50 a page. It
+  // opens on the last 12 months (owner, 2026-12-27: seven days showed none of the documents a
+  // person came to analyse); a shorter range narrows it.
+  const [draft, setDraft] = useState<DateRangePickerProps.Value | null>(PICKER_RANGE);
+  const [range, setRange] = useState<DateRangePickerProps.Value>(PICKER_RANGE);
   const [rangeError, setRangeError] = useState(false);
   const [page, setPage] = useState(1);
   const [chosen, setChosen] = useState<Chosen[]>([]);
@@ -413,7 +419,12 @@ export function ContractAnalysis() {
               }}
             >
               <SpaceBetween direction="horizontal" size="s" alignItems="end">
-                <RangeField value={draft} onChange={setDraft} errorText={rangeError ? TEXT.rangeNeeded : undefined} />
+                <RangeField
+                  value={draft}
+                  onChange={setDraft}
+                  errorText={rangeError ? TEXT.rangeNeeded : undefined}
+                  options={PICKER_OPTIONS}
+                />
                 <span data-testid="analysis-range-apply">
                   <Button formAction="submit">{TEXT.apply}</Button>
                 </span>
