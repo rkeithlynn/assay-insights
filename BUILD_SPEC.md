@@ -2904,3 +2904,47 @@ written as the work goes)**
   checked by code where it can be, and values extracted from uploaded files); the name
   across a package, with the PDF417 barcode on the back of a driver's license decoded in
   the sandbox; then both pages take a package in place of stored documents.
+
+**The Envelope summary on stored documents (Head 33, 2026-12-27; migration `0036`;
+`proposals/envelope-summary.md` is the design as built)**
+
+- **A tenant's third model designation**, job `summary`, as the analysis API spec has it: a
+  master admin makes catalog models available for the job, a tenant admin selects one, a
+  selected model cannot be retired, and there is no fallback. A catalog model with the job
+  must also have the `query` job, so the API's role calls it with the permission it has.
+- **Tenant admins only**, for every route: `POST /summaries`, `GET /summaries`,
+  `GET /summaries/{id}`, `GET` and `PUT /settings/retention`,
+  `GET /settings/retention/effect`. No master route.
+- **One stored, ready document of the caller's own tenant a summary**, until temporary
+  packages exist. One call to the tenant's selected summary model, with every page's text
+  as data under labels: no file name, no ID, no tenant.
+- **Code judges each statement and composes the summary.** A statement is shown only if the
+  tool's class reads it; each place's quote is on its page (code sets the page when the
+  quote is on exactly one other page of the document); it uses no word of advice, opinion
+  or report and points at no page or label; every number it writes is in the page's own
+  sentence around its quote; every name it writes is a word of a page it cites; and it was
+  not already said. Each other statement is counted under a fixed reason and not shown.
+- **The summary is the statements under code's own headings, in a fixed order of eight
+  topics, and code's closing sentences.** A sensitive number is cut to its last four. The
+  model writes no heading and no closing.
+- **Never cut**: over 120 pages, over 240,000 bytes of text, over the model's ceiling or
+  over `summaryCostCap` for one call is refused before any call.
+- **A summary's words are kept nowhere**: they are in the answer to the request that made
+  them. The database holds a record of counts and fixed codes (`envelope_summaries`). When
+  the cases bucket exists, the words are kept there for the tenant's period.
+- **The page shows exactly what a signer would be given** in one box, which holds the API's
+  sections and closing sentences and nothing else; where each statement comes from, the
+  counts and the cost stand outside it, each marked as not given to a signer. Nothing
+  sends, shares or exports a summary.
+- **The two engines share no code but plain helpers** (masking a sensitive number, reading a
+  document's text, the quote check): the summary engine imports nothing of Contract
+  Analysis, and tests hold that neither page shows the other's words.
+- **Retention**: `tenants.summary_retention_days`, 396 (13 months) by default, 1 to 396 by
+  a check on the table for every role. The page says how many summaries a shorter period
+  reaches before it is saved; a change writes `retention_changed`. **Nothing is removed by
+  the period yet**; the job arrives with the cases bucket.
+- **Audit**: `envelope_summary_made` (category `document`; IDs, counts, the model's catalog
+  name; never a statement), `retention_changed` (category `tenant`).
+- **Known limits**: code checks that each statement is in the envelope, not that the
+  summary is complete; two summaries of one envelope differ in wording; an earlier summary
+  cannot be read again, only made again.
