@@ -190,6 +190,79 @@ def test_a_packages_files_are_written_by_one_session_and_removed_by_the_other(
     allowed(lambda: remover.delete_object(Bucket=cases, Key=key), "the removal, again")
 
 
+def test_what_was_read_from_a_package_is_removed_by_a_session_of_its_own(
+    env: Env, package: Package, tenant_id: uuid.UUID
+) -> None:
+    """`case_text_remove` (slice 3): it deletes its package's one text key and lists the
+    bucket for exactly that key. Nothing under `uploads/`, no other text key, no read, no
+    write, nothing of the archive bucket. And the session that removes a package's uploaded
+    files does not reach the text key: the two do not overlap.
+
+    Nothing is written for this test: no session the tests can hold writes under `text/`.
+    S3 answers the removal of a key that is not there as done, so the positive control is
+    that answer and the listing's."""
+    reserved = keys.RESERVED_DOCUMENT_ID
+    session = package(tenant_id, StorageAccess.CASE_TEXT_REMOVE, reserved)
+    assert session.package_id == reserved
+    cases = naming.cases_bucket_name(env.name_prefix, tenant_id)
+    assert session.cases_bucket == cases
+    key = keys.isolation_fixture_cases_text_key()
+    other_text = keys.cases_text_key(uuid.uuid4())
+    remover = s3(session)
+
+    # Its own key: the listing for exactly that key, and the removal, are answered.
+    assert allowed(lambda: listed(remover, cases, key), "the listing of its own text key") == []
+    allowed(lambda: remover.delete_object(Bucket=cases, Key=key), "the removal of its text key")
+    # No other listing.
+    refused(lambda: remover.list_objects_v2(Bucket=cases, MaxKeys=1), "lists the bucket")
+    refused(
+        lambda: remover.list_objects_v2(Bucket=cases, Prefix="text/", MaxKeys=1),
+        "lists every package's text",
+    )
+    refused(
+        lambda: remover.list_objects_v2(Bucket=cases, Prefix=other_text, MaxKeys=1),
+        "lists another package's text key",
+    )
+    refused(
+        lambda: remover.list_objects_v2(
+            Bucket=cases, Prefix=keys.isolation_fixture_cases_prefix(), MaxKeys=1
+        ),
+        "lists its package's uploaded files",
+    )
+    # No other removal: not another package's text, and nothing that was uploaded.
+    refused(lambda: remover.delete_object(Bucket=cases, Key=other_text), "another text key")
+    refused(
+        lambda: remover.delete_object(Bucket=cases, Key=keys.isolation_fixture_cases_key()),
+        "an uploaded file of its own package",
+    )
+    # It reads no object and writes none.
+    refused(lambda: remover.get_object(Bucket=cases, Key=key), "reads its text key")
+    refused(lambda: remover.head_object(Bucket=cases, Key=key), "heads its text key")
+    refused(
+        lambda: remover.put_object(Bucket=cases, Key=key, Body=FIXTURE_BODY),
+        "writes its text key",
+    )
+    # Nothing of the archive bucket.
+    refused(
+        lambda: remover.delete_object(
+            Bucket=session.bucket, Key=keys.isolation_fixture_inbox_key()
+        ),
+        "deletes in the archive bucket",
+    )
+    refused(
+        lambda: remover.list_objects_v2(Bucket=session.bucket, Prefix=key, MaxKeys=1),
+        "lists the archive bucket",
+    )
+
+    # And the session that removes a package's uploaded files is refused the text key.
+    files = s3(package(tenant_id, StorageAccess.CASE_REMOVE, reserved))
+    refused(lambda: files.delete_object(Bucket=cases, Key=key), "case_remove deletes a text key")
+    refused(
+        lambda: files.list_objects_v2(Bucket=cases, Prefix=key, MaxKeys=1),
+        "case_remove lists a text key",
+    )
+
+
 @pytest.mark.parametrize("access", PACKAGE_ACCESS, ids=lambda access: str(access.value))
 def test_a_package_session_is_refused_the_other_tenants_cases_bucket(
     env: Env, package: Package, tenant_id: uuid.UUID, access: StorageAccess

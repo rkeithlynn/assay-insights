@@ -267,8 +267,9 @@ def test_each_caller_may_ask_for_exactly_these_sessions() -> None:
         "api": ("read", "upload", "chat", "case_upload"),
         "SCAN_SERVICE": ("pipeline",),
         "STEPS_SERVICE": ("pipeline",),
-        "SWEEPER_SERVICE": ("pipeline", "vector_cleanup", "case_remove"),
-        "CASES_SERVICE": ("case_remove",),
+        # Head 41: each also removes what was read from a package, with a session of its own.
+        "SWEEPER_SERVICE": ("pipeline", "vector_cleanup", "case_remove", "case_text_remove"),
+        "CASES_SERVICE": ("case_remove", "case_text_remove"),
         "WORKER_SERVICE": ("worker",),
     }
 

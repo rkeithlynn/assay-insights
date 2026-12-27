@@ -2982,6 +2982,20 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**Temporary packages: what was read from a package is removed with it (Head 41,
+2026-12-27)**
+
+- What is read from a package (its text and values) is one object,
+  `text/{package}.json`, in the tenant's cases bucket. It is kept no longer than the
+  package's uploaded files.
+- A session of its own removes it (`case_text_remove`): delete on that one key, and a
+  listing for exactly that key. The session that removes uploaded files (`case_remove`)
+  is unchanged and does not reach it.
+- **A package is recorded as emptied only when its uploaded files and what was read from
+  them are both seen gone.**
+- Known limit: a text object written after its package was emptied would wait for the
+  bucket's 31-day rule; the read must not write once its binding is gone.
+
 **Temporary packages, slice 3, part 2a: what the reading task may do in the database
 (Head 40, 2026-12-27; migration `0039`)**
 

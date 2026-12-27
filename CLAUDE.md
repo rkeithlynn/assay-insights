@@ -387,6 +387,150 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-27, night, after Head 40: Head 41 (what was read from a package is removed with it: the access `case_text_remove`) on `head-41`
+
+Where the sections below say a package has two kinds of storage session bound to it, that
+an ended package is empty once its uploaded files are seen gone, or give the isolation
+Lambda's count as 177, this is the present state once this head is deployed. **Committed on
+`head-41` (cut from `head-40`) and not deployed.** No migration, no IAM, endpoint, bucket or
+key change, no route, no portal change. **The stack's program changes in one place: three
+callers' lists of accesses** (the storage function's `TSS_CALLERS`).
+
+**CI on Head 40** (pull request #48, commit `97a44b2`): `portal` and `portal-render` passed. `python`: 7,469 passed and 1 failed, the no-listing test left failing on purpose; so the job's dependency audit step did not run.
+
+**0. Why, before anything reads a package.** Head 39 put what will be read from a package
+(its text and, later, its extracted values) at `text/{package}.json` in the tenant's cases
+bucket. **The session that removes a package's uploaded files (slice 2) does not reach that
+key**: it deletes under `uploads/{package}/` and lists exactly that prefix, and its tests
+say so in so many words. So a package's text object would have outlived the package, until
+the bucket's 31-day rule. Nothing writes that object yet. This head makes sure something
+removes it, on the tenant's own period, before anything does.
+
+**1. As built.**
+
+| Where | What |
+| --- | --- |
+| `tss/assay_tss/models.py`, `keys.py`, `policies.py` | The access `case_text_remove`, bound to one package like the two of slice 2; `cases_session_text_key`; its policy |
+| `workers/assay_workers/package_store.py` | `S3PackageTextRemover`; the source's `package_text_remover` |
+| `workers/assay_workers/cases.py` | `remove_and_prove` also removes what was read, and calls a package empty only when both are seen gone |
+| `infra/__main__.py` | The sweeper's, the cases function's and the isolation runner's lists gain the access |
+| `tests/isolation/test_packages.py` | One test more, in both test tenants |
+
+- **The session** (`policies.package_session_policy`, `case_text_remove`), for one package:
+
+  | Statement | Actions | On |
+  | --- | --- | --- |
+  | The package's text object | `s3:DeleteObject` | `text/{package}.json` in the tenant's cases bucket: one exact key, no pattern |
+  | The listing | `s3:ListBucket` | That bucket, only with `s3:prefix` equal to that key |
+
+  It reads no object, writes none, uses no key, and reaches nothing under `uploads/`,
+  no other package's text, and nothing of the archive bucket.
+- **The session that removes uploaded files is exactly what it was** (`case_remove`): its
+  policy, its remover and every one of its tests are unchanged, and a test holds that it
+  names no text key.
+- **Who may ask:** the sweeper's role and the cases function's role, with a package named,
+  as for `case_remove`. Not the API, not the worker task. The isolation runner for the two
+  test tenants only.
+- **The remover** (`S3PackageTextRemover`): asks whether the key is there (a listing for
+  exactly that key; a longer key that begins the same way does not count), deletes it if it
+  is, and sees it gone. It acts on no other key, whatever a listing answers.
+- **The proof.** `remove_and_prove` removes the uploaded files, then what was read. **A
+  package is recorded as emptied only when both are seen gone**; otherwise the next sweep
+  tries again. The audit row's `objects_removed` counts the text object among the objects
+  removed; its other keys are as they were.
+
+**2. Decisions I made** (no dialog was open: the narrower and safer way each time).
+
+1. **A session of its own, and `case_remove` untouched.** The other way was to let
+   `case_remove` also delete the text key. Three existing assertions say that session
+   deletes under its package's prefix and lists exactly that prefix; changing them would
+   loosen a check on something that exists.
+2. **One exact key, no pattern**, and a listing for exactly that key.
+3. **The same two callers as `case_remove`**, since they do the removal together.
+4. **`objects_removed` includes the text object**; no new key in the audit row, so the
+   three existing assertions on that row's whole detail stand as they are.
+5. **Asked for at every removal, read or not**: the removal does not know whether a
+   package was read, and asking costs one more session and one listing a package.
+6. **The isolation run writes nothing for it**: no session the tests can hold writes
+   under `text/`. The positive control is S3's answer to the listing of its own key and to
+   the removal of a key that is not there.
+
+**3. Widenings, each for the owner's decision.**
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | **The access `case_text_remove`: the second session that deletes an object for good.** One key of one package (`text/{package}.json`), and a listing for exactly that key | The sweeper's and the cases function's roles, as callers of the storage service |
+| 2 | The same, for the two isolation test tenants only | The isolation runner |
+| 3 | The storage function's `TSS_CALLERS` names the access for those three callers | The stack's program |
+| 4 | New calls in the isolation run, in each test tenant: one listing and one removal that are answered (of a key that is not there), and thirteen that must be refused | The runner's role, with tenant sessions |
+
+No IAM policy changes (each caller already may call `/resolve`), no tenant stack changes
+(the tenant role's template already reaches its cases bucket, and a session policy only
+narrows it), no database change.
+
+**4. The existing assertions it changed** (each a list that grows for the new access; none
+loosened).
+
+| # | Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- | --- |
+| X1 | `test_package_access.py`, `test_no_other_access_has_a_package_policy_and_these_two_have_no_other` | `set(PACKAGE_ACCESS) == {CASE_UPLOAD, CASE_REMOVE}` | and `CASE_TEXT_REMOVE` |
+| X2 | `test_tss_policies.py`, `test_requestable_access_is_every_access_but_the_workers` | every access but `worker`, `case_upload`, `case_remove`, `case_read` | and but `case_text_remove` |
+| X3 | `test_tss_tenant_limit.py`, `test_the_dev_stack_names_two_test_tenants_and_the_program_limits_the_runner_to_them` | the runner's seven accesses in the program | and `case_text_remove` |
+| X4 | `test_infra_packages.py`, `test_each_caller_may_ask_for_exactly_these_sessions` | the sweeper: `pipeline`, `vector_cleanup`, `case_remove`; the cases function: `case_remove` | each and `case_text_remove`. The four other callers are as they were |
+
+- Test setup extended, no assertion changed: the package tests' stand-in for the bucket
+  answers `package_text_remover`.
+- The tests that run once for each access bound to a package now also run for the new one
+  (what it reads, what it reaches of the archive, what the tenant role's template allows).
+- **Still failing on purpose, from Head 36:**
+  `test_no_listing.py::test_no_listing_call[workers/assay_workers/package_store.py]`. This
+  head adds a second listing to that same file, in one function (`_listed` of the text
+  remover): for exactly one key.
+
+**5. The isolation run.** **Expect 181, 50, 210, 94 and 16** (177 before; 181 by
+collection).
+
+- **2 more: the new test, in each test tenant**: the session lists its own text key and
+  removes it (both answered); it is refused every other listing, another package's text
+  key, anything uploaded, any read or write, and the archive bucket; **and the session
+  that removes uploaded files is refused the text key.**
+- **2 more: the existing test that every package-bound session is refused the other
+  tenant's cases bucket** now also runs for this access.
+- Nothing is written or billed by them.
+
+**6. Known limits.**
+
+- **Not shown in AWS: the removal of a text object that is there.** Nothing can write one
+  yet. The run shows the listing and the removal answered for a key that is not there.
+- Two sessions and three listings a package's removal, where it was one and two.
+- A text object written after its package was emptied (a read that outlived its package)
+  would be left for the bucket's 31-day rule. A read's session is issued only while its
+  package is ready, and lasts 15 minutes at most; the next part must not write once its
+  binding is gone.
+
+**Tested, Head 41** (2026-12-27, in the scratch worktree; `head-41` holds Heads 32 to 41). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **7,497 passed and 3 failed.** One is the no-listing test left failing on purpose. One was the list of X4, found by that run and then grown; its file was run again and passes. **The third was chance, in an existing test this head does not touch**: `test_api_part2.py::test_no_master_view_shows_a_companion_value` looks for the four characters "6.125" (a made-up rate) anywhere in five master responses, and one response of that run held them inside an ID or a time. It passed when its file was run again (40 passed with X4's file). **Not changed: an existing assertion.** The same kind as the "4329" failures of 2026-12-04; the same fix would serve (look outside IDs and times). **The whole suite was not run a second time locally: CI's run is the whole run on the final tree.** Ruff, the format check, mypy (556 files) and line endings (616 files) pass. New tests: `tests/unit/test_package_text_removal.py` (the policy, who may ask, the remover, the proof through the sweep, the program's lists). The portal is not touched. **No billed call.** No AWS call.
+
+**The preview is owed: the AWS sign-in expired** (2026-12-27, about 20:45 UTC). **Worked
+out from the triggers, not previewed, and not counted exactly.** This head changes
+`tss/assay_tss` and `workers/assay_workers` and one file of the program.
+
+- From `main`'s tree deployed, as today (Heads 32 to 41 at once): the same resources as
+  Head 40's record lists (15 to create, 14 to replace, 28 to update, 344 unchanged).
+- On top of Head 40 deployed, asleep: the six image builds that hold the storage package
+  (`api`, `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`) and the
+  API, worker and provisioning task definitions are replaced; the functions on those
+  images, the two state machines, the API service, the two schedules and the `api-5xx`
+  alarm's actions are updated. **The storage function's `TSS_CALLERS` changes in three
+  entries**: the sweeper's, the cases function's and the isolation runner's each gain
+  `case_text_remove` (the runner's also in its `tenants`).
+- No migration (the revision stays `0039`).
+- **Stop on any of these:** anything created or deleted; a role, policy, endpoint, queue,
+  topic or key; any other entry of `TSS_CALLERS` changing; the portal build; a migration.
+- **The checkout**, with the stack asleep: `git fetch origin`, then
+  `git checkout -m --detach origin/head-41`.
+- **After the wake:** the isolation run's four new results. Nothing else of this head
+  shows anywhere until a package is read.
+
 ### 2026-12-27, night, after Head 39: Head 40 (temporary packages, slice 3, part 2a: the worker's database session bound to one package; migration `0039`) on `head-40`
 
 Where the sections below say the worker's database role gets nothing for a package, that

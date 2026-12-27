@@ -411,6 +411,9 @@ def package_session_policy(
     - `case_remove`: delete an object under the package's prefix, and list the cases
       bucket **for exactly that prefix**, to see it empty. No key use: neither a
       delete nor a listing reads or writes an object's content.
+    - `case_text_remove` (slice 3): delete **the one object that holds what was read
+      from the package** (`text/{package}.json`), and list the cases bucket for exactly
+      that key. Nothing under `uploads/`, no key use.
     """
     cases = f"arn:aws:s3:::{cases_bucket_of(profile.bucket)}"
     prefix = keys.cases_session_prefix(package_id)
@@ -437,6 +440,21 @@ def package_session_policy(
                     "Action": ["s3:ListBucket"],
                     "Resource": cases,
                     "Condition": {"StringEquals": {"s3:prefix": prefix}},
+                },
+            ]
+        case StorageAccess.CASE_TEXT_REMOVE:
+            text_key = keys.cases_session_text_key(package_id)
+            statements = [
+                {
+                    "Effect": "Allow",
+                    "Action": ["s3:DeleteObject"],
+                    "Resource": f"{cases}/{text_key}",
+                },
+                {
+                    "Effect": "Allow",
+                    "Action": ["s3:ListBucket"],
+                    "Resource": cases,
+                    "Condition": {"StringEquals": {"s3:prefix": text_key}},
                 },
             ]
         case _:
@@ -568,7 +586,7 @@ def session_policy(
             ]
         case StorageAccess.WORKER:
             raise ValueError("a worker's policy names its document: use worker_session_policy")
-        case StorageAccess.CASE_UPLOAD | StorageAccess.CASE_REMOVE:
+        case StorageAccess.CASE_UPLOAD | StorageAccess.CASE_REMOVE | StorageAccess.CASE_TEXT_REMOVE:
             raise ValueError("a package's policy names its package: use package_session_policy")
         case StorageAccess.CASE_READ:
             raise ValueError("a package's read names its package: use package_read_policy")

@@ -165,12 +165,14 @@ tss_callers: dict[str, TssCaller] = {
     # caller of the pipeline that may ask for `vector_cleanup`.
     # And an ended package's uploaded files (2026-12-27): `case_remove`, for one package
     # at a time.
+    # And what was read from such a package (slice 3): `case_text_remove`, its one object.
     SWEEPER_SERVICE: TssCaller(
-        role=pipeline_role.sweeper, access=(*PIPELINE_ACCESS, "vector_cleanup", "case_remove")
+        role=pipeline_role.sweeper,
+        access=(*PIPELINE_ACCESS, "vector_cleanup", "case_remove", "case_text_remove"),
     ),
     # The function that records scan verdicts for cases buckets: it removes a refused
     # package's files, and can ask for nothing else. No pipeline access.
-    CASES_SERVICE: TssCaller(role=pipeline_role.cases, access=("case_remove",)),
+    CASES_SERVICE: TssCaller(role=pipeline_role.cases, access=("case_remove", "case_text_remove")),
     # The worker task (build step 6, second half): its own route, /resolve-worker, against
     # an attempt grant, for one document's keys. It can never name a tenant.
     WORKER_SERVICE: TssCaller(role=pipeline_role.worker, access=("worker",)),
@@ -187,6 +189,8 @@ RUNNER_ACCESS = (
     # tests' own prefix of a test tenant's cases bucket and removes it.
     "case_upload",
     "case_remove",
+    # Slice 3: the run shows that the session removes its own text key and no other.
+    "case_text_remove",
 )
 if config.tenancy.isolation_tests:
     tss_callers[ISOLATION_SERVICE] = TssCaller(
