@@ -387,6 +387,170 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-27, night, after Head 41: Head 42 (the task that reads a ready package into its text object) on `head-42`
+
+Where the sections below say nothing reads a package, that no code binds a session to one, or
+that a package has no text object, this is the present state once this head is deployed.
+**Committed on `head-42` (cut from `head-41`) and not deployed.** No migration, no grant, no
+IAM, endpoint, bucket or key change, no route, no portal change: the worker's image and its
+tests. **Nothing starts this task for a package yet**: the pipeline's wiring (a queue, the
+claim step that hands the task its files, the state machine) is the next part. So nothing of
+a package is read in AWS by this head.
+
+**CI on Head 41** (pull request #49, commit `e6ea002`): `portal` and `portal-render` passed. `python`: 7,499 passed and 1 failed, the no-listing test left failing on purpose; so the job's dependency audit step did not run.
+
+**0. What it is.** The worker task, started with `WORKER_COMMAND=package`, reads one ready
+package's files into one object, `text/{package}.json`, in the tenant's cases bucket, and
+records the read. **It asks no model**: text only, from the files' own text layers, from
+Textract, and from the barcode on the back of an ID. Extraction by kind is the part after.
+
+**1. As built.**
+
+| Where | What |
+| --- | --- |
+| `workers/assay_workers/worker/package_job.py` | What the task is handed: a package's ID, its grant's token, and the list of its files (ID, kind, media type, size, SHA-256). Checked strictly |
+| `workers/assay_workers/package_files.py` | The reading session's two calls: fetch a file by its ID; write the text object. No listing, no removal |
+| `workers/assay_workers/worker/package_read.py` | The read itself. Its docstring is the authority |
+| `workers/assay_workers/worker/db.py` | `bind_package`, `bound_package_engine`: the session bound to the package's grant (migration `0039`) |
+| `workers/assay_workers/worker/__main__.py` | `WORKER_COMMAND=package`, with `PACKAGE_ID`, `WORKER_TOKEN` and `PACKAGE_FILES` |
+| `workers/assay_workers/worker/text.py`, `context.py` | The sending of pages to Textract takes who records a billed page as an argument, so a package's read uses the document's own code. A document's read is as it was |
+
+- **The task is told its files; it looks none up.** Its database role reads no table of a
+  package (Head 40, decision 9). The list is in its environment, as JSON, from the step
+  that will start it. **No key and no file name is in it**: a file's key is built from its
+  ID, through the storage context. Anything but exactly the five values a file, from the
+  fixed sets, refuses the task before a file is fetched.
+- **Nothing is read before its scan verdict is clean**, by two things this head does not
+  change: the storage service issues the reading session only for a live grant of a
+  package that is `ready` (Head 39), and the database binds the session only to such a
+  package, and checks it again at every use (Head 40).
+- **Each file must be what was registered**: its size and its SHA-256, taken over the bytes
+  as they arrive (`file_mismatch`), and its first bytes those of its media type
+  (`media_type_differs`), compared as bytes. Both before any child is started for it.
+- **One file at a time.** A file is fetched, read, and removed from the task's disk before
+  the next is fetched: a sandbox child is never near another file of the package.
+- **A PDF** is read as a document's is: opened in a sandbox child only; the text layer
+  scored page by page; the pages that fail the score drawn and read by Textract.
+- **A picture** is one page. Its own bytes go to Textract, as they were uploaded (the
+  measurement of Head 37). The task's main process never opens it. A picture Textract will
+  not take is a page that could not be read, and the read goes on.
+- **The back of an ID, as a picture:** a sandbox child looks for a PDF417 barcode (Head
+  38), and what it reads is checked as a license's (`assay_schemas.aamva`). **Kept: the
+  name, the three dates, the issuer's jurisdiction and country. Not kept: the card's number
+  and the address.** Whether a barcode was read, or why not, is a fixed code (`read`,
+  `no_barcode`, `not_a_picture`, `picture_not_read`, `picture_too_large`, `not_a_license`,
+  and `not_a_picture_file` for a PDF, which is not looked at).
+- **The kind the person chose, checked where code can.** The heading of an application, a
+  pay stub or the front of an ID is read by the split step's own title rules. The file
+  says `agrees`, `differs`, or `not_checked` (no rule names the kind, or the heading names
+  nothing). A note for whoever shows the package; nothing is refused for it.
+- **The text object:** `schema`, `package_id`, `threshold`, `ocr_rules`, and `files`: each
+  file by its ID, kind, media type and SHA-256, with `kind_check`, for the back of an ID
+  `barcode` and `license`, and `pages`, each written as a document's page is. Written once,
+  whole, with fresh credentials.
+- **The record:** one `package_reads` row, `read` or `failed` with a fixed code, with the
+  counts of files, pages, pages read by OCR and pages unread. Each Textract page has its
+  `ai_usage` row as soon as it was billed: the package's ID, no document, the step
+  `package_text`, and the page's number across the package.
+- **What ends a read as `failed`** (ten codes, each in the form the database takes):
+  `file_mismatch`, `media_type_differs`, `not_a_pdf`, `pdf_encrypted`, `over_page_limit`,
+  `too_many_pages`, `page_unreadable`, `text_too_large`, `cost_cap`, and `read_failed`,
+  which the entry point records for a read that raised, if it still can.
+- **The read writes nothing once its binding is gone.** A package withdrawn, refused or
+  ended while it was read gets no text object and no row. This is what Head 41's known
+  limit asked of this part.
+
+**2. Decisions I made** (no dialog was open: the narrower and safer way each time).
+
+1. **The tenant's page limit holds the package as a whole**, a picture counting as one
+   page, and so does the platform's (`textMaxPages`). The other reading was a limit for
+   each file.
+2. **The attempt's cost cap (`attemptCostCap`) holds one read of one package.**
+3. **The card's number and the address are not kept from a barcode.** The name across a
+   package needs the name; the dates cost nothing to keep and serve the check on an
+   expired document. A number would be one more sensitive value in an object, for no check
+   that exists.
+4. **A barcode is looked for in a picture only.** The back of an ID uploaded as a PDF is
+   read for its text like any PDF, and says `not_a_picture_file`. A known limit, below.
+5. **A file that is not there is the task's failure, not `file_mismatch`.** A reading
+   session may not list, so S3 answers a refusal for a key it has not got: the same answer
+   as a session that is refused. The task fails loudly (its alarm), and its row says
+   `read_failed` if the package is still ready.
+6. **A sandbox child that does not end well ends the whole read** (`page_unreadable`), the
+   barcode's child included, with its ERROR line: either is what a broken file looks like,
+   and what an attack on a parser looks like. A child that cannot be started is the
+   task's fault, and no verdict is written on the package.
+7. **The kind check is a note and refuses nothing.** A heading that names another form
+   than the person chose may be a slip, or a form whose title the rules do not know.
+8. **A usage row's page number runs across the package**, in the order the files are read
+   (the kinds' order, then by ID), since a package's row names no file.
+9. **`text.py` was changed as little as would serve**: `read_one` and `send_to_textract`
+   are the former private functions with who records a page as an argument, and the
+   former names call them. No test of the text step changed.
+10. **The task's exit status is as a document's**: 0 when the read ran, whatever its
+    outcome; 3 when no live grant of a ready package matched; 1 otherwise.
+
+**3. Widenings, each for the owner's decision.** Nothing is merged or deployed until
+answered.
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | **The pictures and the drawn pages of a draft package go to Textract**, as a document's failing pages do: as bytes, through the VPC's endpoint, with the worker task's existing permission. New content for an AI service: photographs of pay stubs and of IDs. **No face is located, cropped, measured or compared, and no image goes to a Claude model** | The worker task's role. Only once something starts the task |
+| 2 | The text of a package's files, and a license's name and dates, in one object under `text/` in the tenant's cases bucket, under the tenant's key. Removed with the package (Head 41) | The reading session (Head 39) |
+| 3 | A new use of what Heads 39 and 40 gave: the worker asks for the reading session, binds its database session to a package, and writes `ai_usage` and `package_reads` rows for it | The worker task |
+| 4 | Three more values the task may be started with (`WORKER_COMMAND=package`, `PACKAGE_ID`, `PACKAGE_FILES`). No task definition changes: they are a run's own overrides | Whatever will start the task (nothing yet) |
+
+No grant, no IAM, endpoint, bucket or key policy, queue or topic changes. No read path:
+nothing serves the text object or the record of a read yet.
+
+**4. The existing assertion it changed** (a list that grows; none loosened).
+
+| # | Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- | --- |
+| W1 | `test_worker_billed.py`, `test_the_line_is_written_where_each_usage_row_is_written_and_nowhere_else` | `billed_call(` is written in `ask.py` (1), `billed.py` (1), `embed.py` (1), `probe.py` (3), `text.py` (1) | and `package_read.py` (1): the Textract page of a package's read, beside its usage row |
+
+- No other list had to grow: no table, column, route, setting or access is new.
+  `text.py`'s own tests pass unchanged.
+
+**5. Known limits.**
+
+- **Nothing starts the task for a package**, so none of this has run on Fargate: the
+  reading session's fetch through the S3 endpoint, a picture's bytes at Textract from the
+  task, the barcode's child under the sandbox on Fargate (Head 38's image test runs the
+  real child in the task's image).
+- **The back of an ID as a PDF is not looked at for a barcode.**
+- **A picture over Textract's size limit is a page that could not be read.** A package
+  takes a picture of up to 10 MB; AWS's pages give 5 MB in one place and 10 MB in another
+  for a picture sent as bytes. Nothing makes a picture smaller.
+- **A picture has no text layer to compare with**, and no quality score of its own: its
+  page says `quality_score` 0 and `source` `ocr`.
+- **The kind check knows three kinds** (an application, a pay stub, the front of an ID),
+  by the split step's titles, which are English and few.
+- **A read that raised after its last billed page** leaves that page's usage row and no
+  text object; its row says `read_failed`. A second read of the same package pays its
+  Textract pages again: no text is reused between reads of a package.
+- **The text object says nothing of a file name**: there is none. Whoever shows a package
+  names a file by its kind and its place.
+- A package's read has no `running` mark: until its row is written, nothing says a read
+  is under way but the live grant.
+
+**Tested, Head 42** (2026-12-27, in the scratch worktree; `head-42` holds Heads 32 to 42). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **7,576 passed and 2 failed.** One is the no-listing test left failing on purpose. The other was the list of W1, below, found by that run and then grown; its file and this head's two new test files were run again and pass (91). **The whole suite was not run a second time locally: CI's run is the whole run on the final tree.** Ruff, the format check, mypy (561 files) and line endings (621 files) pass. New tests: `tests/unit/test_package_job.py` (47) and `tests/unit/test_package_read.py` (28). The portal is not touched. **No billed call.** Read-only in AWS: one `sts get-caller-identity`. **Three previews were tried and stopped at once: Pulumi's own AWS sign-in is still expired** (the AWS CLI answered from its cache).
+
+**The preview is owed: the AWS sign-in expired** (2026-12-27, about 20:45 UTC). **Worked
+out from the image triggers, not previewed:** on top of Head 41 deployed, asleep: the
+`pipeline` and `pipeline-worker` images and the worker's task definition replaced (only
+`workers/assay_workers` changed); the pipeline's functions and its state machine updated,
+with the three every wake changes and the API service's count. No migration (`0039`).
+**Checks to expect: 181, 50, 210, 94 and 16** (this head adds no isolation check and no
+probe check: nothing binds a package in AWS yet).
+
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; any other image
+  or task definition; anything created or deleted; a migration.
+- **The checkout** (the branch holds Head 35's and Head 36's changes to the stack's
+  config): `git fetch origin`, then `git checkout -m --detach origin/head-42`.
+- **After the wake:** nothing of this head can be seen. A document processed as before
+  shows the text step unchanged (its Text line, its Textract pages).
+
 ### 2026-12-27, night, after Head 40: Head 41 (what was read from a package is removed with it: the access `case_text_remove`) on `head-41`
 
 Where the sections below say a package has two kinds of storage session bound to it, that

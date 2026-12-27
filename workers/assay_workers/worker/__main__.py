@@ -4,6 +4,11 @@ Step Functions starts one task per document's attempt and passes `DOCUMENT_ID`, 
 `WORKER_TOKEN`. `WORKER_COMMAND=probe` runs the isolation probe instead
 (`scripts/run_isolation.py`).
 
+`WORKER_COMMAND=package` reads one draft package instead (temporary packages, slice 3): the
+task is passed `PACKAGE_ID`, `WORKER_TOKEN` (the token of the package's grant) and
+`PACKAGE_FILES` (the list of its files, by ID: `package_job`). It reads the files into the
+package's text object and records the read. It asks no model.
+
 Exit status: 0 when the attempt's steps ran, whatever the document's outcome (the database
 holds it); `EXIT_REFUSED` when no live grant matched; 1 for any other failure, which the
 state machine turns into the document's `{step}_failed`.
@@ -193,6 +198,77 @@ def run_job(env: Mapping[str, str]) -> int:
     return 0
 
 
+def run_package(env: Mapping[str, str]) -> int:
+    """Read one draft package (`WORKER_COMMAND=package`). Exit status: 0 when the read ran,
+    whatever its outcome (the database holds it); `EXIT_REFUSED` when no live grant of a
+    ready package matched; 1 for any other failure."""
+    from assay_workers.worker import package_job
+
+    try:
+        job = package_job.job_from(env["PACKAGE_ID"], env["WORKER_TOKEN"], env["PACKAGE_FILES"])
+    except KeyError, package_job.BadJob:
+        log.error("the task was started without a package, a token and its list of files")
+        return EXIT_FAILED
+    fields = {"package_id": str(job.package_id)}
+    try:
+        settings = text_settings(env)
+        cost_cap = extract_settings(env).cost_cap
+    except KeyError, ValueError, ArithmeticError:
+        log.error("the task was started without usable settings for its read", extra=fields)
+        return EXIT_FAILED
+    try:
+        endpoint, region = env["TSS_ENDPOINT_URL"], env["AWS_REGION"]
+    except KeyError:
+        log.error("the task was started without its storage endpoint", extra=fields)
+        return EXIT_FAILED
+
+    from assay_tss.client import TssClient
+    from assay_workers.package_files import PackageFiles, S3PackageFiles
+    from assay_workers.sandbox import runner
+    from assay_workers.worker import db, package_read
+    from assay_workers.worker.ocr import TextractOcr
+    from assay_workers.worker.run import error_name
+
+    tss = TssClient(endpoint, region=region)
+
+    def files() -> PackageFiles:
+        # The reading session: issued for a ready package's live grant, and for nothing else.
+        return S3PackageFiles(tss.resolve_package_worker(job.package_id, job.token))
+
+    engine = db.aurora_package_engine(job)
+    try:
+        outcome = package_read.read(
+            job,
+            package_read.PackageDeps(
+                engine=engine,
+                files=files,
+                # Each of these is one sandbox child; this process opens no file.
+                inspect=runner.inspect,
+                barcode=runner.barcode,
+                pages=runner,
+                ocr=TextractOcr.for_region(region),
+                text=settings,
+                cost_cap=cost_cap,
+                work_dir=Path(env.get("WORK_DIR", DEFAULT_WORK_DIR)),
+            ),
+        )
+    except GrantRefused, package_read.NotBound:
+        log.error("no live grant for this task; nothing done", extra=fields)
+        return EXIT_REFUSED
+    except Exception as exc:
+        if isinstance(exc.__cause__, GrantRefused) or isinstance(exc.__context__, GrantRefused):
+            log.error("no live grant for this task; nothing done", extra=fields)
+            return EXIT_REFUSED
+        package_read.record_failure(engine, job)
+        # A name only: a message can quote what a library was handed.
+        log.error("package read failed", extra=fields | {"error_type": error_name(exc)})
+        return EXIT_FAILED
+    finally:
+        engine.dispose()
+    log.info("package read finished", extra=fields | {"outcome": outcome})
+    return 0
+
+
 def run_probe(env: Mapping[str, str]) -> int:
     """The isolation probe (`WORKER_COMMAND=probe`). Its one Textract call is billed like any
     other, so it is recorded at the price the text step uses: the task definition's, from
@@ -217,6 +293,8 @@ def main(env: Mapping[str, str] | None = None) -> int:
     os.environ.pop("WORKER_TOKEN", None)
     if values.get("WORKER_COMMAND") == "probe":
         return run_probe(values)
+    if values.get("WORKER_COMMAND") == "package":
+        return run_package(values)
     return run_job(values)
 
 

@@ -2982,6 +2982,25 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**Temporary packages, slice 3, part 2b: the read of a ready package (Head 42, 2026-12-27)**
+
+- The worker task, started for a package, is handed the package's ID, its grant's token and
+  the list of its files by ID. It looks no file up, and no key or file name is handed over.
+- **Nothing is read before its scan verdict is clean**: the reading session and the
+  database binding are both for a `ready` package only, checked at every use.
+- Each file must be the size and the SHA-256 it was registered with, and begin as its media
+  type does, before anything opens it. One file is on the task's disk at a time.
+- A PDF is read as a document's is. **A picture is one page: its own bytes go to Textract.
+  No image goes to a Claude model.** The back of an ID, as a picture, is looked at for a
+  PDF417 barcode in a sandbox child; the name, the dates and the issuer are kept, **not the
+  card's number or the address**.
+- The kind the person chose is checked where code can (three kinds, by the split step's
+  titles), as a note. Nothing is refused for it.
+- What was read is one object, `text/{package}.json`, in the tenant's cases bucket, and one
+  `package_reads` row of counts. **The read writes nothing once its binding is gone.**
+- The tenant's page limit and the cost cap per attempt each hold a package as a whole.
+- **Nothing starts this task for a package yet.**
+
 **Temporary packages: what was read from a package is removed with it (Head 41,
 2026-12-27)**
 

@@ -98,7 +98,7 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -126,6 +126,7 @@ from assay_workers.worker.context import (
     ChecksumMismatch,
     Deps,
     Document,
+    Reads,
     Source,
     checksum_mismatch,
     event,
@@ -290,12 +291,13 @@ def _usage(deps: Deps, doc: Document, page: int, result: OcrPage) -> None:
         raise
 
 
-def _read_one(
-    deps: Deps, path: Path, stop: threading.Event, budget: Budget
+def read_one(
+    deps: Reads, path: Path, stop: threading.Event, budget: Budget, *, keep: bool = False
 ) -> OcrPage | PageRefused | None:
     """In a worker thread: one picture to Textract. The bytes are read and passed on; they
     are never decoded here. None: the picture was not sent, because an earlier call had
-    already failed the step (`stop`).
+    already failed the step (`stop`). The picture's file is removed afterwards, unless it is
+    its caller's to `keep` (a package's uploaded picture).
 
     The page's price is reserved before it is sent (`CostCapReached` if the attempt's cap
     has no room for it: the page is then not sent), and counted once Textract has read it. A
@@ -322,7 +324,8 @@ def _read_one(
         stop.set()
         raise
     finally:
-        path.unlink(missing_ok=True)
+        if not keep:
+            path.unlink(missing_ok=True)
 
 
 def _send_to_textract(
@@ -335,7 +338,32 @@ def _send_to_textract(
     private: Path,
     budget: Budget,
 ) -> None:
-    """Draw `pages` in sandbox children, 8 a child, and have Textract read each picture."""
+    """A document's pages: each billed page is recorded for the document's attempt."""
+    send_to_textract(
+        deps,
+        path,
+        pages,
+        facts,
+        spool,
+        private,
+        budget,
+        lambda page, result: _usage(deps, doc, page, result),
+    )
+
+
+def send_to_textract(
+    deps: Reads,
+    path: Path,
+    pages: Sequence[int],
+    facts: dict[int, PageFacts],
+    spool: Spool,
+    private: Path,
+    budget: Budget,
+    record: Callable[[int, OcrPage], None],
+) -> None:
+    """Draw `pages` in sandbox children, 8 a child, and have Textract read each picture.
+    `record(page, result)` writes the usage row of a page that was billed, as soon as it
+    was: for a document's attempt (`_usage`) or for a package's read."""
     for chunk in _chunks(pages, runner.RENDER_PAGES_PER_CHILD):
         pictures: dict[int, Path] = {}
 
@@ -348,7 +376,7 @@ def _send_to_textract(
         stop = threading.Event()
         with ThreadPoolExecutor(max_workers=OCR_CONCURRENCY) as pool:
             calls: list[tuple[int, Future[OcrPage | PageRefused | None]]] = [
-                (page, pool.submit(_read_one, deps, pictures[page], stop, budget)) for page in chunk
+                (page, pool.submit(read_one, deps, pictures[page], stop, budget)) for page in chunk
             ]
             failure: Exception | None = None
             try:
@@ -370,7 +398,7 @@ def _send_to_textract(
                         fact.problem = result.code
                         continue
                     try:
-                        _usage(deps, doc, page, result)
+                        record(page, result)
                     except Exception as exc:
                         # Its bill is in the log. No further page is sent, and every page
                         # already under way is still waited for and recorded or logged.
@@ -449,6 +477,11 @@ def _page_object(fact: PageFacts, reader: BinaryIO) -> dict[str, Any]:
         # Not the page's text: what the text layer said, kept to compare with (addition 1).
         page["text_layer"] = {"is_source": False, "text": layer["text"]} | moved
     return page
+
+
+# For a package's read (`package_read`), which places and writes its pages the same way.
+place = _place
+page_object = _page_object
 
 
 def write_text_object(
