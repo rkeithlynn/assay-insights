@@ -2982,6 +2982,28 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**The barcode on the back of a license (Head 38, 2026-12-27;
+`proposals/draft-packages-and-contract-analysis.md`, part 7)**
+
+- A PNG or a JPEG is read for one thing, a PDF417 barcode, in a sandbox child and nowhere
+  else (`sandbox/jobs.py`, the page job `barcode`). The picture's bytes are wrapped in a
+  one-page PDF written by hand (`sandbox/pictures.py`, which decodes nothing), PDFium draws
+  it in greys, and `zxing-cpp` is asked for that one format. One record leaves the child: a
+  text of at most 4,096 characters, or a fixed code (`not_a_picture`, `picture_not_read`,
+  `picture_too_large`, `no_barcode`).
+- **No image library is in any image.** The task's main process never loads the reader and
+  never opens a picture.
+- What the barcode says is read by plain code (`assay_schemas/aamva.py`): data like every
+  extracted value. **Nothing says a card is genuine**, and no face is located, cropped,
+  measured or compared.
+- **The job has no caller yet.** The worker's reading of a ready package calls it for a
+  file whose chosen kind is the back of a photo ID; the name it gives is then compared with
+  the application's, the pay stub's and the ID front's, as a finding of code's.
+- **Known limits:** HEIC, a PNG of 16 bits a sample and an interlaced PNG are not read; a
+  picture over 12 MiB or 50 million pixels is refused; a real card has not been read.
+- **uv refuses a release younger than 14 days** since this head (`exclude-newer` in the
+  root `pyproject.toml`).
+
 **Contract Analysis: a group checked against an envelope type (Head 34, 2026-12-27;
 `proposals/draft-packages-and-contract-analysis.md`, part 3)**
 

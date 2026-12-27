@@ -165,10 +165,11 @@ change. Where this file and the spec differ, the spec wins.
   `added` or `test` fails the audit**, as does one past its end date or one for an
   advisory that no longer applies. A list that cannot be read fails whatever the entries
   say. **Two entries stand, for `pyhanko-certvalidator` 0.33.1, until 2027-01-11. On or
-  after 2027-01-07 one head takes 0.33.2, puts in `exclude-newer` and removes both.**
-- **The two-week age rule: npm holds it itself; for Python it is still followed by hand**
-  (owner, 2026-12-12 and 2026-12-19). A new release of a dependency is taken once it is two
-  weeks old.
+  after 2027-01-07 one head takes 0.33.2 and removes both** (`exclude-newer` is in since
+  Head 38, 2026-12-27).
+- **The two-week age rule: npm and uv each hold it themselves** (owner, 2026-12-12,
+  2026-12-19 and 2026-12-27). A new release of a dependency is taken once it is two weeks
+  old.
   - **npm:** `portal/.npmrc` sets `min-release-age=14`, so `npm install` and `npm update`
     pass over a release younger than 14 days for the newest that is old enough. `npm ci`
     installs the lock as it is. **The one way past it is the dependency rule's own** (an
@@ -176,15 +177,16 @@ change. Where this file and the spec differ, the spec wins.
     with the owner's word, `npm install <package>@<version> --min-release-age=0`. No
     workflow, Dockerfile or script may carry that flag
     (`tests/unit/test_dependency_tooling.py`).
-  - **uv: not set yet** (owner, 2026-12-19). **`exclude-newer = "14 days"` is added with
-    the first head on or after 2026-12-22 22:44 UTC that changes the lock anyway**, and not
-    in a head of its own (it changes the lock, so all eight images rebuild). Before that
-    time it would move `pyhanko-certvalidator` 0.33.1 (uploaded 2026-12-08 22:44 UTC) back
-    to 0.33.0: **it is not moved back.** **That head is now named** (owner, 2026-12-25):
-    the one that takes `pyhanko-certvalidator` 0.33.2, on or after 2027-01-07 (the release
-    is two weeks old at 23:02 UTC that day). Until then what holds the rule for Python is the
-    check made when a dependency is added or bumped, and the upper bounds in the
-    `pyproject.toml` files.
+  - **uv: set since Head 38** (owner, 2026-12-27: "The first head that changes the lock
+    puts in "exclude-newer""). `exclude-newer = "14 days"` in the root `pyproject.toml`;
+    the lock records the same span. `uv lock` and `uv add` pass over a release younger than
+    14 days; an install from the lock (`--locked`, `--frozen`) takes the lock as it is.
+    **Setting it moved no package**: `pyhanko-certvalidator` 0.33.1 was two weeks old by
+    then. **The one way past it is the dependency rule's own**, by hand, with the owner's
+    word. No member, workflow, Dockerfile or script may set another
+    (`tests/unit/test_dependency_tooling.py`). The upper bounds in the `pyproject.toml`
+    files stay. (Until that head it was followed by hand; it was first due with the head
+    of 2027-01-07.)
   - **Dependabot: alerts only, and no `dependabot.yml`** (owner, 2026-12-19). Its cooldown
     holds only version-update pull requests, which are off. **The day they are switched
     on, every entry carries `cooldown` with `default-days: 14`.**
@@ -384,6 +386,214 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-27, night, after Head 37: Head 38 (the barcode on the back of a license, read in the sandbox; uv's 14-day rule; one new library) on `head-38`
+
+Where the sections below or the working rules say uv's `exclude-newer` is not set, that the
+name across a package is a plan, or that no barcode is read, this is the present state.
+**Committed on `head-38` (cut from `head-37`) and not deployed.** No migration, no grant, no
+IAM, endpoint, bucket or key change, no route, no portal change. **The new sandbox job has no
+caller in the pipeline yet**: slice 3 (the worker reading a ready package) is what calls it.
+**A lock change: all eight images rebuild.**
+
+**CI on Head 37** (pull request #45, commit `4d95342`): `portal` and `portal-render` passed. **`python`: 7,264 passed and 1 failed, the one test left failing on purpose** (`test_no_listing.py::test_no_listing_call[workers/assay_workers/package_store.py]`); line endings, lint, the format check, the type check and Bandit passed; the dependency audit step was skipped again, for the same reason.
+
+**0. The owner's words this head builds** (2026-12-27): "The name across a package: on the
+application, on the pay stub, on the front of the ID, and in the PDF417 barcode on the back
+of a driver's license, decoded in the sandbox." And: "A barcode or image library must be two
+weeks old. The first head that changes the lock puts in "exclude-newer". If no acceptable
+library exists, stop on that part only and tell me."
+
+**1. The library, and the one that was not taken.**
+
+| Library | State |
+| --- | --- |
+| **`zxing-cpp` 3.2.2** (the barcode reader) | **Taken.** Uploaded 2026-12-10: 17 days old on 2026-12-27. Its repository lists no security advisory (read 2026-12-27), and the audit's database has none. One wheel (`cp312-abi3`, Linux x86-64) serves Python 3.14. It brings no other package in. In the `worker` extra only (`zxing-cpp>=3.2,<3.3`), so in the worker's image only |
+| Pillow (an image library, to decode a PNG or a JPEG) | **Not taken.** Its one release at or above 13 (13.0.0, 2026-10-16) has an open advisory: GHSA-rr9w-vmjp-9cg9, low, published 2026-12-21 (a division fault in its image arithmetic on one pixel mode), fixed only in a release that is not out. An exception needs its evidence shown to the owner first, and nobody is answering. **So no image library was added at all**: a way without one was built (2 below) |
+
+- **uv holds the two-week rule itself from this head**: `exclude-newer = "14 days"` in the
+  root `pyproject.toml` (`[tool.uv]`).
+- **What `uv lock` then changed in `uv.lock`: two things and nothing else.** An `[options]`
+  block (the span, `P14D`, and a line uv writes for older readers) and `zxing-cpp` 3.2.2.
+  **No other package moved.** `pyhanko-certvalidator` stays at 0.33.1 (two weeks old since
+  2026-12-22 22:44 UTC, so the rule keeps it); 0.33.2 is refused by the rule until
+  2027-01-07 23:02 UTC.
+- **The head of 2027-01-07 still takes 0.33.2 and removes both audit entries.** It no longer
+  has to put in `exclude-newer`: this head did, by the owner's word of 2026-12-27.
+- **The uv pinned in every Dockerfile (0.13.9) reads the new lock**: all eight images were
+  built from it (`uv run scripts/image_packages.py --write`). What CI's uv makes of it is
+  seen in CI's run on this head.
+- **The audit on the new lock** (2026-12-27, read-only): 127 locked packages (126 before),
+  both `pyhanko-certvalidator` entries excepted until 2027-01-11, `ok`.
+
+**2. As built.**
+
+| Where | What |
+| --- | --- |
+| `workers/assay_workers/sandbox/pictures.py` (new) | A PNG or a JPEG wrapped as a one-page PDF, by hand. It reads a few header fields, each checked against a limit, and copies bytes. **It decodes nothing** |
+| `workers/assay_workers/sandbox/jobs.py` | The page job `barcode`: wrap the picture, have PDFium draw it in greys, have `zxing-cpp` look for one PDF417 symbol |
+| `workers/assay_workers/sandbox/runner.py` | `barcode(path)` and `BarcodeRecord`; `zxingcpp` among the modules the task's main process must never load (`CHILD_ONLY_MODULES`) |
+| `schemas/assay_schemas/aamva.py` (new) | What a license's barcode says, read by plain code: names, dates, number, address |
+| `scripts/make_test_files.py` | Files 57 to 59, with `--draft-package` only: the specimen's back as a PNG and as a JPEG, and a back in another person's name |
+| `pyproject.toml`, `workers/pyproject.toml`, `uv.lock`, `tests/unit/image_packages.json` | The rule, the library, the lock, and the worker image's one more package |
+
+- **How a picture is read** (`jobs._barcode`; in a sandbox child only, as every uploaded file
+  is opened):
+  1. A file over 12 MiB is `picture_too_large`, before it is read.
+  2. `pictures.wrapped`: a PNG's own compressed rows, or a JPEG whole, go into a small PDF
+     written here. A file that is neither is `not_a_picture`; a form that is not read, or
+     headers that do not add up, `picture_not_read`; over 12,000 pixels a side or 50
+     million in all, `picture_too_large`.
+  3. PDFium, which already reads every uploaded PDF in this sandbox, draws that page in
+     greys, its longer side at most 6,000 pixels.
+  4. `zxing-cpp` is asked for one format, PDF417, and for nothing else. It tries the
+     picture turned, so which way up a photograph is does not matter. The first valid
+     symbol's content is taken, at most 4,096 bytes, a character a byte.
+  5. One record leaves on the page channel: a text, or one of four codes
+     (`not_a_picture`, `picture_not_read`, `picture_too_large`, `no_barcode`). The runner
+     accepts a text or a problem and never both, and a text of at most 4,096 characters.
+- **The forms read.** PNG: 8 bits a sample or fewer; grey, grey with alpha, RGB, RGB with
+  alpha, or a palette; not interlaced. JPEG: 8 bits a sample; one, three or four
+  components; baseline, extended or progressive.
+- **The sandbox is the one every PDF job has**: no network, no credentials, the sandbox
+  user, the seccomp filter, the render job's limits. The child writes no file.
+- **The task's main process never loads the reader or opens a picture**: `zxingcpp` is in
+  `CHILD_ONLY_MODULES`, `pictures` is imported inside the child's job alone, and a source
+  test and an image test hold both.
+- **What the barcode says** (`aamva.read`): the issuer's number and the standard's version;
+  family name, given names and suffix, with the card's own "cut short" marks; date of
+  birth, issue and expiry dates (month first for a United States card, year first for a
+  Canadian one and for version 1); the license number; street, city, jurisdiction, postal
+  code, country. A text that is no such payload is `not_a_license`. At most 4,096
+  characters, 200 elements, 100 characters a value. **Its values are data like every
+  extracted value: nothing follows them.**
+- **The name is compared with the comparison Contract Analysis already uses**
+  (`analysis.names_agree`): a test holds that the specimen's back agrees with the
+  application's applicant and the other-name back does not.
+- **Nothing says a card is genuine.** A barcode is as easy to print as a front. What code
+  can say is that the back's name is or is not the name the other documents give.
+- **No face.** Nothing locates, crops, measures or compares one; the job asks for one
+  barcode format (a source test). No picture goes to a model: this job's output is text.
+
+**3. The specimen's back** (files 57 to 59; `uv run scripts/make_test_files.py --fresh
+--draft-package`; made to decision 9 of the fraud brief).
+
+| File | What it is |
+| --- | --- |
+| `57-id-back-photo.png` | The back of the made-up license of file 55: three lines that say it is a synthetic specimen of a fictional issuer, a PDF417 barcode that states the front's values (Mae Testperson), and SPECIMEN across the page, behind the bars too |
+| `58-id-back-photo.jpg` | The same picture as a JPEG |
+| `59-id-back-photo-other-name.png` | The same back with Mae Otherperson in its barcode |
+
+- The barcode's payload has a made-up issuer number (999999), "SPECIMEN" in its
+  discriminator and in a subfile of its own, and no real person.
+- Each is photographed as files 54 to 56 are: 150 dots an inch, 3 degrees crooked, on a
+  table, with specks.
+- **The JPEG is written by hand** (`make_test_files.jpeg`: a baseline grey JPEG with its own
+  tables), so the test files need no image library either. `zxing-cpp` draws the barcode.
+- The plain command still writes none of them.
+
+**4. Decisions I made** (no dialog was open: the narrower and safer way each time).
+
+1. **No image library at all**, and Pillow not taken (1 above). If the owner wants one
+   later, its advisory and the evidence come first.
+2. **A picture is wrapped as a PDF and drawn by PDFium.** No new decoder runs: PDFium's own
+   PNG and JPEG decoders, which every uploaded PDF with a picture already reaches, in the
+   same sandbox.
+3. **Forms not read: a PNG of 16 bits a sample, an interlaced PNG, HEIC, and any other
+   picture format.** Each answers `picture_not_read` or `not_a_picture`. A phone's own
+   camera format (HEIC) is the one that matters: the upload accepts JPEG and PNG only.
+4. **A JPEG's orientation tag is not read.** The reader tries the picture turned.
+5. **One barcode, one format.** The first valid PDF417 symbol; a card with two is read once.
+6. **The payload is taken as bytes, one character a byte** (the standard's own character
+   set), never as the reader's display text.
+7. **The parser is in `assay_schemas`**, so the API and the worker can share it, and it is
+   plain code: nothing in it runs in the sandbox or needs to.
+8. **The job has no caller yet, and no probe check was added.** Slice 3 calls it for a file
+   whose chosen kind is "photo ID, back". The image test runs the real child, in the
+   worker's image, as the task runs it; the probe gains its check with slice 3.
+9. **The name comparison is not yet a finding.** Contract Analysis reads stored documents
+   until both pages take a package (the order's sixth item): the comparison across the
+   application, the pay stub, the ID's front and the barcode becomes a finding there.
+10. **The upper bound `<3.3`** on the library, as the worker's other two have.
+11. **Files 57 to 59 only with `--draft-package`**, as 53 to 56.
+
+**5. Widenings and new uses, each for the owner's decision.**
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | **A new native library in the worker's image** (`zxing-cpp` 3.2.2, a compiled C++ barcode reader). Loaded in the sandbox child only, when it reads a barcode | The worker's image |
+| 2 | PDFium is handed a PDF this code wrote around an uploaded picture's bytes: a new way in to its PNG and JPEG decoders, in the sandbox | The sandbox child |
+| 3 | One more record kind on the page channel: a barcode's text, at most 4,096 characters, or a code | The task's main process, from the child |
+| 4 | uv refuses a release younger than 14 days at every `uv lock` and `uv add` | Whoever changes the lock |
+
+No grant, permission, read path, route, table, column, audit action or stack config key.
+Nothing is stored, shown or sent anywhere by this head: the job has no caller.
+
+**6. The existing assertions it changed** (each a list that grows for the new job or
+library; none loosened). B7 to B9 were found by the whole suite's first run, which had four
+failures: those three and the one left failing on purpose.
+
+| # | Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- | --- |
+| B1 | `test_sandbox.py`, `CHILD_MAY_IMPORT` | the standard library, PDFium, `hashlib`, `pyhanko`, `asn1crypto` | and `"zxingcpp"` |
+| B2 | The same file, `CHILD_MODULES` | `("child.py", "jobs.py", "confine.py", "__init__.py")` | and `"pictures.py"`: the new module is held to the same import rule |
+| B3 | `test_signature_dependencies.py`, `test_everything_it_brought_in_is_locked_and_reaches_only_the_worker_extra` | the worker extra is `["pypdfium2>=5.15.2,<5.16", "pyhanko>=0.38.2,<0.39"]` | and `"zxing-cpp>=3.2,<3.3"` |
+| B4 | `test_text_parts.py`, `test_the_child_refuses_a_page_job_without_a_channel` | `set(jobs.PAGE_JOBS) == {"text", "render", "pageprobe"}` | and `"barcode"` |
+| B5 | `image_packages.json`, the worker's image | 42 packages | 43: and `zxing-cpp==3.2.2`. **No other image's list changed, and nothing was lost** |
+| B7 | `test_sandbox_signature.py`, `test_the_childs_libraries_are_nineteen_of_the_twenty_packages_the_image_gained` | `set(runner.CHILD_ONLY_MODULES)` is the signature check's 21 names; `== 21` | those 21 and `zxingcpp`; `== 22` |
+| B8 | The same file, `test_pyhanko_is_imported_inside_one_function_of_the_childs_jobs_and_nowhere_else` | in `jobs.py` every child-only import is `pyhanko.` or `asn1crypto` | or `zxingcpp`. Every other file of the six trees still imports none of them, and none is imported at the top of `jobs.py` |
+| B9 | `test_signature_older_method.py`, `test_the_libraries_are_imported_inside_the_childs_three_functions_only` | the functions of `jobs.py` that import a child-only library are `_judged`, `_older_judged`, `_sha1_signature`, `_refusal` | and `_barcode` |
+| B6 | `test_make_test_files_draft.py`, `test_the_command_writes_the_four_files_only_when_asked` (Head 37's own) | the files written with `--draft-package` are the four of `DRAFT_NAMES` | those four and the three of `DRAFT_BACK_NAMES` |
+
+- `test_dependency_tooling.py`: its opening lines said uv's rule was not set; they now say
+  since when it is. No assertion of it changed; one test was added
+  (`test_uv_resolves_no_release_younger_than_two_weeks`: 14 days in the root, the same span
+  in the lock, no package let past by name, no member, workflow, Dockerfile or script with
+  a setting of its own).
+- **Still failing on purpose, from Head 36:**
+  `test_no_listing.py::test_no_listing_call[workers/assay_workers/package_store.py]`.
+
+**7. Known limits.**
+
+- **A real card has not been read.** The specimen's barcode is drawn by the same library
+  that reads it, clean, at three pixels a module. A worn card, glare, a photograph out of
+  focus or taken at an angle may not read: the answer is then `no_barcode`, never a guess.
+- The made-up issuer number was not checked against the published list of issuers.
+- A card that encodes its name in one element (the standard's first version) is read as
+  the element gives it; a middle name is in the given names.
+- HEIC, 16-bit and interlaced pictures are not read (decision 3).
+- A photograph over 12 MiB or 50 million pixels is refused, not shrunk.
+- The reader's own time and memory on a hostile picture are bounded by the sandbox's
+  limits and by nothing of its own.
+
+**Tested, Head 38** (2026-12-27, the final tree, in the scratch worktree; `head-38` holds Heads 32 to 38). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **7,360 passed and 1 failed, the one test left failing on purpose** (7,265 tests at Head 37; 96 new tests and cases). A first whole run had four failures: that one, and the three lists of B7 to B9, which were then grown. Ruff, the format check, mypy (549 files) and line endings (609 files) pass. The dependency audit, by hand: `ok` (1 above). New tests: `test_aamva.py` (11), `test_sandbox_pictures.py` (6), `test_sandbox_barcode.py` (9), `test_barcode_image.py` (3: the real child, in the worker's image, reads the barcode from the PNG and from the JPEG, answers by a code for everything else, and the main process loads neither the reader nor the picture module), and one in `test_dependency_tooling.py`. The portal is not touched. **No billed call.** Read-only in AWS: one preview.
+
+**The preview for a wake on `head-38`** (2026-12-27, read-only; previewed from its scratch
+folder and compared resource by resource with `head-36`'s preview of the same day: the same
+65 resources with the same operations, and 336 unchanged). From a scratch folder every image
+build reads as replaced, so what this head adds is worked out from the triggers: **the lock
+is in every one of the eight image tags.**
+
+| From | Create | Replace | Update | Unchanged |
+| --- | --- | --- | --- | --- |
+| `main`'s tree deployed, as today (Heads 32 to 38 at once) | 15 | 14 | 28 | 344 |
+| Head 36 deployed first, then asleep (worked out, not previewed) | 0 | 11 | 15 | 375 |
+
+- On top of Head 36: the eight image builds and the API, worker and provisioning task
+  definitions are replaced; the nine functions on those images, the two state machines, the
+  API service, the two schedules and the `api-5xx` alarm's actions are updated. A deploy may
+  change fewer, where an image builds to the digest it had: only the worker's image gains a
+  package.
+- No migration of its own (`0037`, Head 36's). Nothing created or deleted by this head.
+- **Stop on any of these:** what Head 36's record stops on; and, on top of Head 36
+  deployed, anything created or deleted, a role, policy, endpoint, queue, topic or key, the
+  portal build, or a migration.
+- **Checks to expect: 175, 50, 204, 94 and 16** (175 by collection and 204 from the probe's
+  constant, read again; this head adds no isolation test and no probe check).
+- **The checkout**, with the stack asleep: `git fetch origin`, then
+  `git checkout -m --detach origin/head-38`.
+- **After the wake:** nothing of this head shows anywhere: the job has no caller. What to
+  look at is Head 36's list. `uv run scripts/check_deployment.py` afterwards, as always.
 
 ### 2026-12-27, night, after Head 36: Head 37 (a draft package's photographs as made-up files; the two approved measurements of reading them) on `head-37`
 
