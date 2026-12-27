@@ -453,6 +453,55 @@ def package_session_policy_json(
     return text
 
 
+# What a reading session may do with a package's uploaded files: read the object. No
+# version by ID (a cases bucket keeps none), no tags, no listing.
+PACKAGE_FILE_READ = ("s3:GetObject",)
+# And with the package's one text object: read it and write it.
+PACKAGE_TEXT_OBJECT = ("s3:GetObject", "s3:PutObject")
+
+
+def package_read_policy(profile: TenantStorageProfile, *, package_id: uuid.UUID) -> Policy:
+    """The worker's session for reading one **ready** package (temporary packages,
+    slice 3): the objects under `uploads/{package}/` in the tenant's cases bucket, read;
+    `text/{package}.json` there, read and written; the tenant's key, for both. Nothing
+    else: no removal, no listing, no other package, no archive bucket, no vector, no
+    face collection.
+
+    **By the package's prefix, not by each file's key**: a package has up to twelve files,
+    and twelve keys of two IDs each do not fit a session policy's 2,048 characters with
+    room to spare. A package is `ready` only when every file under its prefix scanned
+    clean, and the storage service issues this for a ready package only.
+
+    The reserved isolation-test ID is no package's: refused here as everywhere a
+    package's files are read."""
+    if keys.is_reserved(package_id):
+        raise ValueError("the reserved isolation-test ID is no package's")
+    cases = f"arn:aws:s3:::{cases_bucket_of(profile.bucket)}"
+    return {
+        "Version": VERSION,
+        "Statement": [
+            {
+                "Effect": "Allow",
+                "Action": list(PACKAGE_FILE_READ),
+                "Resource": f"{cases}/{keys.cases_package_prefix(package_id)}*",
+            },
+            {
+                "Effect": "Allow",
+                "Action": list(PACKAGE_TEXT_OBJECT),
+                "Resource": f"{cases}/{keys.cases_text_key(package_id)}",
+            },
+            {"Effect": "Allow", "Action": list(KEY_USE), "Resource": profile.kms_key_arn},
+        ],
+    }
+
+
+def package_read_policy_json(profile: TenantStorageProfile, *, package_id: uuid.UUID) -> str:
+    text = to_json(package_read_policy(profile, package_id=package_id))
+    if len(text) > SESSION_POLICY_MAX_CHARS:
+        raise ValueError(f"session policy is {len(text)} characters; the limit is 2048")
+    return text
+
+
 def session_policy(
     access: StorageAccess, profile: TenantStorageProfile, *, account_id: str
 ) -> Policy:
@@ -521,6 +570,8 @@ def session_policy(
             raise ValueError("a worker's policy names its document: use worker_session_policy")
         case StorageAccess.CASE_UPLOAD | StorageAccess.CASE_REMOVE:
             raise ValueError("a package's policy names its package: use package_session_policy")
+        case StorageAccess.CASE_READ:
+            raise ValueError("a package's read names its package: use package_read_policy")
     return {"Version": VERSION, "Statement": statements}
 
 

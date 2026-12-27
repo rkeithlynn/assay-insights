@@ -45,6 +45,7 @@ from assay_tss.models import (
     PACKAGE_ACCESS,
     Credentials,
     IsolationMode,
+    PackageWorkerRequest,
     ResolveRequest,
     StorageAccess,
     StorageContext,
@@ -128,6 +129,21 @@ class WorkerGrantRefused(TssError):
 
     status = 403
     code = "worker_grant_refused"
+
+
+class PackageGrantRefused(TssError):
+    """No live grant of a ready package matches what the worker presented. It says no more
+    than that: a wrong token, an ended or expired grant, a package that is not ready (still
+    uploading, refused, withdrawn, expired) and an unknown package all look the same."""
+
+    status = 403
+    code = "package_grant_refused"
+
+
+# The pipeline's worker task, as its grant of accesses names it: worker access and nothing
+# else. It is the one caller that is issued anything against a grant: a document's attempt,
+# and (temporary packages, slice 3) a ready package's read.
+WORKER_ONLY = frozenset({StorageAccess.WORKER})
 
 
 @dataclass(frozen=True)
@@ -235,6 +251,8 @@ class StorageReader(Protocol):
         self, document_id: uuid.UUID, attempt: int, token_sha256: str
     ) -> WorkerGrant | None: ...
 
+    def package_grant(self, package_id: uuid.UUID, token_sha256: str) -> uuid.UUID | None: ...
+
 
 class DbStorageReader:
     """Reads `tenant_storage` as database role `tss`, one tenant per transaction."""
@@ -284,6 +302,20 @@ class DbStorageReader:
         if row is None:
             return None
         return WorkerGrant(tenant_id=row.tenant_id, inbox_keys=tuple(row.inbox_keys or ()))
+
+    PACKAGE_GRANT_QUERY = "SELECT pipeline.package_grant(:package, :hash)"
+
+    def package_grant(self, package_id: uuid.UUID, token_sha256: str) -> uuid.UUID | None:
+        """The tenant of the live grant for this package and token, if the package is
+        ready; or None. No tenant is set: the lookup answers with a tenant ID alone."""
+        from sqlalchemy import text
+
+        with self._engine.begin() as conn:
+            conn.execute(text("SET TRANSACTION READ ONLY"))
+            tenant = conn.execute(
+                text(self.PACKAGE_GRANT_QUERY), {"package": package_id, "hash": token_sha256}
+            ).scalar_one_or_none()
+        return tenant if isinstance(tenant, uuid.UUID) else None
 
 
 def caller_service(user_arn: str | None, callers: Mapping[str, CallerGrant]) -> CallerGrant:
@@ -365,6 +397,9 @@ class Resolver:
         # A worker never names a tenant, and no one names worker access: `resolve_worker`.
         if StorageAccess.WORKER in caller.access or request.access is StorageAccess.WORKER:
             raise AccessNotAllowed("worker access is issued only against an attempt grant")
+        # And no one names a package's read: `resolve_package_worker`, against a grant.
+        if request.access is StorageAccess.CASE_READ:
+            raise AccessNotAllowed("a package is read only against a package grant")
         if request.access not in caller.access:
             raise AccessNotAllowed(f"{caller.service} may not ask for {request.access.value}")
         # An access limited to named tenants: refused for any other, before a tenant is
@@ -447,6 +482,39 @@ class Resolver:
             ),
             policy=policy,
             document_id=request.document_id,
+            timings=timings,
+        )
+
+    def resolve_package_worker(
+        self,
+        request: PackageWorkerRequest,
+        *,
+        caller: CallerGrant,
+        timings: Timings | None = None,
+    ) -> StorageContext:
+        """Credentials to read one ready package, for the tenant its live grant names.
+
+        `caller` comes from the signing IAM role. The tenant comes from the grant's row,
+        which answers only while the package is `ready`: every file scanned clean. So no
+        reading session exists for a package whose scan verdicts are not all clean.
+        """
+        if caller.access != WORKER_ONLY:
+            raise AccessNotAllowed(f"{caller.service} is not the pipeline's worker")
+        if keys.is_reserved(request.package_id):
+            raise PackageGrantRefused("the reserved isolation-test ID is no package's")
+        with timed(timings, "db_ms"):
+            tenant_id = self._reader.package_grant(
+                request.package_id, token_hash(request.token.get_secret_value())
+            )
+        if tenant_id is None:
+            raise PackageGrantRefused("no live grant of a ready package for this token")
+        profile = self._checked_profile(tenant_id, timings)
+        return self._issue(
+            profile,
+            access=StorageAccess.CASE_READ,
+            identity=source_identity(caller.service, f"{request.package_id.hex[:12]}-pkg"),
+            policy=policies.package_read_policy_json(profile, package_id=request.package_id),
+            package_id=request.package_id,
             timings=timings,
         )
 

@@ -526,7 +526,8 @@ def test_both_tables_are_under_forced_row_level_security_and_no_other_role_has_t
         for column in ("kind", "size_bytes", "sha256", "status", "media_type", "id"):
             with pytest.raises(errors.InsufficientPrivilege), conn.transaction():
                 conn.execute(f"SELECT {column} FROM assay.package_files")
-        for column in ("created_by", "reason", "ended_at", "id"):
+        # (`id` is readable since migration 0038: `package_grant()` finds a package by it.)
+        for column in ("created_by", "reason", "ended_at"):
             with pytest.raises(errors.InsufficientPrivilege), conn.transaction():
                 conn.execute(f"SELECT {column} FROM assay.packages")
 

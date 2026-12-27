@@ -2982,6 +2982,28 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**Temporary packages, slice 3, part 1: who may read a ready package (Head 39, 2026-12-27;
+migration `0038`)**
+
+- **Nothing reads an uploaded file before its scan verdict is clean, as a storage
+  control.** The one session that reads a cases bucket (`case_read`) is issued only against
+  a **package grant**, and a grant answers only while its package is `ready`: every file
+  scanned clean, and not refused, withdrawn or expired.
+- A grant (`package_grants`) is written by the pipeline just before the worker task that
+  reads the package starts; it holds the SHA-256 of a random token. The task presents the
+  token on its own route (`/resolve-worker`); the storage service takes the tenant from the
+  grant's row (`pipeline.package_grant`), never from the caller.
+- The session: read under `uploads/{package}/`, read and write `text/{package}.json`, the
+  tenant's key. No removal, no listing, no other package, no archive bucket, no vector, no
+  face collection. Issued to the worker task alone, and to nobody by name.
+- A grant is one of the tenant's worker slots. `app_tenant` may end a grant and never
+  extend one.
+- **Nothing makes a grant yet**: the read itself (the worker given a package, each file
+  opened in the sandbox, Textract for a photo, extraction by kind) is the next part.
+- Known limits: the session is by the package's prefix, not by each file's key (twelve
+  keys do not fit a session policy); a session already issued lasts its 15 minutes after a
+  package stops being ready; not shown in AWS until something reads a package.
+
 **The barcode on the back of a license (Head 38, 2026-12-27;
 `proposals/draft-packages-and-contract-analysis.md`, part 7)**
 

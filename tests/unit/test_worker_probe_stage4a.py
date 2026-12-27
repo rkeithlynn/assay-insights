@@ -124,8 +124,17 @@ def test_the_stage_4a_checks_pass_on_a_correct_system_and_each_refusal_is_named(
     assert (
         len(names)
         == len(set(names))
-        == CHECKS_SINCE_STAGE_4A + 1 + 5 + 5 + 2 + 1 + 1 + 1 + 2
-        == 204
+        == CHECKS_SINCE_STAGE_4A
+        + 1
+        + 5
+        + 5
+        + 2
+        + 1
+        + 1
+        + 1
+        + 2
+        + 3  # and 3: a draft package's read, refused (2026-12-27)
+        == 207
     )  # and 1: /resolve refuses the worker (chat), 2026-12-07; and 1: (vector_cleanup), 2026-12-22
     # and 2: the tenant's cases bucket, reading and writing (2026-12-27)
     by_name = {c.name: c.expected for c in checks}

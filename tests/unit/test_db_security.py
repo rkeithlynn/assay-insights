@@ -93,6 +93,9 @@ APP_TENANT_READ_WRITE = frozenset(TENANT_TABLES) - {
     # (tests/unit/test_db_migration_0037.py).
     "packages",
     "package_files",
+    # A grant to read a ready package (migration 0038): UPDATE of `ended_at` alone
+    # (tests/unit/test_package_grants.py).
+    "package_grants",
 }
 
 SEL, INS, UPD, DEL = "SELECT", "INSERT", "UPDATE", "DELETE"
@@ -139,6 +142,9 @@ EXPECTED_PRIVILEGES: dict[str, dict[str, set[str]]] = {
         # is no table-level privilege. No DELETE.
         "packages": {SEL, INS},
         "package_files": {SEL, INS},
+        # Migration 0038 (owner, 2026-12-27): a grant is ended by column and never
+        # extended, so UPDATE is no table-level privilege. No DELETE.
+        "package_grants": {SEL, INS},
     },
     # The pipeline's worker task (migration 0010): otherwise column-level only, and bound to
     # one document by its policies (tests/unit/test_db_worker.py).
@@ -207,7 +213,8 @@ def test_every_table_except_ai_models_has_tenant_id_and_forced_rls(db: TestDb) -
     assert set(tables) == {*TENANT_TABLES, "ai_models"}
     # 33 since migration 0031 (`vector_removals`; owner, 2026-12-21). 32 since 0029
     # (`tenant_profile`; owner, 2026-12-13). 31 since 0026.
-    assert len(TENANT_TABLES) == 47
+    # 48 since migration 0038 (`package_grants`; owner, 2026-12-27).
+    assert len(TENANT_TABLES) == 48
     for name, (rls, forced, has_tenant_id, policies) in tables.items():
         if name == "ai_models":
             assert not has_tenant_id

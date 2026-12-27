@@ -8,6 +8,8 @@ in `requestContext.identity.userArn`.
   ask for.
 - `POST /resolve-worker`: the pipeline's worker task only, by document ID, attempt and its
   one-time token. It names no tenant; the tenant comes from the grant's database row.
+  The same route, for the same caller, serves a ready package's read (temporary packages,
+  slice 3): by package ID and a package grant's token, and again no tenant.
 
 Credentials are returned in the response body and are never logged. Neither is a worker's
 token.
@@ -41,7 +43,12 @@ import boto3
 from botocore.config import Config
 from pydantic import ValidationError
 
-from assay_tss.models import ResolveRequest, StorageContext, WorkerResolveRequest
+from assay_tss.models import (
+    PackageWorkerRequest,
+    ResolveRequest,
+    StorageContext,
+    WorkerResolveRequest,
+)
 from assay_tss.service import (
     PACKED_POLICY_PERCENT,
     CallerGrant,
@@ -226,6 +233,16 @@ def _resolve(
     return resolver.resolve(request, caller=caller, timings=timings)
 
 
+def _names_a_package(body: str) -> bool:
+    """Whether a worker's request is for a package: a JSON object with `package_id`. A body
+    that is no JSON object is left to the document request's own validation."""
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(parsed, dict) and "package_id" in parsed
+
+
 def _resolve_worker(
     body: str,
     caller: CallerGrant,
@@ -233,7 +250,14 @@ def _resolve_worker(
     fields: dict[str, Any],
     timings: Timings | None = None,
 ) -> StorageContext:
-    """The document and attempt are logged; the token never is."""
+    """The document and attempt are logged; the token never is.
+
+    The worker's one route serves two requests: a document's attempt, and (temporary
+    packages, slice 3) a ready package's read, which names a package and no document."""
+    if _names_a_package(body):
+        package = PackageWorkerRequest.model_validate_json(body)
+        fields |= {"package_id": str(package.package_id), "access": "case_read"}
+        return resolver.resolve_package_worker(package, caller=caller, timings=timings)
     request = WorkerResolveRequest.model_validate_json(body)
     fields |= {
         "document_id": str(request.document_id),

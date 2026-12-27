@@ -29,6 +29,7 @@ from sqlalchemy.pool import NullPool
 from assay_tss import keys, naming, service
 from assay_tss.client import TssRequestError
 from assay_tss.models import (
+    PackageWorkerRequest,
     ResolveRequest,
     StorageAccess,
     StorageContext,
@@ -113,6 +114,17 @@ class FakeTss:
                 {"document_id": str(document_id), "attempt": attempt, "token": token}
             )
             return self._resolver.resolve_worker(request, caller=self._caller)
+        except ValueError:
+            raise TssRequestError(400, "invalid_request") from None
+        except service.TssError as exc:
+            raise TssRequestError(exc.status, exc.code) from None
+
+    def resolve_package_worker(self, package_id: uuid.UUID, token: str) -> StorageContext:
+        try:
+            request = PackageWorkerRequest.model_validate(
+                {"package_id": str(package_id), "token": token}
+            )
+            return self._resolver.resolve_package_worker(request, caller=self._caller)
         except ValueError:
             raise TssRequestError(400, "invalid_request") from None
         except service.TssError as exc:
@@ -599,8 +611,9 @@ STAGE_3_TABLES = (
 )
 # How many checks a run of the probe makes: what `scripts/run_isolation.py` reports.
 # And 1: /resolve refuses the worker (chat); and 1: the usage totals view, 2026-12-07; and
-# 1: /resolve refuses the worker (vector_cleanup), 2026-12-22.
-CHECKS = 204
+# 1: /resolve refuses the worker (vector_cleanup), 2026-12-22. And 3 for a draft package's
+# read (2026-12-27): refused by name, and twice by the grant lookup.
+CHECKS = 207
 
 
 def failed(checks: list[worker_probe.Check]) -> list[str]:
@@ -1172,6 +1185,9 @@ def test_the_probe_fails_when_nothing_can_be_reached(world: World) -> None:
             raise TssRequestError(503, "unavailable")
 
         def resolve_worker(self, *args: Any) -> Any:
+            raise TssRequestError(503, "unavailable")
+
+        def resolve_package_worker(self, *args: Any) -> Any:
             raise TssRequestError(503, "unavailable")
 
     problems = failed(world.probe(cases, tss=Down()).run())

@@ -1639,6 +1639,33 @@ class PackageFile(Base):
     notice_sent_at: Mapped[tstz | None]
 
 
+class PackageGrant(Base):
+    """One run of the worker task that reads one ready package (migration 0038).
+
+    In the form of `WorkerGrant`: a random token of which only the SHA-256 is kept here,
+    presented by the task to the Tenant Storage Service, which takes the tenant from this
+    row and answers only while the grant is live (not ended, not expired) **and the package
+    is `ready`**. A live grant is one of the tenant's worker slots. `app_tenant` may end a
+    grant and never extend one.
+    """
+
+    __tablename__ = "package_grants"
+    __table_args__ = (
+        CheckConstraint("token_hash ~ '^[0-9a-f]{64}$'", name="token_hash"),
+        UniqueConstraint("token_hash"),
+        child_of("packages", "package_id"),
+        Index("ix_package_grants_tenant_id_package_id", "tenant_id", "package_id"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    package_id: Mapped[uuid_col]
+    token_hash: Mapped[str]
+    created_at: Mapped[tstz_now]
+    expires_at: Mapped[tstz]
+    ended_at: Mapped[tstz | None]
+
+
 # --- Audit trail (section 7a) ----------------------------------------------------------
 
 

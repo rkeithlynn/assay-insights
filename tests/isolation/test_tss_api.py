@@ -100,6 +100,33 @@ def test_the_workers_route_refuses_every_other_caller(env: Env, tss: TssClient) 
     assert raised.value.code != "worker_grant_refused"  # it never reached a grant lookup
 
 
+def test_a_packages_read_cannot_be_asked_for_by_name(env: Env, tss: TssClient) -> None:
+    """No caller of `/resolve` is issued the session that reads a draft package's files
+    (temporary packages, slice 3): it is issued only on the worker's route, against a
+    package grant of a ready package. With a package named or without, for a tenant this
+    runner may otherwise ask anything for."""
+    for package_id in (None, uuid.uuid4()):
+        with pytest.raises(TssRequestError) as raised:
+            tss.resolve(
+                env.tenant_a,
+                StorageAccess.CASE_READ,
+                f"{env.service}.probe",
+                package_id=package_id,
+            )
+        assert (raised.value.status, raised.value.code) == (403, "access_not_allowed")
+
+
+def test_the_workers_route_reads_no_package_for_another_caller(env: Env, tss: TssClient) -> None:
+    """A package's read is asked for on `/resolve-worker`, which serves the pipeline's
+    worker task only: this Lambda's role is refused by API Gateway before the service
+    sees the request, as for a document's attempt. The worker's own side is tried by its
+    probe."""
+    with pytest.raises(TssRequestError) as raised:
+        tss.resolve_package_worker(uuid.uuid4(), "A" * 43)
+    assert raised.value.status == 403
+    assert raised.value.code != "package_grant_refused"  # it never reached a grant lookup
+
+
 def test_worker_access_cannot_be_asked_for_by_name(env: Env, tss: TssClient) -> None:
     """No caller of `/resolve` is issued the worker's access, for any tenant."""
     with pytest.raises(TssRequestError) as raised:

@@ -75,10 +75,19 @@ class StorageAccess(StrEnum):
     # see it empty: the deletion and its proof. **It reads no object and writes
     # none. A delete in a cases bucket is final** (no versioning there).
     CASE_REMOVE = "case_remove"
+    # Temporary packages, slice 3 (owner, 2026-12-27): **the one access that reads a cases
+    # bucket.** Read the objects under one package's prefix, and read and write that
+    # package's one text object. Never asked for by name, and in no caller's list of
+    # accesses: issued only by `/resolve-worker`, to the caller whose one access is WORKER
+    # (the pipeline's worker task), against a live package grant, for the tenant the
+    # grant's row names, **and only while the package is `ready`** (every file scanned
+    # clean). No removal, no listing, no archive bucket, no vector, no face collection.
+    CASE_READ = "case_read"
 
 
-# What a caller may ask `resolve` for by name, for a tenant as a whole. WORKER is not
-# among them, and neither are the two accesses bound to one package (`PACKAGE_ACCESS`).
+# What a caller may ask `resolve` for by name, for a tenant as a whole. WORKER and
+# CASE_READ are not among them (each is issued only against a grant), and neither are the
+# two accesses bound to one package (`PACKAGE_ACCESS`).
 REQUESTABLE_ACCESS = (
     StorageAccess.READ,
     StorageAccess.UPLOAD,
@@ -138,6 +147,24 @@ class WorkerResolveRequest(BaseModel):
 
     document_id: uuid.UUID
     attempt: int = Field(ge=1, le=100_000)
+    token: SecretStr
+
+    @field_validator("token")
+    @classmethod
+    def _valid_token(cls, value: SecretStr) -> SecretStr:
+        if not _TOKEN.match(value.get_secret_value()):
+            raise ValueError("not a worker token")
+        return value
+
+
+class PackageWorkerRequest(BaseModel):
+    """What the worker task presents to `/resolve-worker` to read one package. It names no
+    tenant: the TSS takes the tenant from the grant's row. The token is never logged or
+    echoed."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    package_id: uuid.UUID
     token: SecretStr
 
     @field_validator("token")
@@ -238,6 +265,12 @@ class StorageContext(BaseModel):
         if self.package_id is None:
             raise ValueError("this context is bound to no package")
         return keys.cases_upload_key(self.package_id, file_id)
+
+    def cases_text_key(self) -> str:
+        """What was read from this context's own package, in the cases bucket."""
+        if self.package_id is None:
+            raise ValueError("this context is bound to no package")
+        return keys.cases_text_key(self.package_id)
 
     def inbox_key(self, batch_id: uuid.UUID, file_id: uuid.UUID) -> str:
         return keys.inbox_key(batch_id, file_id)
