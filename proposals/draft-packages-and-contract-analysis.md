@@ -249,6 +249,14 @@ record is CLAUDE.md, "Head 39". In short:
   policy. A ready package's prefix holds clean files only.
 - **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
 
+**Slice 3, part 2c, as built (Head 43, 2026-12-27): values from the files that are forms.**
+The files of kind `application`, `paystub` and `id_front` are read for their values by the
+extract step's own request (`worker/package_extract.py`, handed to the read by the task's
+entry point), from text only. The values go into the package's text object, a sensitive one
+as its last four characters, with no quote; no database table holds them. Code's checks on
+a draft package then read what they read on a stored document. **Nothing starts the task
+yet.** The record is CLAUDE.md, "Head 43".
+
 **Slice 3, part 2b, as built (Head 42, 2026-12-27): the read itself.** The worker task,
 started with `WORKER_COMMAND=package`, reads one ready package's files into
 `text/{package}.json` and records the read (`worker/package_read.py`, whose docstring is the

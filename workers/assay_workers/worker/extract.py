@@ -101,7 +101,7 @@ import dataclasses
 import json
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -133,7 +133,7 @@ from assay_workers.worker.context import (
     Source,
     event,
 )
-from assay_workers.worker.model import Tool
+from assay_workers.worker.model import Tool, WorkerModel
 from assay_workers.worker.pagetext import OCR, NotInHand, PageTexts
 from assay_workers.worker.values import VALUE_DROPPED, clean, json_text, masked
 
@@ -791,11 +791,50 @@ def write_fields_object(
     target.write_bytes(json.dumps(value, separators=(",", ":")).encode("utf-8"))
 
 
-def extract(doc: Document, deps: Deps, source: Source) -> str:
-    texts = ask.texts_in_hand(source)
-    if source.parts is None or source.text_version is None:
-        raise NotInHand
-    forms = [part for part in source.parts if part.form_type != AUDIT_TRAIL]
+@dataclass
+class FormsRead:
+    """What reading a set of forms gave: each form's fields, checked; why a person should
+    look (`review`: reasons and notes together, as codes); the answers, for the calls they
+    cost; and the counts a step's record is made from."""
+
+    results: list[tuple[Part, list[Found]]]
+    review: set[str]
+    answers: list[ask.Answer[Checked]]
+    every: list[Found]
+    ungrounded: int
+    loosely: int
+    low: int
+    corrected: int
+    disagreed: int
+    unmasked: int
+    empty: int
+    blank: int
+    beside_blank: int
+    too_many: int
+    outside: int
+    by_position: int
+    under_another: int
+    role_differs: int
+    after_blank: int
+
+
+def read_forms(
+    texts: PageTexts,
+    forms: Sequence[Part],
+    *,
+    model: Callable[[], WorkerModel],
+    asker: Callable[[Sequence[ask.Question[Checked]]], list[ask.Answer[Checked]]],
+    date_order: str | None,
+    threshold: float,
+    whole: Callable[[list[tuple[Part, list[Found]]]], tuple[list[tuple[Part, list[Found]]], int]],
+) -> FormsRead:
+    """Read each form's fields from its pages: one question a window, each answer checked,
+    each value grounded against its page, the windows of a long form merged. For a
+    document's attempt (`extract`) and for a draft package's read alike: `asker` asks the
+    questions and records every call that was billed; `model()` is the tenant's ingest
+    model, asked for only if there is a form to read.
+
+    Nothing here writes anything, and nothing of a page or an answer is logged."""
     review: set[str] = set()
 
     # One question a window; `asked` says which part and pages each belongs to.
@@ -808,7 +847,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         # For a model with a higher price for long prompts, a window is also sized in
         # bytes (owner, 2026-12-04). For any other model: nothing, as before.
         room = ask.text_room(
-            ask.model_in_hand(deps, source),
+            model(),
             instructions=instructions(spec),
             tool=TOOLS[part.form_type],
         )
@@ -836,7 +875,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
                 )
             )
             asked.append((index, spec, tuple(window.pages)))
-    answers = ask.ask(deps, doc, source, questions) if questions else []
+    answers = asker(questions) if questions else []
 
     per_part: list[list[list[Found]]] = [[] for _ in forms]
     answered = [True] * len(forms)
@@ -866,7 +905,7 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         empty += len(answer.value.fields) - len(given) - blanks
         blank += blanks
         beside_blank += beside
-        found = [_found(spec, texts, raw, deps.extract.date_order, shown) for raw in given]
+        found = [_found(spec, texts, raw, date_order, shown) for raw in given]
         per_part[index].append(label_checked(spec, texts, [f for f in found if f is not None]))
         dropped += sum(1 for f in found if f is None)
     if dropped:
@@ -876,7 +915,6 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
     if outside:
         review.add(PAGE_NOT_SHOWN)
 
-    threshold = deps.extract.field_threshold
     results: list[tuple[Part, list[Found]]] = []
     disagreed = 0
     for index, part in enumerate(forms):
@@ -885,8 +923,9 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         results.append((part, fields))
         if part.form_type == GENERAL_FORM and not fields and answered[index]:
             review.add(EMPTY_FORM)
-    # Every form is read: a reference number the document already stores whole stays whole.
-    results, unmasked = stored_whole(results, source.envelope_ids)
+    # Every form is read: what the caller stores whole stays whole (`whole`: a document's
+    # attempt gives `stored_whole`; a package's read unmasks nothing).
+    results, unmasked = whole(results)
     results, role_differs, after_blank = role_checked(texts, results)
     every = [f for _part, fields in results for f in fields]
     ungrounded = sum(1 for f in every if not f.grounded)
@@ -920,6 +959,51 @@ def extract(doc: Document, deps: Deps, source: Source) -> str:
         review.add(VALUE_UNDER_ANOTHER_LABEL)
     if role_differs:
         review.add(ROLE_TERM_DIFFERS)
+    return FormsRead(
+        results=results,
+        review=review,
+        answers=answers,
+        every=every,
+        ungrounded=ungrounded,
+        loosely=loosely,
+        low=low,
+        corrected=corrected,
+        disagreed=disagreed,
+        unmasked=unmasked,
+        empty=empty,
+        blank=blank,
+        beside_blank=beside_blank,
+        too_many=too_many,
+        outside=outside,
+        by_position=by_position,
+        under_another=under_another,
+        role_differs=role_differs,
+        after_blank=after_blank,
+    )
+
+
+def extract(doc: Document, deps: Deps, source: Source) -> str:
+    texts = ask.texts_in_hand(source)
+    if source.parts is None or source.text_version is None:
+        raise NotInHand
+    forms = [part for part in source.parts if part.form_type != AUDIT_TRAIL]
+    threshold = deps.extract.field_threshold
+    got = read_forms(
+        texts,
+        forms,
+        model=lambda: ask.model_in_hand(deps, source),
+        asker=lambda questions: ask.ask(deps, doc, source, questions),
+        date_order=deps.extract.date_order,
+        threshold=threshold,
+        # A reference number the document already stores whole stays whole.
+        whole=lambda results: stored_whole(results, source.envelope_ids),
+    )
+    results, review, answers, every = got.results, got.review, got.answers, got.every
+    ungrounded, loosely, low, corrected = got.ungrounded, got.loosely, got.low, got.corrected
+    disagreed, unmasked, empty, blank = got.disagreed, got.unmasked, got.empty, got.blank
+    beside_blank, too_many, outside = got.beside_blank, got.too_many, got.outside
+    by_position, under_another = got.by_position, got.under_another
+    role_differs, after_blank = got.role_differs, got.after_blank
 
     with deps.engine.begin() as conn:
         current = conn.execute(

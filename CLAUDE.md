@@ -387,6 +387,165 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-27, night, after Head 42: Head 43 (values from a draft package's files that are forms) on `head-43`
+
+Where the sections below say a package's read asks no model, or that extraction by kind is
+the part after, this is the present state once this head is deployed. **Committed on
+`head-43` (cut from `head-42`) and not deployed.** No migration, no grant, no IAM, endpoint,
+bucket or key change, no route, no portal change: the worker's image and its tests.
+**Nothing starts the task for a package yet**, so nothing of a package is read, and nothing
+of one goes to a model, in AWS by this head.
+
+**CI on Head 42** (pull request #50, commit `322765c`): `portal` and `portal-render` passed. `python`: 7,577 passed and 1 failed, the no-listing test left failing on purpose; so the job's dependency audit step did not run.
+
+**0. What it is.** The owner's change to the upload path's plan: "values extracted from
+uploaded files, so that code's checks are code's". Once a package's files are read (Head
+42), the files whose kind names a built-in form are read for their values, by the extract
+step's own request, and the values are written into the package's text object.
+
+**1. As built.**
+
+| Where | What |
+| --- | --- |
+| `workers/assay_workers/worker/package_extract.py` (new) | Asks the tenant's ingest model for the values of the files that are forms, and records each billed call. Its docstring is the authority |
+| `workers/assay_workers/worker/package_read.py` | Which files are forms (`form_files`); the values written into the text object; the read's counts. **It still imports nothing that asks a model**: the asking is handed to it (`PackageDeps.values`) by the task's entry point |
+| `workers/assay_workers/worker/extract.py` | `read_forms`: the middle of the extract step (the questions, the checks, the grounding, the merge of a long form's windows), moved into a function a document's attempt and a package's read both call. `extract()` calls it and writes what it wrote before |
+| `workers/assay_workers/worker/ask.py` | `ask_with` and `worker_model_of`: the asking of a list of questions, with who records a billed call as an argument. `ask()` and `worker_model()` call them |
+| `workers/assay_workers/worker/__main__.py` | A package's task is given the extract step's settings (the field threshold, the cost cap, the default date order) and the model client |
+
+- **Which files are read for values, and as what.** The kind the person chose decides:
+
+  | Kind | Read as |
+  | --- | --- |
+  | `application` | A loan application |
+  | `paystub` | A pay stub |
+  | `id_front` | An identity document |
+  | `envelope`, `id_back`, `other` | Not read for values |
+
+  **No model assigns a page and no split call is made.** A file with no text at all is
+  asked nothing. A package with no such file asks no model and needs none.
+- **The request is the extract step's own, unchanged**: the same tools, instructions and
+  output cap; the text as data in its own block between markers made for the call; one
+  retry; every value grounded against its page; the label guard and the other checks in
+  code. **Text only**: what the text layer said, or what Textract read on a picture.
+  **No picture goes to a model**, and the asking module is handed page texts and nothing
+  else of a file (a source test holds that it imports no file, sandbox or OCR code).
+- **The model is the tenant's selected ingest model**, from the same database function a
+  document's task asks (`pipeline.worker_model()`, which answers a session bound to a
+  package since migration `0039`). No model is named in the task. A tenant with no usable
+  ingest model ends the read by name: `no_ingest_model`.
+- **Where the values go: into the package's text object**, and nowhere else. Each form
+  file gains `form_type` and `fields`; each field has its name, label, value, page within
+  its own file, confidence, whether it was grounded and how, its kind, and the marks a
+  document's field has (`as_written`, `parts_disagreed`, `label_check`,
+  `text_layer_match`). The object's head gains `values`: counts, the reasons for review
+  and the notes as codes, the refused answers as codes, the schema version, the inference
+  profile.
+- **A sensitive value is its last four characters in the object** (`masked: true`), as a
+  document's database row holds it. **No quote is kept**: a quote can hold a whole
+  sensitive number, and the page's text is in the same object. So the whole value is
+  nowhere but in the page's own text.
+- **No database table holds a package's values.** The `package_reads` row has three more
+  counts filled: `fields`, `fields_flagged`, `model_calls`.
+- **Each call that returned has its `ai_usage` row before its reply is looked at**: the
+  package's ID, no document, the step `package_extract`, the tenant's model, the page as
+  the package numbers it, tokens, cost, duration. A row that cannot be written is logged
+  at ERROR in its place ("a billed call was not recorded"), and the read fails.
+- **One budget for one read**: the Textract pages and the model calls are reserved
+  against the same cost cap. A call the cap has no room for is not sent; the values say
+  `extraction_incomplete`, and the read is still `read`.
+- **The eleventh reason a read can fail for** is `no_ingest_model`.
+
+**2. Decisions I made** (no dialog was open: the narrower and safer way each time).
+
+1. **Three kinds are read for values**, the three whose forms code's checks read. The
+   envelope itself and a file of kind `other` are text for whoever analyses the package;
+   the back of an ID gives its barcode's values in code (Head 42). The other reading was a
+   general form's values for every file, which code's checks do not use.
+2. **The person's choice of kind decides the form, also where the kind check says
+   `differs`.** Nothing reads a file as another form than the person chose. A known limit,
+   below.
+3. **The values are in the text object, not in the database.** No table, no grant, and
+   they are removed with the package (Head 41) by what exists.
+4. **A sensitive value is masked in the object, and no quote is kept.** Narrower than a
+   document's fields object, which holds both whole under the tenant's key.
+5. **A model that cannot be reached is the task's failure**: Bedrock busy for five
+   minutes, or refusing the task. Nothing is written but the usage rows of the calls that
+   did return, and the row says `read_failed` if the package is still ready. The other
+   way was a text object without values, which would read as a package whose forms had
+   none.
+6. **No usable ingest model fails the read by name, only when a form file has text.**
+7. **The asking is a module of its own, handed to the read.** Head 42's source test (the
+   read imports nothing that asks a model) stands as it is.
+8. **The usage step is `package_extract`**, apart from `package_text` (Textract) and from
+   a document's `extract`.
+9. **No sensitive value of a package is unmasked.** A document's attempt stores a
+   reference number whole where the document already stores it whole; a package's
+   read does not.
+10. **The field threshold, the cost cap and the default date order are the stack's own**
+    (`fieldConfidenceThreshold`, `attemptCostCap`, `defaultDateOrder`), as for a document.
+11. **No new measurement.** The request is the extract step's own, and Head 37 measured
+    it on what Textract read from the made-up photographs (the pay stub and the front of
+    the ID). Nothing was billed for this head.
+12. **`extract.py` and `ask.py` were changed by moving code, not by changing it.** No test
+    of the extract step, the signers step, the split step or the probe changed.
+
+**3. Widenings, each for the owner's decision.** Nothing is merged or deployed until
+answered.
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | **The text of a draft package's application, pay stub and front of an ID goes to the tenant's selected ingest model**, through the VPC's Bedrock endpoint, with the worker task's existing permission. That includes text Textract read from photographs of pay stubs and IDs. **Text only: no image goes to a Claude model.** The third-party gate is unchanged | The worker task's role. Only once something starts the task |
+| 2 | Extracted values in the package's text object, under the tenant's key in its cases bucket: names, dates, amounts, addresses whole; a sensitive value as its last four characters. Removed with the package | The reading session (Head 39) |
+| 3 | A new use of what migration `0039` gave: `ai_usage` rows for a package's model calls, and `pipeline.worker_model()` asked by a session bound to a package | The worker task |
+| 4 | Three counts more in a `package_reads` row (`fields`, `fields_flagged`, `model_calls`). The columns exist since `0039` | The worker task |
+
+No grant, no IAM, endpoint, bucket or key policy, queue or topic changes. No read path:
+nothing serves the text object, the values or the record of a read yet.
+
+**4. The existing assertions it changed** (lists that grow; none loosened).
+
+| # | Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- | --- |
+| W1, again | `test_worker_billed.py`, `test_the_line_is_written_where_each_usage_row_is_written_and_nowhere_else` | `billed_call(` is written in `ask.py` (1), `billed.py` (1), `embed.py` (1), `package_read.py` (1), `probe.py` (3), `text.py` (1) | and `package_extract.py` (1): a package's model call, beside its usage row |
+| V1 | `test_package_read.py` (Head 42's own), `test_every_reason_a_read_can_fail_for_is_a_code_the_database_takes` | `len(REASONS) == 10` | `== 11`, and `"no_ingest_model"` is among them |
+
+**5. Known limits.**
+
+- **Nothing starts the task for a package**, so none of this has run on Fargate.
+- **A file is read as the form its kind says.** A pay stub uploaded as an application is
+  read with the application's field names, and loses values (the finding of 2026-12-03).
+  Its `kind_check` says `differs` where the heading shows it.
+- **One file is one form.** A PDF that holds an application and a pay stub together,
+  uploaded as an application, is read as one application.
+- **The envelope and a file of kind `other` give no values**, so code's checks have
+  nothing from them: a general form's fields were never covered by those checks.
+- **The front of an ID as a photograph is what Textract read of it**: a value Textract
+  misread is grounded if the misreading is what the page's text says.
+- **The whole sensitive value is in the page's text**, in the same object, as it is in a
+  document's text object.
+- **A second read of a package pays its model calls again**, as its Textract pages.
+- **A billed call whose task is killed before it returns has no usage row**, as for a
+  document.
+- A model's answers differ from call to call, as for a document.
+
+**Tested, Head 43** (2026-12-27, in the scratch worktree; `head-43` holds Heads 32 to 43). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **7,588 passed and 2 failed.** One is the no-listing test left failing on purpose. The other was an existing source test of the extract step (`test_worker_extract_envelope.py::test_the_signers_step_hands_on_only_what_it_stored_whole`), which requires that `extract()` itself calls `stored_whole(results, source.envelope_ids)`: the code move had taken that line into the shared function. **The move was changed, not the test**: `extract()` hands the shared function that call, and a package's read hands it one that unmasks nothing. That test's file, the extract step's other test files and this head's files were then run again on the final tree: 277 passed, none failed. **The whole suite was not run a second time locally: CI's run is the whole run on the final tree.** Ruff, the format check, mypy (563 files) and line endings (623 files) pass. New tests: `tests/unit/test_package_extract.py` (11). The portal is not touched. **No billed call.** No AWS call.
+
+**The preview is owed: the AWS sign-in expired** (2026-12-27, about 20:45 UTC). **Worked
+out from the image triggers, not previewed:** on top of Head 42 deployed, asleep: the
+`pipeline` and `pipeline-worker` images and the worker's task definition replaced (only
+`workers/assay_workers` changed); the pipeline's functions and its state machine updated,
+with the three every wake changes and the API service's count. No migration (`0039`).
+**Checks to expect: 181, 50, 210, 94 and 16** (this head adds no isolation check and no
+probe check).
+
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; any other image
+  or task definition; anything created or deleted; a migration.
+- **The checkout** (the branch holds Head 35's and Head 36's changes to the stack's
+  config): `git fetch origin`, then `git checkout -m --detach origin/head-43`.
+- **After the wake:** nothing of this head can be seen. A document processed as before
+  shows Field extraction unchanged: the same counts, notes and reasons for review.
+
 ### 2026-12-27, night, after Head 41: Head 42 (the task that reads a ready package into its text object) on `head-42`
 
 Where the sections below say nothing reads a package, that no code binds a session to one, or

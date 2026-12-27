@@ -7,7 +7,8 @@ Step Functions starts one task per document's attempt and passes `DOCUMENT_ID`, 
 `WORKER_COMMAND=package` reads one draft package instead (temporary packages, slice 3): the
 task is passed `PACKAGE_ID`, `WORKER_TOKEN` (the token of the package's grant) and
 `PACKAGE_FILES` (the list of its files, by ID: `package_job`). It reads the files into the
-package's text object and records the read. It asks no model.
+package's text object, with the values of the files that are forms, and records the read.
+A model is sent text only, never a file.
 
 Exit status: 0 when the attempt's steps ran, whatever the document's outcome (the database
 holds it); `EXIT_REFUSED` when no live grant matched; 1 for any other failure, which the
@@ -212,7 +213,8 @@ def run_package(env: Mapping[str, str]) -> int:
     fields = {"package_id": str(job.package_id)}
     try:
         settings = text_settings(env)
-        cost_cap = extract_settings(env).cost_cap
+        extraction = extract_settings(env)
+        date_order = default_date_order(env)
     except KeyError, ValueError, ArithmeticError:
         log.error("the task was started without usable settings for its read", extra=fields)
         return EXIT_FAILED
@@ -225,7 +227,8 @@ def run_package(env: Mapping[str, str]) -> int:
     from assay_tss.client import TssClient
     from assay_workers.package_files import PackageFiles, S3PackageFiles
     from assay_workers.sandbox import runner
-    from assay_workers.worker import db, package_read
+    from assay_workers.worker import db, package_extract, package_read
+    from assay_workers.worker.model import BedrockModel
     from assay_workers.worker.ocr import TextractOcr
     from assay_workers.worker.run import error_name
 
@@ -248,8 +251,16 @@ def run_package(env: Mapping[str, str]) -> int:
                 pages=runner,
                 ocr=TextractOcr.for_region(region),
                 text=settings,
-                cost_cap=cost_cap,
+                cost_cap=extraction.cost_cap,
                 work_dir=Path(env.get("WORK_DIR", DEFAULT_WORK_DIR)),
+                # The values of the files that are forms: Bedrock, with the task's own
+                # role, through the VPC's endpoint. It is handed page texts, never a file.
+                values=package_extract.values_for(
+                    engine,
+                    BedrockModel.for_region(region),
+                    date_order=date_order,
+                    threshold=extraction.field_threshold,
+                ),
             ),
         )
     except GrantRefused, package_read.NotBound:

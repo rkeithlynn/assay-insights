@@ -28,10 +28,16 @@ for a ready package only, and the database binds the session to a ready package 
    file says whether it agrees (`agrees`, `differs`, or `not_checked` where no rule names
    the kind or the heading names nothing). A note for whoever shows the package: nothing
    is refused for it.
-7. **The text object**, `text/{package}.json` in the tenant's cases bucket, written once,
+7. **The values**, where the task was handed a way to read them (`PackageDeps.values`,
+   which is `package_extract`): the files whose kind names a built-in form (an
+   application, a pay stub, the front of an ID) are read for their values from the text
+   that was just read. **This module asks no model and imports nothing that does**: it
+   hands over page texts, never a file, and is handed back values. A sensitive value
+   comes back as its last four characters.
+8. **The text object**, `text/{package}.json` in the tenant's cases bucket, written once,
    whole, with the reading session. Each file by its ID and kind, each page as a
    document's page is written. **No file name exists to write.**
-8. **The record.** One `package_reads` row: `read` or `failed` with a fixed code, and
+9. **The record.** One `package_reads` row: `read` or `failed` with a fixed code, and
    counts. Each Textract page has its `ai_usage` row (the package's ID, no document),
    written as soon as the page was billed.
 
@@ -58,6 +64,7 @@ What ends a read as `failed`, and its code:
 | A sandbox child did not end well | `page_unreadable` |
 | The text object would exceed its size | `text_too_large` |
 | The next Textract page would pass the cost cap | `cost_cap` |
+| The tenant has no usable ingest model to read values with | `no_ingest_model` |
 
 Anything else (the database, storage, Textract refusing the task) is the task's failure:
 it raises, and the entry point records `read_failed` if it still can.
@@ -70,7 +77,7 @@ import logging
 import tempfile
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -99,6 +106,7 @@ from assay_workers.worker.budget import Budget, CostCapReached
 from assay_workers.worker.context import SANDBOX, Pages, TextSettings
 from assay_workers.worker.ocr import OPERATION, SERVICE, Ocr, OcrPage, PageRefused
 from assay_workers.worker.package_job import FileSpec, PackageJob
+from assay_workers.worker.pagetext import PageTexts
 from assay_workers.worker.text import PageFacts, Spool
 
 log = logging.getLogger("assay.worker")
@@ -116,6 +124,7 @@ TOO_MANY_PAGES = "too_many_pages"
 PAGE_UNREADABLE = "page_unreadable"
 TEXT_TOO_LARGE = "text_too_large"
 COST_CAP = "cost_cap"
+NO_INGEST_MODEL = "no_ingest_model"
 # Recorded by the entry point for a read that raised.
 READ_FAILED = "read_failed"
 REASONS = (
@@ -128,6 +137,7 @@ REASONS = (
     PAGE_UNREADABLE,
     TEXT_TOO_LARGE,
     COST_CAP,
+    NO_INGEST_MODEL,
     READ_FAILED,
 )
 
@@ -163,7 +173,8 @@ USAGE = sql(
 RECORD = sql(
     "INSERT INTO assay.package_reads (tenant_id, package_id, outcome, reason, files, pages, "
     "pages_ocr, pages_unread, fields, fields_flagged, model_calls) VALUES (:tenant, :package, "
-    ":outcome, :reason, :files, :pages, :pages_ocr, :pages_unread, 0, 0, 0)"
+    ":outcome, :reason, :files, :pages, :pages_ocr, :pages_unread, :fields, "
+    ":fields_flagged, :model_calls)"
 )
 
 
@@ -179,6 +190,46 @@ class ReadStopped(Exception):
         super().__init__(code)
         self.code = code
         self.error_type = error_type
+
+
+@dataclass(frozen=True)
+class Bound:
+    tenant_id: uuid.UUID
+    package_id: uuid.UUID
+
+    @property
+    def fields(self) -> dict[str, str]:
+        return {"tenant_id": str(self.tenant_id), "package_id": str(self.package_id)}
+
+
+@dataclass(frozen=True)
+class FormFile:
+    """One file that is read as a form: which file of the read it is, the form, and its
+    pages as the package numbers them (`first` to `last`)."""
+
+    index: int
+    form_type: str
+    first: int
+    last: int
+
+
+@dataclass
+class Extracted:
+    """What the files' forms gave. `fields` and `forms` are by file (its index in the
+    read). `summary` is what the text object says of the extraction as a whole: codes and
+    numbers."""
+
+    fields: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
+    forms: dict[int, str] = field(default_factory=dict)
+    summary: dict[str, Any] | None = None
+    count: int = 0
+    flagged: int = 0
+    model_calls: int = 0
+
+
+# Reads the form files' values from the package's page texts, against the read's one
+# budget, for the bound package. May raise `ReadStopped`.
+Values = Callable[[PageTexts, Sequence[FormFile], Budget, Bound], Extracted]
 
 
 @dataclass(frozen=True)
@@ -198,6 +249,9 @@ class PackageDeps:
     cost_cap: Decimal
     # The task's writable directory.
     work_dir: Path
+    # The values of the files that are forms (`package_extract`), handed in by the entry
+    # point. None: the read is of text alone.
+    values: Values | None = None
 
 
 @dataclass
@@ -210,6 +264,9 @@ class FileRead:
     # For the back of an ID: what its barcode said, or why none was read.
     license: dict[str, Any] | None = None
     barcode: str | None = None
+    # For a file read as a form: the form, and its values.
+    form_type: str | None = None
+    fields: list[dict[str, Any]] | None = None
 
 
 @dataclass
@@ -218,22 +275,15 @@ class Counts:
     pages: int = 0
     pages_ocr: int = 0
     pages_unread: int = 0
+    fields: int = 0
+    fields_flagged: int = 0
+    model_calls: int = 0
 
     def add(self, read: FileRead) -> None:
         self.files += 1
         self.pages += len(read.facts)
         self.pages_ocr += sum(1 for f in read.facts if f.to_textract and not f.unread)
         self.pages_unread += sum(1 for f in read.facts if f.unread)
-
-
-@dataclass(frozen=True)
-class Bound:
-    tenant_id: uuid.UUID
-    package_id: uuid.UUID
-
-    @property
-    def fields(self) -> dict[str, str]:
-        return {"tenant_id": str(self.tenant_id), "package_id": str(self.package_id)}
 
 
 def bound(engine: Engine, job: PackageJob) -> Bound | None:
@@ -267,8 +317,25 @@ def record(engine: Engine, who: Bound, outcome: str, reason: str | None, counts:
                 "pages": counts.pages,
                 "pages_ocr": counts.pages_ocr,
                 "pages_unread": counts.pages_unread,
+                "fields": counts.fields,
+                "fields_flagged": counts.fields_flagged,
+                "model_calls": counts.model_calls,
             },
         )
+
+
+def form_files(files: Sequence[tuple[str, int, bool]]) -> list[FormFile]:
+    """Which files are read as forms. `files`: for each file of the read, in its order, its
+    kind, how many pages it has, and whether any of them has text. A file with no text at
+    all is asked nothing."""
+    found: list[FormFile] = []
+    at = 0
+    for index, (kind, pages, has_text) in enumerate(files):
+        form = KIND_TITLES.get(kind)
+        if form is not None and pages and has_text:
+            found.append(FormFile(index=index, form_type=form, first=at + 1, last=at + pages))
+        at += pages
+    return found
 
 
 def record_failure(engine: Engine, job: PackageJob) -> None:
@@ -527,6 +594,43 @@ class _Reader:
         self.reads.append(read)
         self.counts.add(read)
 
+    def values(self, spool: Spool, private: Path) -> dict[str, Any] | None:
+        """The values of the files that are forms, where the task was handed a way to read
+        them. The pages go over one at a time, numbered as the package's read numbers
+        them; what comes back is put on each file. Returns what the extraction says of
+        itself, for the text object."""
+        if self.deps.values is None:
+            return None
+        forms = form_files(
+            [
+                (read.spec.kind, len(read.facts), any(_has_text(f) for f in read.facts))
+                for read in self.reads
+            ]
+        )
+        if not forms:
+            return None
+        with spool.reader() as lines:
+
+            def pages() -> Iterator[dict[str, Any]]:
+                number = 0
+                for read in self.reads:
+                    for fact in read.facts:
+                        number += 1
+                        yield text_step.page_object(fact, lines) | {"page": number}
+
+            texts = PageTexts.from_pages(pages(), private / "package-texts.jsonl")
+        try:
+            got = self.deps.values(texts, forms, self.budget, self.who)
+        finally:
+            texts.close()
+        for index, form_type in got.forms.items():
+            self.reads[index].form_type = form_type
+            self.reads[index].fields = got.fields.get(index, [])
+        self.counts.fields = got.count
+        self.counts.fields_flagged = got.flagged
+        self.counts.model_calls = got.model_calls
+        return got.summary
+
     def kinds(self, spool: Spool) -> None:
         """Whether each file's heading names the kind the person chose, where a rule can
         say: the first page's text, by the split step's own title rules."""
@@ -545,6 +649,10 @@ def _json(value: Any) -> bytes:
     return json.dumps(value, separators=(",", ":")).encode("utf-8")
 
 
+def _has_text(fact: PageFacts) -> bool:
+    return (fact.ocr_chars if fact.to_textract else fact.layer_chars) > 0
+
+
 def _file_head(read: FileRead) -> dict[str, Any]:
     head: dict[str, Any] = {
         "file_id": str(read.spec.file_id),
@@ -557,6 +665,9 @@ def _file_head(read: FileRead) -> dict[str, Any]:
         head["barcode"] = read.barcode
     if read.license is not None:
         head["license"] = read.license
+    if read.form_type is not None:
+        head["form_type"] = read.form_type
+        head["fields"] = read.fields or []
     return head
 
 
@@ -568,15 +679,18 @@ def write_text_object(
     reads: list[FileRead],
     reader: BinaryIO,
     limit: int = text_step.MAX_TEXT_OBJECT_BYTES,
+    values: dict[str, Any] | None = None,
 ) -> bool:
     """The package's text object, written file by file and page by page. False if it would
-    exceed `limit`."""
-    head = {
+    exceed `limit`. `values`: what the extraction says of itself, where one was made."""
+    head: dict[str, Any] = {
         "schema": SCHEMA_VERSION,
         "package_id": str(package_id),
         "threshold": threshold,
         "ocr_rules": quality.OCR_RULES_VERSION,
     }
+    if values is not None:
+        head["values"] = values
     written = 0
     with target.open("wb") as out:
 
@@ -627,6 +741,7 @@ def read(job: PackageJob, deps: PackageDeps) -> str:
                 for index, spec in enumerate(job.files, start=1):
                     reader.one(spec, index, shared, private, spool)
                 reader.kinds(spool)
+                summary = reader.values(spool, private)
                 target = private / "text.json"
                 with spool.reader() as lines:
                     fits = write_text_object(
@@ -635,6 +750,7 @@ def read(job: PackageJob, deps: PackageDeps) -> str:
                         threshold=deps.text.threshold,
                         reads=reader.reads,
                         reader=lines,
+                        values=summary,
                     )
                 if not fits:
                     raise ReadStopped(TEXT_TOO_LARGE)
@@ -667,6 +783,9 @@ def read(job: PackageJob, deps: PackageDeps) -> str:
             "pages": counts.pages,
             "pages_ocr": counts.pages_ocr,
             "pages_unread": counts.pages_unread,
+            "fields": counts.fields,
+            "fields_flagged": counts.fields_flagged,
+            "model_calls": counts.model_calls,
         },
     )
     return READ
