@@ -40,7 +40,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from starlette import status as http
 
-from assay_api import analysis, query, timing
+from assay_api import analysis, query, timing, typecheck
 from assay_api.bedrock import Bedrock, BedrockFailed
 from assay_api.requestinfo import request_info
 from assay_api.routes.batches import StorageDep
@@ -48,7 +48,7 @@ from assay_api.routes.chat import ChatLog, S3ChatLog, _context
 from assay_api.security import Caller, TenantAdmin, TenantMember
 from assay_api.texts import S3TextStore, TextStore
 from assay_api.texts import pages_of as _pages
-from assay_db import audit
+from assay_db import audit, envelopes
 from assay_db.models import ANALYSIS_JOB
 from assay_schemas import analysis as rules
 from assay_schemas.extraction import AUDIT_TRAIL, ID_DOCUMENT, LOAN_APPLICATION, PAYSTUB
@@ -271,6 +271,9 @@ class AnalysisIn(BaseModel):
     document_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=rules.MAX_DOCUMENTS)]
     # One of the tenant's allowed models; left out, the tenant's default.
     model_id: uuid.UUID | None = None
+    # One of the tenant's active envelope types, chosen by the person running the analysis
+    # (owner, 2026-12-27): the group is then also checked against it, by code alone.
+    envelope_type_id: uuid.UUID | None = None
 
 
 class AnalysisDocumentOut(BaseModel):
@@ -336,6 +339,9 @@ class AnalysisOut(AnalysisSummary):
     # What code says above the findings (owner, 2026-12-27): what the group holds and what
     # agrees. Codes and places in `document_list`; none for an analysis stored before it.
     overview: rules.Overview | None = None
+    # The group checked against the envelope type its person chose, if one was chosen: each
+    # form present or not found, each required field filled or not filled. By code alone.
+    type_check: rules.TypeCheck | None = None
 
 
 DOCUMENTS = (
@@ -380,6 +386,19 @@ EVENTS = (
     "AND e.attempt = d.content_attempt "
     "WHERE e.document_id = ANY(:ids) "
     "ORDER BY e.document_id, e.occurred_at NULLS LAST, e.id"
+)
+# What the check against an envelope type reads of the chosen documents: the name of every
+# stored value, its page and the fixed type of its form, at each document's content
+# attempt. **No value but a general form's title**, which is what a form is told by.
+STORED_NAMES = (
+    "SELECT f.document_id, p.form_type, f.field, f.page_no, "
+    "CASE WHEN p.form_type = 'general_form' AND btrim(split_part(f.field, ':', 1)) = 'title' "
+    "AND f.masked IS NOT TRUE THEN f.value END AS title "
+    "FROM assay.extracted_fields f "
+    "JOIN assay.documents d ON d.tenant_id = f.tenant_id AND d.id = f.document_id "
+    "AND f.attempt = d.content_attempt "
+    "JOIN assay.document_parts p ON p.tenant_id = f.tenant_id AND p.id = f.part_id "
+    "WHERE f.document_id = ANY(:ids) ORDER BY f.document_id, f.page_no NULLS LAST, f.id"
 )
 # The most signers and events of one document an analysis reads.
 MAX_SIGNERS = 50
@@ -527,6 +546,78 @@ def _read_docs(
     return docs
 
 
+def _type_of(caller: Caller, envelope_type_id: uuid.UUID) -> typecheck.TypeOfEnvelope:
+    """The chosen envelope type as its current version says it: its forms in order, and for
+    each of the tenant's own forms its title, its title hints and its required fields. Read
+    as the caller, in the caller's own transaction: another tenant's type is not found."""
+    conn = caller.conn
+    try:
+        row = envelopes.envelope_at(conn, envelope_type_id)
+    except envelopes.Refused as exc:
+        raise HTTPException(
+            status_code=http.HTTP_404_NOT_FOUND, detail="envelope_type_not_found"
+        ) from exc
+    if row.status != "active":
+        raise _conflict("envelope_type_retired")
+    forms: list[typecheck.FormOfType] = []
+    # Numbered from 1 in the type's own order, whatever the stored positions are.
+    for place, use in enumerate(envelopes.envelope_forms(conn, row.id, row.version), start=1):
+        if use.form_type_id is None or use.form_version is None:
+            forms.append(
+                typecheck.FormOfType(
+                    position=place,
+                    title="",
+                    hints=(),
+                    built_in=str(use.built_in_form),
+                    expected=bool(use.expected),
+                    required=(),
+                )
+            )
+            continue
+        form = envelopes.form_at(conn, use.form_type_id, use.form_version)
+        hints = form.title_hints if isinstance(form.title_hints, list) else []
+        required = [
+            str(f.platform_field if f.platform_field is not None else f.name)
+            for f in envelopes.form_fields(conn, use.form_type_id, use.form_version)
+            if f.required and (f.platform_field is not None or f.name is not None)
+        ]
+        forms.append(
+            typecheck.FormOfType(
+                position=place,
+                title=str(form.title),
+                hints=tuple(str(h) for h in hints if isinstance(h, str)),
+                built_in=None,
+                expected=bool(use.expected),
+                required=tuple(required),
+            )
+        )
+    return typecheck.TypeOfEnvelope(
+        envelope_type_id=str(row.id),
+        version=int(row.version),
+        code=str(row.code),
+        title=str(row.title),
+        forms=tuple(forms),
+    )
+
+
+def _stored_names(caller: Caller, docs: Sequence[analysis.Doc]) -> list[typecheck.StoredValue]:
+    by_id = {doc.document_id: doc.seq for doc in docs}
+    out: list[typecheck.StoredValue] = []
+    for r in caller.conn.execute(text(STORED_NAMES), {"ids": list(by_id)}).all():
+        name, label = typecheck.name_and_label(str(r.field))
+        out.append(
+            typecheck.StoredValue(
+                document=by_id[r.document_id],
+                page=None if r.page_no is None else int(r.page_no),
+                form_type=str(r.form_type),
+                name=name,
+                label=label,
+                title=r.title if isinstance(r.title, str) else None,
+            )
+        )
+    return out
+
+
 def _usage(caller: Caller, analysis_id: uuid.UUID) -> AnalysisUsage | None:
     """What the analysis's calls cost, from its own usage rows. For tenant admins only."""
     if caller.account.role != ADMIN:
@@ -580,6 +671,16 @@ def _out(row: Any, stored: dict[str, Any] | None, caller: Caller) -> AnalysisOut
         + [n for thing in overview.compared for n in thing.documents]
     ):
         overview = None
+    # The check names documents the same way, and is sent whole or not at all.
+    checked = (
+        rules.type_check_of(stored.get("type_check")) if stored is not None and documents else None
+    )
+    if checked is not None and not all(
+        n in seen
+        for n in [n for form in checked.forms for n in form.documents]
+        + [p.document for f in checked.fields for p in f.places]
+    ):
+        checked = None
     return AnalysisOut(
         id=row.id,
         requested_at=row.requested_at,
@@ -600,6 +701,7 @@ def _out(row: Any, stored: dict[str, Any] | None, caller: Caller) -> AnalysisOut
         disclaimer=analysis.DISCLAIMER,
         usage=_usage(caller, row.id),
         overview=overview,
+        type_check=checked,
     )
 
 
@@ -673,6 +775,9 @@ def run_analysis(
     account = caller.account
     model_row = _chosen_model(caller, analysing, body.model_id)
     model = _query_model(model_row)
+    # Before any document is read or any call is made: a type that is not the tenant's own,
+    # or is retired, stops the analysis.
+    of_type = _type_of(caller, body.envelope_type_id) if body.envelope_type_id else None
     rows = _documents(caller, body.document_ids)
     read = _context(store, caller, StorageAccess.READ, "analysis_text")
     docs = _read_docs(caller, analysing, read, rows)
@@ -695,6 +800,17 @@ def run_analysis(
 
     today = dt.datetime.now(dt.UTC).date()
     by_code = analysis.code_findings(docs, today)
+    # The group against the chosen envelope type: code alone, from stored names. Nothing of
+    # the type is in the model's request.
+    checked = (
+        typecheck.check(
+            of_type,
+            [typecheck.DocForms(doc.seq, doc.forms) for doc in docs],
+            _stored_names(caller, docs),
+        )
+        if of_type is not None
+        else None
+    )
     arguments = analysis.request(profile_id=model.profile_id, strict=model.strict_tools, docs=docs)
     tokens_in = tokens_out = calls = not_valid = 0
     call_ms = 0
@@ -755,6 +871,10 @@ def run_analysis(
         # By code alone, from code's own findings: codes and places in the list above.
         "overview": analysis.overview(docs, by_code).model_dump(),
     }
+    if checked is not None:
+        # The type's titles and field names are the tenant's wording: here, in the tenant's
+        # bucket, and in no database row.
+        stored["type_check"] = checked.model_dump()
     error: str | None = None
     try:
         write = _context(store, caller, StorageAccess.CHAT, "analysis_record")
@@ -866,6 +986,17 @@ def run_analysis(
             "model_answered": report is not None,
             "status": "complete" if complete else "failed",
             "check_version": rules.CHECK_VERSION,
+            # An ID, a version and two counts: never the type's code, a title or a name.
+            **(
+                {
+                    "envelope_type": checked.envelope_type_id,
+                    "envelope_type_version": checked.envelope_type_version,
+                    "forms_missing": checked.forms_missing,
+                    "fields_missing": checked.fields_missing,
+                }
+                if checked is not None
+                else {}
+            ),
         },
         request=request_info(request),
     )
@@ -887,6 +1018,9 @@ def run_analysis(
             "call_ms": call_ms,
             "total_ms": timing.since(started),
             "stored": complete,
+            "type_checked": checked is not None,
+            "forms_missing": checked.forms_missing if checked is not None else None,
+            "fields_missing": checked.fields_missing if checked is not None else None,
         },
     )
     row = conn.execute(text(ONE + "WHERE a.id = :id"), {"id": analysis_id}).one()

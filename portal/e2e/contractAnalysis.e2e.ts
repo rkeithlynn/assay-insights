@@ -95,6 +95,33 @@ for (const persona of ["tenant-admin", "tenant-user"] as const) {
     const compared = overview.getByTestId("analysis-overview-compared").locator("tbody tr");
     await expect(compared.locator("td:last-child")).toHaveText(["agree", "differ", "not compared", "agree", "not compared"]);
     await expect(compared.nth(1).locator("td").first()).toHaveText("The employer");
+    // The group checked against an envelope type, between the overview and the findings:
+    // each form with one of two words, each required field with one of two.
+    const checked = result.getByTestId("analysis-type-check");
+    await expect(checked.getByTestId("analysis-type-heading")).toHaveText("ELOAN · Loan packet (version 4)");
+    await expect(checked.getByTestId("analysis-type-counts")).toHaveText(
+      "2 of 3 expected forms are present. 2 of 3 required fields are filled.",
+    );
+    const forms = checked.getByTestId("analysis-type-forms").locator("tbody tr");
+    await expect(forms.locator("td:first-child")).toHaveText([
+      "Promissory note and disclosure statement",
+      "Loan application",
+      "Identity document",
+      "E-signature audit trail",
+    ]);
+    await expect(forms.locator("td:nth-child(2)")).toHaveText(["expected", "expected", "expected", "optional"]);
+    await expect(forms.locator("td:last-child")).toHaveText(["present", "present", "not found", "present"]);
+    const fields = checked.getByTestId("analysis-type-fields").locator("tbody tr");
+    await expect(fields.locator("td:last-child")).toHaveText(["filled", "not filled", "filled"]);
+    await expect(fields.nth(1).locator("td:nth-child(3)")).toHaveText("none");
+    // Neither table is wider than the block that holds it.
+    for (const table of ["analysis-type-forms", "analysis-type-fields"]) {
+      const fits = await checked.getByTestId(table).evaluate((el) => el.scrollWidth <= (el.parentElement?.clientWidth ?? 0) + 1);
+      expect(fits, `${table} fits its block`).toBe(true);
+    }
+    // The choice of a type is offered to whoever runs the analysis.
+    await expect(page.getByText("Check against an envelope type (optional)")).toBeVisible();
+
     // The one thing on the screen that says "summary" is the navigation's link to the
     // Envelope summary's own page (owner, 2026-12-27). Contract Analysis calls nothing a summary.
     // A tenant admin has that link; a tenant user has none.

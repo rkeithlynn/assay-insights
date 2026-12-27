@@ -38,11 +38,16 @@ import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
 import {
+  checkedFormName,
   COMPARED_TEXT,
   countsText,
   DISCLAIMER,
   documentLabels,
+  EXPECTED_TEXT,
+  FIELD_STATE_TEXT,
   findingsOf,
+  FORM_STATE_TEXT,
+  FOUND_NOWHERE,
   GAVE_NONE,
   GROUPS,
   heldText,
@@ -60,6 +65,8 @@ import {
   STATE_TEXT,
   statusText,
   TEXT,
+  typeCounts,
+  typeHeading,
   usageText,
 } from "./analysisText";
 import { LAST_12_MONTHS, PAGE_SIZE, RangeField, RELATIVE_OPTIONS, receivedRangeOf } from "./Ingestion";
@@ -174,6 +181,80 @@ function Overview({ overview, labels }: { overview: NonNullable<AnalysisOut["ove
   );
 }
 
+/** The group checked against the envelope type its person chose: each form present or not
+ * found, each required field filled or not filled. Written by code; the type's titles and
+ * names are the tenant's own. */
+function TypeCheck({ check, labels }: { check: NonNullable<AnalysisOut["type_check"]>; labels: Map<number, string> }) {
+  const name = (seq: number) => labels.get(seq) ?? String(seq);
+  const formNames = new Map(check.forms.map((form) => [form.position, checkedFormName(form)]));
+  return (
+    <div data-testid="analysis-type-check">
+      <Box variant="h3">{TEXT.typeCheck}</Box>
+      <Box data-testid="analysis-type-heading">{typeHeading(check)}</Box>
+      <Box data-testid="analysis-type-counts">{typeCounts(check)}</Box>
+      <Box variant="h4">{TEXT.typeForms}</Box>
+      <table style={OVERVIEW_TABLE} data-testid="analysis-type-forms">
+        <thead>
+          <tr>
+            <th style={OVERVIEW_CELL}>{TEXT.columnForm}</th>
+            <th style={OVERVIEW_CELL}>{TEXT.columnExpected}</th>
+            <th style={OVERVIEW_CELL}>{TEXT.columnFoundIn}</th>
+            <th style={OVERVIEW_CELL}>{TEXT.columnResult}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {check.forms.map((form) => (
+            <tr key={form.position}>
+              <td style={{ ...OVERVIEW_CELL, ...WRAP }}>{checkedFormName(form)}</td>
+              <td style={{ ...OVERVIEW_CELL, ...ONE_LINE }}>{form.expected ? EXPECTED_TEXT.expected : EXPECTED_TEXT.optional}</td>
+              <td style={{ ...OVERVIEW_CELL, ...WRAP }}>
+                {form.documents.length === 0 ? FOUND_NOWHERE : form.documents.map((seq) => <div key={seq}>{name(seq)}</div>)}
+              </td>
+              <td style={{ ...OVERVIEW_CELL, ...ONE_LINE }} data-state={form.state}>
+                {FORM_STATE_TEXT[form.state] ?? FORM_STATE_TEXT.not_found}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Box variant="h4">{TEXT.typeFields}</Box>
+      {check.fields.length === 0 ? (
+        <Box data-testid="analysis-type-no-fields">{TEXT.typeNoFields}</Box>
+      ) : (
+        <table style={OVERVIEW_TABLE} data-testid="analysis-type-fields">
+          <thead>
+            <tr>
+              <th style={OVERVIEW_CELL}>{TEXT.columnField}</th>
+              <th style={OVERVIEW_CELL}>{TEXT.columnOfForm}</th>
+              <th style={OVERVIEW_CELL}>{TEXT.columnStoredAt}</th>
+              <th style={OVERVIEW_CELL}>{TEXT.columnResult}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {check.fields.map((field, i) => (
+              <tr key={i}>
+                <td style={{ ...OVERVIEW_CELL, ...WRAP }}>{field.name}</td>
+                <td style={{ ...OVERVIEW_CELL, ...WRAP }}>{formNames.get(field.form) ?? ""}</td>
+                <td style={{ ...OVERVIEW_CELL, ...WRAP }}>
+                  {field.places.length === 0
+                    ? FOUND_NOWHERE
+                    : field.places.map((place, n) => <div key={n}>{placeLabel(labels, place)}</div>)}
+                </td>
+                <td style={{ ...OVERVIEW_CELL, ...ONE_LINE }} data-state={field.state}>
+                  {FIELD_STATE_TEXT[field.state] ?? FIELD_STATE_TEXT.not_filled}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <Box variant="small" color="text-body-secondary" data-testid="analysis-type-how">
+        {TEXT.typeHow}
+      </Box>
+    </div>
+  );
+}
+
 /** One analysis: its documents, its findings in two groups, the counts, and for a tenant
  * admin what it cost. Exported for the tests. */
 export function AnalysisResult({
@@ -212,6 +293,7 @@ export function AnalysisResult({
         </ol>
       </div>
       {result.overview && <Overview overview={result.overview} labels={labels} />}
+      {result.type_check && <TypeCheck check={result.type_check} labels={labels} />}
       {GROUPS.map((group) => {
         const findings = findingsOf(result.finding_list, group.kind);
         if (findings.length === 0) return null;
@@ -310,6 +392,20 @@ export function ContractAnalysis() {
   const modelOption = modelOptions.find((o) => o.value === (modelChoice ?? models.data?.default)) ?? null;
   const noModel = models.data !== null && modelOptions.length === 0;
 
+  // An envelope type to check the group against: optional, chosen by whoever runs it. A
+  // list that cannot be read leaves the analysis as it is without the check.
+  const fetchTypes = useCallback(async () => call(api.GET("/api/envelope-types")), [api]);
+  const types = useLoad(fetchTypes);
+  const [typeChoice, setTypeChoice] = useState<string | null>(null);
+  const noType: SelectProps.Option = { value: "", label: TEXT.typeNone };
+  const typeOptions: SelectProps.Option[] = [
+    noType,
+    ...(types.data?.envelope_types ?? [])
+      .filter((type) => type.status === "active")
+      .map((type) => ({ value: type.id, label: `${type.code} · ${type.title}` })),
+  ];
+  const typeOption = typeOptions.find((o) => o.value === (typeChoice ?? "")) ?? noType;
+
   // Earlier analyses, and the one that is shown.
   const fetchEarlier = useCallback(async () => call(api.GET("/api/analyses")), [api]);
   const earlier = useLoad(fetchEarlier);
@@ -331,7 +427,13 @@ export function ContractAnalysis() {
     setRunError(null);
     try {
       const out = await call(
-        api.POST("/api/analyses", { body: { document_ids: chosen.map((c) => c.id), model_id: modelOption.value } }),
+        api.POST("/api/analyses", {
+          body: {
+            document_ids: chosen.map((c) => c.id),
+            model_id: modelOption.value,
+            ...(typeOption.value ? { envelope_type_id: typeOption.value } : {}),
+          },
+        }),
       );
       setResult(out);
       await earlier.reload();
@@ -514,6 +616,16 @@ export function ContractAnalysis() {
                   loadingText={TEXT.loading}
                   statusType={models.data === null ? "loading" : "finished"}
                   onChange={({ detail }) => setModelChoice(detail.selectedOption.value ?? null)}
+                />
+              </FormField>
+            )}
+            {typeOptions.length > 1 && (
+              <FormField label={TEXT.typeField} description={TEXT.typeFieldHelp}>
+                <Select
+                  data-testid="analysis-type-select"
+                  selectedOption={typeOption}
+                  options={typeOptions}
+                  onChange={({ detail }) => setTypeChoice(detail.selectedOption.value ?? null)}
                 />
               </FormField>
             )}

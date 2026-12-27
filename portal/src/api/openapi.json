@@ -175,6 +175,18 @@
             "title": "Document Ids",
             "type": "array"
           },
+          "envelope_type_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envelope Type Id"
+          },
           "model_id": {
             "anyOf": [
               {
@@ -405,6 +417,16 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "type_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TypeCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "usage": {
             "anyOf": [
@@ -1433,6 +1455,114 @@
           "max_pages_ceiling"
         ],
         "title": "CeilingIn",
+        "type": "object"
+      },
+      "CheckedField": {
+        "additionalProperties": false,
+        "description": "One required field of a form of the type: the form's place, the field's name, and\nwhere a value was stored under that name.",
+        "properties": {
+          "form": {
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Form",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedPlace"
+            },
+            "maxItems": 4,
+            "title": "Places",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "filled",
+              "not_filled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "name",
+          "state",
+          "places"
+        ],
+        "title": "CheckedField",
+        "type": "object"
+      },
+      "CheckedForm": {
+        "additionalProperties": false,
+        "description": "One form of the envelope type: its place in the type, its title (a tenant's own form)\nor its fixed type (a built-in form), whether the type expects it, and the documents of\nthe group that hold it.",
+        "properties": {
+          "built_in": {
+            "anyOf": [
+              {
+                "enum": [
+                  "loan_application",
+                  "paystub",
+                  "id_document",
+                  "audit_trail",
+                  "general_form"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built In"
+          },
+          "documents": {
+            "items": {
+              "maximum": 12.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 12,
+            "title": "Documents",
+            "type": "array"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "boolean"
+          },
+          "position": {
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "present",
+              "not_found"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 80,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "title",
+          "expected",
+          "state",
+          "documents"
+        ],
+        "title": "CheckedForm",
         "type": "object"
       },
       "CitationOut": {
@@ -5682,6 +5812,30 @@
         "title": "ReasonsIn",
         "type": "object"
       },
+      "RecordedPlace": {
+        "additionalProperties": false,
+        "description": "A place by numbers: the document's place in the analysis's own list of documents\n(`analysis_documents.seq`) and a page of it.",
+        "properties": {
+          "document": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Document",
+            "type": "integer"
+          },
+          "page": {
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Page",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "document",
+          "page"
+        ],
+        "title": "RecordedPlace",
+        "type": "object"
+      },
       "RefusedAnswer": {
         "additionalProperties": false,
         "description": "How many answers a step refused for one reason. A code and a number.",
@@ -7405,6 +7559,77 @@
           "unread"
         ],
         "title": "TextPages",
+        "type": "object"
+      },
+      "TypeCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 10,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "envelope_type_id": {
+            "pattern": "^[0-9a-f-]{36}$",
+            "title": "Envelope Type Id",
+            "type": "string"
+          },
+          "envelope_type_version": {
+            "minimum": 1.0,
+            "title": "Envelope Type Version",
+            "type": "integer"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/CheckedField"
+            },
+            "maxItems": 800,
+            "title": "Fields",
+            "type": "array"
+          },
+          "fields_missing": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Fields Missing",
+            "type": "integer"
+          },
+          "forms": {
+            "items": {
+              "$ref": "#/components/schemas/CheckedForm"
+            },
+            "maxItems": 20,
+            "title": "Forms",
+            "type": "array"
+          },
+          "forms_missing": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Forms Missing",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 80,
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "envelope_type_id",
+          "envelope_type_version",
+          "code",
+          "title",
+          "forms",
+          "fields",
+          "forms_missing",
+          "fields_missing"
+        ],
+        "title": "TypeCheck",
         "type": "object"
       },
       "UploadOut": {
