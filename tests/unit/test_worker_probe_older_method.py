@@ -126,8 +126,14 @@ def test_the_two_checks_pass_on_a_correct_system_and_each_result_is_named(world:
     assert (
         len(names)
         == len(set(names))
-        == CHECKS_WITH_SIGNATURES + len(OLDER_CHECKS) + 1 + 1 + 1 + 2
-        == 204
+        == CHECKS_WITH_SIGNATURES
+        + len(OLDER_CHECKS)
+        + 1
+        + 1
+        + 1
+        + 2
+        + 3  # and 3: a draft package's read, refused (2026-12-27)
+        == 207
     )  # and 1: /resolve refuses the worker (chat), 2026-12-07; and 1: (vector_cleanup), 2026-12-22
     # and 2: the tenant's cases bucket, reading and writing (2026-12-27)
     by_name = {c.name: (c.expected, c.outcome) for c in checks}

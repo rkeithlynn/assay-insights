@@ -171,6 +171,12 @@ class TssClient:
         ).encode()
         return StorageContext.from_wire(self.send(self.signed_request("/resolve-worker", body)))
 
+    def resolve_package_worker(self, package_id: uuid.UUID, token: str) -> StorageContext:
+        """The worker task's only way to a draft package's files: one ready package's
+        prefix, for the tenant its package grant names (the TSS reads it)."""
+        body = json.dumps({"package_id": str(package_id), "token": token}).encode()
+        return StorageContext.from_wire(self.send(self.signed_request("/resolve-worker", body)))
+
     def provision(self, tenant_id: uuid.UUID, mode: IsolationMode) -> TenantStorageProfile:
         raise NotImplementedError("tenant storage is created only by the provisioning task")
 

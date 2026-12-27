@@ -387,6 +387,189 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-27, night, after Head 38: Head 39 (temporary packages, slice 3, part 1: who may read a ready package; migration `0038`) on `head-39`
+
+Where the sections below say no session can read a cases bucket, that slice 3 is a plan, or
+give the worker probe's count as 204 or the isolation Lambda's as 175, this is the present
+state once this head is deployed. **Committed on `head-39` (cut from `head-38`) and not
+deployed.** No infrastructure code, no stack config key, no IAM, endpoint, bucket or key
+change, no API Gateway route, no portal change. **Nothing reads a package yet, and nothing
+can: no code makes a grant.**
+
+**CI on Head 38** (pull request #46): `portal` and `portal-render` passed. **`python`: 7,360 passed and 1 failed, the one test left failing on purpose**; line endings, lint, the format check, the type check and Bandit passed; the dependency audit step was skipped for it, as before. **CI installed from the new lock**: its uv reads the 14-day rule the lock records.
+
+**0. The owner's words this head builds** (2026-12-27): "Nothing reads an uploaded file
+before its scan verdict is clean." And the order's fourth item: temporary packages, with
+"values extracted from uploaded files, so that code's checks are code's".
+
+**1. What it is: slice 3, cut in two.**
+
+| Part | Builds | State |
+| --- | --- | --- |
+| 1 (this head) | **Who may read**: a grant for one ready package, and the one storage session that reads a cases bucket, issued against it | Built |
+| 2 | **The read**: the worker task given a package, each file opened in the sandbox, Textract for a photo, extraction by kind, the barcode job's caller, the text object, usage rows, the queue and the execution that start it | Planned (`proposals/draft-packages-and-contract-analysis.md`, part 5) |
+
+**2. As built.** Migration `0038`; its docstring is the authority for the database.
+
+| Where | What |
+| --- | --- |
+| `db/assay_db/migrations/versions/0038_package_grants.py`, `models.py` | `package_grants`; `pipeline.package_grant(package, token_hash)` |
+| `db/assay_db/package_grants.py` (new) | `claim`, `end`, `live_slots` |
+| `tss/assay_tss/models.py`, `keys.py` | The access `case_read`; `PackageWorkerRequest`; `text/{package}.json` (`cases_text_key`) |
+| `tss/assay_tss/policies.py` | `package_read_policy`: the reading session |
+| `tss/assay_tss/service.py`, `handler.py`, `client.py` | `resolve_package_worker`; the worker's route reads a second request; the client's call |
+| `workers/assay_workers/worker/probe.py`, `tests/isolation/test_tss_api.py` | Three probe checks; two tests in the isolation Lambda |
+
+- **A grant** (`package_grants`): one row for each run of the worker task that reads one
+  package, written by the pipeline as `app_tenant` just before the task starts. It holds the
+  SHA-256 of a random token, never the token. Live while it has not ended and has not
+  expired. **`app_tenant` may end a grant and never extend one**: its UPDATE is of
+  `ended_at` alone.
+- **The lookup** (`pipeline.package_grant`, for the storage service's role alone): the
+  tenant of a live grant **for a package that is `ready`**. A tenant ID and nothing else.
+  A package is `ready` only when every one of its files scanned clean (Head 36), so:
+- **"Nothing reads an uploaded file before its scan verdict is clean" is now a storage
+  control.** No reading session exists for a package that is uploading, refused, withdrawn
+  or expired, whatever grant exists for it. A grant made while a package was ready stops
+  answering the moment the package is no longer ready (tested for each state).
+- **The session** (`case_read`; `policies.package_read_policy`), for one package:
+
+  | Statement | Actions | On |
+  | --- | --- | --- |
+  | The package's files | `s3:GetObject` | `uploads/{package}/*` in the tenant's cases bucket |
+  | Its text object | `s3:GetObject`, `s3:PutObject` | `text/{package}.json` there |
+  | The tenant's key | `kms:Decrypt`, `kms:GenerateDataKey` | The tenant's key |
+
+  No removal, no listing, no tagging, no other package, no archive bucket, no vector, no
+  face collection. 15 minutes, as every session.
+- **Who is issued one: the pipeline's worker task, and nobody else.** On its own route,
+  `/resolve-worker`, by a package's ID and a token; it names no tenant. The storage service
+  takes the tenant from the grant's row. Every other caller is refused before any lookup;
+  nobody is issued it by name on `/resolve`, with a package named or without; the reserved
+  isolation-test ID is no package's.
+- **A document's grant reads no package, and a package's grant no document**: each request
+  is looked up in its own table, under its own ID (tested).
+- **A grant is one of the tenant's worker slots**: a package's claim counts the tenant's
+  live grants of both kinds, under the lock a document's claim takes.
+- The storage service's log line for such a request has the package's ID and the access;
+  never the token.
+
+**3. Decisions I made** (no dialog was open: the narrower and safer way each time).
+
+1. **Slice 3 in two heads**, the control first. This head can be deployed with nothing
+   using it.
+2. **No new route, and no caller's list changes.** A package's read is asked for on the
+   worker's existing route and issued to the caller whose one access is `worker`. So the
+   stack's `TSS_CALLERS`, the API's resource policy, every IAM policy and API Gateway are
+   as they were. **The other way, for the owner:** name `case_read` in the worker's entry.
+   The program refuses worker access combined with any other (`tss.check_callers`), and I
+   did not loosen that check.
+3. **The session is by the package's prefix, not by each file's key.** Twelve keys of two
+   IDs each do not fit a session policy's 2,048 characters with room to spare, and how full
+   STS's packed form would be is not known. A ready package's prefix holds clean files
+   only. The worker's session for a document names exact keys; this one cannot.
+4. **`s3:GetObject` alone, no version by ID**: a cases bucket keeps no versions, and an
+   upload link signs the registered size and SHA-256, so whatever is at a file's key is the
+   content that was registered. Part 2's worker checks the SHA-256 of what it reads.
+5. **The lookup answers with a tenant and nothing else**: not the files.
+6. **`app_tenant` updates `ended_at` only** (a document's grant table gives it UPDATE on
+   every column).
+7. **A document's claim does not count packages' grants yet.** Nothing claims one, and
+   the document pipeline then does not depend on `0038` being in. It changes with part 2.
+8. **The worker's database role gets nothing.** What a package's read writes, and under
+   which binding, is part 2's.
+9. **No positive control in AWS in this head.** The probe holds no package grant, so it
+   shows three refusals. The fixture package and the read come with part 2.
+
+**4. Widenings, each for the owner's decision.**
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | **The access `case_read`: the first session that reads a cases bucket.** One package's files (read), its text object (read and write), the tenant's key. Issued only against a live grant of a ready package | The worker task's role, on `/resolve-worker` |
+| 2 | `package_grants`: SELECT and INSERT, own tenant's rows; UPDATE of `ended_at`; no DELETE | `app_tenant` |
+| 3 | SELECT on five columns of `package_grants` (with a read policy) and on `packages.id` | `pipeline_lookup` |
+| 4 | EXECUTE on `pipeline.package_grant` | `tss` |
+| 5 | The worker's route reads a second request: a package's ID and a token | The storage service |
+| 6 | The storage service's log line names a package's ID and the access for such a request | Whoever reads that log; IDs only |
+| 7 | New refused calls in the isolation run: `case_read` by name (twice), a package's read on the worker's route by the runner (once), and three by the probe | The runner's and the worker task's roles |
+
+No master role, no view in schema `platform`, the worker's database role and the tenant
+role's own policy are untouched. **Until something writes a grant, no such session can be
+issued**: the lookup has no row to answer with.
+
+**5. The existing assertions it changed** (each a list that grows for the new table,
+function or access; none loosened).
+
+| # | Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- | --- |
+| R1 | `pgtest.py` | `HEAD_REVISION = "0037"` | `"0038"` |
+| R2 | `test_db_security.py`, the forced-RLS test | `len(TENANT_TABLES) == 47` | `== 48` |
+| R3 | `test_db_security.py`, the privilege matrix | - | `package_grants` leaves the tables `app_tenant` reads and writes at table level, and is `{SELECT, INSERT}`: its UPDATE is by column |
+| R4 | `test_db_step6.py`, `FUNCTIONS` | the lookup functions | and `"package_grant": "tss"` |
+| R5 | `test_db_step6.py`, the lookup owner's columns | `packages`: `tenant_id`, `status`, `created_at`, `emptied_at` | and `id`; `package_grants` is a new entry, five columns |
+| R6 | `test_db_migration_0037.py`, `test_both_tables_are_under_forced_row_level_security_and_no_other_role_has_them` (Head 36's own) | the lookup owner is refused `created_by`, `reason`, `ended_at` and `id` of `packages` | refused the first three: `id` is readable since `0038`, by which the new lookup finds a grant's package |
+| R7 | `test_tss_policies.py`, `test_requestable_access_is_every_access_but_the_workers` | every access but `worker`, `case_upload`, `case_remove` | and but `case_read` |
+| R9 | `test_cases_bucket.py`, `test_no_session_policy_of_today_names_a_cases_bucket` | run for every access but `case_upload` and `case_remove` | and but `case_read`, whose policy is held by `test_package_grants.py` |
+| R10 | `test_stale_vectors.py`, `test_no_other_kind_of_sessions_policy_removes_a_vector` | every access's policy but the cleanup's and the worker's has no `DeleteVectors`; a package's two are built by `package_session_policy` | the same assertion, with `case_read`'s policy built by `package_read_policy` |
+| R8 | The worker probe's count, six places (`CHECKS` in `test_worker_probe.py`, and the sums in `_stage4a`, `_stage4b`, `_signature`, `_stamps`, `_older_method`) | 204 | 207 |
+
+- Test setup extended, no assertion changed: the probe tests' stand-in for the storage
+  service answers a package's read (`FakeTss.resolve_package_worker`, and the "down" one).
+- **Still failing on purpose, from Head 36:**
+  `test_no_listing.py::test_no_listing_call[workers/assay_workers/package_store.py]`.
+
+**6. The isolation run.** **Expect 177, 50, 207, 94 and 16** (175 and 204 before; 177 by
+collection, 207 from the probe's constant).
+
+- **The Lambda, 2 more** (`tests/isolation/test_tss_api.py`): a package's read cannot be
+  asked for by name, with a package named or without; the worker's route reads no package
+  for another caller.
+- **The probe, 3 more:** "/resolve refuses the worker (case_read)"; "/resolve-worker reads
+  no package under its document's grant"; "/resolve-worker reads no package under a token
+  no grant has". The last two pass only on the storage service's own answer
+  (`package_grant_refused`): a refusal for another reason fails them by name.
+- Nothing is written, read or billed by the new checks.
+
+**7. Known limits.**
+
+- **Not shown in AWS, and it cannot be until part 2:** that a session issued for a ready
+  package reads its files and writes its text object (S3's and KMS's answers), and how
+  full its packed policy is. The policy is read by a unit test.
+- A session already issued lasts its 15 minutes after a package is refused or withdrawn.
+  The files are removed in that time by the removal session, and a removal there is final.
+- The prefix admits whatever is under it. A file's upload link stays good for 15 minutes
+  and signs the registered size and SHA-256, so it can put only the registered content
+  there.
+- **Until `0038` is in, nothing fails**: no code asks the new lookup but a worker asking
+  for a package, and none does.
+- A grant's lifetime is the caller's to give; part 2 sets it from stack config, as a
+  document's is.
+
+**Tested, Head 39** (2026-12-27, the final tree, in the scratch worktree; `head-39` holds Heads 32 to 39). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **7,408 passed and 3 failed**: the one test left failing on purpose, and the two lists of R9 and R10, which were then grown; those two files and the new test file were run again and pass. **The whole suite was not run a second time locally: CI's run is the whole run on the final tree** (7,361 tests at Head 38; 50 new tests and cases). Ruff, the format check, mypy (553 files) and line endings pass. New tests: `tests/unit/test_package_grants.py` (the database as each role, the policy, the service, the handler, the client) and `test_worker_probe_packages.py` (4). The portal is not touched. **No billed call.** No AWS call but one preview that stopped at the expired sign-in.
+
+**The preview is owed: the AWS sign-in expired** (2026-12-27, about 20:45 UTC; the owner's
+Part 8 says to go on). **Worked out from the triggers, not previewed.** This head changes
+`db/assay_db`, `tss/assay_tss` and `workers/assay_workers`, which are in every one of the
+eight image tags, and no infrastructure code.
+
+| From | Create | Replace | Update | Unchanged |
+| --- | --- | --- | --- | --- |
+| `main`'s tree deployed, as today (Heads 32 to 39 at once) | 15 | 14 | 28 | 344 |
+| Head 38 deployed first, then asleep | 0 | 11 | 15 | 375 |
+
+- On top of Head 38: the eight image builds and the API, worker and provisioning task
+  definitions are replaced; the nine functions on those images, the two state machines, the
+  API service, the two schedules and the `api-5xx` alarm's actions are updated.
+- Migration `0037` to `0038` (from `main`'s tree: `0035` to `0038`).
+- **Stop on any of these:** what Head 36's record stops on; and, on top of Head 36
+  deployed, anything created or deleted, a role, policy, endpoint, queue, topic or key, a
+  line of the storage API (`assay-dev-tss-api-…`), the storage function's `TSS_CALLERS`,
+  the portal build, or a fourth migration.
+- **The checkout**, with the stack asleep: `git fetch origin`, then
+  `git checkout -m --detach origin/head-39`.
+- **After the wake:** the isolation run's five new lines, each `refused`. Nothing else of
+  this head shows anywhere.
+
 ### 2026-12-27, night, after Head 37: Head 38 (the barcode on the back of a license, read in the sandbox; uv's 14-day rule; one new library) on `head-38`
 
 Where the sections below or the working rules say uv's `exclude-newer` is not set, that the

@@ -232,7 +232,25 @@ role), the worker reading each file in the sandbox (the first bytes against the 
 type; Textract for a photo), where the text and values go (`text/{package}.json`), the
 check of each file's kind, and "removed once read" for a period of 0.
 
-**Slice 3, as planned (not built; each widening is listed again with its head).**
+**Slice 3, part 1, as built (Head 39, 2026-12-27; migration `0038`): who may read.** The
+record is CLAUDE.md, "Head 39". In short:
+
+- **A package grant** (`package_grants`, in the form of a document's attempt grant): a
+  random token of which the hash is stored, an expiry, one of the tenant's worker slots.
+  The tenant's role may end one and never extend one.
+- **`case_read`**, the one session that reads a cases bucket: read under
+  `uploads/{package}/`, read and write `text/{package}.json`, the tenant's key, nothing
+  else. Issued on the worker's existing route, to the worker task alone, against a live
+  grant **of a package that is `ready`**. So no reading session exists for a package
+  whose files have not all scanned clean, and one made while it was ready stops answering
+  when it is refused, withdrawn or expired.
+- **No new route, no caller's list changed, no IAM change.**
+- **By the package's prefix, not by each file's key**: twelve keys do not fit a session
+  policy. A ready package's prefix holds clean files only.
+- **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
+
+**Slice 3, as planned (items 1 and 2 are built, above; each widening is listed again with
+its head).**
 
 1. **Who reads: the worker task, and nothing else.** A PDF or a picture is opened only in
    its sandbox child. A package's read is a task run of its own, given a package ID and a

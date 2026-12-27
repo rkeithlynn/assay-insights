@@ -445,6 +445,9 @@ def test_no_other_kind_of_sessions_policy_removes_a_vector(access: StorageAccess
     if access in PACKAGE_ACCESS:
         # Bound to one package of the cases bucket: its policy names the package.
         policy = policies.package_session_policy(access, profile(), package_id=uuid.uuid4())
+    elif access is StorageAccess.CASE_READ:
+        # A ready package's read (slice 3): its policy names the package too.
+        policy = policies.package_read_policy(profile(), package_id=uuid.uuid4())
     else:
         policy = policies.session_policy(access, profile(), account_id=ACCOUNT)
     assert "DeleteVectors" not in json.dumps(policy)

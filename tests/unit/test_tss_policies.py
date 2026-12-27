@@ -422,6 +422,8 @@ def test_requestable_access_is_every_access_but_the_workers() -> None:
         StorageAccess.WORKER,
         StorageAccess.CASE_UPLOAD,
         StorageAccess.CASE_REMOVE,
+        # And a package's read (slice 3): issued only against a package grant.
+        StorageAccess.CASE_READ,
     }
     with pytest.raises(ValueError, match="worker_session_policy"):
         policies.session_policy(StorageAccess.WORKER, profile(TENANT_A), account_id=ACCOUNT)

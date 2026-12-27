@@ -53,6 +53,8 @@ FUNCTIONS = {
     "tenants_with_package_work": APP_TENANT,
     "bind_worker": "app_worker",
     "worker_grant": "tss",
+    # Migration 0038 (owner, 2026-12-27): the tenant of a live grant of a ready package.
+    "package_grant": "tss",
 }
 
 
@@ -109,8 +111,12 @@ def test_the_lookup_owner_reads_only_the_columns_the_lookups_need(db: TestDb) ->
         "vector_removals": {"tenant_id", "document_id", "attempt"},
         # Migration 0037: a package's state and times, and a file's key. No kind, no
         # size, no digest, no verdict.
-        "packages": {"tenant_id", "status", "created_at", "emptied_at"},
+        # `id` since migration 0038: `package_grant()` finds a grant's package by it.
+        "packages": {"tenant_id", "status", "created_at", "emptied_at", "id"},
         "package_files": {"tenant_id", "s3_key"},
+        # Migration 0038: what `package_grant()` reads of a grant. Not its ID or when it
+        # was made.
+        "package_grants": {"tenant_id", "package_id", "token_hash", "expires_at", "ended_at"},
         # `attempt` since migration 0011: a document counts as started only if its current
         # attempt has a `start` event.
         # `status` and `text_version_id` since migration 0015 (owner, 2026-11-29), for

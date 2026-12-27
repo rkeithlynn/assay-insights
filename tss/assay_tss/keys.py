@@ -151,6 +151,12 @@ def cases_upload_key(package_id: uuid.UUID, file_id: uuid.UUID) -> str:
     return f"{CASES_UPLOADS_PREFIX}{_id(package_id)}/{_id(file_id)}"
 
 
+def cases_text_key(package_id: uuid.UUID) -> str:
+    """What was read from a package's files (their text and the values extracted), **in the
+    tenant's cases bucket**: one object a package, written by the worker that read it."""
+    return f"{CASES_TEXT_PREFIX}{_id(package_id)}.json"
+
+
 def cases_package_prefix(package_id: uuid.UUID) -> str:
     """`uploads/{package}/`: every file of one package, and nothing else. What a
     session bound to a package may write under, or remove under and see empty."""

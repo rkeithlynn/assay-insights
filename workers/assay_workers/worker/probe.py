@@ -9,7 +9,9 @@ object at its `originals/` key, and grants in every state.
 
 Checked (owner conditions b and c, 2026-11-24):
 
-- **TSS.** `/resolve` refuses the worker for every access. `/resolve-worker` issues
+- **TSS.** `/resolve` refuses the worker for every access, a package's read among them
+  (which `/resolve-worker` issues only against a package grant: the probe holds none, and
+  is refused). `/resolve-worker` issues
   credentials for the live grant, for the tenant the grant names, and refuses an ended, an
   expired, a wrong-attempt and a wrong-token grant, and another document under this
   document's token.
@@ -185,7 +187,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from assay_db.models import Document
 from assay_tss import keys, naming
 from assay_tss.client import TssClient, TssRequestError
-from assay_tss.models import REQUESTABLE_ACCESS, StorageContext, source_identity
+from assay_tss.models import REQUESTABLE_ACCESS, StorageAccess, StorageContext, source_identity
 from assay_workers.sandbox import runner
 from assay_workers.sandbox.confine import Limits
 from assay_workers.worker import db, embedding, model, ocr, probe_files
@@ -598,6 +600,19 @@ class Probe:
             )
         return ALLOWED
 
+    def _resolve_package(self, package_id: uuid.UUID, token: str) -> str:
+        """A package's read, asked for on the worker's own route. REFUSED only when the
+        storage service's grant lookup said so."""
+        try:
+            self.tss.resolve_package_worker(package_id, token)
+        except TssRequestError as exc:
+            return (
+                REFUSED
+                if (exc.status, exc.code) == (403, "package_grant_refused")
+                else (f"error:{exc.status}:{exc.code}")
+            )
+        return ALLOWED
+
     def tss_checks(self) -> StorageContext | None:
         for access in REQUESTABLE_ACCESS:
             try:
@@ -624,6 +639,29 @@ class Probe:
             ),
         ):
             self.check(f"/resolve-worker refuses {name}", REFUSED, self._resolve_worker(job))
+
+        # A draft package's files (temporary packages, slice 3): read only against a
+        # package grant of a ready package. The probe holds a document's grant and no
+        # package's, so each of these must be refused: by name on everyone's route, and
+        # by the grant lookup on its own.
+        try:
+            self.tss.resolve(
+                self.tenant_a, StorageAccess.CASE_READ, source_identity("worker", "probe")
+            )
+            outcome = ALLOWED
+        except TssRequestError as exc:
+            outcome = REFUSED if exc.status == 403 else f"error:{exc.status}:{exc.code}"
+        self.check("/resolve refuses the worker (case_read)", REFUSED, outcome)
+        self.check(
+            "/resolve-worker reads no package under its document's grant",
+            REFUSED,
+            self._resolve_package(self.own.document_id, self.own.token),
+        )
+        self.check(
+            "/resolve-worker reads no package under a token no grant has",
+            REFUSED,
+            self._resolve_package(self.sibling, self.own.token[::-1]),
+        )
 
         try:
             ctx = self.tss.resolve_worker(self.own.document_id, self.own.attempt, self.own.token)
