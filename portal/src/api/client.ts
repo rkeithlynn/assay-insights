@@ -52,6 +52,10 @@ export type AnalysisFinding = Schemas["FindingOut"];
 export type AnalysisDocument = Schemas["AnalysisDocumentOut"];
 export type AnalysisModels = Schemas["AnalysisModels"];
 export type AnalysisModelSettings = Schemas["AnalysisModelSettings"];
+/** The Envelope summary (owner, 2026-12-27): one summary as answered, and its record alone. */
+export type EnvelopeSummaryOut = Schemas["SummaryOut"];
+export type EnvelopeSummaryRecord = Schemas["SummaryRecordOut"];
+export type TenantRetention = Schemas["Retention"];
 // Envelope types, slice 1 (owner, 2026-12-22): fields, forms, envelope types.
 export type FieldDefinition = Schemas["DefinitionOut"];
 export type DefinitionList = Schemas["DefinitionList"];

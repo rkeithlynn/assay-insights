@@ -790,6 +790,8 @@ def test_the_timings_are_numbers_and_nothing_of_the_question_is_beside_them(
         ("chat_audit", "db_wait_ms", "integer"),
         ("chat_audit", "search_ms", "integer"),
         ("chat_audit", "total_ms", "integer"),
+        # An Envelope summary's own duration (migration 0036).
+        ("envelope_summaries", "duration_ms", "integer"),
     ]
     for value in (*_timings(w, body["id"]), *(d for _, d in _durations(w, body["id"]))):
         assert type(value) is int and value >= 0

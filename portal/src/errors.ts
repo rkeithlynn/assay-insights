@@ -85,6 +85,10 @@ const MESSAGES: Record<string, string> = {
   document_text_unavailable: "A document's text could not be read. Try again.",
   analysis_not_available: "Contract Analysis is not available on this system.",
   analysis_not_found: "That analysis was not found.",
+  // The Envelope summary and retention (owner, 2026-12-27).
+  summary_model_not_available: "That model is not available to your organization for the Envelope summary. Choose another.",
+  summary_not_available: "The Envelope summary is not available on this system.",
+  retention_not_changed: "The retention period could not be saved. Refresh the page and try again.",
   // Build step 6, second half: process again, mark as reviewed, the companion file.
   not_reprocessable: "This document cannot be processed again.",
   attempt_running: "This document is being processed, or was a few minutes ago. Try again shortly.",

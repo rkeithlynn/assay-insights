@@ -13,6 +13,11 @@
 - `GET /settings/models` and `PUT` (tenant admin): the tenant's available models with their
   prices, and its selection. As `app_tenant`, so only the caller's tenant's list is visible:
   a model available to another tenant is simply not there to select.
+- **The job `summary`** (the Envelope summary's; owner, 2026-12-27; migration 0036) is a
+  tenant's third designation, under the same rules, through the same routes. A request
+  that does not name it leaves it as it is, and a tenant may have no summary model at all:
+  it can then make no summary. Once a tenant has summary models, it keeps at least one, and
+  a removed selection moves to the first that remains, in the same transaction.
 """
 
 from __future__ import annotations
@@ -29,7 +34,7 @@ from assay_api.database import Databases
 from assay_api.requestinfo import request_info
 from assay_api.security import Caller, MasterAdmin, PlatformMember, TenantAdmin
 from assay_db import audit
-from assay_db.models import JOBS
+from assay_db.models import JOBS, SUMMARY_JOB, TENANT_JOBS
 
 router = APIRouter()
 
@@ -77,6 +82,8 @@ class AvailabilityIn(BaseModel):
 
     ingest: list[uuid.UUID] = Field(min_length=1, max_length=50)
     query: list[uuid.UUID] = Field(min_length=1, max_length=50)
+    # The Envelope summary's models. Left out: unchanged.
+    summary: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=50)
 
 
 class SelectionIn(BaseModel):
@@ -84,6 +91,8 @@ class SelectionIn(BaseModel):
 
     ingest_model: uuid.UUID
     query_model: uuid.UUID
+    # The Envelope summary's model. Left out: unchanged.
+    summary_model: uuid.UUID | None = None
 
 
 def _conflict(code: str) -> HTTPException:
@@ -107,8 +116,16 @@ def _catalog(rows: list[Any]) -> list[CatalogModel]:
 # --- Master roles -----------------------------------------------------------------------------
 
 
+# A job's column of `tenants`: the tenant's selection for it.
+COLUMNS = {"ingest": "extraction_model", "query": "answer_model", SUMMARY_JOB: "summary_model"}
+
+
+def _selected(tenant: Any) -> dict[str, uuid.UUID | None]:
+    return {job: getattr(tenant, column) for job, column in COLUMNS.items()}
+
+
 TENANT = (
-    "SELECT id, name, extraction_model, answer_model FROM assay.tenants "
+    "SELECT id, name, extraction_model, answer_model, summary_model FROM assay.tenants "
     "WHERE id = :id AND kind = 'business'"
 )
 TENANT_FOR_UPDATE = TENANT + " FOR UPDATE"
@@ -130,12 +147,13 @@ def _platform_view(conn: Connection, tenant_id: uuid.UUID) -> TenantModels:
         ),
         {"active": ACTIVE},
     ).all()
-    available: dict[str, list[uuid.UUID]] = {job: [] for job in JOBS}
+    available: dict[str, list[uuid.UUID]] = {job: [] for job in TENANT_JOBS}
     for row in conn.execute(
         text("SELECT model_id, job FROM platform.tenant_models_v WHERE tenant_id = :id"),
         {"id": tenant_id},
     ).all():
-        available[str(row.job)].append(row.model_id)
+        if str(row.job) in available:
+            available[str(row.job)].append(row.model_id)
     return TenantModels(
         catalog=[
             AdminCatalogModel(
@@ -146,7 +164,7 @@ def _platform_view(conn: Connection, tenant_id: uuid.UUID) -> TenantModels:
             for model, row in zip(_catalog(list(catalog)), catalog, strict=True)
         ],
         available={job: sorted(ids, key=str) for job, ids in available.items()},
-        selected={"ingest": tenant.extraction_model, "query": tenant.answer_model},
+        selected=_selected(tenant),
     )
 
 
@@ -167,6 +185,8 @@ def set_tenant_models(
     tenant_id: uuid.UUID, body: AvailabilityIn, caller: MasterAdmin, dbs: Dbs, request: Request
 ) -> TenantModels:
     wanted = {"ingest": list(dict.fromkeys(body.ingest)), "query": list(dict.fromkeys(body.query))}
+    if body.summary is not None:
+        wanted[SUMMARY_JOB] = list(dict.fromkeys(body.summary))
     account = caller.account
     actor = audit.AuditActor(role=account.role, user_id=account.user_id, email=account.email)
     info = request_info(request)
@@ -179,14 +199,18 @@ def set_tenant_models(
         for job, ids in wanted.items():
             if any(job not in jobs_of.get(model, set()) for model in ids):
                 raise _conflict("model_not_in_catalog")
-        before: dict[str, list[uuid.UUID]] = {job: [] for job in JOBS}
+        before: dict[str, list[uuid.UUID]] = {job: [] for job in TENANT_JOBS}
         for row in writer.execute(
             text("SELECT model_id, job FROM assay.tenant_models WHERE tenant_id = :id"),
             {"id": tenant_id},
         ).all():
-            before[str(row.job)].append(row.model_id)
+            if str(row.job) in before:
+                before[str(row.job)].append(row.model_id)
+        # A job the request does not name stays as it is.
+        for job in TENANT_JOBS:
+            wanted.setdefault(job, list(before[job]))
 
-        for job in JOBS:
+        for job in TENANT_JOBS:
             removed = [m for m in before[job] if m not in wanted[job]]
             added = [m for m in wanted[job] if m not in before[job]]
             if removed:
@@ -206,12 +230,16 @@ def set_tenant_models(
                     {"t": tenant_id, "m": model, "job": job, "by": account.user_id},
                 )
 
-        names = _profiles(
-            writer, [*before["ingest"], *before["query"], *wanted["ingest"], *wanted["query"]]
-        )
+        names = _profiles(writer, [m for job in TENANT_JOBS for m in (*before[job], *wanted[job])])
 
         def profiles(by_job: dict[str, list[uuid.UUID]]) -> dict[str, list[str]]:
-            return {job: sorted(names[m] for m in by_job[job]) for job in JOBS}
+            # The summary job is named only once a tenant has, or is given, a model for it:
+            # a row written for a tenant that has none reads as it always did.
+            return {
+                job: sorted(names[m] for m in by_job[job])
+                for job in TENANT_JOBS
+                if job in JOBS or before[job] or wanted[job]
+            }
 
         if profiles(before) != profiles(wanted):
             audit.write(
@@ -228,15 +256,15 @@ def set_tenant_models(
             )
 
         # Exactly one selected model per job, from the available ones.
-        selected = {"ingest": tenant.extraction_model, "query": tenant.answer_model}
-        columns = {"ingest": "extraction_model", "query": "answer_model"}
-        for job in JOBS:
+        selected = _selected(tenant)
+        for job in TENANT_JOBS:
             current = selected[job]
-            if current in wanted[job]:
+            # A tenant with no summary models has no summary selection, and none is made.
+            if current in wanted[job] or not wanted[job]:
                 continue
             replacement = wanted[job][0]
             writer.execute(
-                text(f"UPDATE assay.tenants SET {columns[job]} = :m WHERE id = :id"),  # noqa: S608  # nosec B608
+                text(f"UPDATE assay.tenants SET {COLUMNS[job]} = :m WHERE id = :id"),  # noqa: S608  # nosec B608
                 {"m": replacement, "id": tenant_id},
             )
             audit.write(
@@ -252,7 +280,11 @@ def set_tenant_models(
                     "job": job,
                     "before": names.get(current) if current else None,
                     "after": names[replacement],
-                    "reason": "the selected model is no longer available",
+                    "reason": (
+                        "the selected model is no longer available"
+                        if current
+                        else "the tenant had no model for this job"
+                    ),
                 },
                 request=info,
             )
@@ -284,17 +316,17 @@ def _settings(caller: Caller) -> SettingsModels:
         ),
         {"active": ACTIVE},
     ).all()
-    available: dict[str, list[AvailableModel]] = {job: [] for job in JOBS}
+    available: dict[str, list[AvailableModel]] = {job: [] for job in TENANT_JOBS}
     for r in rows:
-        available[str(r.job)].append(AvailableModel(**_catalog([r])[0].model_dump()))
+        if str(r.job) in available:
+            available[str(r.job)].append(AvailableModel(**_catalog([r])[0].model_dump()))
     tenant = conn.execute(
-        text("SELECT extraction_model, answer_model FROM assay.tenants WHERE id = :id"),
+        text(
+            "SELECT extraction_model, answer_model, summary_model FROM assay.tenants WHERE id = :id"
+        ),
         {"id": caller.account.tenant_id},
     ).one()
-    return SettingsModels(
-        available=available,
-        selected={"ingest": tenant.extraction_model, "query": tenant.answer_model},
-    )
+    return SettingsModels(available=available, selected=_selected(tenant))
 
 
 @router.get("/settings/models", response_model=SettingsModels)
@@ -306,7 +338,9 @@ def settings_models(caller: TenantAdmin) -> SettingsModels:
 def select_models(body: SelectionIn, caller: TenantAdmin, request: Request) -> SettingsModels:
     conn = caller.conn
     current = _settings(caller)
-    chosen = {"ingest": body.ingest_model, "query": body.query_model}
+    chosen: dict[str, uuid.UUID] = {"ingest": body.ingest_model, "query": body.query_model}
+    if body.summary_model is not None:
+        chosen[SUMMARY_JOB] = body.summary_model
     names: dict[uuid.UUID, str] = {}
     for job, model in chosen.items():
         options = {m.id: m.profile_id for m in current.available[job]}
@@ -316,7 +350,9 @@ def select_models(body: SelectionIn, caller: TenantAdmin, request: Request) -> S
         names.update(options)
     previous_ids = [m for m in current.selected.values() if m is not None]
     names.update({k: v for k, v in _profiles(conn, previous_ids).items() if k not in names})
-    for job, column in (("ingest", "extraction_model"), ("query", "answer_model")):
+    for job, column in COLUMNS.items():
+        if job not in chosen:
+            continue
         previous = current.selected[job]
         if chosen[job] == previous:
             continue

@@ -28,10 +28,13 @@ from assay_api.routes import (
     me,
     models,
     profile,
+    retention,
+    summaries,
     users,
 )
 from assay_api.routes.analyses import Analysing
 from assay_api.routes.chat import Answering
+from assay_api.routes.summaries import Summarising
 from assay_api.services import (
     CognitoAdmin,
     LambdaCognitoAdmin,
@@ -66,6 +69,9 @@ def create_app(
     # Contract Analysis (owner, 2026-12-25). Left out by tests that never run one, and when
     # the stack gives the API no query profile: its routes then answer 503.
     analysing: Analysing | None = None,
+    # The Envelope summary (owner, 2026-12-27). Left out by tests that never make one, and
+    # when the stack gives the API no profile it may call: its routes then answer 503.
+    summarising: Summarising | None = None,
     # The longest a tenant session may last, from its sign-in (owner, 2026-12-13): the
     # refresh lifetime. Left out by tests that do not look at a session's age.
     session_max_age_seconds: int | None = None,
@@ -95,6 +101,7 @@ def create_app(
     app.state.review_many_max = review_many_max
     app.state.answering = answering
     app.state.analysing = analysing
+    app.state.summarising = summarising
     for router in (
         health.router,
         me.router,
@@ -111,6 +118,8 @@ def create_app(
         ingestion.router,
         chat.router,
         analyses.router,
+        summaries.router,
+        retention.router,
         envelopes.router,
         billing.router,
     ):
@@ -148,6 +157,15 @@ def app_from_env() -> FastAPI:
                 profiles=frozenset(settings.query_profiles),
                 default_profile=settings.analysis_default_profile,
                 cost_cap=settings.analysis_cost_cap,
+            )
+            if settings.query_profiles
+            else None
+        ),
+        summarising=(
+            Summarising(
+                bedrock=BotoBedrock(region=region),
+                profiles=frozenset(settings.query_profiles),
+                cost_cap=settings.summary_cost_cap,
             )
             if settings.query_profiles
             else None

@@ -50,6 +50,12 @@ from typing import Any
 from pydantic import ValidationError
 
 from assay_api import mrz, query
+
+# Read here too by the measurement and the tests: the masking's own module is `sensitive`.
+from assay_api.sensitive import BULLETS as BULLETS
+from assay_api.sensitive import MASK_KEPT as MASK_KEPT
+from assay_api.sensitive import has_whole_sensitive_number as has_whole_sensitive_number
+from assay_api.sensitive import masked as masked
 from assay_schemas import analysis as rules
 from assay_schemas.extraction import ID_DOCUMENT, LOAN_APPLICATION, PAYSTUB
 from assay_schemas.quotes import _WORD, normalise, quote_as_written, quote_on_page
@@ -76,8 +82,6 @@ REQUEST_ROOM_BYTES = 20_000
 MAX_OUTPUT_TOKENS = 8192
 TRIES = 2
 MARKER_CHARS = 32
-BULLETS = "\u2022\u2022\u2022\u2022 "
-MASK_KEPT = 4
 
 # The fixed sentence the page and every stored analysis carry (owner, 2026-12-25, rule 1).
 DISCLAIMER = (
@@ -183,37 +187,6 @@ class Finding:
     @property
     def kind(self) -> str:
         return rules.kind_of(self.code)
-
-
-# --- A whole sensitive number is never shown --------------------------------------------------
-
-_SENSITIVE = re.compile(
-    r"(?<![\w.,/-])(?:"
-    # A Social Security number as it is written.
-    r"\d{3}[- ]\d{2}[- ]\d{4}"
-    # A card number in groups.
-    r"|(?:\d{4}[- ]){2,4}\d{1,4}"
-    # Nine digits or more in one run: an account, routing or card number.
-    r"|\d{9,}"
-    # Letters then seven digits or more: an identity document's number.
-    r"|[A-Za-z]{1,3}-?\d{7,}"
-    r")(?![\w/-]|[.,]\d)"
-)
-_ALNUM = re.compile(r"[^A-Za-z0-9]")
-
-
-def masked(text: str) -> str:
-    """`text` with every number that has a sensitive number's shape cut to its last four."""
-
-    def last_four(match: re.Match[str]) -> str:
-        plain = _ALNUM.sub("", match[0])
-        return BULLETS + plain[-MASK_KEPT:]
-
-    return _SENSITIVE.sub(last_four, text)
-
-
-def has_whole_sensitive_number(text: str) -> bool:
-    return _SENSITIVE.search(text) is not None
 
 
 # --- Code first: checks with no model -------------------------------------------------------

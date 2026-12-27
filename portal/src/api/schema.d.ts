@@ -947,6 +947,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retention */
+        get: operations["retention_api_settings_retention_get"];
+        /** Set Retention */
+        put: operations["set_retention_api_settings_retention_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/retention/effect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retention Effect */
+        get: operations["retention_effect_api_settings_retention_effect_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/summaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Summaries */
+        get: operations["list_summaries_api_summaries_get"];
+        put?: never;
+        /** Make Summary */
+        post: operations["make_summary_api_summaries_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/summaries/{summary_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Summary */
+        get: operations["get_summary_api_summaries__summary_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users": {
         parameters: {
             query?: never;
@@ -1371,6 +1441,8 @@ export interface components {
             ingest: string[];
             /** Query */
             query: string[];
+            /** Summary */
+            summary?: string[] | null;
         };
         /** AvailableModel */
         AvailableModel: {
@@ -2971,6 +3043,33 @@ export interface components {
              */
             document_id: string;
         };
+        /**
+         * Retention
+         * @description The tenant's periods, in days, and the limits of each.
+         */
+        Retention: {
+            /** Summary Days */
+            summary_days: number;
+            /** Summary Days Least */
+            summary_days_least: number;
+            /** Summary Days Most */
+            summary_days_most: number;
+        };
+        /**
+         * RetentionEffect
+         * @description What a period would remove, as counts.
+         */
+        RetentionEffect: {
+            /** Summaries */
+            summaries: number;
+            /** Summary Days */
+            summary_days: number;
+        };
+        /** RetentionIn */
+        RetentionIn: {
+            /** Summary Days */
+            summary_days: number;
+        };
         /** ReviewManyIn */
         ReviewManyIn: {
             /** Documents */
@@ -3037,6 +3136,15 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** SectionOut */
+        SectionOut: {
+            /** Heading */
+            heading: string;
+            /** Statements */
+            statements: string[];
+            /** Topic */
+            topic: string;
+        };
         /** SelectionIn */
         SelectionIn: {
             /**
@@ -3049,6 +3157,8 @@ export interface components {
              * Format: uuid
              */
             query_model: string;
+            /** Summary Model */
+            summary_model?: string | null;
         };
         /**
          * SettingsModels
@@ -3155,6 +3265,26 @@ export interface components {
              * @enum {string}
              */
             stamps: "found" | "none" | "not_read";
+        };
+        /**
+         * SourceOut
+         * @description Where one statement of the summary comes from: the statement by its topic and its
+         *     place among that topic's statements (from 1), and the pages and quoted words.
+         */
+        SourceOut: {
+            /** Places */
+            places: components["schemas"]["SourcePlaceOut"][];
+            /** Statement */
+            statement: number;
+            /** Topic */
+            topic: string;
+        };
+        /** SourcePlaceOut */
+        SourcePlaceOut: {
+            /** Page */
+            page: number;
+            /** Quote */
+            quote: string;
         };
         /**
          * StampOut
@@ -3268,6 +3398,140 @@ export interface components {
             score: number;
             /** Title */
             title: string;
+        };
+        /** SummaryDocumentOut */
+        SummaryDocumentOut: {
+            /** File Name */
+            file_name: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Received At */
+            received_at: string | null;
+        };
+        /** SummaryIn */
+        SummaryIn: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+        };
+        /** SummaryOut */
+        SummaryOut: {
+            /** By Topic */
+            by_topic: {
+                [key: string]: number;
+            };
+            document: components["schemas"]["SummaryDocumentOut"];
+            /** Error */
+            error?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Model */
+            model?: string | null;
+            /** Not Shown */
+            not_shown: {
+                [key: string]: number;
+            };
+            /** Pages */
+            pages: number;
+            /** Places Corrected */
+            places_corrected: number;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Requested By */
+            requested_by?: string | null;
+            /**
+             * Sources
+             * @default []
+             */
+            sources: components["schemas"]["SourceOut"][];
+            /** Statements Given */
+            statements_given: number;
+            /** Statements Shown */
+            statements_shown: number;
+            /** Status */
+            status: string;
+            summary?: components["schemas"]["SummaryTextOut"] | null;
+            usage?: components["schemas"]["SummaryUsage"] | null;
+            /** Wording Version */
+            wording_version: number;
+        };
+        /**
+         * SummaryRecordOut
+         * @description A summary's record: counts, codes and IDs. Nothing of its words.
+         */
+        SummaryRecordOut: {
+            /** By Topic */
+            by_topic: {
+                [key: string]: number;
+            };
+            document: components["schemas"]["SummaryDocumentOut"];
+            /** Error */
+            error?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Model */
+            model?: string | null;
+            /** Not Shown */
+            not_shown: {
+                [key: string]: number;
+            };
+            /** Pages */
+            pages: number;
+            /** Places Corrected */
+            places_corrected: number;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Requested By */
+            requested_by?: string | null;
+            /** Statements Given */
+            statements_given: number;
+            /** Statements Shown */
+            statements_shown: number;
+            /** Status */
+            status: string;
+            usage?: components["schemas"]["SummaryUsage"] | null;
+            /** Wording Version */
+            wording_version: number;
+        };
+        /**
+         * SummaryTextOut
+         * @description The summary itself: exactly what a signer would be given.
+         */
+        SummaryTextOut: {
+            /** Disclaimer */
+            disclaimer: string;
+            /** Sections */
+            sections: components["schemas"]["SectionOut"][];
+        };
+        /** SummaryUsage */
+        SummaryUsage: {
+            /** Cost */
+            cost: string;
+            /** Duration Ms */
+            duration_ms?: number | null;
+            /** Model */
+            model: string | null;
+            /** Tokens In */
+            tokens_in: number;
+            /** Tokens Out */
+            tokens_out: number;
         };
         /** TenantChange */
         TenantChange: {
@@ -5566,6 +5830,174 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProfileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retention_api_settings_retention_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Retention"];
+                };
+            };
+        };
+    };
+    set_retention_api_settings_retention_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetentionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Retention"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retention_effect_api_settings_retention_effect_get: {
+        parameters: {
+            query: {
+                summary_days: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionEffect"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_summaries_api_summaries_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SummaryRecordOut"][];
+                };
+            };
+        };
+    };
+    make_summary_api_summaries_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SummaryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_summary_api_summaries__summary_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                summary_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SummaryOut"];
                 };
             };
             /** @description Validation Error */

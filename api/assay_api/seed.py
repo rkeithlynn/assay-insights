@@ -246,13 +246,18 @@ def seed_users(conn: Connection, event: dict[str, Any], actor: audit.AuditActor)
 
 def seed_defaults(conn: Connection) -> dict[str, Any]:
     defaults = DefaultModels(
-        ingest=os.environ["DEFAULT_INGEST_MODEL"], query=os.environ["DEFAULT_QUERY_MODEL"]
+        ingest=os.environ["DEFAULT_INGEST_MODEL"],
+        query=os.environ["DEFAULT_QUERY_MODEL"],
+        # The Envelope summary's default: only where the stack names one.
+        summary=os.environ.get("DEFAULT_SUMMARY_MODEL") or None,
     )
     rows = conn.execute(
         text(
             "SELECT id FROM assay.tenants WHERE kind = 'business' AND status = 'active' "
-            "AND (extraction_model IS NULL OR answer_model IS NULL) ORDER BY created_at"
-        )
+            "AND (extraction_model IS NULL OR answer_model IS NULL "
+            "OR (:summary AND summary_model IS NULL)) ORDER BY created_at"
+        ),
+        {"summary": defaults.summary is not None},
     ).all()
     changed = [
         str(r[0])

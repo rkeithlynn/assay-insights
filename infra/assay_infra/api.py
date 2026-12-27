@@ -308,6 +308,9 @@ class ApiService(pulumi.ComponentResource):
         # admin chooses, and the most one analysis may cost. Given with the query profiles.
         analysis_default_profile: str | None = None,
         analysis_cost_cap: str | None = None,
+        # The Envelope summary (owner, 2026-12-27): the most one summary may cost. Given
+        # with the query profiles.
+        summary_cost_cap: str | None = None,
         # The refresh token lifetime in hours (assay_infra.auth.REFRESH_TOKEN_HOURS): the
         # one setting that drives both the app clients and the API's refusal of a
         # tenant token whose sign-in is older (owner, 2026-12-13).
@@ -531,6 +534,11 @@ class ApiService(pulumi.ComponentResource):
                         **(
                             {"ANALYSIS_COST_CAP": analysis_cost_cap}
                             if analysis_cost_cap is not None
+                            else {}
+                        ),
+                        **(
+                            {"SUMMARY_COST_CAP": summary_cost_cap}
+                            if summary_cost_cap is not None
                             else {}
                         ),
                     }

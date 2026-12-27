@@ -14,7 +14,7 @@
 
 import { expect, type Locator, type Page, test, type TestInfo } from "@playwright/test";
 
-import { open, type Persona, signIn } from "./fixtures";
+import { open, type Persona, signIn, SUMMARY_TEXT } from "./fixtures";
 
 interface Screen {
   id: string;
@@ -582,6 +582,62 @@ const SCREENS: Screen[] = [
       );
       await expect(block.getByRole("checkbox", { name: /^Claude Haiku/ })).toBeChecked();
       await expect(block.getByRole("checkbox", { name: /^Claude Opus/ })).not.toBeChecked();
+    },
+  },
+  {
+    // The Envelope summary (owner, 2026-12-27) as a tenant admin: a document chosen, its
+    // summary made. The signer's box holds the API's sections and disclaimer and nothing
+    // else; where each statement comes from, the counts and the cost stand outside it.
+    id: "tenant-admin-summary",
+    persona: "tenant-admin",
+    path: "/summary",
+    ready: "application-package-8.pdf",
+    setup: async (page) => {
+      await expect(page.getByTestId("summary-not-delivered")).toContainText("Nothing is sent to a signer.");
+      await page.getByRole("radio", { name: /^Choose application-package-8\.pdf/ }).first().check();
+      await page.getByRole("button", { name: "Make the summary" }).click();
+      const box = page.getByTestId("summary-signer-box");
+      await box.waitFor();
+      const sent = SUMMARY_TEXT.sections.map((s) => s.heading + s.statements.join("")).join("") + SUMMARY_TEXT.disclaimer;
+      expect(await box.evaluate((el) => el.textContent)).toBe(sent);
+      // Markup in a statement is text, and nothing inside the box can be pressed.
+      await expect(box.locator("b")).toHaveCount(0);
+      await expect(box.getByRole("button")).toHaveCount(0);
+      await expect(box.getByTestId("summary-sources")).toHaveCount(0);
+      await expect(box.getByTestId("summary-record")).toHaveCount(0);
+      await expect(page.getByTestId("summary-sources").getByTestId("summary-quote")).toHaveCount(5);
+      await expect(page.getByTestId("summary-record")).toContainText("The model gave 5 statements. 4 are shown.");
+      await expect(page.getByTestId("summary-usage")).toBeVisible();
+      await box.scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    // The page as it opens: the line that nothing is sent, the picker, the earlier summaries.
+    id: "tenant-admin-summary-picker",
+    persona: "tenant-admin",
+    path: "/summary",
+    ready: "application-package-8.pdf",
+    setup: async (page) => {
+      await page.getByTestId("summary-earlier").getByText("Not made", { exact: true }).waitFor();
+      await expect(page.getByTestId("summary-signer-box")).toHaveCount(0);
+      await expect(page.getByTestId("summary-make").getByRole("button")).toBeDisabled();
+    },
+  },
+  {
+    // Settings: the summary model beside the two designations, and the Retention block. A
+    // shorter period says what it will remove before it is saved.
+    id: "tenant-admin-settings-retention",
+    persona: "tenant-admin",
+    path: "/settings",
+    ready: "Claude Sonnet",
+    setup: async (page) => {
+      await expect(page.getByRole("button", { name: /Summary model/ })).toContainText("Claude Haiku");
+      const block = page.getByTestId("retention");
+      await block.getByRole("spinbutton", { name: "Envelope summaries, in days" }).fill("30");
+      await block.getByTestId("retention-save").getByRole("button", { name: "Save" }).click();
+      await expect(page.getByTestId("retention-effect")).toHaveText(
+        "3 summaries are older than 30 days. Under the shorter period they are to be removed.",
+      );
     },
   },
 ];

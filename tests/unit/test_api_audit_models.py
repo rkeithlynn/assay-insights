@@ -295,8 +295,8 @@ def test_an_export_row_shows_in_audit_history_under_its_own_category(world: Worl
 def test_master_user_reads_but_cannot_change_a_tenants_models(world: World) -> None:
     body = req(world, "GET", f"/api/admin/tenants/{world.a}/models", "m-user").json()
     assert {m["id"] for m in body["catalog"]} == {str(HAIKU), str(SONNET), str(OPUS)}
-    assert body["available"] == {"ingest": [str(HAIKU)], "query": [str(SONNET)]}
-    assert body["selected"] == {"ingest": str(HAIKU), "query": str(SONNET)}
+    assert body["available"] == {"ingest": [str(HAIKU)], "query": [str(SONNET)], "summary": []}
+    assert body["selected"] == {"ingest": str(HAIKU), "query": str(SONNET), "summary": None}
     refused = req(
         world,
         "PUT",
@@ -343,7 +343,11 @@ def test_opus_for_one_tenant_only(world: World) -> None:
         json={"ingest_model": str(HAIKU), "query_model": str(OPUS)},
     )
     assert chosen.status_code == 200
-    assert chosen.json()["selected"] == {"ingest": str(HAIKU), "query": str(OPUS)}
+    assert chosen.json()["selected"] == {
+        "ingest": str(HAIKU),
+        "query": str(OPUS),
+        "summary": None,
+    }
 
     with psycopg.connect(world.url) as conn:
         rows = conn.execute(

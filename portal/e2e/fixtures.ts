@@ -72,7 +72,7 @@ const TENANTS = [
 ].map((t) => ({ ...t, created_at: "2026-11-23T10:00:00Z" }));
 
 const CATALOG = [
-  { id: HAIKU, name: "Claude Haiku", profile_id: "us.example.haiku", jobs: ["ingest", "query"], price_in: "1.000000", price_out: "5.000000" },
+  { id: HAIKU, name: "Claude Haiku", profile_id: "us.example.haiku", jobs: ["ingest", "query", "summary"], price_in: "1.000000", price_out: "5.000000" },
   { id: SONNET, name: "Claude Sonnet", profile_id: "us.example.sonnet", jobs: ["ingest", "query"], price_in: "3.000000", price_out: "15.000000" },
   { id: OPUS, name: "Claude Opus", profile_id: "us.example.opus", jobs: ["query"], price_in: "15.000000", price_out: "75.000000" },
 ];
@@ -463,6 +463,81 @@ const ANALYSIS_SUMMARIES = [
   { id: "9d2e4f6a-1b3c-4d5e-8f70-a1b2c3d4e5f7", requested_at: "2026-12-23T10:05:00Z", status: "complete", error: null, documents: 1, findings: 0, model: "Claude Sonnet 5.5", by: "ada@example.test" },
   { id: "9d2e4f6a-1b3c-4d5e-8f70-a1b2c3d4e5f8", requested_at: "2026-12-22T09:00:00Z", status: "failed", error: "record_not_stored", documents: 12, findings: 0, model: "Claude Haiku 5.5", by: "ada@example.test" },
 ];
+// The Envelope summary (owner, 2026-12-27): a made-up summary as the API answers the request
+// that made it, and two earlier records (counts only). One statement holds markup and
+// asterisks, which must show as text; a quote holds a masked number.
+export const SUMMARY_TEXT = {
+  sections: [
+    {
+      topic: "parties",
+      heading: "Who the documents name",
+      statements: ["The borrower is Mia Testperson, and the lender is Cobalt Harbor Lending, LLC (fictional)."],
+    },
+    {
+      topic: "payments",
+      heading: "What is paid, and when",
+      statements: [
+        "The borrower pays 48 monthly payments of $462.71, the first on December 15, 2026.",
+        "Payments are taken from the checking account ending in 4321. <b>Not bold</b> and **not bold**.",
+      ],
+    },
+    {
+      topic: "costs",
+      heading: "Interest, fees and other charges",
+      statements: ["A payment more than 10 days late adds a late charge of $25.00."],
+    },
+  ],
+  disclaimer:
+    "This is a summary of the documents in plain words. It does not replace them and it is not advice. Where the summary and a document differ, the document is what counts.",
+};
+const SUMMARY_RECORDS = [
+  {
+    id: "7c1d3e5f-0a2b-4c4d-9e6f-b1c2d3e4f5a6",
+    requested_at: "2026-12-27T15:20:00Z",
+    status: "complete",
+    error: null,
+    document: { id: DOC(8), file_name: "application-package-8.pdf", received_at: "2026-11-24T15:42:00Z" },
+    pages: 6,
+    statements_given: 5,
+    statements_shown: 4,
+    not_shown: { wording: 1 },
+    by_topic: { parties: 1, payments: 2, costs: 1 },
+    places_corrected: 1,
+    wording_version: 1,
+    model: "Claude Haiku 5.5",
+    requested_by: "alexandra.richardson-whitfield@infinityloans.example",
+    usage: null,
+  },
+  {
+    id: "7c1d3e5f-0a2b-4c4d-9e6f-b1c2d3e4f5a7",
+    requested_at: "2026-12-26T10:05:00Z",
+    status: "failed",
+    error: "no_statement_shown",
+    document: { id: DOC(0), file_name: "smith-package-final-signed-2026-10-28-with-cosigner.pdf", received_at: "2026-11-24T15:50:00Z" },
+    pages: 12,
+    statements_given: 2,
+    statements_shown: 0,
+    not_shown: { not_grounded: 2 },
+    by_topic: {},
+    places_corrected: 0,
+    wording_version: 1,
+    model: "Claude Sonnet 5.5",
+    requested_by: "ada@example.test",
+    usage: null,
+  },
+];
+const SUMMARY_MADE = {
+  ...SUMMARY_RECORDS[0],
+  usage: { model: "Claude Haiku 5.5", tokens_in: 3120, tokens_out: 4318, cost: "0.002718", duration_ms: 14400 },
+  summary: SUMMARY_TEXT,
+  sources: [
+    { topic: "parties", statement: 1, places: [{ page: 1, quote: "Borrower: Mia Testperson" }, { page: 1, quote: "Lender: Cobalt Harbor Lending, LLC (fictional)" }] },
+    { topic: "payments", statement: 1, places: [{ page: 2, quote: "48 monthly payments of $462.71 each, beginning December 15, 2026" }] },
+    { topic: "payments", statement: 2, places: [{ page: 5, quote: "checking account ending in •••• 4321" }] },
+    { topic: "costs", statement: 1, places: [{ page: 3, quote: "a late charge of $25.00 if a payment is more than 10 days late" }] },
+  ],
+};
+
 function analysisSummaries(persona: Persona) {
   // Who asked, and the model: tenant admins only, as the API answers.
   const admin = persona === "tenant-admin";
@@ -548,6 +623,9 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
   // with the choice as saved.
   if (method === "POST" && path === "/api/analyses") return analysis(persona);
   if (method === "PUT" && path === "/api/settings/analysis-models") return { ...ANALYSIS_MODEL_SETTINGS, chosen: true };
+  // The Envelope summary: the request that makes one answers with its words; no other does.
+  if (method === "POST" && path === "/api/summaries") return SUMMARY_MADE;
+  if (method === "PUT" && path === "/api/settings/retention") return { summary_days: 30, summary_days_least: 1, summary_days_most: 396 };
   if (method !== "GET") return null;
   if (path === "/api/users") return { users: USERS };
   // AI questions (the demo slice of 2026-12-07): one conversation with one cited answer.
@@ -613,10 +691,13 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
   if (/^\/api\/analyses\/[^/]+$/.test(path)) return analysis(persona);
   if (path === "/api/settings/models") {
     return {
-      available: { ingest: CATALOG.slice(0, 2), query: CATALOG },
-      selected: { ingest: HAIKU, query: SONNET },
+      available: { ingest: CATALOG.slice(0, 2), query: CATALOG, summary: CATALOG.slice(0, 1) },
+      selected: { ingest: HAIKU, query: SONNET, summary: HAIKU },
     };
   }
+  if (path === "/api/summaries") return SUMMARY_RECORDS;
+  if (path === "/api/settings/retention") return { summary_days: 396, summary_days_least: 1, summary_days_most: 396 };
+  if (path === "/api/settings/retention/effect") return { summary_days: 30, summaries: 3 };
   // The tenant page limit: the tenant's own (Settings), and its ceiling (the tenant's page).
   if (path === "/api/settings/limits") return { max_pages: 100, max_pages_ceiling: 250 };
   if (/^\/api\/admin\/tenants\/[^/]+\/limits$/.test(path)) {
@@ -635,7 +716,11 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
     };
   }
   if (/^\/api\/admin\/tenants\/[^/]+\/models$/.test(path)) {
-    return { catalog: ADMIN_CATALOG, available: { ingest: [HAIKU, SONNET], query: [HAIKU, SONNET, OPUS] }, selected: { ingest: HAIKU, query: SONNET } };
+    return {
+      catalog: ADMIN_CATALOG,
+      available: { ingest: [HAIKU, SONNET], query: [HAIKU, SONNET, OPUS], summary: [HAIKU] },
+      selected: { ingest: HAIKU, query: SONNET, summary: HAIKU },
+    };
   }
   // Envelope types, slice 1 (owner, 2026-12-22): the tenant's fields, forms and envelope
   // types, and a document's view of its type.

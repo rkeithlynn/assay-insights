@@ -33,7 +33,7 @@ import uuid
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
-from typing import Annotated, Any, Protocol
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -46,6 +46,8 @@ from assay_api.requestinfo import request_info
 from assay_api.routes.batches import StorageDep
 from assay_api.routes.chat import ChatLog, S3ChatLog, _context
 from assay_api.security import Caller, TenantAdmin, TenantMember
+from assay_api.texts import S3TextStore, TextStore
+from assay_api.texts import pages_of as _pages
 from assay_db import audit
 from assay_db.models import ANALYSIS_JOB
 from assay_schemas import analysis as rules
@@ -58,30 +60,9 @@ router = APIRouter()
 
 MAX_LISTED = 50
 RECORD_VERSION = 1
-# A document's text object larger than this is not read into the API's memory: the
-# analysis is refused for its size.
-MAX_TEXT_OBJECT_BYTES = 24_000_000
 READ_TOGETHER = 6
 FORMS = (LOAN_APPLICATION, PAYSTUB, ID_DOCUMENT)
 ADMIN = "tenant-admin"
-
-
-class TextStore(Protocol):
-    """Reads a document's text object at the version its document names."""
-
-    def get(self, ctx: StorageContext, key: str, version_id: str) -> bytes | None: ...
-
-
-class S3TextStore:
-    def get(self, ctx: StorageContext, key: str, version_id: str) -> bytes | None:
-        if ctx.access is not StorageAccess.READ or not key.startswith(keys.DERIVED_PREFIX):
-            raise ValueError("a text object is read under derived/ with a READ context only")
-        client: Any = ctx.session().client("s3", region_name=ctx.region)
-        found = client.get_object(Bucket=ctx.bucket, Key=key, VersionId=version_id)
-        if int(found.get("ContentLength") or 0) > MAX_TEXT_OBJECT_BYTES:
-            return None
-        body: bytes = found["Body"].read()
-        return body
 
 
 class Analysing:
@@ -459,28 +440,6 @@ def _ocr_pages(raw: bytes | None) -> frozenset[int]:
         for number, page in enumerate(pages if isinstance(pages, list) else [], start=1)
         if isinstance(page, dict) and page.get("source") == "ocr"
     )
-
-
-def _pages(raw: bytes | None, document_id: uuid.UUID) -> dict[int, str] | None:
-    """A text object's pages, each by its number: only its source text."""
-    if raw is None:
-        return None
-    try:
-        stored = json.loads(raw)
-    except ValueError:
-        return None
-    if (
-        not isinstance(stored, dict)
-        or stored.get("document_id") != str(document_id)
-        or not isinstance(stored.get("pages"), list)
-    ):
-        return None
-    pages: dict[int, str] = {}
-    for number, page in enumerate(stored["pages"], start=1):
-        if not isinstance(page, dict) or not isinstance(page.get("text"), str):
-            return None
-        pages[number] = page["text"]
-    return pages
 
 
 def _read_docs(
