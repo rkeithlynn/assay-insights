@@ -2820,8 +2820,11 @@ built, nothing deployed)**
     document is chosen once it is ready; ready documents only. No new permission.
   - **Open:** also cut a number whose last four match a masked stored field of the chosen
     documents.
-- **The upload path for temporary files is built next, in slices** (owner, 2026-12-26):
-  way A first (the model alone reads uploaded files). **A commentary is kept thirteen
-  months**, as the spec's findings: where it must live to be deleted on time, and what
-  becomes of those already stored, is said with that build.
+- **The upload path for temporary files is built in slices** (owner, 2026-12-26): way A
+  first (the model alone reads uploaded files). **The plan is written first**
+  (`proposals/contract-analysis-upload-path.md`); nothing of it is built until the owner
+  has answered it. **A commentary is kept thirteen months**, as the spec's findings, **in a
+  prefix of its own in the tenant's cases bucket**, deleted by the retention job with a
+  lifecycle rule behind it; uploaded files keep a one-day rule on their own prefix.
+  Commentaries already in the archive bucket stay as they are.
 - **The third-party gate is unchanged**: made-up documents and the owner's own only.
