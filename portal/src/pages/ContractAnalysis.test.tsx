@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisModels, AnalysisOut, AnalysisSummary, DocumentRow } from "../api/client";
 import { type Session, SessionContext } from "../session";
 import { AnalysisResult, ContractAnalysis } from "./ContractAnalysis";
-import { DISCLAIMER, TEXT } from "./analysisText";
+import { DISCLAIMER, heldText, ownWords, STATE_TEXT, TEXT } from "./analysisText";
 
 const DOC = (n: number) => `3f2d2180-2e99-4991-8cee-0000000000${String(n).padStart(2, "0")}`;
 const ANALYSIS = "7c1f0a52-3b9d-4e6a-8f21-0000000000a1";
@@ -298,7 +298,7 @@ describe("a result", () => {
 });
 
 describe("the page", () => {
-  it("opens with the fixed sentence, the picker of ready documents and, for an admin, the way to add files", async () => {
+  it("opens with the fixed sentence and the picker of ready documents, and no way to add a file", async () => {
     const { get } = renderPage();
     expect(screen.getByTestId("analysis-disclaimer")).toHaveTextContent(DISCLAIMER);
     expect(screen.getByRole("heading", { name: "Contract Analysis", level: 1 })).toBeInTheDocument();
@@ -310,12 +310,11 @@ describe("the page", () => {
     expect(asked).toMatchObject({ status: ["ready"], sort: "-received", page: 1, page_size: 50 });
     expect(typeof asked?.from).toBe("string");
     expect(typeof asked?.to).toBe("string");
-    // A tenant admin (owner, 2026-12-26): the page says that added files are kept as documents.
-    expect(screen.queryByTestId("analysis-only-history")).toBeNull();
-    expect(screen.getByText(
-      "PDF files only. A file added here goes through the ordinary upload: it is scanned, processed and kept as a document in Ingestion history, like any other upload. It is chosen for this analysis once it is ready.",
-    )).toBeInTheDocument();
-    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
+    // No file is added here (owner, 2026-12-27): a file sent through the ordinary upload is
+    // kept as a document. A tenant admin has no file input either.
+    expect(screen.getByTestId("analysis-only-history")).toHaveTextContent("This page analyses ready documents from Ingestion history.");
+    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(0);
+    expect(screen.queryByText(/add files/i)).toBeNull();
     expect(screen.getByText("No document is chosen yet.")).toBeInTheDocument();
     expect(runButton()).toBeDisabled();
     expect(await screen.findByText("No analysis has been run yet.")).toBeInTheDocument();
@@ -490,5 +489,83 @@ describe("the page", () => {
     expect(get).toHaveBeenCalledWith("/api/documents/{document_id}/pdf-url", { params: { path: { document_id: DOC(2) } } });
     await userEvent.click(within(shown.getByTestId("analysis-documents")).getByRole("button", { name: /^made-up-note\.pdf/ }));
     await waitFor(() => expect(opened).toHaveBeenLastCalledWith("https://files.example.test/made-up.pdf", "_blank", "noopener,noreferrer"));
+  });
+});
+
+describe("the overview code writes (owner, 2026-12-27)", () => {
+  const overview: NonNullable<AnalysisOut["overview"]> = {
+    holds: [
+      { document: 1, forms: ["loan_application", "paystub", "paystub"] },
+      { document: 2, forms: [] },
+    ],
+    compared: [
+      { subject: "applicant_name", documents: [1, 2], state: "differ" },
+      { subject: "employer", documents: [1, 2], state: "agree" },
+      { subject: "birth_date", documents: [1], state: "not_compared" },
+      { subject: "income", documents: [], state: "not_compared" },
+      { subject: "signer", documents: [], state: "not_compared" },
+    ],
+  };
+
+  it("stands above the findings: what each document holds, and three words for what was compared", () => {
+    const { container } = render(<AnalysisResult result={result({ overview })} onOpen={() => undefined} />);
+    const shown = screen.getByTestId("analysis-overview");
+    expect(within(shown).getByText("Overview")).toBeInTheDocument();
+    // Above the findings, below the list of documents.
+    const order = [...container.querySelectorAll("[data-testid]")].map((el) => el.getAttribute("data-testid"));
+    expect(order.indexOf("analysis-documents")).toBeLessThan(order.indexOf("analysis-overview"));
+    expect(order.indexOf("analysis-overview")).toBeLessThan(order.indexOf("analysis-conflicts"));
+    const holds = within(screen.getByTestId("analysis-overview-holds")).getAllByRole("listitem").map((el) => el.textContent);
+    expect(holds).toEqual([
+      "made-up-note.pdf (received Dec 1, 2026): a loan application, a pay stub",
+      "made-up-paystub.pdf (received Dec 2, 2026): no form was found",
+    ]);
+    const rows = within(screen.getByTestId("analysis-overview-compared")).getAllByRole("row").slice(1);
+    expect(rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
+      ["The applicant's name", "made-up-note.pdf (received Dec 1, 2026)made-up-paystub.pdf (received Dec 2, 2026)", "differ"],
+      ["The employer", "made-up-note.pdf (received Dec 1, 2026)made-up-paystub.pdf (received Dec 2, 2026)", "agree"],
+      ["The date of birth", "made-up-note.pdf (received Dec 1, 2026)", "not compared"],
+      ["The stated income, against a pay stub's pay", "none", "not compared"],
+      ["The audit trail's signer, against the applicant", "none", "not compared"],
+    ]);
+  });
+
+  it("says a result in one of three words and no other, whatever the answer holds", () => {
+    expect(Object.values(STATE_TEXT).sort()).toEqual(["agree", "differ", "not compared"]);
+    const odd = { ...overview, compared: [{ subject: "employer", documents: [1], state: "matches perfectly" }] } as unknown as NonNullable<AnalysisOut["overview"]>;
+    render(<AnalysisResult result={result({ overview: odd })} onOpen={() => undefined} />);
+    const cells = within(screen.getByTestId("analysis-overview-compared")).getAllByRole("cell");
+    expect(cells[cells.length - 1]).toHaveTextContent(/^not compared$/);
+    expect(screen.queryByText(/matches perfectly/)).toBeNull();
+  });
+
+  it("is not shown for an analysis stored before it", () => {
+    render(<AnalysisResult result={result()} onOpen={() => undefined} />);
+    expect(screen.queryByTestId("analysis-overview")).toBeNull();
+    expect(screen.getByTestId("analysis-conflicts")).toBeInTheDocument();
+  });
+
+  it("is never called a summary, and neither is anything else of the page's own words", () => {
+    expect(TEXT.overview).toBe("Overview");
+    for (const sentence of ownWords()) expect(sentence, sentence).not.toMatch(/summar/i);
+    expect(heldText(["id_document", "audit_trail", "general_form", "a form of tomorrow"])).toBe(
+      "an identity document, an e-signature audit trail, a general form, another form",
+    );
+  });
+});
+
+describe("the model in Earlier analyses (owner, 2026-12-27)", () => {
+  it("is a column for a tenant admin, with the catalog's name", async () => {
+    renderPage({ earlier: [{ ...SUMMARY, requested_by: "ada@example.test", model: "Made-up Small" }] });
+    const table = within(await screen.findByTestId("analysis-earlier"));
+    expect(await table.findByRole("columnheader", { name: "Model" })).toBeInTheDocument();
+    expect(table.getByText("Made-up Small")).toBeInTheDocument();
+  });
+
+  it("is not there for a tenant user, to whom the API sends none", async () => {
+    renderPage({ role: "tenant-user", earlier: [SUMMARY] });
+    const table = within(await screen.findByTestId("analysis-earlier"));
+    expect(await table.findByText("Complete")).toBeInTheDocument();
+    expect(table.queryByRole("columnheader", { name: "Model" })).toBeNull();
   });
 });

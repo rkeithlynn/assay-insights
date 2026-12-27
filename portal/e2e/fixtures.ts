@@ -459,13 +459,14 @@ const ANALYSIS_MODEL_SETTINGS = {
   chosen: false,
 };
 const ANALYSIS_SUMMARIES = [
-  { id: ANALYSIS_ID, requested_at: "2026-12-24T15:20:00Z", status: "complete", error: null, documents: 3, findings: 3, by: "alexandra.richardson-whitfield@infinityloans.example" },
-  { id: "9d2e4f6a-1b3c-4d5e-8f70-a1b2c3d4e5f7", requested_at: "2026-12-23T10:05:00Z", status: "complete", error: null, documents: 1, findings: 0, by: "ada@example.test" },
-  { id: "9d2e4f6a-1b3c-4d5e-8f70-a1b2c3d4e5f8", requested_at: "2026-12-22T09:00:00Z", status: "failed", error: "record_not_stored", documents: 12, findings: 0, by: "ada@example.test" },
+  { id: ANALYSIS_ID, requested_at: "2026-12-24T15:20:00Z", status: "complete", error: null, documents: 3, findings: 3, model: "Claude Haiku 5.5", by: "alexandra.richardson-whitfield@infinityloans.example" },
+  { id: "9d2e4f6a-1b3c-4d5e-8f70-a1b2c3d4e5f7", requested_at: "2026-12-23T10:05:00Z", status: "complete", error: null, documents: 1, findings: 0, model: "Claude Sonnet 5.5", by: "ada@example.test" },
+  { id: "9d2e4f6a-1b3c-4d5e-8f70-a1b2c3d4e5f8", requested_at: "2026-12-22T09:00:00Z", status: "failed", error: "record_not_stored", documents: 12, findings: 0, model: "Claude Haiku 5.5", by: "ada@example.test" },
 ];
 function analysisSummaries(persona: Persona) {
-  // Who asked: tenant admins only, as the API answers.
-  return ANALYSIS_SUMMARIES.map(({ by, ...summary }) => ({ ...summary, requested_by: persona === "tenant-admin" ? by : null }));
+  // Who asked, and the model: tenant admins only, as the API answers.
+  const admin = persona === "tenant-admin";
+  return ANALYSIS_SUMMARIES.map(({ by, model, ...summary }) => ({ ...summary, requested_by: admin ? by : null, model: admin ? model : null }));
 }
 function analysis(persona: Persona) {
   return {
@@ -513,6 +514,21 @@ function analysis(persona: Persona) {
     findings_code: 1,
     findings_model: 2,
     not_shown: { not_grounded: 1, wording: 1 },
+    // What code wrote above the findings (owner, 2026-12-27): codes and places in the list.
+    overview: {
+      holds: [
+        { document: 1, forms: ["loan_application", "paystub"] },
+        { document: 2, forms: ["loan_application", "audit_trail"] },
+        { document: 3, forms: ["paystub"] },
+      ],
+      compared: [
+        { subject: "applicant_name", documents: [1, 2, 3], state: "agree" },
+        { subject: "employer", documents: [2, 3], state: "differ" },
+        { subject: "birth_date", documents: [1], state: "not_compared" },
+        { subject: "income", documents: [1, 3], state: "agree" },
+        { subject: "signer", documents: [], state: "not_compared" },
+      ],
+    },
     checks_run: 9,
     check_version: 1,
     model_answered: true,

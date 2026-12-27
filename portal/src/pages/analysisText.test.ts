@@ -306,7 +306,7 @@ describe("the navigation", () => {
   });
 
   it("says the fixed line under the picker and the words for no model", () => {
-    expect(TEXT.onlyHistory).toBe("This page analyses ready documents from Ingestion history. A tenant admin can add files here.");
+    expect(TEXT.onlyHistory).toBe("This page analyses ready documents from Ingestion history.");
     expect(TEXT.noModel).toBe("No model is available for Contract Analysis. A tenant admin can choose the models on Settings.");
     expect(TEXT.running).toBe("Analysing the documents. This can take up to a minute.");
     expect(TEXT.modelDidNotAnswer).toBe("The model's part could not be produced. The findings below are from the checks in code only.");

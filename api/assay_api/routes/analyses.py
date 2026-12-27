@@ -335,6 +335,8 @@ class AnalysisSummary(BaseModel):
     findings: int
     # Who asked. For tenant admins only.
     requested_by: str | None = None
+    # The catalog name of the model the analysis was asked of. For tenant admins only.
+    model: str | None = None
 
 
 class AnalysisOut(AnalysisSummary):
@@ -350,6 +352,9 @@ class AnalysisOut(AnalysisSummary):
     model_answered: bool
     disclaimer: str
     usage: AnalysisUsage | None = None
+    # What code says above the findings (owner, 2026-12-27): what the group holds and what
+    # agrees. Codes and places in `document_list`; none for an analysis stored before it.
+    overview: rules.Overview | None = None
 
 
 DOCUMENTS = (
@@ -604,6 +609,18 @@ def _out(row: Any, stored: dict[str, Any] | None, caller: Caller) -> AnalysisOut
             except ValueError, TypeError:
                 continue
     dropped = row.dropped if isinstance(row.dropped, dict) else {}
+    admin = caller.account.role == ADMIN
+    # The overview names documents by their place in the list: without the list it says nothing.
+    seen = {d.seq for d in documents}
+    overview = (
+        rules.overview_of(stored.get("overview")) if stored is not None and documents else None
+    )
+    if overview is not None and not all(
+        n in seen
+        for n in [h.document for h in overview.holds]
+        + [n for thing in overview.compared for n in thing.documents]
+    ):
+        overview = None
     return AnalysisOut(
         id=row.id,
         requested_at=row.requested_at,
@@ -611,7 +628,8 @@ def _out(row: Any, stored: dict[str, Any] | None, caller: Caller) -> AnalysisOut
         error=row.error_code,
         documents=row.documents,
         findings=row.findings,
-        requested_by=(row.requested_email if caller.account.role == ADMIN else None),
+        requested_by=(row.requested_email if admin else None),
+        model=(row.model_name if admin else None),
         document_list=documents,
         finding_list=findings,
         findings_code=row.findings_code,
@@ -622,14 +640,17 @@ def _out(row: Any, stored: dict[str, Any] | None, caller: Caller) -> AnalysisOut
         model_answered=bool(row.model_answered),
         disclaimer=analysis.DISCLAIMER,
         usage=_usage(caller, row.id),
+        overview=overview,
     )
 
 
 ONE = (
     "SELECT a.id, a.requested_at, a.status, a.error_code, a.documents, a.findings, "
     "a.findings_code, a.findings_model, a.dropped, a.checks_run, a.check_version, "
-    "a.model_answered, a.result_key, u.email AS requested_email FROM assay.analyses a "
+    "a.model_answered, a.result_key, u.email AS requested_email, m.name AS model_name "
+    "FROM assay.analyses a "
     "LEFT JOIN assay.users u ON u.tenant_id = a.tenant_id AND u.id = a.requested_by "
+    "LEFT JOIN assay.ai_models m ON m.id = a.model_id "
 )
 
 
@@ -648,6 +669,7 @@ def list_analyses(caller: TenantMember) -> list[AnalysisSummary]:
             documents=r.documents,
             findings=r.findings,
             requested_by=r.requested_email if admin else None,
+            model=r.model_name if admin else None,
         )
         for r in rows
     ]
@@ -771,6 +793,8 @@ def run_analysis(
         ],
         "findings": [analysis.stored_finding(f) for f in findings],
         "not_shown": dropped,
+        # By code alone, from code's own findings: codes and places in the list above.
+        "overview": analysis.overview(docs, by_code).model_dump(),
     }
     error: str | None = None
     try:
