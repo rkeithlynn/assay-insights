@@ -249,8 +249,20 @@ record is CLAUDE.md, "Head 39". In short:
   policy. A ready package's prefix holds clean files only.
 - **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
 
-**Slice 3, as planned (items 1 and 2 are built, above; each widening is listed again with
-its head).**
+**Slice 3, part 2a, as built (Head 40, 2026-12-27; migration `0039`): what the reading
+task may do in the database.** The record is CLAUDE.md, "Head 40". In short:
+
+- **The worker's session bound to one ready package** (`pipeline.bind_package_worker`,
+  `bound_package_tenant`, `bound_package`), checked again on every use with the package's
+  state. Bound to a document or to a package, never to both.
+- **The tenant's model and page limit for a package's session**: the two lookups gain a
+  branch; the worker's usage policy is not touched.
+- **`ai_usage.package_id`**: a package's calls are the ingest job's and name no document.
+- **`package_reads`**: the record of a read, as a fixed word, a code and seven counts.
+- **Nothing binds a package yet.** Items 3 to 7 below are part 2b.
+
+**Slice 3, as planned (items 1 and 2 are built, above, and the database half of the rest;
+each widening is listed again with its head).**
 
 1. **Who reads: the worker task, and nothing else.** A PDF or a picture is opened only in
    its sandbox child. A package's read is a task run of its own, given a package ID and a

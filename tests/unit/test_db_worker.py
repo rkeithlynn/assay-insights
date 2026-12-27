@@ -591,6 +591,25 @@ def test_app_worker_column_grants_are_exactly_these(db: TestDb) -> None:
             "step",
             # Migration 0031 (owner, 2026-12-20): how long the call took.
             "duration_ms",
+            # Migration 0039 (owner, 2026-12-27): the package a call was made for. Row
+            # security holds it to the session's bound package
+            # (tests/unit/test_db_migration_0039.py).
+            "package_id",
+        },
+        # Migration 0039: the record of its bound package's read, insert-only: a fixed word,
+        # a code and seven counts. It chooses neither the row's ID nor its time.
+        ("package_reads", "INSERT"): {
+            "tenant_id",
+            "package_id",
+            "outcome",
+            "reason",
+            "files",
+            "pages",
+            "pages_ocr",
+            "pages_unread",
+            "fields",
+            "fields_flagged",
+            "model_calls",
         },
         # Migration 0014 (P6): what steps 6 to 8 write, insert-only. It can read none of the
         # five tables, so it makes the IDs of parts and signers itself.

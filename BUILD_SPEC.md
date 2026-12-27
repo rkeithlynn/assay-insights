@@ -2982,6 +2982,25 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**Temporary packages, slice 3, part 2a: what the reading task may do in the database
+(Head 40, 2026-12-27; migration `0039`)**
+
+- The task that reads a package signs in as `app_worker` and is bound to its one package
+  by its grant's token (`pipeline.bind_package_worker`). The binding is checked again on
+  every use, **the package's state included**: once the package is no longer `ready`, or
+  its grant is over, the session is bound to nothing and writes nothing.
+- **A session is bound to a document or to a package, never to both.**
+- Bound to a package, the task learns that tenant's selected ingest model and page limit
+  (`pipeline.worker_model()`, `pipeline.worker_limits()`: each as it was for a document,
+  with a second branch), and may write two things: a usage row for that package
+  (`ai_usage.package_id`; the ingest job's, naming no document) and the record of its read
+  (`package_reads`: `read` or `failed` with a fixed code, and seven counts in whole-number
+  columns). It reads neither table. No embedding is made for a package.
+- **The record of a read has no column that could hold a document's words.**
+- Known limits: nothing binds a package yet (the read itself is the next part); Billing
+  counts a package's calls under the ingest job; a read whose package ends while it reads
+  cannot record its own failure, and the pipeline does.
+
 **Temporary packages, slice 3, part 1: who may read a ready package (Head 39, 2026-12-27;
 migration `0038`)**
 
