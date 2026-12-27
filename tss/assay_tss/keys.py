@@ -92,6 +92,7 @@ RESERVED_DOCUMENT_ID = uuid.UUID("00000000-0000-4000-8000-0000000000f1")
 _EXTENSION = re.compile(r"^[a-z0-9]{1,8}$")
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _INBOX_KEY = re.compile(rf"^inbox/({_UUID})/({_UUID})$")
+_CASES_UPLOAD_KEY = re.compile(rf"^uploads/({_UUID})/({_UUID})$")
 
 
 class InvalidKeyPart(ValueError):
@@ -148,6 +149,24 @@ def cases_upload_key(package_id: uuid.UUID, file_id: uuid.UUID) -> str:
     """A file uploaded for a draft package, **in the tenant's cases bucket**, under two
     opaque IDs. Its file name is in no key and in no row."""
     return f"{CASES_UPLOADS_PREFIX}{_id(package_id)}/{_id(file_id)}"
+
+
+def cases_package_prefix(package_id: uuid.UUID) -> str:
+    """`uploads/{package}/`: every file of one package, and nothing else. What a
+    session bound to a package may write under, or remove under and see empty."""
+    return f"{CASES_UPLOADS_PREFIX}{_id(package_id)}/"
+
+
+def parse_cases_upload_key(key: str) -> tuple[uuid.UUID, uuid.UUID] | None:
+    """(package_id, file_id) for a key `cases_upload_key` builds; None for anything
+    else, the reserved ID included."""
+    match = _CASES_UPLOAD_KEY.match(key)
+    if match is None:
+        return None
+    package_id, file_id = uuid.UUID(match.group(1)), uuid.UUID(match.group(2))
+    if is_reserved(package_id) or is_reserved(file_id):
+        return None
+    return package_id, file_id
 
 
 def original_key(doc_id: uuid.UUID) -> str:
@@ -274,6 +293,31 @@ def isolation_fixture_vector_key() -> str:
     credentials. Not a chunk's key: `parse_vector_key` reports it as none, the reserved ID has
     no `documents` row and no `chunks` row, so no search may ever count it."""
     return f"{RESERVED_DOCUMENT_ID}/1/000000"
+
+
+def isolation_fixture_cases_prefix() -> str:
+    """`uploads/{reserved}/`: where the isolation tests' package-bound sessions write
+    and remove their one object (temporary packages, slice 2). No package can have
+    the reserved ID (`cases_upload_key` refuses it), so no package's files are here."""
+    return f"{CASES_UPLOADS_PREFIX}{RESERVED_DOCUMENT_ID}/"
+
+
+def cases_session_prefix(package_id: uuid.UUID) -> str:
+    """The prefix a session bound to `package_id` is for: that package's own, or, for the
+    reserved ID, the isolation tests' (the storage service issues that one to the
+    isolation runner alone)."""
+    if is_reserved(package_id):
+        return isolation_fixture_cases_prefix()
+    return cases_package_prefix(package_id)
+
+
+def isolation_fixture_cases_key() -> str:
+    """`uploads/{reserved}/{reserved}`: the one object the isolation tests write to a
+    test tenant's cases bucket with a `case_upload` session and remove with a
+    `case_remove` session, in the same run. Not an upload key:
+    `parse_cases_upload_key` reports it as none, and no file is ever registered
+    under it. GuardDuty scans it; its verdict is ignored by this exact key."""
+    return f"{isolation_fixture_cases_prefix()}{RESERVED_DOCUMENT_ID}"
 
 
 def isolation_fixture_cleanup_vector_key() -> str:

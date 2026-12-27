@@ -100,6 +100,8 @@ IMAGE_TREES = ("db/assay_db", "schemas/assay_schemas", "tss/assay_tss", "workers
 SCAN_SERVICE = "scan"
 STEPS_SERVICE = "pipeline"
 SWEEPER_SERVICE = "sweeper"
+# The function that records scan verdicts for cases buckets (temporary packages).
+CASES_SERVICE = "cases"
 # The worker task: `/resolve-worker` only (assay_tss.service.Resolver.resolve_worker).
 WORKER_SERVICE = "worker"
 
@@ -268,6 +270,14 @@ FUNCTIONS: Mapping[str, FunctionSpec] = {
         512,
         240,
     ),
+    # Temporary packages, slice 2 (owner, 2026-12-27): a function of its own for the
+    # scan verdicts of cases buckets. It reads no object.
+    "cases": FunctionSpec(
+        "assay_workers.cases.handler",
+        "Record scan verdicts for draft packages; remove a refused package's files",
+        512,
+        120,
+    ),
 }
 # AWS recommends a visibility timeout of six times the function's timeout for SQS sources.
 INGEST_VISIBILITY_SECONDS = 6 * FUNCTIONS["starter"].timeout
@@ -287,6 +297,8 @@ class PipelineRoles:
     sweeper: aws.iam.Role
     # The worker task's role: the only caller of the TSS's /resolve-worker route.
     worker: aws.iam.Role
+    # The function that records scan verdicts for cases buckets (temporary packages).
+    cases: aws.iam.Role
 
     def by_function(self) -> dict[str, aws.iam.Role]:
         return {
@@ -294,6 +306,7 @@ class PipelineRoles:
             "starter": self.starter,
             "steps": self.steps,
             "sweeper": self.sweeper,
+            "cases": self.cases,
         }
 
 
@@ -316,6 +329,7 @@ def pipeline_roles(name: str, account_id: pulumi.Input[str], region: str) -> Pip
             description="Pipeline worker task: one document per task, bound to its grant",
             assume_role_policy=account.apply(lambda acct: _ecs_tasks_trust(acct, region)),
         ),
+        cases=role("cases", "Draft packages: record scan verdicts, remove refused files"),
     )
 
 
@@ -743,6 +757,8 @@ def function_role_policy(
     security_topic: str,
     notices_key: str,
     region: str,
+    # The cases function's own dead-letter queue. Needed for that function only.
+    cases_dlq: str = "",
 ) -> str:
     """Each function's own permissions. The TSS invoke grant is added by TenantStorage."""
     statements: list[dict[str, object]] = [
@@ -759,14 +775,15 @@ def function_role_policy(
                 "Resource": ingest_queue,
             }
         )
-    if function == "scan":
-        # Lambda's on-failure destination sends with the function's own role.
+    if function in ("scan", "cases"):
+        # Lambda's on-failure destination sends with the function's own role. Each of
+        # the two has a dead-letter queue of its own and may send to no other.
         statements.append(
             {
                 "Sid": "FailedEventsToTheDeadLetterQueue",
                 "Effect": "Allow",
                 "Action": list(SEND_ACTIONS),
-                "Resource": scan_dlq,
+                "Resource": scan_dlq if function == "scan" else cases_dlq,
             }
         )
         # The quarantine notice (owner decision 4, second half): publish to the one
@@ -859,6 +876,17 @@ def scan_dlq_policy(*, queue: str, rule: str) -> str:
                     "Condition": {"Bool": {"aws:SecureTransport": "false"}},
                 },
             ],
+        }
+    )
+
+
+def cases_event_pattern(name_prefix: str) -> str:
+    """Scan results for cases buckets (`<prefix>-c-...`) only: a draft package's files."""
+    return _json(
+        {
+            "source": [SCAN_EVENT_SOURCE],
+            "detail-type": [SCAN_EVENT_DETAIL_TYPE],
+            "detail": {"s3ObjectDetails": {"bucketName": [{"prefix": f"{name_prefix}-c-"}]}},
         }
     )
 
@@ -1355,6 +1383,15 @@ class Pipeline(pulumi.ComponentResource):
             message_retention_seconds=DLQ_RETENTION_SECONDS,
             opts=child,
         )
+        # The cases function's own: verdicts for cases buckets that could not be
+        # recorded (temporary packages, slice 2).
+        self.cases_dlq = aws.sqs.Queue(
+            f"{name}-cases-dlq",
+            name=f"{name}-cases-dlq",
+            sqs_managed_sse_enabled=True,
+            message_retention_seconds=DLQ_RETENTION_SECONDS,
+            opts=child,
+        )
         self.ingest_senders = [api_task_role, roles.scan, roles.sweeper]
         self.ingest_policy = aws.sqs.QueuePolicy(
             f"{name}-ingest-policy",
@@ -1405,6 +1442,7 @@ class Pipeline(pulumi.ComponentResource):
                     db_user=db_user,
                     ingest_queue=self.ingest_queue.arn,
                     scan_dlq=self.scan_dlq.arn,
+                    cases_dlq=self.cases_dlq.arn,
                     state_machine=state_machine_arn,
                     security_topic=security_topic_arn,
                     notices_key=notices_key_arn,
@@ -1422,7 +1460,7 @@ class Pipeline(pulumi.ComponentResource):
             }
             if function == "starter":
                 variables["STATE_MACHINE_ARN"] = state_machine_arn
-            if function == "scan":
+            if function in ("scan", "cases"):
                 variables["SECURITY_TOPIC_ARN"] = security_topic_arn
             if function == "steps":
                 # The claim step: the tenant's worker slots, and how long a grant lasts.
@@ -1539,6 +1577,57 @@ class Pipeline(pulumi.ComponentResource):
             destination_config=aws.lambda_.FunctionEventInvokeConfigDestinationConfigArgs(
                 on_failure=aws.lambda_.FunctionEventInvokeConfigDestinationConfigOnFailureArgs(
                     destination=self.scan_dlq.arn
+                )
+            ),
+            opts=child,
+        )
+
+        # --- Scan results for cases buckets (temporary packages, slice 2) -----------------
+        cases_fn = self.functions["cases"]
+        self.cases_rule = aws.cloudwatch.EventRule(
+            f"{name}-cases-results",
+            name=f"{name}-cases-results",
+            description="GuardDuty Malware Protection scan results for cases buckets",
+            event_pattern=cases_event_pattern(name_prefix),
+            opts=child,
+        )
+        self.cases_dlq_policy = aws.sqs.QueuePolicy(
+            f"{name}-cases-dlq-policy",
+            queue_url=self.cases_dlq.url,
+            policy=pulumi.Output.all(queue=self.cases_dlq.arn, rule=self.cases_rule.arn).apply(
+                lambda a: scan_dlq_policy(**a)
+            ),
+            opts=child,
+        )
+        cases_permission = aws.lambda_.Permission(
+            f"{name}-cases-invoke",
+            action="lambda:InvokeFunction",
+            function=cases_fn.name,
+            principal="events.amazonaws.com",
+            source_arn=self.cases_rule.arn,
+            opts=child,
+        )
+        self.cases_target = aws.cloudwatch.EventTarget(
+            f"{name}-cases-target",
+            rule=self.cases_rule.name,
+            target_id="cases",
+            arn=cases_fn.arn,
+            retry_policy=aws.cloudwatch.EventTargetRetryPolicyArgs(
+                maximum_event_age_in_seconds=3600, maximum_retry_attempts=10
+            ),
+            dead_letter_config=aws.cloudwatch.EventTargetDeadLetterConfigArgs(
+                arn=self.cases_dlq.arn
+            ),
+            opts=pulumi.ResourceOptions(parent=self, depends_on=[cases_permission]),
+        )
+        self.cases_retries = aws.lambda_.FunctionEventInvokeConfig(
+            f"{name}-cases-retries",
+            function_name=cases_fn.name,
+            maximum_retry_attempts=2,
+            maximum_event_age_in_seconds=3600,
+            destination_config=aws.lambda_.FunctionEventInvokeConfigDestinationConfigArgs(
+                on_failure=aws.lambda_.FunctionEventInvokeConfigDestinationConfigOnFailureArgs(
+                    destination=self.cases_dlq.arn
                 )
             ),
             opts=child,
@@ -1772,6 +1861,11 @@ class Pipeline(pulumi.ComponentResource):
         for queue_name, queue, description in (
             ("ingest-dlq", self.ingest_dlq, "Ingest jobs failed five times and were not started."),
             ("scan-dlq", self.scan_dlq, "Scan results could not be recorded."),
+            (
+                "cases-dlq",
+                self.cases_dlq,
+                "Scan results for draft packages could not be recorded.",
+            ),
         ):
             self.alarms.append(
                 self._alarm(

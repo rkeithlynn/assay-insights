@@ -29,6 +29,7 @@ import pytest
 
 from assay_tss import keys, naming, policies
 from assay_tss.models import (
+    PACKAGE_ACCESS,
     REQUESTABLE_ACCESS,
     IsolationMode,
     StorageAccess,
@@ -306,7 +307,13 @@ def test_the_template_deletes_no_version_anywhere_and_a_cases_delete_is_final() 
 # --- No session of today reaches it --------------------------------------------------------------
 
 
-@pytest.mark.parametrize("access", list(StorageAccess), ids=lambda access: str(access.value))
+@pytest.mark.parametrize(
+    "access",
+    # Every access but the two that are bound to one package of a cases bucket
+    # (temporary packages, slice 2; tests/unit/test_package_access.py holds those).
+    [a for a in StorageAccess if a not in PACKAGE_ACCESS],
+    ids=lambda access: str(access.value),
+)
 def test_no_session_policy_of_today_names_a_cases_bucket(access: StorageAccess) -> None:
     """A session's own policy is what its credentials are held to, whatever the role's
     template allows. Each names its tenant's bucket by its exact name: nothing of the cases

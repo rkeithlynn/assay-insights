@@ -6,9 +6,18 @@
 - `PUT /settings/retention`: sets a period. The limits are the database's own (a check on
   the table, for every role), and this route refuses a value outside them first.
 
-One rule so far: **the Envelope summary**, 396 days (13 months) unless the admin chooses
-fewer, never under 1 day. The rules for commentary on drafts and for photo IDs arrive with
-the temporary packages they are for.
+Two rules so far.
+
+- **The Envelope summary**: 396 days (13 months) unless the admin chooses fewer, never
+  under 1 day.
+- **A package's uploaded files, photo IDs among them** (temporary packages, slice 2):
+  1 day unless the admin chooses otherwise, 30 at most, and 0 for "removed once read".
+  Its own three routes, under `/settings/retention/package-files`. A package's files
+  are kept for the shorter of the period it was made under and the tenant's period
+  of today, so a longer period never keeps an existing package's files longer; a
+  shorter one removes at the next sweep, and the effect route says how many files.
+
+The rule for commentary on drafts arrives with the slice that writes one.
 
 Every change writes an audit row (category `tenant`, action `retention_changed`) with the
 rule's name, its days before and after, and how many records were older than the new
@@ -22,6 +31,7 @@ record of counts stays.
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
@@ -30,8 +40,8 @@ from sqlalchemy import text
 
 from assay_api.requestinfo import request_info
 from assay_api.security import TenantAdmin
-from assay_db import audit
-from assay_db.models import SUMMARY_RETENTION_MOST
+from assay_db import audit, packages
+from assay_db.models import PACKAGE_FILE_DAYS_MOST, SUMMARY_RETENTION_MOST
 
 router = APIRouter()
 
@@ -127,3 +137,91 @@ def set_retention(body: RetentionIn, caller: TenantAdmin, request: Request) -> R
             request=request_info(request),
         )
     return _out(body.summary_days)
+
+
+# --- A package's uploaded files (temporary packages, slice 2) ----------------------------
+
+PACKAGE_FILES = "package_files"
+FILE_DAYS_LEAST = 0
+
+
+class FileRetention(BaseModel):
+    """How many days the tenant keeps a package's uploaded files, and the limits.
+    0: removed once read."""
+
+    days: int
+    days_least: int
+    days_most: int
+
+
+class FileRetentionEffect(BaseModel):
+    """What a period would remove at the next sweep, as a count."""
+
+    days: int
+    # Files of the tenant's live packages that are older than that.
+    files: int
+
+
+class FileRetentionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    days: Annotated[int, Field(ge=FILE_DAYS_LEAST, le=PACKAGE_FILE_DAYS_MOST)]
+
+
+def _file_out(days: int) -> FileRetention:
+    return FileRetention(days=days, days_least=FILE_DAYS_LEAST, days_most=PACKAGE_FILE_DAYS_MOST)
+
+
+@router.get("/settings/retention/package-files", response_model=FileRetention)
+def file_retention(caller: TenantAdmin) -> FileRetention:
+    return _file_out(packages.file_days(caller.conn, caller.account.tenant_id))
+
+
+@router.get("/settings/retention/package-files/effect", response_model=FileRetentionEffect)
+def file_retention_effect(
+    caller: TenantAdmin,
+    days: Annotated[int, Query(ge=FILE_DAYS_LEAST, le=PACKAGE_FILE_DAYS_MOST)],
+) -> FileRetentionEffect:
+    files = packages.files_kept_longer_than(caller.conn, days, dt.datetime.now(dt.UTC))
+    return FileRetentionEffect(days=days, files=files)
+
+
+@router.put("/settings/retention/package-files", response_model=FileRetention)
+def set_file_retention(
+    body: FileRetentionIn, caller: TenantAdmin, request: Request
+) -> FileRetention:
+    account = caller.account
+    before = int(
+        caller.conn.execute(
+            text("SELECT package_file_retention_days FROM assay.tenants WHERE id = :id FOR UPDATE"),
+            {"id": account.tenant_id},
+        ).scalar_one()
+    )
+    if body.days != before:
+        files = packages.files_kept_longer_than(caller.conn, body.days, dt.datetime.now(dt.UTC))
+        changed = caller.conn.execute(
+            text("UPDATE assay.tenants SET package_file_retention_days = :days WHERE id = :id"),
+            {"days": body.days, "id": account.tenant_id},
+        )
+        if changed.rowcount != 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="retention_not_changed"
+            )
+        audit.write(
+            caller.conn,
+            tenant_id=account.tenant_id,
+            actor=audit.AuditActor(role=account.role, user_id=account.user_id, email=account.email),
+            category="tenant",
+            action=ACTION,
+            target_type="tenant",
+            target_id=str(account.tenant_id),
+            target_label=account.tenant_name,
+            detail={
+                "rule": PACKAGE_FILES,
+                "before": before,
+                "after": body.days,
+                "files_older": files,
+            },
+            request=request_info(request),
+        )
+    return _file_out(body.days)

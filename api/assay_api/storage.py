@@ -52,12 +52,28 @@ class Storage(Protocol):
     def context(self, tenant_id: uuid.UUID, access: StorageAccess, job: str) -> StorageContext: ...
 
 
+class PackageStorage(Protocol):
+    """A context bound to one package of the tenant's cases bucket (temporary packages,
+    slice 2): the API asks for `CASE_UPLOAD` only, to sign that package's links."""
+
+    def package(
+        self, tenant_id: uuid.UUID, access: StorageAccess, job: str, package_id: uuid.UUID
+    ) -> StorageContext: ...
+
+
 class TssStorage:
     def __init__(self, endpoint_url: str, *, region: str) -> None:
         self._client = TssClient(endpoint_url, region=region)
 
     def context(self, tenant_id: uuid.UUID, access: StorageAccess, job: str) -> StorageContext:
         return self._client.resolve(tenant_id, access, source_identity(SERVICE, job))
+
+    def package(
+        self, tenant_id: uuid.UUID, access: StorageAccess, job: str, package_id: uuid.UUID
+    ) -> StorageContext:
+        return self._client.resolve(
+            tenant_id, access, source_identity(SERVICE, job), package_id=package_id
+        )
 
 
 def _s3(ctx: StorageContext) -> S3Client:
@@ -95,13 +111,60 @@ def upload_link(
     """
     if ctx.access is not StorageAccess.UPLOAD:
         raise ValueError("upload links are signed with an UPLOAD context only")
+    return _put_link(
+        ctx,
+        ctx.bucket,
+        key,
+        content_type=content_type,
+        size_bytes=size_bytes,
+        sha256_hex=sha256_hex,
+        now=now,
+    )
+
+
+def package_upload_link(
+    ctx: StorageContext,
+    file_id: uuid.UUID,
+    *,
+    content_type: str,
+    size_bytes: int,
+    sha256_hex: str,
+    now: dt.datetime | None = None,
+) -> Link:
+    """A presigned PUT of one file of a package, **into the tenant's cases bucket**, that
+    only the registered content can satisfy. `ctx` must be a CASE_UPLOAD context, which
+    is bound to that one package (PUT under `uploads/{package}/` only); the key is its
+    own builder's."""
+    if ctx.access is not StorageAccess.CASE_UPLOAD:
+        raise ValueError("a package's links are signed with a CASE_UPLOAD context only")
+    return _put_link(
+        ctx,
+        ctx.cases_bucket,
+        ctx.cases_upload_key(file_id),
+        content_type=content_type,
+        size_bytes=size_bytes,
+        sha256_hex=sha256_hex,
+        now=now,
+    )
+
+
+def _put_link(
+    ctx: StorageContext,
+    bucket: str,
+    key: str,
+    *,
+    content_type: str,
+    size_bytes: int,
+    sha256_hex: str,
+    now: dt.datetime | None,
+) -> Link:
     now = now or dt.datetime.now(dt.UTC)
     seconds = _seconds_left(ctx, UPLOAD_LINK_SECONDS, now)
     checksum = checksum_b64(sha256_hex)
     url = _s3(ctx).generate_presigned_url(
         "put_object",
         Params={
-            "Bucket": ctx.bucket,
+            "Bucket": bucket,
             "Key": key,
             "ContentType": content_type,
             "ContentLength": size_bytes,

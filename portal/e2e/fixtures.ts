@@ -648,6 +648,7 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
   // The Envelope summary: the request that makes one answers with its words; no other does.
   if (method === "POST" && path === "/api/summaries") return SUMMARY_MADE;
   if (method === "PUT" && path === "/api/settings/retention") return { summary_days: 30, summary_days_least: 1, summary_days_most: 396 };
+  if (method === "PUT" && path === "/api/settings/retention/package-files") return { days: 1, days_least: 0, days_most: 30 };
   if (method !== "GET") return null;
   if (path === "/api/users") return { users: USERS };
   // AI questions (the demo slice of 2026-12-07): one conversation with one cited answer.
@@ -720,6 +721,9 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
   if (path === "/api/summaries") return SUMMARY_RECORDS;
   if (path === "/api/settings/retention") return { summary_days: 396, summary_days_least: 1, summary_days_most: 396 };
   if (path === "/api/settings/retention/effect") return { summary_days: 30, summaries: 3 };
+  // A draft package's uploaded files: kept seven days here, so that one day is shorter.
+  if (path === "/api/settings/retention/package-files") return { days: 7, days_least: 0, days_most: 30 };
+  if (path === "/api/settings/retention/package-files/effect") return { days: 1, files: 4 };
   // The tenant page limit: the tenant's own (Settings), and its ceiling (the tenant's page).
   if (path === "/api/settings/limits") return { max_pages: 100, max_pages_ceiling: 250 };
   if (/^\/api\/admin\/tenants\/[^/]+\/limits$/.test(path)) {

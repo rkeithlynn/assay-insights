@@ -12,6 +12,7 @@ use it. Only CloudWatch alarms in this account may publish to the topic.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 
 import pulumi
 import pulumi_aws as aws
@@ -79,8 +80,15 @@ def topic_policy(*, topic: str, region: str, account_id: str) -> str:
     )
 
 
-def security_topic_policy(*, topic: str, publisher: str) -> str:
-    """Only the scan function's role publishes a security notice. TLS only.
+def _publishers(publisher: str, also: Sequence[str]) -> str | list[str]:
+    """One role as it has always been written; several as a sorted list."""
+    return sorted({publisher, *also}) if also else publisher
+
+
+def security_topic_policy(*, topic: str, publisher: str, also: Sequence[str] = ()) -> str:
+    """Only the scan function's role publishes a security notice, **and since temporary
+    packages (2026-12-27) the role of the function that records verdicts for cases
+    buckets** (`also`). TLS only.
 
     The role is named in a condition, not as a principal: its own IAM policy is what allows
     the publish, and this refuses everyone else, whatever their IAM policy says.
@@ -95,7 +103,9 @@ def security_topic_policy(*, topic: str, publisher: str) -> str:
                     "Principal": "*",
                     "Action": "sns:Publish",
                     "Resource": topic,
-                    "Condition": {"ArnNotEquals": {"aws:PrincipalArn": publisher}},
+                    "Condition": {
+                        "ArnNotEquals": {"aws:PrincipalArn": _publishers(publisher, also)}
+                    },
                 },
                 {
                     "Sid": "DenyInsecureTransport",
@@ -110,8 +120,9 @@ def security_topic_policy(*, topic: str, publisher: str) -> str:
     )
 
 
-def sns_endpoint_policy(*, topic: str, publisher: str) -> str:
-    """Through the VPC's SNS endpoint: one role, one action, one topic."""
+def sns_endpoint_policy(*, topic: str, publisher: str, also: Sequence[str] = ()) -> str:
+    """Through the VPC's SNS endpoint: one action, one topic, and the roles that may
+    publish to it (the scan function's; `also`, the cases function's)."""
     return _json(
         {
             "Version": "2012-10-17",
@@ -122,7 +133,7 @@ def sns_endpoint_policy(*, topic: str, publisher: str) -> str:
                     "Principal": "*",
                     "Action": "sns:Publish",
                     "Resource": topic,
-                    "Condition": {"ArnEquals": {"aws:PrincipalArn": publisher}},
+                    "Condition": {"ArnEquals": {"aws:PrincipalArn": _publishers(publisher, also)}},
                 }
             ],
         }
@@ -147,6 +158,8 @@ class SecurityNotices(pulumi.ComponentResource):
         key_id: pulumi.Input[str],
         publisher_role_arn: pulumi.Input[str],
         sns_endpoint_id: pulumi.Input[str],
+        # A second role that may publish: the cases function's (temporary packages).
+        also_publisher_role_arns: Sequence[pulumi.Input[str]] = (),
         opts: pulumi.ResourceOptions | None = None,
     ) -> None:
         super().__init__("assay:observability:SecurityNotices", name, None, opts)
@@ -161,17 +174,21 @@ class SecurityNotices(pulumi.ComponentResource):
         self.policy = aws.sns.TopicPolicy(
             f"{name}-topic-policy",
             arn=self.topic.arn,
-            policy=pulumi.Output.all(topic=self.topic.arn, publisher=publisher_role_arn).apply(
-                lambda a: security_topic_policy(**a)
-            ),
+            policy=pulumi.Output.all(
+                topic=self.topic.arn,
+                publisher=publisher_role_arn,
+                also=pulumi.Output.all(*also_publisher_role_arns),
+            ).apply(lambda a: security_topic_policy(**a)),
             opts=child,
         )
         self.endpoint_policy = aws.ec2.VpcEndpointPolicy(
             f"{name}-sns-endpoint-policy",
             vpc_endpoint_id=sns_endpoint_id,
-            policy=pulumi.Output.all(topic=self.topic.arn, publisher=publisher_role_arn).apply(
-                lambda a: sns_endpoint_policy(**a)
-            ),
+            policy=pulumi.Output.all(
+                topic=self.topic.arn,
+                publisher=publisher_role_arn,
+                also=pulumi.Output.all(*also_publisher_role_arns),
+            ).apply(lambda a: sns_endpoint_policy(**a)),
             opts=child,
         )
         # Stays "pending confirmation" until the owner follows the link SNS emails.

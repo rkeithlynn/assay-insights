@@ -3829,6 +3829,65 @@
         "title": "FileProblem",
         "type": "object"
       },
+      "FileRetention": {
+        "description": "How many days the tenant keeps a package's uploaded files, and the limits.\n0: removed once read.",
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "days_least": {
+            "title": "Days Least",
+            "type": "integer"
+          },
+          "days_most": {
+            "title": "Days Most",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "days_least",
+          "days_most"
+        ],
+        "title": "FileRetention",
+        "type": "object"
+      },
+      "FileRetentionEffect": {
+        "description": "What a period would remove at the next sweep, as a count.",
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "files"
+        ],
+        "title": "FileRetentionEffect",
+        "type": "object"
+      },
+      "FileRetentionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "title": "FileRetentionIn",
+        "type": "object"
+      },
       "FilesIn": {
         "additionalProperties": false,
         "properties": {
@@ -4923,6 +4982,452 @@
           "compared"
         ],
         "title": "Overview",
+        "type": "object"
+      },
+      "PackageCreated": {
+        "properties": {
+          "file_days": {
+            "title": "File Days",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PackageNewFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "links_expire_at": {
+            "format": "date-time",
+            "title": "Links Expire At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "uploading",
+              "ready",
+              "refused",
+              "withdrawn",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "file_days",
+          "links_expire_at",
+          "files"
+        ],
+        "title": "PackageCreated",
+        "type": "object"
+      },
+      "PackageFileIn": {
+        "additionalProperties": false,
+        "description": "One file as the browser registers it. No name: unknown keys are refused.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "envelope",
+              "application",
+              "paystub",
+              "id_front",
+              "id_back",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "media_type": {
+            "enum": [
+              "application/pdf",
+              "image/jpeg",
+              "image/png"
+            ],
+            "title": "Media Type",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 104857600.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "media_type",
+          "size_bytes",
+          "sha256"
+        ],
+        "title": "PackageFileIn",
+        "type": "object"
+      },
+      "PackageFileOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "envelope",
+              "application",
+              "paystub",
+              "id_front",
+              "id_back",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "media_type": {
+            "enum": [
+              "application/pdf",
+              "image/jpeg",
+              "image/png"
+            ],
+            "title": "Media Type",
+            "type": "string"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
+          },
+          "seen_gone_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen Gone At"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "registered",
+              "clean",
+              "infected",
+              "unscanned",
+              "no_verdict"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "verdict_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict At"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "media_type",
+          "size_bytes",
+          "status",
+          "verdict_at",
+          "removed_at",
+          "seen_gone_at"
+        ],
+        "title": "PackageFileOut",
+        "type": "object"
+      },
+      "PackageIn": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PackageFileIn"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "PackageIn",
+        "type": "object"
+      },
+      "PackageList": {
+        "properties": {
+          "packages": {
+            "items": {
+              "$ref": "#/components/schemas/PackageSummary"
+            },
+            "title": "Packages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "packages"
+        ],
+        "title": "PackageList",
+        "type": "object"
+      },
+      "PackageNewFileOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "envelope",
+              "application",
+              "paystub",
+              "id_front",
+              "id_back",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "upload": {
+            "$ref": "#/components/schemas/PackageUploadOut"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "sha256",
+          "upload"
+        ],
+        "title": "PackageNewFileOut",
+        "type": "object"
+      },
+      "PackageOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "emptied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emptied At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "file_days": {
+            "title": "File Days",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PackageFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "links_expire_at": {
+            "format": "date-time",
+            "title": "Links Expire At",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "uploading",
+              "ready",
+              "refused",
+              "withdrawn",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "reason",
+          "created_at",
+          "file_days",
+          "links_expire_at",
+          "ended_at",
+          "emptied_at",
+          "files"
+        ],
+        "title": "PackageOut",
+        "type": "object"
+      },
+      "PackageSummary": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "emptied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emptied At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "uploading",
+              "ready",
+              "refused",
+              "withdrawn",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "reason",
+          "created_at",
+          "ended_at",
+          "emptied_at",
+          "files"
+        ],
+        "title": "PackageSummary",
+        "type": "object"
+      },
+      "PackageUploadOut": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "headers",
+          "expires_at"
+        ],
+        "title": "PackageUploadOut",
         "type": "object"
       },
       "PageSplitEvidence": {
@@ -11174,6 +11679,160 @@
         "summary": "Me"
       }
     },
+    "/api/packages": {
+      "get": {
+        "operationId": "list_packages_api_packages_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Packages"
+      },
+      "post": {
+        "operationId": "create_package_api_packages_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Package"
+      }
+    },
+    "/api/packages/{package_id}": {
+      "get": {
+        "operationId": "get_package_api_packages__package_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "package_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Package Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Package"
+      }
+    },
+    "/api/packages/{package_id}/withdraw": {
+      "post": {
+        "operationId": "withdraw_package_api_packages__package_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "package_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Package Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Withdraw Package"
+      }
+    },
     "/api/settings/analysis-models": {
       "get": {
         "operationId": "analysis_model_settings_api_settings_analysis_models_get",
@@ -11538,6 +12197,116 @@
           }
         ],
         "summary": "Retention Effect"
+      }
+    },
+    "/api/settings/retention/package-files": {
+      "get": {
+        "operationId": "file_retention_api_settings_retention_package_files_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRetention"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "File Retention"
+      },
+      "put": {
+        "operationId": "set_file_retention_api_settings_retention_package_files_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileRetentionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRetention"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set File Retention"
+      }
+    },
+    "/api/settings/retention/package-files/effect": {
+      "get": {
+        "operationId": "file_retention_effect_api_settings_retention_package_files_effect_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": true,
+            "schema": {
+              "maximum": 30,
+              "minimum": 0,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRetentionEffect"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "File Retention Effect"
       }
     },
     "/api/summaries": {

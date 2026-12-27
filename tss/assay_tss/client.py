@@ -146,12 +146,21 @@ class TssClient:
             raise TssRequestError(exc.code, str(code), transient=gateway) from None
 
     def resolve(
-        self, tenant_id: uuid.UUID, access: StorageAccess, source_identity: str
+        self,
+        tenant_id: uuid.UUID,
+        access: StorageAccess,
+        source_identity: str,
+        *,
+        package_id: uuid.UUID | None = None,
     ) -> StorageContext:
         request = ResolveRequest(
-            tenant_id=tenant_id, access=access, source_identity=source_identity
+            tenant_id=tenant_id,
+            access=access,
+            source_identity=source_identity,
+            package_id=package_id,
         )
-        body = json.dumps(request.model_dump(mode="json")).encode()
+        # A request that names no package is sent exactly as before.
+        body = json.dumps(request.model_dump(mode="json", exclude_none=True)).encode()
         return StorageContext.from_wire(self.send(self.signed_request("/resolve", body)))
 
     def resolve_worker(self, document_id: uuid.UUID, attempt: int, token: str) -> StorageContext:

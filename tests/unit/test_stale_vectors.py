@@ -27,7 +27,7 @@ from typing import Any
 import pytest
 
 from assay_tss import keys, policies
-from assay_tss.models import StorageAccess, TenantStorageProfile
+from assay_tss.models import PACKAGE_ACCESS, StorageAccess, TenantStorageProfile
 from assay_workers import runtime, stale_vectors, sweeper
 from assay_workers.stale_vectors import MODE_COUNT, MODE_REMOVE, StaleAttempt
 from tests.unit.pgtest import requires_db
@@ -442,7 +442,11 @@ def test_the_cleanup_sessions_policy_is_removing_vectors_of_one_index_and_nothin
     [a for a in StorageAccess if a not in (StorageAccess.VECTOR_CLEANUP, StorageAccess.WORKER)],
 )
 def test_no_other_kind_of_sessions_policy_removes_a_vector(access: StorageAccess) -> None:
-    policy = policies.session_policy(access, profile(), account_id=ACCOUNT)
+    if access in PACKAGE_ACCESS:
+        # Bound to one package of the cases bucket: its policy names the package.
+        policy = policies.package_session_policy(access, profile(), package_id=uuid.uuid4())
+    else:
+        policy = policies.session_policy(access, profile(), account_id=ACCOUNT)
     assert "DeleteVectors" not in json.dumps(policy)
 
 

@@ -89,6 +89,10 @@ APP_TENANT_READ_WRITE = frozenset(TENANT_TABLES) - {
     "analysis_findings",
     # The Envelope summary (migration 0036): a summary's record is written once.
     "envelope_summaries",
+    # Temporary packages (migration 0037): UPDATE by column only
+    # (tests/unit/test_db_migration_0037.py).
+    "packages",
+    "package_files",
 }
 
 SEL, INS, UPD, DEL = "SELECT", "INSERT", "UPDATE", "DELETE"
@@ -130,6 +134,11 @@ EXPECTED_PRIVILEGES: dict[str, dict[str, set[str]]] = {
         # Migration 0036 (owner, 2026-12-27): a summary's record of counts. No UPDATE, no
         # DELETE.
         "envelope_summaries": {SEL, INS},
+        # Migration 0037 (owner, 2026-12-27): UPDATE on these is by column (a package's
+        # state and its proof time; a file's verdict and its two removal times), so it
+        # is no table-level privilege. No DELETE.
+        "packages": {SEL, INS},
+        "package_files": {SEL, INS},
     },
     # The pipeline's worker task (migration 0010): otherwise column-level only, and bound to
     # one document by its policies (tests/unit/test_db_worker.py).
@@ -198,7 +207,7 @@ def test_every_table_except_ai_models_has_tenant_id_and_forced_rls(db: TestDb) -
     assert set(tables) == {*TENANT_TABLES, "ai_models"}
     # 33 since migration 0031 (`vector_removals`; owner, 2026-12-21). 32 since 0029
     # (`tenant_profile`; owner, 2026-12-13). 31 since 0026.
-    assert len(TENANT_TABLES) == 45
+    assert len(TENANT_TABLES) == 47
     for name, (rls, forced, has_tenant_id, policies) in tables.items():
         if name == "ai_models":
             assert not has_tenant_id
@@ -277,6 +286,9 @@ def test_tenant_admin_may_update_only_model_selection_columns(db: TestDb) -> Non
         # limits by a check.
         "summary_model",
         "summary_retention_days",
+        # Migration 0037 (owner, 2026-12-27): how long a package's uploaded files are
+        # kept, 0 to 30 days by a check.
+        "package_file_retention_days",
     }
 
 

@@ -27,6 +27,7 @@ from assay_api.routes import (
     limits,
     me,
     models,
+    packages,
     profile,
     retention,
     summaries,
@@ -120,6 +121,7 @@ def create_app(
         analyses.router,
         summaries.router,
         retention.router,
+        packages.router,
         envelopes.router,
         billing.router,
     ):

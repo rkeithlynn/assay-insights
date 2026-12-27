@@ -416,7 +416,13 @@ def object_resources(policy: dict[str, Any]) -> set[str]:
 
 
 def test_requestable_access_is_every_access_but_the_workers() -> None:
-    assert set(REQUESTABLE_ACCESS) == set(StorageAccess) - {StorageAccess.WORKER}
+    # And, since temporary packages (2026-12-27), but the two that are bound to one
+    # package: those are asked for with a package (tests/unit/test_package_access.py).
+    assert set(REQUESTABLE_ACCESS) == set(StorageAccess) - {
+        StorageAccess.WORKER,
+        StorageAccess.CASE_UPLOAD,
+        StorageAccess.CASE_REMOVE,
+    }
     with pytest.raises(ValueError, match="worker_session_policy"):
         policies.session_policy(StorageAccess.WORKER, profile(TENANT_A), account_id=ACCOUNT)
 

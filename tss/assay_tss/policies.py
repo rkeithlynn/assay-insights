@@ -399,6 +399,60 @@ def session_tags(profile: TenantStorageProfile) -> list[dict[str, str]]:
     ]
 
 
+def package_session_policy(
+    access: StorageAccess, profile: TenantStorageProfile, *, package_id: uuid.UUID
+) -> Policy:
+    """A session for one package of the tenant's cases bucket (temporary packages,
+    slice 2): `uploads/{package}/` there and nothing else. No archive bucket, no
+    vector, no face collection, no read of any object.
+
+    - `case_upload`: put an object under the package's prefix, with the key use a
+      write needs. For signing the package's upload links.
+    - `case_remove`: delete an object under the package's prefix, and list the cases
+      bucket **for exactly that prefix**, to see it empty. No key use: neither a
+      delete nor a listing reads or writes an object's content.
+    """
+    cases = f"arn:aws:s3:::{cases_bucket_of(profile.bucket)}"
+    prefix = keys.cases_session_prefix(package_id)
+    statements: list[dict[str, Any]]
+    match access:
+        case StorageAccess.CASE_UPLOAD:
+            statements = [
+                {"Effect": "Allow", "Action": ["s3:PutObject"], "Resource": f"{cases}/{prefix}*"},
+                {
+                    "Effect": "Allow",
+                    "Action": ["kms:GenerateDataKey"],
+                    "Resource": profile.kms_key_arn,
+                },
+            ]
+        case StorageAccess.CASE_REMOVE:
+            statements = [
+                {
+                    "Effect": "Allow",
+                    "Action": ["s3:DeleteObject"],
+                    "Resource": f"{cases}/{prefix}*",
+                },
+                {
+                    "Effect": "Allow",
+                    "Action": ["s3:ListBucket"],
+                    "Resource": cases,
+                    "Condition": {"StringEquals": {"s3:prefix": prefix}},
+                },
+            ]
+        case _:
+            raise ValueError("only case_upload and case_remove are bound to a package")
+    return {"Version": VERSION, "Statement": statements}
+
+
+def package_session_policy_json(
+    access: StorageAccess, profile: TenantStorageProfile, *, package_id: uuid.UUID
+) -> str:
+    text = to_json(package_session_policy(access, profile, package_id=package_id))
+    if len(text) > SESSION_POLICY_MAX_CHARS:
+        raise ValueError(f"session policy is {len(text)} characters; the limit is 2048")
+    return text
+
+
 def session_policy(
     access: StorageAccess, profile: TenantStorageProfile, *, account_id: str
 ) -> Policy:
@@ -465,6 +519,8 @@ def session_policy(
             ]
         case StorageAccess.WORKER:
             raise ValueError("a worker's policy names its document: use worker_session_policy")
+        case StorageAccess.CASE_UPLOAD | StorageAccess.CASE_REMOVE:
+            raise ValueError("a package's policy names its package: use package_session_policy")
     return {"Version": VERSION, "Statement": statements}
 
 
