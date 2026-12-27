@@ -258,7 +258,9 @@ def test_the_command_writes_the_four_files_only_when_asked(
     assert script.main() == 0
     before = {path.name for path in plain.iterdir()}
     after = {path.name for path in asked.iterdir()}
-    assert not before & set(script.DRAFT_NAMES)
-    assert after - before == set(script.DRAFT_NAMES)
+    # With the back of the specimen ID (files 57 to 59), since the barcode is read.
+    drafts = set(script.DRAFT_NAMES) | set(script.DRAFT_BACK_NAMES)
+    assert not before & drafts
+    assert after - before == drafts
     for name in script.DRAFT_NAMES[1:]:
         unpacked((asked / name).read_bytes())

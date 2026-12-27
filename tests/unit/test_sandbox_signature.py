@@ -778,8 +778,11 @@ def test_pyhanko_is_imported_inside_one_function_of_the_childs_jobs_and_nowhere_
             if path == WORKERS / "sandbox" / "jobs.py":
                 # `asn1crypto` since a signature made by an older method (owner,
                 # 2026-12-03): its message is read in the function that judges one.
+                # `zxingcpp` since the barcode on the back of a license (owner, 2026-12-27):
+                # imported in the one function that reads a picture's barcode.
                 assert found and all(
-                    name.startswith("pyhanko.") or name == "asn1crypto" for name in found
+                    name.startswith("pyhanko.") or name in ("asn1crypto", "zxingcpp")
+                    for name in found
                 ), found
                 # Never at the top of the module: only when a signed file is being judged.
                 top = [n for n in _top_level_imports(path) if n.split(".")[0] in child_only]
@@ -825,8 +828,11 @@ def test_the_childs_libraries_are_nineteen_of_the_twenty_packages_the_image_gain
         "yarl",
     }
     new_to_the_image = {"_cffi_backend", "cffi", "cryptography", "idna", "pycparser"}
-    assert set(runner.CHILD_ONLY_MODULES) == new_to_the_lock | new_to_the_image
-    assert len(runner.CHILD_ONLY_MODULES) == len(set(runner.CHILD_ONLY_MODULES)) == 21
+    # And one that came with the barcode on the back of a license (owner, 2026-12-27): the
+    # reader, which brought no other package in. The main process never loads it either.
+    barcode_reader = {"zxingcpp"}
+    assert set(runner.CHILD_ONLY_MODULES) == new_to_the_lock | new_to_the_image | barcode_reader
+    assert len(runner.CHILD_ONLY_MODULES) == len(set(runner.CHILD_ONLY_MODULES)) == 22
     assert "certifi" not in runner.CHILD_ONLY_MODULES
     for name in runner.CHILD_ONLY_MODULES:
         assert importlib.util.find_spec(name) is not None, name

@@ -221,7 +221,8 @@
       "tzlocal==5.4.5",
       "uritools==7.0.1",
       "urllib3==2.8.0",
-      "yarl==1.25.1"
+      "yarl==1.25.1",
+      "zxing-cpp==3.2.2"
     ],
     "tests/isolation/Dockerfile": [
       "alembic==1.20.1",

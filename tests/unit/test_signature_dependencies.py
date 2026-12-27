@@ -61,7 +61,10 @@ def test_everything_it_brought_in_is_locked_and_reaches_only_the_worker_extra() 
     workers = tomllib.loads((ROOT / "workers" / "pyproject.toml").read_text(encoding="utf-8"))
     base = " ".join(workers["project"]["dependencies"])
     extra = workers["project"]["optional-dependencies"]["worker"]
-    assert sorted(extra) == sorted(["pypdfium2>=5.15.2,<5.16", "pyhanko>=0.38.2,<0.39"])
+    # With the barcode reader (owner, 2026-12-27), which brought nothing else in.
+    assert sorted(extra) == sorted(
+        ["pypdfium2>=5.15.2,<5.16", "pyhanko>=0.38.2,<0.39", "zxing-cpp>=3.2,<3.3"]
+    )
     for name in BROUGHT_IN | {"pypdfium2"}:
         assert name not in base, name
     # No other workspace member asks for any of them, so no other image installs them

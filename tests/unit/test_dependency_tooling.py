@@ -8,7 +8,9 @@
 - **Python had no such gap:** the export the audit reads holds the `dev` group, and an
   advisory against any locked package fails unless a dated exception covers it.
 - **The age rule in tooling:** `portal/.npmrc` sets `min-release-age`. uv's `exclude-newer`
-  is not set (2026-12-19): it would have refused the lock as it stood that day.
+  was not set on 2026-12-19 (it would have refused the lock as it stood that day). **It is
+  set since 2026-12-27**, with the first head that changed the lock (owner): 14 days, in the
+  workspace's root, and the lock records the same span.
 """
 
 from __future__ import annotations
@@ -86,6 +88,28 @@ def test_npm_resolves_no_release_younger_than_two_weeks() -> None:
     ]
     # The one setting of the file: no registry, no token, nothing that weakens an install.
     assert settings == [f"min-release-age={AGE_DAYS}"]
+
+
+def test_uv_resolves_no_release_younger_than_two_weeks() -> None:
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    settings = project["tool"]["uv"]
+    assert settings["exclude-newer"] == f"{AGE_DAYS} days"
+    # No package is let past the rule by name.
+    assert "exclude-newer-package" not in settings
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    assert lock["options"]["exclude-newer-span"] == f"P{AGE_DAYS}D"
+    # The rule is the workspace's: no member sets one of its own, and nothing that installs
+    # or locks passes another on a command line.
+    members = sorted(ROOT.glob("*/pyproject.toml"))
+    assert len(members) >= 6
+    for place in [
+        *members,
+        *(ROOT / ".github" / "workflows").glob("*.yml"),
+        *ROOT.glob("*/*Dockerfile"),
+        *ROOT.glob("tests/isolation/Dockerfile"),
+        *(ROOT / "scripts").glob("*.py"),
+    ]:
+        assert "exclude-newer" not in place.read_text(encoding="utf-8"), place
 
 
 def test_no_install_in_the_project_switches_the_age_rule_off() -> None:

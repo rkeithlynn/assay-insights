@@ -172,8 +172,15 @@ They are not part of the plain run: nothing can take a picture yet.
                                      line of it, and no photograph of anyone
     56-paystub-photo-other-name.png  the same pay stub in another person's name
 
-The pictures are PNG, in greys. A phone's own picture is a colour JPEG: writing one needs an
-image library, which this script does not have.
+    57-id-back-photo.png             a picture of the back of the same specimen license:
+                                     a PDF417 barcode in the form North American
+                                     licenses use, with the front's name and dates
+    58-id-back-photo.jpg             the same picture as a JPEG
+    59-id-back-photo-other-name.png  the same back, its barcode in another person's name
+
+The pictures are in greys. A PNG and a baseline JPEG are written here by hand (`png`,
+`jpeg`); the barcode is drawn by `zxing-cpp`, the library the worker's sandbox reads one
+with. A phone's own picture is in colour.
 
 19, 34 and 54 to 56 are drawn with PDFium (`pypdfium2`, which the worker's own tests already
 use), so
@@ -591,6 +598,26 @@ def _image(data: bytes, width: int, height: int, bits: int = 1) -> bytes:
     )
 
 
+def _stencil(pixels: bytes, width: int, height: int) -> bytes:
+    """A picture in greys as an image mask of one bit a pixel: its dark pixels are painted
+    in the fill colour and its light ones are left as the page was."""
+    rows = bytearray()
+    for row in range(height):
+        line = pixels[row * width : (row + 1) * width]
+        for at in range(0, width, 8):
+            byte = 0
+            for offset, grey in enumerate(line[at : at + 8]):
+                # A set bit is not painted.
+                byte |= (1 if grey > 127 else 0) << (7 - offset)
+            # The bits past the row's end are not painted either.
+            rows.append(byte | ((1 << max(8 - len(line[at : at + 8]), 0)) - 1))
+    return _stream(
+        f"/Type /XObject /Subtype /Image /Width {width} /Height {height} "
+        "/ImageMask true /BitsPerComponent 1 /Filter /FlateDecode",
+        zlib.compress(bytes(rows), 6),
+    )
+
+
 def _typed(lines: list[str], top: int = 720) -> str:
     """Page content that sets the lines in Helvetica: a text layer."""
     ops = ["BT", "/F1 12 Tf", f"72 {top} Td", "16 TL"]
@@ -606,20 +633,20 @@ MARK_REPEATS = 4
 TYPED_TOP, TYPED_LEADING = 720, 16
 
 
-def mark_rows(lines: int) -> list[int]:
+def mark_rows(lines: int, below: float = 0) -> list[int]:
     """The baselines of the mark's rows under `lines` typed lines: from above the first line
-    to below the last."""
+    to below the last, and `below` points further down the page."""
     first = TYPED_TOP + TYPED_LEADING
-    last = TYPED_TOP - TYPED_LEADING * (lines + 1)
+    last = TYPED_TOP - TYPED_LEADING * (lines + 1) - math.ceil(below)
     return list(range(first, last, -MARK_LEADING))
 
 
-def _marked(mark: str, lines: int, grey: float = MARK_GREY) -> str:
+def _marked(mark: str, lines: int, grey: float = MARK_GREY, below: float = 0) -> str:
     """Page content that prints `mark` across the whole width of the typed lines, row after
     row, every other row begun further left: nothing typed is clear of it."""
     ops = ["q", f"{grey} g", "BT", f"/F1 {MARK_SIZE} Tf"]
     row = _text(" ".join([mark] * MARK_REPEATS))
-    for index, baseline in enumerate(mark_rows(lines)):
+    for index, baseline in enumerate(mark_rows(lines, below)):
         ops.append(f"1 0 0 1 {40 if index % 2 == 0 else 8} {baseline} Tm ({row}) Tj")
     return "\n".join([*ops, "ET", "Q"])
 
@@ -655,11 +682,23 @@ class Pages:
         # A word printed under the typed lines, across all of them (`_marked`).
         mark: str | None = None,
         mark_grey: float = MARK_GREY,
+        # A picture of black on nothing, painted over the mark so that the mark shows
+        # between its black parts: (pixels in greys, width, height, (left, bottom, width,
+        # height) in points). A pixel darker than mid grey is black.
+        stencil: tuple[bytes, int, int, tuple[float, float, float, float]] | None = None,
     ) -> None:
         content: list[str] = []
         resources = "/Font << /F1 3 0 R >>"
         if mark is not None:
-            content.append(_marked(mark, len(typed or []), mark_grey))
+            reach = 0.0
+            if stencil is not None:
+                reach = TYPED_TOP - TYPED_LEADING * len(typed or []) - stencil[3][1]
+            content.append(_marked(mark, len(typed or []), mark_grey, max(reach, 0.0)))
+        if stencil is not None:
+            bits, across, down, (left, bottom, width, height) = stencil
+            mask = self.add(_stencil(bits, across, down))
+            resources += f" /XObject << /St1 {mask} 0 R >>"
+            content.append(f"q 0 g {width} 0 0 {height} {left} {bottom} cm /St1 Do Q")
         if scan is not None:
             left, bottom, width, height = scan_box
             pixels = (round(SCAN_WIDTH * width / 612), round(SCAN_HEIGHT * height / 792))
@@ -2258,25 +2297,244 @@ def photo(
     mark_grey: float = MARK_GREY,
     degrees: float = PHOTO_SKEW_DEGREES,
     dpi: int = PHOTO_DPI,
+    barcode: tuple[bytes, int, int] | None = None,
 ) -> bytes:
     """Typed lines as a photograph of the paper they are printed on, a PNG in greys: the
     paper as a scanner's greys have it (`scanner_grey`), turned by `degrees` on a darker
-    table, at `dpi` dots an inch. `mark`: a word printed across every line of it."""
+    table, at `dpi` dots an inch. `mark`: a word printed across every line of it.
+    `barcode`: a barcode's picture, printed under the lines with the mark behind it."""
+    return png(
+        *photographed(
+            lines, seed, mark=mark, mark_grey=mark_grey, degrees=degrees, dpi=dpi, barcode=barcode
+        )
+    )
+
+
+def photographed(
+    lines: list[str],
+    seed: str,
+    *,
+    mark: str | None = None,
+    mark_grey: float = MARK_GREY,
+    degrees: float = PHOTO_SKEW_DEGREES,
+    dpi: int = PHOTO_DPI,
+    barcode: tuple[bytes, int, int] | None = None,
+) -> tuple[bytes, int, int]:
+    """What `photo` draws, as its pixels in greys, its width and its height."""
     source = Pages(f"photo-source:{seed}")
-    source.page(typed=lines, mark=mark, mark_grey=mark_grey)
+    below = float(PHOTO_BELOW)
+    stencil = None
+    if barcode is not None:
+        pixels, across, down = barcode
+        box = (across * BARCODE_POINTS_A_PIXEL, down * BARCODE_POINTS_A_PIXEL)
+        last_line = TYPED_TOP - TYPED_LEADING * (len(lines) - 1)
+        bottom = last_line - BARCODE_GAP - box[1]
+        stencil = (pixels, across, down, (72.0, bottom, box[0], box[1]))
+        below += BARCODE_GAP + box[1]
+    source.page(typed=lines, mark=mark, mark_grey=mark_grey, stencil=stencil)
     page, width, _height = _drawn(source.build(), PRINT_DPI)
     # The paper is the part of the page that is written on.
     first = round((792 - TYPED_TOP - PHOTO_ABOVE) * PRINT_DPI / 72)
-    last = round(
-        (792 - TYPED_TOP + TYPED_LEADING * (len(lines) - 1) + PHOTO_BELOW) * PRINT_DPI / 72
-    )
+    last = round((792 - TYPED_TOP + TYPED_LEADING * (len(lines) - 1) + below) * PRINT_DPI / 72)
     rows = last - first
     paper = scanner_grey(page[first * width : last * width], width, rows, f"photo:{seed}")
     lying = Pages(f"photo:{seed}")
     lying.picture_page(paper, width, rows, degrees, PRINT_DPI, PHOTO_MARGIN)
     taken, across, down = _drawn(lying.build(), dpi)
     table = bytes(PHOTO_TABLE if grey > PHOTO_EMPTY_ABOVE else grey for grey in range(256))
-    return png(taken.translate(table), across, down)
+    return taken.translate(table), across, down
+
+
+# --- The back of the specimen license: its barcode (owner, 2026-12-27) ---------------------------
+#
+# North American licenses carry a PDF417 barcode on the back, in the form the AAMVA card
+# design standard sets, that states the front's values again. This one is a specimen's: its
+# issuer number is no jurisdiction's, its document discriminator and its issuer's own
+# subfile say SPECIMEN, and the picture has the SPECIMEN mark behind the barcode's bars.
+
+PHOTO_ID_BACK_NAME = "57-id-back-photo.png"
+PHOTO_ID_BACK_JPEG_NAME = "58-id-back-photo.jpg"
+PHOTO_ID_BACK_OTHER_NAME = "59-id-back-photo-other-name.png"
+DRAFT_BACK_NAMES = (PHOTO_ID_BACK_NAME, PHOTO_ID_BACK_JPEG_NAME, PHOTO_ID_BACK_OTHER_NAME)
+# No jurisdiction has this issuer identification number.
+SPECIMEN_ISSUER = "999999"
+# A barcode's picture on the paper: points a pixel, and the gap under the last typed line.
+BARCODE_POINTS_A_PIXEL = 0.5
+BARCODE_GAP = 14.0
+BARCODE_SCALE = 3
+
+
+def license_barcode_text(given: str, family: str) -> str:
+    """What the specimen's barcode says, in the standard's form (version 10): the front's
+    name, number, dates and address."""
+    elements = [
+        "DAQE00055550053",
+        f"DCS{family.upper()}",
+        "DDEN",
+        f"DAC{given.upper()}",
+        "DDFN",
+        "DADNONE",
+        "DDGN",
+        "DBD02102025",
+        "DBB01011980",
+        "DBA02102033",
+        "DAG100 EXAMPLE STREET",
+        "DAIATLANTA",
+        "DAJGA",
+        "DAK303010000  ",
+        "DCF0053SPECIMEN",
+        "DCGUSA",
+    ]
+    return (
+        f"@\n\x1e\rANSI {SPECIMEN_ISSUER}100002DL00410200ZX02410007"
+        "DL" + "\n".join(elements) + "\rZXZXASPECIMEN\r"
+    )
+
+
+def barcode_picture(content: str) -> tuple[bytes, int, int]:
+    """A PDF417 barcode of `content` as a picture in greys: its pixels, width and height."""
+    import zxingcpp  # only these files need it
+
+    drawn = zxingcpp.write_barcode_to_image(
+        zxingcpp.create_barcode(content, zxingcpp.BarcodeFormat.PDF417), scale=BARCODE_SCALE
+    )
+    view = memoryview(drawn)
+    height, width = view.shape or (0, 0)
+    return bytes(view), width, height
+
+
+_ZIGZAG = (
+    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20,
+    13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59,
+    52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+)  # fmt: skip
+# This writer's own Huffman tables: every code of a table has one length, which a decoder
+# accepts and which needs no table copied from the standard. Twelve sizes of a difference,
+# four bits each; 162 run-and-size symbols, eight bits each.
+_JPEG_DC = tuple(range(12))
+_JPEG_AC = (0x00, 0xF0, *(run << 4 | size for run in range(16) for size in range(1, 11)))
+_COSINES = [
+    [
+        math.cos((2 * x + 1) * u * math.pi / 16) * (math.sqrt(0.125) if u == 0 else 0.5)
+        for x in range(8)
+    ]
+    for u in range(8)
+]
+
+
+def _dct(values: list[float]) -> list[float]:
+    return [
+        sum(value * cosine for value, cosine in zip(values, row, strict=True)) for row in _COSINES
+    ]
+
+
+def _coefficient(value: int) -> tuple[int, int]:
+    """A coefficient as its size in bits and the bits that follow its code."""
+    size = abs(value).bit_length()
+    return size, value if value >= 0 else value + (1 << size) - 1
+
+
+def jpeg(pixels: bytes, width: int, height: int, quantum: int = 3) -> bytes:
+    """A baseline JPEG file of a picture in greys, a byte a pixel, written by hand: for the
+    made-up pictures of this script only. `quantum`: every coefficient is divided by it (a
+    small one keeps a barcode's edges)."""
+    if len(pixels) != width * height:
+        raise ValueError("the picture is not its width times its height")
+
+    def segment(marker: int, body: bytes) -> bytes:
+        return bytes([0xFF, marker]) + struct.pack(">H", len(body) + 2) + body
+
+    out = bytearray(b"\xff\xd8")
+    out += segment(0xDB, bytes([0]) + bytes([quantum]) * 64)
+    out += segment(0xC0, struct.pack(">BHHB", 8, height, width, 1) + bytes([1, 0x11, 0]))
+    out += segment(0xC4, bytes([0x00, 0, 0, 0, len(_JPEG_DC)]) + bytes(12) + bytes(_JPEG_DC))
+    out += segment(
+        0xC4, bytes([0x10]) + bytes(7) + bytes([len(_JPEG_AC)]) + bytes(8) + bytes(_JPEG_AC)
+    )
+    out += segment(0xDA, bytes([1, 1, 0x00, 0, 63, 0]))
+    dc_code = {symbol: index for index, symbol in enumerate(_JPEG_DC)}
+    ac_code = {symbol: index for index, symbol in enumerate(_JPEG_AC)}
+    held, bits = 0, 0
+
+    def put(code: int, length: int) -> None:
+        nonlocal held, bits
+        held, bits = (held << length) | code, bits + length
+        while bits >= 8:
+            bits -= 8
+            byte = (held >> bits) & 0xFF
+            out.append(byte)
+            if byte == 0xFF:
+                out.append(0)  # a zero after 0xFF says it is data and no marker
+        held &= (1 << bits) - 1
+
+    before = 0
+    for top in range(0, height, 8):
+        rows = [min(top + y, height - 1) * width for y in range(8)]
+        for left in range(0, width, 8):
+            columns = [min(left + x, width - 1) for x in range(8)]
+            block = [[pixels[row + column] - 128 for column in columns] for row in rows]
+            first = block[0][0]
+            if all(value == first for line in block for value in line):
+                found = [round(first * 8 / quantum)] + [0] * 63
+            else:
+                across = [_dct([float(value) for value in line]) for line in block]
+                down = [_dct([across[y][u] for y in range(8)]) for u in range(8)]
+                found = [round(down[at % 8][at // 8] / quantum) for at in _ZIGZAG]
+            size, extra = _coefficient(found[0] - before)
+            before = found[0]
+            put(dc_code[size], 4)
+            put(extra, size)
+            last = max((at for at in range(1, 64) if found[at]), default=0)
+            run = 0
+            for at in range(1, last + 1):
+                if found[at] == 0:
+                    run += 1
+                    if run == 16:
+                        put(ac_code[0xF0], 8)
+                        run = 0
+                    continue
+                size, extra = _coefficient(found[at])
+                put(ac_code[run << 4 | size], 8)
+                put(extra, size)
+                run = 0
+            if last < 63:
+                put(ac_code[0x00], 8)
+    if bits:
+        put((1 << (8 - bits)) - 1, 8 - bits)
+    return bytes(out) + b"\xff\xd9"
+
+
+def id_back_lines() -> list[str]:
+    return [
+        "STATE OF EXAMPLE - A FICTIONAL ISSUER",
+        "DRIVER LICENSE - SYNTHETIC SPECIMEN - back",
+        "Not a real license. The barcode below states the front's values.",
+    ]
+
+
+def draft_back_files(run: str | None = None) -> dict[str, bytes]:
+    """Files 57 to 59: the back of the specimen license, as a PNG and as a JPEG, and the
+    same back with another person's name in its barcode. Drawn by PDFium and `zxing-cpp`:
+    nothing pins their bytes."""
+    given, family = DRAFT_APPLICANT.split()
+    other_given, other_family = DRAFT_OTHER_PERSON.split()
+    lines = _photo_lines(id_back_lines(), run)
+
+    def back(first: str, last: str, seed: str) -> tuple[bytes, int, int]:
+        return photographed(
+            lines,
+            f"{seed}:{run}",
+            mark=SPECIMEN_MARK,
+            mark_grey=SPECIMEN_GREY,
+            barcode=barcode_picture(license_barcode_text(first, last)),
+        )
+
+    own = back(given, family, "id-back")
+    return {
+        PHOTO_ID_BACK_NAME: png(*own),
+        PHOTO_ID_BACK_JPEG_NAME: jpeg(*own),
+        PHOTO_ID_BACK_OTHER_NAME: png(*back(other_given, other_family, "id-back-other")),
+    }
 
 
 def _photo_lines(lines: list[str], run: str | None) -> list[str]:
@@ -3577,8 +3835,9 @@ def main() -> int:
     parser.add_argument(
         "--draft-package",
         action="store_true",
-        help=f"also write {', '.join(DRAFT_NAMES)}: a draft package as a person uploads "
-        "it, an application as a PDF and photographs of a pay stub and of a specimen ID",
+        help=f"also write {', '.join(DRAFT_NAMES + DRAFT_BACK_NAMES)}: a draft package as a "
+        "person uploads it, an application as a PDF and photographs of a pay stub and of a "
+        "specimen ID's front and back",
     )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -3615,7 +3874,7 @@ def main() -> int:
     if args.pages_100:
         written |= hundred_pages(run)
     if args.draft_package:
-        written |= draft_files(run)
+        written |= draft_files(run) | draft_back_files(run)
     for name, body in written.items():
         (args.out / name).write_bytes(body)
         digest = hashlib.sha256(body).hexdigest()[:16]

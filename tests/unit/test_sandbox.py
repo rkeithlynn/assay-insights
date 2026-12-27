@@ -356,7 +356,7 @@ def test_seccomp_is_refused_off_linux_instead_of_being_skipped(
 PDF_LIBRARIES = ("pypdfium2", "pyhanko", "pdfplumber", "pdfminer")
 # The child's modules: the standard library, PDFium, pyHanko (the signature check), and
 # each other.
-CHILD_MODULES = ("child.py", "jobs.py", "confine.py", "__init__.py")
+CHILD_MODULES = ("child.py", "jobs.py", "confine.py", "pictures.py", "__init__.py")
 CHILD_MAY_IMPORT = (
     "__future__",
     # A signature made by an older method (owner, 2026-12-03): its PKCS#7 message is
@@ -387,6 +387,10 @@ CHILD_MAY_IMPORT = (
     "sys",
     "time",
     "typing",
+    # The barcode on the back of a license (owner, 2026-12-27): `zxing-cpp` is imported
+    # inside the one function that reads a picture's barcode. The picture itself is drawn
+    # by PDFium: no image library came in.
+    "zxingcpp",
 )
 
 
