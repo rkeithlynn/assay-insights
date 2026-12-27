@@ -249,6 +249,12 @@ record is CLAUDE.md, "Head 39". In short:
   policy. A ready package's prefix holds clean files only.
 - **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
 
+**What was read is removed with its package, as built (Head 41, 2026-12-27).** The text
+object of item 5 below is outside the prefix slice 2's removal session reaches. A session of
+its own, `case_text_remove` (one key; a listing for exactly that key), removes it at the
+same moments, asked for by the same two callers; a package is emptied only when both are
+seen gone. The record is CLAUDE.md, "Head 41".
+
 **Slice 3, part 2a, as built (Head 40, 2026-12-27; migration `0039`): what the reading
 task may do in the database.** The record is CLAUDE.md, "Head 40". In short:
 

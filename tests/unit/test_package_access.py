@@ -171,7 +171,13 @@ def test_no_other_access_has_a_package_policy_and_these_two_have_no_other() -> N
         else:
             with pytest.raises(ValueError, match="bound to a package"):
                 policies.package_session_policy(access, profile(TENANT_A), package_id=PACKAGE)
-    assert set(PACKAGE_ACCESS) == {StorageAccess.CASE_UPLOAD, StorageAccess.CASE_REMOVE}
+    # And since slice 3 the session that removes what was read from a package
+    # (tests/unit/test_package_text_removal.py).
+    assert set(PACKAGE_ACCESS) == {
+        StorageAccess.CASE_UPLOAD,
+        StorageAccess.CASE_REMOVE,
+        StorageAccess.CASE_TEXT_REMOVE,
+    }
     assert not set(PACKAGE_ACCESS) & set(REQUESTABLE_ACCESS)
 
 

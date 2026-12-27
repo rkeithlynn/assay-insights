@@ -75,6 +75,12 @@ class StorageAccess(StrEnum):
     # see it empty: the deletion and its proof. **It reads no object and writes
     # none. A delete in a cases bucket is final** (no versioning there).
     CASE_REMOVE = "case_remove"
+    # Temporary packages, slice 3 (owner, 2026-12-27): remove **the one object that holds
+    # what was read from that package** (`text/{package}.json`), and list the cases bucket
+    # for exactly that key, to see it gone. A session of its own, so that the session that
+    # removes a package's uploaded files stays what it was. It reads no object, writes
+    # none, and reaches nothing under `uploads/`.
+    CASE_TEXT_REMOVE = "case_text_remove"
     # Temporary packages, slice 3 (owner, 2026-12-27): **the one access that reads a cases
     # bucket.** Read the objects under one package's prefix, and read and write that
     # package's one text object. Never asked for by name, and in no caller's list of
@@ -98,7 +104,11 @@ REQUESTABLE_ACCESS = (
 # What a caller may ask `resolve` for by name **with a package**: a request for one of
 # these must name the package, and a request for any other access may name none (the
 # storage service refuses either mistake).
-PACKAGE_ACCESS = (StorageAccess.CASE_UPLOAD, StorageAccess.CASE_REMOVE)
+PACKAGE_ACCESS = (
+    StorageAccess.CASE_UPLOAD,
+    StorageAccess.CASE_REMOVE,
+    StorageAccess.CASE_TEXT_REMOVE,
+)
 
 
 def source_identity(service: str, job: str) -> str:

@@ -45,6 +45,19 @@ class Bucket:
     late: dict[uuid.UUID, set[str]] = field(default_factory=dict)
     asked: list[tuple[uuid.UUID, uuid.UUID, str, str]] = field(default_factory=list)
     refuse: set[uuid.UUID] = field(default_factory=set)  # tenants whose session is refused
+    # What was read from a package (slice 3): the packages that have a text object, those
+    # whose text object cannot be removed, and who asked for the session that removes it.
+    texts: set[uuid.UUID] = field(default_factory=set)
+    text_stays: set[uuid.UUID] = field(default_factory=set)
+    asked_text: list[tuple[uuid.UUID, uuid.UUID, str, str]] = field(default_factory=list)
+
+    def package_text_remover(
+        self, tenant_id: uuid.UUID, package_id: uuid.UUID, service: str, job: str
+    ) -> TextRemover:
+        self.asked_text.append((tenant_id, package_id, service, job))
+        if tenant_id in self.refuse:
+            raise RuntimeError("the storage service refused")
+        return TextRemover(self, package_id)
 
     def package_remover(
         self, tenant_id: uuid.UUID, package_id: uuid.UUID, service: str, job: str
@@ -72,6 +85,21 @@ class Remover:
 
     def seen_empty(self) -> bool:
         return not self.bucket.objects.get(self.at)
+
+
+@dataclass
+class TextRemover:
+    bucket: Bucket
+    package_id: uuid.UUID
+
+    def remove(self) -> int:
+        if self.package_id not in self.bucket.texts or self.package_id in self.bucket.text_stays:
+            return 0
+        self.bucket.texts.discard(self.package_id)
+        return 1
+
+    def seen_empty(self) -> bool:
+        return self.package_id not in self.bucket.texts
 
 
 @dataclass

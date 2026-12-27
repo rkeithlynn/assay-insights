@@ -291,6 +291,8 @@ def test_the_dev_stack_names_two_test_tenants_and_the_program_limits_the_runner_
         "vector_cleanup",
         "case_upload",
         "case_remove",
+        # Slice 3: the removal of what was read from a package.
+        "case_text_remove",
     ]
     assert "access=RUNNER_ACCESS," in program
     # The runner is the one caller the program limits, and the one caller besides the

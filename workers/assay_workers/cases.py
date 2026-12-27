@@ -104,6 +104,13 @@ def remove_and_prove(
     )
     removed = remover.remove()
     empty = remover.seen_empty()
+    # And what was read from it (slice 3): one object, removed by a session of its own.
+    # A package is empty only when both are seen gone.
+    text = removers.package_text_remover(
+        tenant_id, package_id, service, f"package-{package_id.hex[:16]}"
+    )
+    removed += text.remove()
+    empty = text.seen_empty() and empty
     at = _now()
     with tenant_tx(engine, tenant_id) as conn:
         locked = packages.lock(conn, package_id)

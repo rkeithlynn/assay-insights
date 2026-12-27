@@ -317,6 +317,22 @@ def cases_session_prefix(package_id: uuid.UUID) -> str:
     return cases_package_prefix(package_id)
 
 
+def isolation_fixture_cases_text_key() -> str:
+    """`text/{reserved}.json`: the key the isolation tests' `case_text_remove` session is
+    for. No package can have the reserved ID, so no package's text is ever here; nothing
+    writes it (no session the tests can hold writes under `text/`), so the tests remove a
+    key that is not there, which S3 answers as done, and are refused every other key."""
+    return f"{CASES_TEXT_PREFIX}{RESERVED_DOCUMENT_ID}.json"
+
+
+def cases_session_text_key(package_id: uuid.UUID) -> str:
+    """The text object a session bound to `package_id` removes: that package's own, or,
+    for the reserved ID, the isolation tests' (issued to the isolation runner alone)."""
+    if is_reserved(package_id):
+        return isolation_fixture_cases_text_key()
+    return cases_text_key(package_id)
+
+
 def isolation_fixture_cases_key() -> str:
     """`uploads/{reserved}/{reserved}`: the one object the isolation tests write to a
     test tenant's cases bucket with a `case_upload` session and remove with a

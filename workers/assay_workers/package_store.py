@@ -51,6 +51,12 @@ class PackageRemoverSource(Protocol):
         self, tenant_id: uuid.UUID, package_id: uuid.UUID, service: str, job: str
     ) -> PackageRemover: ...
 
+    def package_text_remover(
+        self, tenant_id: uuid.UUID, package_id: uuid.UUID, service: str, job: str
+    ) -> PackageRemover:
+        """What removes the one object that holds what was read from the package."""
+        ...
+
 
 class S3PackageRemover:
     def __init__(self, ctx: StorageContext) -> None:
@@ -84,6 +90,38 @@ class S3PackageRemover:
         return not self._listed()
 
 
+class S3PackageTextRemover:
+    """Removes the one object that holds what was read from a package
+    (`text/{package}.json`), with a `case_text_remove` session, and sees it gone. It reads
+    nothing and writes nothing, and never acts on any other key, whatever a listing
+    answers."""
+
+    def __init__(self, ctx: StorageContext) -> None:
+        if ctx.access is not StorageAccess.CASE_TEXT_REMOVE or ctx.package_id is None:
+            raise ValueError(
+                "what was read from a package is removed with a CASE_TEXT_REMOVE context only"
+            )
+        self._bucket = ctx.cases_bucket
+        self._key = keys.cases_session_text_key(ctx.package_id)
+        self._s3: S3Client = ctx.session().client("s3", region_name=ctx.region, config=AWS_CONFIG)
+
+    def _listed(self) -> bool:
+        """Whether the object is there: a listing for exactly its key. (A listing by
+        prefix also answers with a longer key that begins the same way: only the key
+        itself counts.)"""
+        page = self._s3.list_objects_v2(Bucket=self._bucket, Prefix=self._key, MaxKeys=PASS_KEYS)
+        return any(str(item["Key"]) == self._key for item in page.get("Contents", []))
+
+    def remove(self) -> int:
+        if not self._listed():
+            return 0
+        self._s3.delete_object(Bucket=self._bucket, Key=self._key)
+        return 1
+
+    def seen_empty(self) -> bool:
+        return not self._listed()
+
+
 class TssPackageRemoverSource:
     def __init__(self, endpoint_url: str, *, region: str) -> None:
         self._client = TssClient(endpoint_url, region=region)
@@ -98,3 +136,14 @@ class TssPackageRemoverSource:
             package_id=package_id,
         )
         return S3PackageRemover(ctx)
+
+    def package_text_remover(
+        self, tenant_id: uuid.UUID, package_id: uuid.UUID, service: str, job: str
+    ) -> PackageRemover:
+        ctx = self._client.resolve(
+            tenant_id,
+            StorageAccess.CASE_TEXT_REMOVE,
+            source_identity(service, job),
+            package_id=package_id,
+        )
+        return S3PackageTextRemover(ctx)
