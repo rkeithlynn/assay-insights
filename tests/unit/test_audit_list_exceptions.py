@@ -8,9 +8,14 @@ the audit, and so does an entry for an advisory that no longer applies**. What n
 covers: a list that cannot be read, an entry on it that cannot be judged, and a source that
 names a package the lock does not hold.
 
-**The owner's limit on such an entry** (2026-12-25): it says the day it was added and ends
-no later than 30 days after it, and it names the test that pins what the check runs of the
-package, which is the one its list's source names. An entry without either fails the audit.
+**The owner's limit on such an entry** (2026-12-25): it says the day it was added, and it
+names the test that pins what the check runs of the package, which is the one its list's
+source names. An entry without either fails the audit.
+
+**It ends no later than 30 days after the advisory was published, as the list itself gives
+that day** (owner, 2026-12-26: "An entry renewed with a later added date must not pass").
+As first built the days were counted from the entry's own `added`. An advisory for which
+the list gives no published day can have no exception.
 
 No test here asks GitHub or the advisory database anything.
 """
@@ -35,6 +40,10 @@ LOCKED = {"example-signing": "0.38.2", "example-certs": "0.33.1", "other": "1.0.
 ADVISORY = "GHSA-aaaa-bbbb-0001"
 ADDED = dt.date(2026, 12, 25)
 ENDS = dt.date(2027, 1, 11)
+# The day the made-up list says its advisory was published (owner, 2026-12-26: the 30 days
+# are counted from it), as GitHub writes an instant.
+PUBLISHED_AT = "2026-12-24T23:02:57Z"
+PUBLISHED = dt.date(2026, 12, 24)
 PINNED_BY = "tests/unit/test_example.py"
 REASON = "The check does not run the code this advisory concerns: a test holds it."
 
@@ -59,6 +68,7 @@ def listed(
     return {
         "ghsa_id": name,
         "state": "published",
+        "published_at": PUBLISHED_AT,
         "withdrawn_at": None,
         "vulnerabilities": [
             {
@@ -107,6 +117,7 @@ def test_an_advisory_that_covers_the_locked_version_is_a_finding_that_names_its_
             fix_versions=(">= 0.33.2",),
             origin=WHERE,
             reach_test=PINNED_BY,
+            published=PUBLISHED,
         ),
         audit.Finding(
             package="other",
@@ -115,6 +126,7 @@ def test_an_advisory_that_covers_the_locked_version_is_a_finding_that_names_its_
             fix_versions=(">= 1.0.1",),
             origin=WHERE,
             reach_test=PINNED_BY,
+            published=PUBLISHED,
         ),
     ]
 
@@ -265,10 +277,14 @@ def test_the_test_an_entry_names_must_be_the_one_its_lists_source_names(
     ]
 
 
-def test_an_entry_ends_no_later_than_thirty_days_after_it_was_added(audit: ModuleType) -> None:
+def test_an_entry_ends_no_later_than_thirty_days_after_its_advisory_was_published(
+    audit: ModuleType,
+) -> None:
+    """Changed with the owner's approval of 2026-12-26: until then the 30 days were counted
+    from the entry's own `added` (2026-12-25 here), and an end of 2027-01-24 passed."""
     findings, _problems, _judged = found(audit, [listed()])
     assert audit.LIST_ENTRY_MAX_DAYS == 30
-    thirty = ADDED + dt.timedelta(days=30)
+    thirty = PUBLISHED + dt.timedelta(days=30)
     failed, excused = audit.judge(findings, [entry(audit, expires=thirty)], ADDED)
     assert failed == [] and len(excused) == 1
     failed, excused = audit.judge(
@@ -276,18 +292,106 @@ def test_an_entry_ends_no_later_than_thirty_days_after_it_was_added(audit: Modul
     )
     assert excused == []
     assert failed == [
-        f"{ADVISORY} (example-certs 0.33.1): it ends 31 days after it was added (2026-12-25 "
-        "to 2027-01-25). An exception for an advisory on a project's own list ends no later "
-        "than 30 days after it is added."
+        f"{ADVISORY} (example-certs 0.33.1): it ends 31 days after the advisory was published "
+        "(2026-12-24 to 2027-01-24). An exception for an advisory on a project's own list "
+        "ends no later than 30 days after the advisory is published there."
     ]
-    # The day it was added is not a day that has not come: a later one would make room for
-    # a later end.
+    # The day it was added is not a day that has not come.
     failed, excused = audit.judge(findings, [entry(audit)], ADDED - dt.timedelta(days=1))
     assert excused == []
     assert failed == [
         f"{ADVISORY} (example-certs 0.33.1): it says it was added on 2026-12-25, a day that "
         "has not come."
     ]
+
+
+# --- The 30 days are the advisory's own (owner, 2026-12-26) --------------------------------------
+
+
+def test_an_entry_given_a_later_added_date_ends_no_later_than_the_first_could(
+    audit: ModuleType,
+) -> None:
+    """The owner's change of 2026-12-26: "An entry renewed with a later added date must not
+    pass." The days are counted from the day the list says the advisory was published, which
+    whoever writes the entry cannot move."""
+    findings, _problems, _judged = found(audit, [listed()])
+    assert findings[0].published == PUBLISHED
+    last = PUBLISHED + dt.timedelta(days=audit.LIST_ENTRY_MAX_DAYS)
+    assert last == dt.date(2027, 1, 23)
+    who = f"{ADVISORY} (example-certs 0.33.1)"
+    # Whatever day the entry says it was added, the last day it may end is the same.
+    for added in (ADDED, dt.date(2027, 1, 10), dt.date(2027, 1, 23)):
+        failed, excused = audit.judge(findings, [entry(audit, added=added, expires=last)], last)
+        assert failed == [] and len(excused) == 1, added
+        renewed = entry(audit, added=added, expires=added + dt.timedelta(days=30))
+        failed, excused = audit.judge(findings, [renewed], added)
+        days = (renewed.expires - PUBLISHED).days
+        assert excused == [], added
+        assert failed == [
+            f"{who}: it ends {days} days after the advisory was published (2026-12-24 to "
+            f"{renewed.expires.isoformat()}). An exception for an advisory on a project's own "
+            "list ends no later than 30 days after the advisory is published there."
+        ], added
+    # An entry added long after: every end date that is not already past is too late.
+    late = entry(audit, added=dt.date(2027, 3, 1), expires=dt.date(2027, 3, 2))
+    failed, excused = audit.judge(findings, [late], dt.date(2027, 3, 1))
+    assert excused == [] and len(failed) == 1 and "68 days after the advisory" in failed[0]
+
+
+@pytest.mark.parametrize(
+    ("given", "day"),
+    [
+        ("2026-12-24T23:02:57Z", dt.date(2026, 12, 24)),
+        ("2026-12-24T00:00:00Z", dt.date(2026, 12, 24)),
+        ("2026-12-24T23:59:59+00:00", dt.date(2026, 12, 24)),
+        # The day in UTC, whatever zone the instant is written in.
+        ("2026-12-24T19:30:00-05:00", dt.date(2026, 12, 25)),
+        ("2026-12-25T01:00:00+02:00", dt.date(2026, 12, 24)),
+        (" 2026-12-24T23:02:57Z ", dt.date(2026, 12, 24)),
+    ],
+)
+def test_the_published_day_is_the_lists_own_instant_in_utc(
+    audit: ModuleType, given: str, day: dt.date
+) -> None:
+    findings, problems, _judged = found(audit, [listed(published_at=given)])
+    assert problems == [] and findings[0].published == day
+
+
+@pytest.mark.parametrize(
+    "given",
+    [None, "", "   ", 7, 20261224, True, "yesterday", "2026-12-24", "2026-12-24T23:02:57", []],
+)
+def test_an_advisory_with_no_published_day_is_still_a_finding_and_can_have_no_exception(
+    audit: ModuleType, given: object
+) -> None:
+    """A missing value, one that is no instant, and an instant with no zone (its day cannot
+    be said) are each "no day". The advisory still counts against the lock: without an
+    entry it fails as any finding does, and no entry can excuse it."""
+    findings, problems, judged = found(audit, [listed(published_at=given)])
+    assert problems == [] and judged == 1
+    assert [(f.id, f.published) for f in findings] == [(ADVISORY, None)]
+    said = f"{ADVISORY} in example-certs 0.33.1 (fixed in: >= 0.33.2), on {WHERE}"
+    assert audit.judge(findings, [], ADDED) == ([f"{said}: no exception covers it."], [])
+    failed, excused = audit.judge(findings, [entry(audit)], ADDED)
+    assert excused == []
+    assert failed == [
+        f"{ADVISORY} (example-certs 0.33.1): {WHERE} gives no day on which {ADVISORY} was "
+        "published (`published_at`), so the days an exception may last cannot be counted and "
+        "no exception can cover it."
+    ]
+    # The key left out altogether is the same.
+    bare = listed()
+    del bare["published_at"]
+    findings, _problems, _judged = found(audit, [bare])
+    assert findings[0].published is None
+
+
+def test_a_finding_of_the_database_has_no_published_day_and_needs_none(audit: ModuleType) -> None:
+    plain = audit.Finding(package="example-certs", version="0.33.1", id=ADVISORY)
+    assert plain.published is None
+    far = entry(audit, added=None, test="", expires=dt.date(2099, 1, 1))
+    failed, excused = audit.judge([plain], [far], ADDED)
+    assert failed == [] and len(excused) == 1
 
 
 def test_the_files_own_rules_for_the_two_keys(audit: ModuleType) -> None:
@@ -473,7 +577,11 @@ def test_the_audit_fails_without_the_entry_past_its_end_date_and_once_it_no_long
             "tests/unit/test_audit_list_exceptions.py",
             "its test must be tests/unit/test_audit_list_exceptions.py",
         ),
-        (written(expires="2027-01-25"), "tests/unit/test_audit_list_exceptions.py", "31 days"),
+        (
+            written(expires="2027-01-24"),
+            "tests/unit/test_audit_list_exceptions.py",
+            "31 days after the advisory was published",
+        ),
         (written(added="2026-12-27"), "tests/unit/test_audit_list_exceptions.py", "has not come"),
         (written(), "", "names no test that pins what the check runs"),
     ],
@@ -500,6 +608,46 @@ def test_the_audit_fails_on_an_entry_outside_the_owners_limit(
     [failed] = fails(lines)
     assert said in failed
     assert not any(line.startswith(("EXCEPTED", "ok")) for line in lines)
+
+
+def test_the_audit_fails_on_an_entry_renewed_with_a_later_added_date(
+    audit: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Through the script's own `main`: the entry of 2026-12-25 written again on 2027-01-10
+    with that day as `added` and an end 30 days after it. Under the rule as first built it
+    passed."""
+    renewed = written(added="2027-01-10", expires="2027-02-09")
+    code, lines = run(
+        audit,
+        monkeypatch,
+        tmp_path,
+        capsys,
+        entries=renewed,
+        advisories=[listed()],
+        today=dt.date(2027, 1, 10),
+    )
+    assert code == 1
+    assert fails(lines) == [
+        f"FAIL      {ADVISORY} (example-certs 0.33.1): it ends 47 days after the advisory was "
+        "published (2026-12-24 to 2027-02-09). An exception for an advisory on a project's "
+        "own list ends no later than 30 days after the advisory is published there."
+    ]
+    assert not any(line.startswith(("EXCEPTED", "ok")) for line in lines)
+    # And an advisory for which the list gives no published day.
+    code, lines = run(
+        audit,
+        monkeypatch,
+        tmp_path,
+        capsys,
+        entries=written(),
+        advisories=[listed(published_at=None)],
+    )
+    assert code == 1
+    [failed] = fails(lines)
+    assert "gives no day on which" in failed and "no exception can cover it" in failed
 
 
 def test_a_source_whose_test_is_no_file_of_the_repository_fails_the_audit(
@@ -628,3 +776,40 @@ def test_the_two_advisories_as_listed_on_2026_12_24_are_covered_by_the_two_entri
     )
     failed, _excused = audit.judge(fixed, entries, dt.date(2027, 1, 7))
     assert len(failed) == 2 and all("no longer reports it" in line for line in failed)
+
+
+def test_the_two_entries_end_eighteen_days_after_their_advisories_were_published(
+    audit: ModuleType,
+) -> None:
+    """The two as the list gave their published instants on 2026-12-26 (public facts). Each
+    entry ends 18 days after its advisory was published; the last day either could end is
+    2027-01-23, whatever `added` says."""
+    advisories = [
+        listed("GHSA-q24f-247g-vqxr", "pyhanko-certvalidator", published_at="2026-12-24T23:02:57Z"),
+        listed("GHSA-8pg6-j454-w5cw", "pyhanko-certvalidator", published_at="2026-12-24T23:04:23Z"),
+    ]
+    [pyhanko], _problems = audit.sources_of(audit.SOURCES.read_text(encoding="utf-8"))
+    entries, _problems = audit.exceptions_of(audit.EXCEPTIONS.read_text(encoding="utf-8"))
+    locked = {"pyhanko": "0.38.2", "pyhanko-certvalidator": "0.33.1"}
+    findings, problems, _judged = audit.list_findings(pyhanko, advisories, locked)
+    assert problems == []
+    assert [finding.published for finding in findings] == [PUBLISHED, PUBLISHED]
+    assert [(e.expires - PUBLISHED).days for e in entries] == [18, 18]
+    failed, excused = audit.judge(findings, entries, ENDS)
+    assert failed == [] and len(excused) == 2
+    # The same two entries written again with a later `added` and a later end: refused.
+    again = [
+        audit.Exception_(
+            id=e.id,
+            package=e.package,
+            version=e.version,
+            expires=dt.date(2027, 1, 24),
+            reason=e.reason,
+            added=dt.date(2027, 1, 11),
+            test=e.test,
+        )
+        for e in entries
+    ]
+    failed, excused = audit.judge(findings, again, dt.date(2027, 1, 11))
+    assert excused == [] and len(failed) == 2
+    assert all("31 days after the advisory was published" in line for line in failed)

@@ -6,11 +6,12 @@
 # here on every run. It fails on an advisory whose range covers the locked version of a
 # package, unless an entry of audit-exceptions.toml covers that advisory in that version and
 # has not expired (owner, 2026-12-25; until then no entry could). Such an entry must say the
-# day it was added, end no later than 30 days after it, and name the test given here as
-# `reach_test`: the test that pins what the check runs of these packages. A source with no
-# `reach_test` can have no exception. It also fails if a list cannot be read, if an entry on
-# it cannot be judged, and if a package named here is not in the lock (correct the entry, or
-# remove it): no entry covers any of those.
+# day it was added, name the test given here as `reach_test` (the test that pins what the
+# check runs of these packages), and end no later than 30 days after the day the list says
+# the advisory was published (owner, 2026-12-26). A source with no `reach_test` can have no
+# exception, and neither can an advisory for which the list gives no published day. It also
+# fails if a list cannot be read, if an entry on it cannot be judged, and if a package named
+# here is not in the lock (correct the entry, or remove it): no entry covers any of those.
 
 [[source]]
 repository = "MatthiasValvekens/pyHanko"

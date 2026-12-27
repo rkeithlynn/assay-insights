@@ -21,10 +21,12 @@ tests. Every signed file is made here: made-up signers, keys that are never kept
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import datetime as dt
 import importlib
 import inspect
+import re
 import sys
 import tomllib
 from collections.abc import Callable
@@ -230,6 +232,166 @@ def test_no_code_of_ours_imports_the_package() -> None:
             text = source.read_text(encoding="utf-8")
             assert f"import {MODULE}" not in text, source
             assert f"from {MODULE}" not in text, source
+
+
+# --- From our own code, not only from the trace (owner, 2026-12-26) ------------------------------
+#
+# The trace above says what ran on the files tried. This says what the code can ask for at
+# all: every name our pipeline's code uses of `pyHanko`, and what the two library functions
+# it hands a certificate to are written to do at the locked version.
+
+# Whatever builds a certificate validation context or asks for a path, a revocation or a name
+# check, in `pyHanko` and its certificate library: as a name, an attribute or a keyword.
+ASKS_FOR_VALIDATION = frozenset(
+    {
+        "ValidationContext",
+        "validation_context",
+        "signer_validation_context",
+        "ts_validation_context",
+        "ac_validation_context",
+        "bootstrap_validation_context",
+        "validate_pdf_signature",
+        "async_validate_pdf_signature",
+        "validate_pdf_ltv_signature",
+        "async_validate_pdf_ltv_signature",
+        "validate_pdf_timestamp",
+        "async_validate_pdf_timestamp",
+        "validate_cms_signature",
+        "async_validate_cms_signature",
+        "validate_detached_cms",
+        "async_validate_detached_cms",
+        "collect_validation_info",
+        "async_collect_validation_info",
+        "cms_basic_validation",
+        "validate_cert_usage",
+        "validate_path",
+        "async_validate_path",
+        "CertificateValidator",
+        "PathBuilder",
+        "PKIXValidationParams",
+        "ValidationPath",
+        "trust_roots",
+        "extra_trust_roots",
+        "other_certs",
+        "revocation_mode",
+        "revinfo_policy",
+        "allow_fetching",
+        "crls",
+        "ocsps",
+        "permitted_subtrees",
+        "excluded_subtrees",
+        "RevocationInfoValidationType",
+        "DocumentSecurityStore",
+    }
+)
+# Every name the pipeline's code imports from `pyHanko`, and the module it is imported from.
+IMPORTS_OF_PYHANKO = {
+    ("pyhanko.pdf_utils", "xref"),
+    ("pyhanko.pdf_utils.crypt", "AuthStatus"),
+    ("pyhanko.pdf_utils.misc", "PdfError"),
+    ("pyhanko.pdf_utils.reader", "PdfFileReader"),
+    ("pyhanko.sign.general", "ValueErrorWithMessage"),
+    ("pyhanko.sign.general", "extract_certificate_info"),
+    ("pyhanko.sign.general", "extract_signer_info"),
+    ("pyhanko.sign.validation.generic_cms", "validate_sig_integrity"),
+    ("pyhanko.sign.validation.status", "SignatureCoverageLevel"),
+    ("pyhanko.sign.validation.utils", "DEFAULT_WEAK_HASH_ALGORITHMS"),
+}
+# A certificate validation context by its own name: `SignatureValidationContext` is another
+# thing (a digest's name and whether the payload was hashed already).
+VALIDATION_CONTEXT = re.compile(r"(?<![A-Za-z_])ValidationContext\b")
+PATH_REVOCATION_OR_NAME = re.compile(
+    r"validate_path|PathBuilder|trust_roots|revo|crl|ocsp|name_constraint|subtrees", re.I
+)
+
+
+def pipeline_sources() -> list[Path]:
+    return sorted((ROOT / "workers" / "assay_workers").rglob("*.py"))
+
+
+def test_our_code_builds_no_validation_context_and_asks_for_no_path_revocation_or_name_check() -> (
+    None
+):
+    """Read from the code of the pipeline, where the signature check is: it uses ten names
+    of `pyHanko`, none of which validates a certificate, and nowhere a name, an attribute or
+    a keyword that builds a validation context or asks for a path, a revocation or a name
+    check."""
+    imported: set[tuple[str, str]] = set()
+    read = 0
+    for source in pipeline_sources():
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        read += 1
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] in (
+                "pyhanko",
+                MODULE,
+            ):
+                imported |= {(node.module or "", alias.name) for alias in node.names}
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert alias.name.split(".")[0] not in ("pyhanko", MODULE), source
+            used = (
+                node.id
+                if isinstance(node, ast.Name)
+                else node.attr
+                if isinstance(node, ast.Attribute)
+                else node.arg
+                if isinstance(node, ast.keyword)
+                else None
+            )
+            assert used not in ASKS_FOR_VALIDATION, (source, used)
+    assert read > 20
+    assert imported == IMPORTS_OF_PYHANKO
+
+
+def test_each_certificate_our_code_hands_over_goes_to_the_integrity_function_and_nothing_else() -> (
+    None
+):
+    """Each call of `validate_sig_integrity` in our code gives it four values and no keyword
+    (so never a validator of ours), and each `compute_integrity_info` is called with nothing
+    (so with the library's own difference policy, and never a validation context)."""
+    integrity = computes = 0
+    for source in pipeline_sources():
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            if isinstance(node.func, ast.Name) and node.func.id == "validate_sig_integrity":
+                integrity += 1
+                assert len(node.args) == 4 and node.keywords == [], source
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "compute_integrity_info":
+                computes += 1
+                assert node.args == [] and node.keywords == [], source
+    assert (integrity, computes) == (2, 1)
+
+
+def test_the_two_library_functions_are_written_to_validate_no_certificate() -> None:
+    """At the locked version, read from the installed source: the function our code hands a
+    certificate to takes no validation context, says of itself that it makes no trust check,
+    and builds only a `SignatureValidationContext` for the signature's mathematics; and the
+    integrity computation takes a difference policy and nothing of a certificate."""
+    generic = importlib.import_module("pyhanko.sign.validation.generic_cms")
+    embedded = importlib.import_module("pyhanko.sign.validation.pdf_embedded")
+    integrity = generic.validate_sig_integrity
+    assert list(inspect.signature(integrity).parameters) == [
+        "signer_info",
+        "cert",
+        "expected_content_type",
+        "actual_digest",
+        "sig_validator",
+    ]
+    written = inspect.getsource(integrity)
+    assert "This function does not do any trust checks" in written
+    assert "SignatureValidationContext(" in written
+    assert VALIDATION_CONTEXT.search(written) is None
+    assert PATH_REVOCATION_OR_NAME.search(written) is None
+    compute = embedded.EmbeddedPdfSignature.compute_integrity_info
+    assert list(inspect.signature(compute).parameters) == ["self", "diff_policy", "skip_diff"]
+    written = inspect.getsource(compute)
+    assert VALIDATION_CONTEXT.search(written) is None
+    assert PATH_REVOCATION_OR_NAME.search(written) is None
+    # The pattern is not blind: the library's full validation is written with all of it.
+    full = inspect.getsource(generic.cms_basic_validation)
+    assert VALIDATION_CONTEXT.search(full) is not None
 
 
 def test_the_dated_exceptions_for_the_package_are_these_two_advisories_and_no_other() -> None:
