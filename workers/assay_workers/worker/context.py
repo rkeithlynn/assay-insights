@@ -72,6 +72,21 @@ class TextSettings:
             raise ValueError("the price of a page must be zero or more")
 
 
+class Reads(Protocol):
+    """What reading pages needs of a task: the sandbox's page jobs, Textract, and the text
+    step's settings. A document's `Deps` is one; so is a package's
+    (`package_read.PackageDeps`)."""
+
+    @property
+    def pages(self) -> Pages: ...
+
+    @property
+    def ocr(self) -> Ocr: ...
+
+    @property
+    def text(self) -> TextSettings: ...
+
+
 class ModelClient(Protocol):
     """Bedrock's Converse, as the steps use it (`model.BedrockModel`): one call, tried again
     while Bedrock is busy. Raises `model.ModelFailed`."""

@@ -146,14 +146,22 @@ def test_the_metric_filter_reads_this_line_and_this_number() -> None:
 
 def test_the_line_is_written_where_each_usage_row_is_written_and_nowhere_else() -> None:
     """Read from the source: one call of `billed_call` beside each place a usage row is
-    written (a model call, an embedding, a Textract page; the probe's three)."""
+    written (a model call, an embedding, a Textract page; the probe's three; and, since
+    Head 42, a Textract page read for a draft package)."""
     worker = REPO_ROOT / "workers" / "assay_workers" / "worker"
     counts = {
         path.name: path.read_text(encoding="utf-8").count("billed_call(")
         for path in sorted(worker.glob("*.py"))
         if "billed_call(" in path.read_text(encoding="utf-8")
     }
-    assert counts == {"ask.py": 1, "billed.py": 1, "embed.py": 1, "probe.py": 3, "text.py": 1}
+    assert counts == {
+        "ask.py": 1,
+        "billed.py": 1,
+        "embed.py": 1,
+        "package_read.py": 1,
+        "probe.py": 3,
+        "text.py": 1,
+    }
 
 
 # --- Through the steps ----------------------------------------------------------------------------

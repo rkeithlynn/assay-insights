@@ -249,6 +249,15 @@ record is CLAUDE.md, "Head 39". In short:
   policy. A ready package's prefix holds clean files only.
 - **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
 
+**Slice 3, part 2b, as built (Head 42, 2026-12-27): the read itself.** The worker task,
+started with `WORKER_COMMAND=package`, reads one ready package's files into
+`text/{package}.json` and records the read (`worker/package_read.py`, whose docstring is the
+authority). It is handed its files by ID and looks none up; each file is checked against its
+registration before anything opens it; a PDF is read as a document's is; a picture's own
+bytes go to Textract; the back of an ID is looked at for a barcode in a sandbox child. It
+asks no model. **Nothing starts it yet**: the claim step that hands it its files, and the
+state machine, are the next parts. The record is CLAUDE.md, "Head 42".
+
 **What was read is removed with its package, as built (Head 41, 2026-12-27).** The text
 object of item 5 below is outside the prefix slice 2's removal session reaches. A session of
 its own, `case_text_remove` (one key; a listing for exactly that key), removes it at the
