@@ -2821,10 +2821,19 @@ built, nothing deployed)**
   - **Open:** also cut a number whose last four match a masked stored field of the chosen
     documents.
 - **The upload path for temporary files is built in slices** (owner, 2026-12-26): way A
-  first (the model alone reads uploaded files). **The plan is written first**
-  (`proposals/contract-analysis-upload-path.md`); nothing of it is built until the owner
-  has answered it. **A commentary is kept thirteen months**, as the spec's findings, **in a
+  first (the model alone reads uploaded files). **The plan
+  (`proposals/contract-analysis-upload-path.md`) is accepted as a design and stays on
+  file; none of it is built until the owner says so** (owner, 2026-12-26, night). Until
+  then "Add files" through the ordinary upload is how files reach an analysis.
+  **A commentary is kept thirteen months**, as the spec's findings, **in a
   prefix of its own in the tenant's cases bucket**, deleted by the retention job with a
   lifecycle rule behind it; uploaded files keep a one-day rule on their own prefix.
   Commentaries already in the archive bucket stay as they are.
+- **To settle before any real tenant uses Contract Analysis** (owner, 2026-12-26): a
+  commentary cannot be deleted at thirteen months while it lives in the archive bucket
+  (no role deletes a version there, and it has no lifecycle rule); and a file added on
+  the page is kept as a document.
+- **Open, not built** (owner, 2026-12-26): with no finding the page should also say that
+  this is what was found, and not everything that could be; the document picker's
+  default range and a search by file name.
 - **The third-party gate is unchanged**: made-up documents and the owner's own only.

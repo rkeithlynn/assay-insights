@@ -1,7 +1,9 @@
 # Contract Analysis: temporary files, in four slices
 
 **A plan. Nothing of it is built** (owner, 2026-12-26: "Build nothing of the upload path
-yet"). It follows part 7 of `proposals/contract-analysis.md` and the owner's answers of
+yet"). **Accepted by the owner as a design the same night: it stays on file, and none of it is
+built until the owner says so.** Until then "Add files" through the ordinary upload is how
+files reach an analysis. It follows part 7 of `proposals/contract-analysis.md` and the owner's answers of
 2026-12-26. For each slice it says what the slice builds, every widening it brings, its
 migration, any change to a tenant's stack, any billed call, and what to check after its
 wake. Each widening is shown again when its slice is built.
@@ -19,7 +21,8 @@ build may choose a better one and will say so.
 | Retention | Thirteen months, as the spec's findings |
 | Where a commentary lives | **A prefix of its own in the tenant's cases bucket**, deleted at thirteen months by the retention job, with a lifecycle rule behind it. Uploaded files keep the one-day rule on their own prefix |
 | Commentaries already in the archive bucket | **They stay as they are** |
-| This plan | Written first. The owner answers it after testing Contract Analysis |
+| This plan | Written first. **Accepted as a design (2026-12-26, night); built only when the owner says so** |
+| For slice 1, when it is built | A check that the provisioning role is refused the lifecycle permission on an archive bucket; a written way back for the change to the tenant role's trust policy, before its wake |
 
 ## 2. The path, end to end (way A)
 
@@ -120,6 +123,10 @@ state it when the slice is built.**
 - Tenant A's session is refused tenant B's cases bucket.
 - The provisioning role reads the bucket's settings and is refused reading, writing and
   deleting an object (its probe).
+- **The provisioning role is refused `s3:PutLifecycleConfiguration` on an archive bucket**
+  (owner, 2026-12-26): its probe tries it on a test tenant's archive bucket and requires
+  the refusal, and reads that the archive bucket still has no lifecycle rule. A unit test
+  holds that the statement names cases buckets and nothing else.
 - The bucket as deployed: no versioning, no Object Lock, the tenant's key, public access
   blocked, the three lifecycle rules as written, the CORS rule's one origin.
 - Each tenant has two malware protection plans, both `ACTIVE`, on `inbox/` and `uploads/`.
@@ -129,6 +136,15 @@ hold `assay_tss` (`api`, `tss`, `provision`, `pipeline`, `pipeline-worker`,
 `isolation-tests`) with their task definitions and functions; three role policies and the
 tenant role's trust policy, each updated in place. Nothing created or deleted in the
 platform stack.
+
+**A written way back, before the wake** (owner, 2026-12-26). The slice changes the tenant
+role's trust policy, which every storage session depends on. Before its wake the slice's
+report gives, in commands the owner can run: the trust policy as deployed, saved word for
+word; how a failure would show (every storage call refused with `tenant_role_refused`);
+and the way back (the head reverted and a wake, with the preview that wake must show: the
+trust policy and the three role policies updated in place to their saved form, and
+nothing created or deleted). The cases buckets a tenant update had already created stay,
+unused, and the report says so.
 
 **After the wake, to check.**
 

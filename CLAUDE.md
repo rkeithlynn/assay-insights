@@ -294,6 +294,10 @@ change. Where this file and the spec differ, the spec wins.
   fixed sentence of code's own. **One IP address for every signer is not a finding.** Tenant
   admins can add files on the page; they go through the ordinary upload and are kept as
   documents (`tests/unit/test_analysis_trail.py`, `tests/unit/test_mrz.py`).
+  **The upload path for temporary files is a design on file, and none of it is built until
+  the owner says so** (owner, 2026-12-26, night). **To settle before any real tenant uses
+  Contract Analysis:** a commentary cannot be deleted at thirteen months while it lives in
+  the archive bucket, and a file added on the page is kept as a document.
 - **A certifying signature's time is never shown as the time a person signed** (owner,
   2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed; that
   time is the service's, not a signer's. It never becomes a signer's or a signing event's
@@ -325,6 +329,80 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-26, night, later: the owner's test of Contract Analysis as deployed; the upload path's plan accepted as a design and paused; three open items
+
+Where the sections below say the upload path's plan waits for the owner's answer, or that
+the owner wakes on `head-28`, this is the present state. **A records commit on `head-30`:
+no code, nothing to deploy. Nothing new is built until the owner has answered the status
+report of this night.**
+
+**0. Records** (owner, 2026-12-26). The owner woke the stack on what was deployed and tested
+as a tenant admin and as a master admin, on made-up files.
+
+| What | Seen by the owner |
+| --- | --- |
+| Settings, Contract Analysis | Claude Haiku 5.5 and Claude Sonnet 5.5 allowed, Claude Haiku 5.5 the default; saved |
+| One document, Claude Haiku 5.5 | Completed; no finding |
+| Three documents, Claude Haiku 5.5 | Completed; two findings from the model; $0.0011; 5.5 seconds |
+| The same three, Claude Sonnet 5.5 | Completed; one finding from the model; $0.0159; 6.2 seconds |
+| Every finding | Its documents, pages and quotes |
+| Ask, "Which loan has the longest term" | 87 of 92 share the first place; the first 50 listed (Head 21's count, seen on the large tenant) |
+| Billing and Audit history, as a master admin | Counts, cost and IDs only |
+| **Not tested** | **The tenant user role** |
+
+- **Read by Claude the same night** (read-only; about 23:57 UTC):
+  - `main` is at `f5f4bf5`, migration `0034` by its code.
+  - The stack's last update is 127, a wake at `3fb657b` with a clean tree (4 updated, 382
+    unchanged). **It is awake**: the API service 1 wanted and 1 running, both schedules
+    enabled, the database not paused.
+  - **The main folder is checked out at `33848b6` (`head-29`), and its `sleep` line reads
+    `"true"` while the stack is deployed awake.** Claude changed neither. A sleep or a wake
+    run from that folder deploys that commit's tree, which holds Head 28's code.
+  - The scheduled Advisories run on `main` of 2026-12-26: the dependency audit passed (both
+    entries excepted). **The image scan did not run**: the pull of the pinned
+    `python:3.14-slim` was refused seven times by ECR Public ("Data limit exceeded").
+    Not a finding; nothing was scanned by that run. Claude started the failed job again
+    the same night (no change to anything); its result is in the status report.
+
+**1. The owner's decisions** (2026-12-26, night).
+
+| What | Decision |
+| --- | --- |
+| The upload path's plan (`proposals/contract-analysis-upload-path.md`) | **Accepted as a design. It stays on file. None of it is built until the owner says so** |
+| How files reach an analysis for now | **"Add files" on the page, through the ordinary Upload** |
+| Heads 27, 28 and 30 | The owner wakes on `head-30` next and merges after it |
+
+- **Two items to settle before any real tenant uses Contract Analysis** (owner):
+  1. **A commentary cannot be deleted at thirteen months while it lives in the archive
+     bucket.** No role may delete a version there and there is no lifecycle rule. Every
+     commentary written today is there (`chat/analysis/`).
+  2. **A file added on the page is kept as a document**: it is scanned, processed, indexed
+     for search and stored like any upload, with no way to remove it.
+- **Two items for the plan, when it is built** (owner):
+  1. **A check that the provisioning role is refused the lifecycle permission on an archive
+     bucket** (slice 1 gives it `s3:PutLifecycleConfiguration` on cases buckets only).
+  2. **A written way back for slice 1's change to the tenant role's trust policy, before
+     its wake.**
+  Both are written into the plan's slice 1.
+
+**2. Three open items, not built now** (owner).
+
+1. **With no finding the page says "No conflict or concern was found among these
+   documents."** It should also say that this is what was found, and not everything that
+   could be.
+2. **The document picker's default of seven days showed none of the owner's documents.**
+   Proposed with the status report, no code: a better default, and a search by file name.
+3. **Claude Haiku 5.5 gave a finding that Claude Sonnet 5.5 did not, on one set.** No
+   change. The owner compares again on files 51 and 52.
+
+**3. The preview for a wake on `head-30`, read again against the awake stack** (read-only;
+this head and the deployed `3fb657b` previewed from scratch folders and compared line by
+line: 33 lines in each, 25 the same). What differs is the eight image builds, replaced for
+their sources, as for Head 28. **From awake: 12 to replace, 12 to update, 362 unchanged.
+From asleep: 12, 15 and 359.** Migration `0034` to `0035`. The stops, the checks to expect
+(152, 28, 202, 94 and 16) and what to look at afterwards are Head 28's and Head 30's,
+below. **No billed call was made this night.**
 
 ### 2026-12-26, night: Head 30 (made-up test files 51 and 52, for Contract Analysis's checks in code) on `head-30`
 
