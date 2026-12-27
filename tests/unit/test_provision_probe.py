@@ -20,6 +20,7 @@ from assay_tss.policies import Principals
 from assay_tss.provision import __main__ as entry
 from assay_tss.provision.probe import ALLOWED, DENIED, Check, Probe, attempt, parse_tenants
 from assay_tss.provision.settings import ProvisionSettings
+from tests.unit import cases_s3
 
 TENANT = uuid.UUID("aaaaaaaa-0000-4000-8000-000000000001")
 OTHER = uuid.UUID("bbbbbbbb-0000-4000-8000-000000000002")
@@ -40,6 +41,7 @@ SETTINGS = ProvisionSettings(
     vector_dimensions=1024,
     default_tags={"app": "assay-insights"},
     work_dir=Path("unused"),
+    upload_origins=cases_s3.ORIGINS,
 )
 # What the role is allowed: three settings calls, and listing keys (keys hold IDs only).
 ALLOWED_CALLS = {"get_bucket_versioning", "describe_key", "get_index", "list_objects_v2"}
@@ -63,15 +65,26 @@ class FakeClient:
         self.overrides = overrides or {}
         self.listing = LISTING if listing is None else listing
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        # Each tenant's cases bucket, as the tenant program makes it (2026-12-27). The
+        # overrides above are for the tenant's own bucket, key and index: the cases
+        # bucket's own tests are in test_provision_probe_cases.py.
+        self.cases = cases_s3.CasesBucket()
 
     def __getattr__(self, name: str) -> Any:
         def call(**kwargs: Any) -> dict[str, Any]:
             self.calls.append((name, kwargs))
+            if cases_s3.is_cases(kwargs):
+                return self.cases.answer(name, kwargs)
             if name in self.overrides:
                 failure = self.overrides[name]
                 if failure is not None:
                     raise failure
                 return {}
+            if name == "get_bucket_lifecycle_configuration":
+                # A tenant's own bucket has no lifecycle rule, and S3 says so by an error.
+                raise error("NoSuchLifecycleConfiguration")
+            if name == "describe_key":
+                return {"KeyMetadata": {"Arn": cases_s3.KEY_ARN}}
             if name not in ALLOWED_CALLS:
                 # S3 answers 403 for HEAD and AccessDenied elsewhere; the others their own.
                 codes = {"head_object": "403", "get_object": "AccessDenied"}
@@ -102,6 +115,23 @@ def test_probe_passes_when_every_data_call_is_refused() -> None:
     assert all(check.ok for check in results)
     expected = {check.name: check.expected for check in results}
     assert expected == {
+        # The cases bucket, and the archive bucket's lifecycle (2026-12-27).
+        "cases bucket: versioning was never on": "versioning:never_enabled",
+        "cases bucket: no Object Lock": "object_lock:none",
+        "cases bucket: the tenant's key, with Bucket Keys": "aws:kms:tenant_key:bucket_key_on",
+        "cases bucket: public access is blocked": "public_access:blocked",
+        "cases bucket: its lifecycle rules are the four backstops": (
+            "rules:commentary/=400=Enabled,summary/=400=Enabled,"
+            "text/=31=Enabled,uploads/=31=Enabled"
+        ),
+        "cases bucket: a PUT from the portal's origin, and no other request": (
+            "methods:PUT:origins:configured"
+        ),
+        "cases bucket: write an object": DENIED,
+        "cases bucket: delete an object": DENIED,
+        "cases bucket: list object versions": DENIED,
+        "archive bucket: set a lifecycle rule": DENIED,
+        "archive bucket: has no lifecycle rule": "lifecycle:none",
         "read the bucket's settings": ALLOWED,
         "describe the key": ALLOWED,
         "describe the vector index": ALLOWED,
@@ -181,7 +211,7 @@ def test_probe_targets_the_tenants_own_resources() -> None:
 def test_probe_runs_every_check_for_each_tenant() -> None:
     subject, client = probe()
     results = subject.run([TENANT, OTHER])
-    assert len(results) == 28
+    assert len(results) == 50
     assert {check.tenant_id for check in results} == {str(TENANT), str(OTHER)}
     # Each tenant's read is tried on an object found in that tenant's own bucket.
     listed = [kwargs["Bucket"] for name, kwargs in client.calls if name == "list_objects_v2"]

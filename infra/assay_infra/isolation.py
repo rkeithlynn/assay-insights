@@ -56,7 +56,7 @@ from assay_infra.vectors import (
     endpoint_check_index_arn,
 )
 from assay_tss import policies
-from assay_tss.naming import tenant_pattern
+from assay_tss.naming import cases_pattern, tenant_pattern
 
 # The TSS accepts this role's requests only with this service name in the source identity.
 SERVICE_NAME = "isolation"
@@ -76,6 +76,8 @@ PROBE_BUCKET_ACTIONS = (
     "s3:GetBucketPolicy",
     "s3:PutBucketTagging",
 )
+# What the runner tries in a cases bucket, where it is no admitted principal.
+PROBE_CASES_ACTIONS = ("s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket")
 PROBE_KEY_ACTIONS = (
     "kms:Decrypt",
     "kms:GenerateDataKey",
@@ -117,6 +119,7 @@ def runner_role_policy(
 ) -> str:
     pattern = tenant_pattern(name_prefix)
     bucket = f"arn:aws:s3:::{pattern}"
+    cases = f"arn:aws:s3:::{cases_pattern(name_prefix)}"
     stage_4a: list[dict[str, object]] = []
     if embedding_model is not None:
         stage_4a = [
@@ -172,6 +175,14 @@ def runner_role_policy(
                     "Effect": "Allow",
                     "Action": list(PROBE_BUCKET_ACTIONS),
                     "Resource": [bucket, f"{bucket}/*"],
+                },
+                {
+                    # Cases buckets too (owner, 2026-12-27): allowed here, so that each cases
+                    # bucket's own policy is what refuses this role.
+                    "Sid": "ProbeCasesBuckets",
+                    "Effect": "Allow",
+                    "Action": list(PROBE_CASES_ACTIONS),
+                    "Resource": [cases, f"{cases}/*"],
                 },
                 {
                     # Tenant keys only: a key without a tenant_id tag is out of reach.

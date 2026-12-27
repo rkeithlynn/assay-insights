@@ -600,7 +600,7 @@ STAGE_3_TABLES = (
 # How many checks a run of the probe makes: what `scripts/run_isolation.py` reports.
 # And 1: /resolve refuses the worker (chat); and 1: the usage totals view, 2026-12-07; and
 # 1: /resolve refuses the worker (vector_cleanup), 2026-12-22.
-CHECKS = 202
+CHECKS = 204
 
 
 def failed(checks: list[worker_probe.Check]) -> list[str]:

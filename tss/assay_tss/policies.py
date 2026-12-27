@@ -35,7 +35,12 @@ from typing import Any
 
 from assay_tss import keys
 from assay_tss.models import StorageAccess, TenantStorageProfile
-from assay_tss.naming import VECTOR_BUCKET_SUFFIX, tenant_pattern
+from assay_tss.naming import (
+    VECTOR_BUCKET_SUFFIX,
+    cases_bucket_of,
+    cases_pattern,
+    tenant_pattern,
+)
 
 Policy = dict[str, Any]
 
@@ -45,7 +50,11 @@ VERSION = "2012-10-17"
 TENANT_TAG = "tenant_id"
 BUCKET_TAG = "bucket"
 VECTOR_BUCKET_TAG = "vector_bucket"
-SESSION_TAG_KEYS = (TENANT_TAG, BUCKET_TAG, VECTOR_BUCKET_TAG)
+# The tenant's cases bucket (owner, 2026-12-27): a fourth tag, so that the role's one
+# template can name the bucket. A session of today has no statement for it in its own
+# policy, so the tag alone gives a session nothing there.
+CASES_BUCKET_TAG = "cases_bucket"
+SESSION_TAG_KEYS = (TENANT_TAG, BUCKET_TAG, VECTOR_BUCKET_TAG, CASES_BUCKET_TAG)
 
 # AWS limit on the plain text of an inline session policy.
 SESSION_POLICY_MAX_CHARS = 2048
@@ -96,6 +105,21 @@ FACE_COLLECTION = (
     "rekognition:SearchFaces",
     "rekognition:SearchFacesByImage",
     "rekognition:DeleteFaces",
+)
+
+# What the tenant role may do in its cases bucket: read, write and remove an object, and
+# list. The cases bucket has no versions and no Object Lock, so a delete there removes the
+# object for good: that is what the bucket is for.
+CASES_OBJECT_ACTIONS = ("s3:GetObject", "s3:PutObject", "s3:DeleteObject")
+CASES_BUCKET_ACTIONS = (*CASES_OBJECT_ACTIONS, *BUCKET_LIST)
+# What the scan role reads and tags, in a cases bucket under uploads/ only.
+SCAN_OBJECT_ACTIONS = (
+    "s3:GetObject",
+    "s3:GetObjectVersion",
+    "s3:GetObjectTagging",
+    "s3:GetObjectVersionTagging",
+    "s3:PutObjectTagging",
+    "s3:PutObjectVersionTagging",
 )
 
 # Everything the tenant role may do in its bucket. The bucket policy denies it the rest.
@@ -233,8 +257,14 @@ def tenant_role_trust_policy(*, tss_role_arn: str, name_prefix: str) -> Policy:
 
     - `sts:AssumeRole` requires the tags and the source identity, so no session can exist
       without both;
-    - `sts:TagSession` requires the tags, and no tag key but the three;
+    - `sts:TagSession` requires the tags, and no tag key but the four;
     - `sts:SetSourceIdentity` requires the source identity.
+
+    **The fourth tag, `cases_bucket`** (owner, 2026-12-27), must name a cases bucket
+    (`<prefix>-c-*`) **when it is given**. It is not required: a session without it is one of
+    before the tag, and the role's template gives such a session nothing in any cases
+    bucket (a statement whose resource names a tag the session lacks matches nothing). So
+    the storage service of before this change is still admitted while a deploy is under way.
     """
     pattern = tenant_pattern(name_prefix)
     principal = {"AWS": tss_role_arn}
@@ -242,6 +272,9 @@ def tenant_role_trust_policy(*, tss_role_arn: str, name_prefix: str) -> Policy:
         f"aws:RequestTag/{TENANT_TAG}": "?*",
         f"aws:RequestTag/{BUCKET_TAG}": pattern,
         f"aws:RequestTag/{VECTOR_BUCKET_TAG}": pattern + VECTOR_BUCKET_SUFFIX,
+    }
+    cases_tag = {
+        "StringLikeIfExists": {f"aws:RequestTag/{CASES_BUCKET_TAG}": cases_pattern(name_prefix)}
     }
     source_identity = {"sts:SourceIdentity": "?*"}
     only_these_tags = {"ForAllValues:StringEquals": {"aws:TagKeys": list(SESSION_TAG_KEYS)}}
@@ -253,14 +286,18 @@ def tenant_role_trust_policy(*, tss_role_arn: str, name_prefix: str) -> Policy:
                 "Effect": "Allow",
                 "Principal": principal,
                 "Action": "sts:AssumeRole",
-                "Condition": {"StringLike": {**tags, **source_identity}, **only_these_tags},
+                "Condition": {
+                    "StringLike": {**tags, **source_identity},
+                    **cases_tag,
+                    **only_these_tags,
+                },
             },
             {
                 "Sid": "WithTheThreeSessionTags",
                 "Effect": "Allow",
                 "Principal": principal,
                 "Action": "sts:TagSession",
-                "Condition": {"StringLike": tags, **only_these_tags},
+                "Condition": {"StringLike": tags, **cases_tag, **only_these_tags},
             },
             {
                 "Sid": "WithASourceIdentity",
@@ -284,6 +321,7 @@ def tenant_role_policy(*, region: str, account_id: str) -> Policy:
         f"arn:aws:rekognition:{region}:{account_id}:collection/"
         "${aws:PrincipalTag/" + BUCKET_TAG + "}"
     )
+    cases = "arn:aws:s3:::${aws:PrincipalTag/" + CASES_BUCKET_TAG + "}"
     return {
         "Version": VERSION,
         "Statement": [
@@ -298,6 +336,21 @@ def tenant_role_policy(*, region: str, account_id: str) -> Policy:
                 "Effect": "Allow",
                 "Action": list(BUCKET_LIST),
                 "Resource": bucket,
+            },
+            {
+                # The tenant's cases bucket, by the session's fourth tag (owner, 2026-12-27).
+                # A delete there removes the object for good. Every session's own policy
+                # narrows this; none of today's names the cases bucket at all.
+                "Sid": "CasesObjects",
+                "Effect": "Allow",
+                "Action": list(CASES_OBJECT_ACTIONS),
+                "Resource": f"{cases}/*",
+            },
+            {
+                "Sid": "CasesBucket",
+                "Effect": "Allow",
+                "Action": list(BUCKET_LIST),
+                "Resource": cases,
             },
             {
                 # A key ARN cannot be built from a tag, so the key is matched by its own tag.
@@ -341,6 +394,8 @@ def session_tags(profile: TenantStorageProfile) -> list[dict[str, str]]:
         {"Key": TENANT_TAG, "Value": str(profile.tenant_id)},
         {"Key": BUCKET_TAG, "Value": profile.bucket},
         {"Key": VECTOR_BUCKET_TAG, "Value": profile.vector_bucket},
+        # By the bucket's own name: the same prefix and the same 8 hex digits.
+        {"Key": CASES_BUCKET_TAG, "Value": cases_bucket_of(profile.bucket)},
     ]
 
 
@@ -631,6 +686,117 @@ def tenant_bucket_policy(*, bucket: str, tenant_id: str, principals: Principals)
                 "Principal": "*",
                 "NotAction": list(SCAN_BUCKET_ACTIONS),
                 "Resource": both,
+                "Condition": is_role(p.scan_role_arn),
+            },
+            {
+                "Sid": "ScanRoleWritesOnlyItsTestObject",
+                "Effect": "Deny",
+                "Principal": "*",
+                "Action": "s3:PutObject",
+                "NotResource": f"{bucket_arn}/{keys.SCAN_VALIDATION_KEY}",
+                "Condition": is_role(p.scan_role_arn),
+            },
+            {
+                "Sid": "OnlyProvisioningChangesTags",
+                "Effect": "Deny",
+                "Principal": "*",
+                "Action": "s3:PutBucketTagging",
+                "Resource": bucket_arn,
+                "Condition": {"ArnNotEquals": {"aws:PrincipalArn": p.provisioning_role_arn}},
+            },
+        ],
+    }
+
+
+# --- A tenant's cases bucket ------------------------------------------------------------
+
+
+def cases_bucket_policy(*, bucket: str, tenant_id: str, principals: Principals) -> Policy:
+    """A tenant's cases bucket (owner, 2026-12-27): every statement a Deny, as the tenant
+    bucket's are. Three roles are admitted, each for its own job:
+
+    - the tenant role tagged for this tenant: objects and listing, nothing else;
+    - the scan role: reading and tagging under `uploads/` only, and its one test object;
+    - the provisioning role: the bucket's settings, never an object.
+
+    **The break-glass role is not admitted**: what is here is temporary, and can be made
+    again from the files it was made from.
+    """
+    bucket_arn = f"arn:aws:s3:::{bucket}"
+    both = [bucket_arn, f"{bucket_arn}/*"]
+    p = principals
+
+    def is_role(arn: str) -> dict[str, Any]:
+        return {"ArnEquals": {"aws:PrincipalArn": arn}}
+
+    return {
+        "Version": VERSION,
+        "Statement": [
+            {
+                "Sid": "DenyInsecureTransport",
+                "Effect": "Deny",
+                "Principal": "*",
+                "Action": "s3:*",
+                "Resource": both,
+                "Condition": {"Bool": {"aws:SecureTransport": "false"}},
+            },
+            {
+                "Sid": "DenyEveryOtherPrincipal",
+                "Effect": "Deny",
+                "Principal": "*",
+                "Action": "s3:*",
+                "Resource": both,
+                "Condition": {
+                    "ArnNotEquals": {
+                        "aws:PrincipalArn": [
+                            p.tenant_role_arn,
+                            p.provisioning_role_arn,
+                            p.scan_role_arn,
+                        ]
+                    }
+                },
+            },
+            {
+                "Sid": "DenyOtherTenants",
+                "Effect": "Deny",
+                "Principal": "*",
+                "Action": "s3:*",
+                "Resource": both,
+                "Condition": {
+                    **is_role(p.tenant_role_arn),
+                    "StringNotEquals": {f"aws:PrincipalTag/{TENANT_TAG}": tenant_id},
+                },
+            },
+            {
+                "Sid": "TenantRoleObjectsOnly",
+                "Effect": "Deny",
+                "Principal": "*",
+                "NotAction": list(CASES_BUCKET_ACTIONS),
+                "Resource": both,
+                "Condition": is_role(p.tenant_role_arn),
+            },
+            {
+                "Sid": "ProvisioningRoleNeverTouchesObjects",
+                "Effect": "Deny",
+                "Principal": "*",
+                "Action": list(OBJECT_DATA_ACTIONS),
+                "Resource": both,
+                "Condition": is_role(p.provisioning_role_arn),
+            },
+            {
+                "Sid": "ScanRoleScansOnly",
+                "Effect": "Deny",
+                "Principal": "*",
+                "NotAction": list(SCAN_BUCKET_ACTIONS),
+                "Resource": both,
+                "Condition": is_role(p.scan_role_arn),
+            },
+            {
+                "Sid": "ScanRoleReadsUploadsOnly",
+                "Effect": "Deny",
+                "Principal": "*",
+                "Action": list(SCAN_OBJECT_ACTIONS),
+                "NotResource": f"{bucket_arn}/{keys.CASES_UPLOADS_PREFIX}*",
                 "Condition": is_role(p.scan_role_arn),
             },
             {

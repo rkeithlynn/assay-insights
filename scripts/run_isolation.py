@@ -148,6 +148,32 @@ BUCKET_SECTION = "no vector bucket has the endpoint check's name"
 POLICIES_SECTION = "the endpoint policies are in effect"
 TESTS_SECTION = "the isolation Lambda's tests"
 PROVISIONING_SECTION = "the provisioning role's probe"
+# Since 2026-12-27 each tenant has a cases bucket, made when its stack is next run. The
+# provisioning role's probe reads its settings (assay_tss.provision.probe: the checks named
+# "cases bucket: ..."), and is the one check that shows the bucket is there. A bucket that
+# is not there answers that it does not exist, or, through the VPC's S3 endpoint, a refusal.
+CASES_CHECK = "cases bucket:"
+NO_SUCH_BUCKET = "error:NoSuchBucket"
+DENIED = "denied"
+NO_CASES_BUCKET_YET = (
+    "\nA cases bucket's settings could not be read. If that tenant's stack has not been run "
+    "since the cases bucket was added, the bucket does not exist yet: run "
+    "`uv run scripts/update_tenants.py --preview`, then `uv run scripts/update_tenants.py`, "
+    "then this again. If it has been run, the provisioning role's access to the bucket is "
+    "not as written: stop and look."
+)
+
+
+def cases_bucket_not_read(check: dict[str, Any]) -> bool:
+    """A failed settings check of a cases bucket whose bucket did not answer: it does not
+    exist, or the role was refused where it expected an answer."""
+    return (
+        str(check.get("check", "")).startswith(CASES_CHECK)
+        and str(check.get("expected")) != DENIED
+        and str(check.get("outcome")) in (NO_SUCH_BUCKET, DENIED)
+    )
+
+
 WORKER_SECTION = "the worker task's probe"
 COGNITO_SECTION = "the Cognito checks"
 API_SECTION = "the API role's Bedrock permission"
@@ -285,6 +311,8 @@ def report_probe(checks: list[dict[str, Any]], exit_code: int | None) -> bool:
             f"(expected {check.get('expected')}, was {check.get('outcome')})"
         )
     failed = [c for c in checks if not c.get("ok")]
+    if any(cases_bucket_not_read(c) for c in failed):
+        print(NO_CASES_BUCKET_YET)
     print(
         f"\n{len(checks) - len(failed)} passed, {len(failed)} failed (task exit code {exit_code})"
     )

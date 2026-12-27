@@ -43,6 +43,7 @@ from pydantic import ValidationError
 
 from assay_tss.models import ResolveRequest, StorageContext, WorkerResolveRequest
 from assay_tss.service import (
+    PACKED_POLICY_PERCENT,
     CallerGrant,
     DbStorageReader,
     Resolver,
@@ -200,6 +201,9 @@ def handle(
     }
     if first_call is not None:
         fields["first_call"] = first_call
+    if PACKED_POLICY_PERCENT in timings:
+        # How full the session's packed policy and tags are, as STS says it: a number.
+        fields[PACKED_POLICY_PERCENT] = timings[PACKED_POLICY_PERCENT]
     log.info("storage context issued", extra=fields)
     return _response(200, context.to_wire())
 

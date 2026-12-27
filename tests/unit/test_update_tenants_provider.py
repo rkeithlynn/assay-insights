@@ -73,11 +73,20 @@ def test_a_version_change_admits_no_other_resources_change() -> None:
         assert update.unexpected([provider("version"), other]) == [other]
 
 
-def test_the_allowed_list_is_exactly_these_three() -> None:
+def test_the_allowed_list_is_exactly_these_three_and_the_cases_buckets_creations() -> None:
     assert dict(update.ALLOWED_CHANGES) == {
         ("bucket-cors", "create"): None,
         ("malware-protection", "update"): frozenset({"protectedResource"}),
         ("aws", "update"): frozenset({"version"}),
+        # The cases bucket (owner, 2026-12-27): eight resources, each created and no more.
+        ("cases-bucket", "create"): None,
+        ("cases-bucket-ownership", "create"): None,
+        ("cases-bucket-public-access", "create"): None,
+        ("cases-bucket-encryption", "create"): None,
+        ("cases-bucket-policy", "create"): None,
+        ("cases-bucket-lifecycle", "create"): None,
+        ("cases-bucket-cors", "create"): None,
+        ("cases-malware-protection", "create"): None,
     }
     assert (update.PROVIDER, update.PROVIDER_TYPE) == ("aws", PROVIDER_TYPE)
 

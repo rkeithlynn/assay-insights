@@ -143,6 +143,8 @@ def test_resolve_assumes_the_tenant_role_for_15_minutes_with_tags_and_source_ide
         {"Key": "tenant_id", "Value": str(TENANT_A)},
         {"Key": "bucket", "Value": "assay-dev-t-aaaaaaaa"},
         {"Key": "vector_bucket", "Value": "assay-dev-t-aaaaaaaa-vectors"},
+        # The cases bucket's tag (owner, 2026-12-27): the same 8 hex digits.
+        {"Key": "cases_bucket", "Value": "assay-dev-c-aaaaaaaa"},
     ]
     assert call["RoleSessionName"] == "t-aaaaaaaa-pipeline"
 

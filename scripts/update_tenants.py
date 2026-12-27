@@ -19,8 +19,12 @@ Any other planned change refuses that tenant, prints the change and applies noth
 plan's `status` may also show in the diff: it is an output the provider recomputes on every
 update, and it is allowed only as that (`update.ALLOWED_OUTPUTS`).
 
-After an update, this script reads each updated tenant's malware protection plan from
-GuardDuty with your credentials and requires `ACTIVE`, with exactly `inbox/` as its prefix.
+Since 2026-12-27 (temporary packages, slice 1) it also allows the creation of each
+resource of a tenant's cases bucket, and nothing else of it.
+
+After an update, this script reads each updated tenant's malware protection plans from
+GuardDuty with your credentials and requires both `ACTIVE`: the tenant bucket's with exactly
+`inbox/` as its prefix, and the cases bucket's with exactly `uploads/`.
 A status still settling gets up to two minutes; anything else fails loudly (exit 1).
 
 `--preview` only previews and prints the planned changes. Without it this changes AWS
@@ -32,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 
 # Runs the Pulumi CLI with fixed arguments and no shell.
@@ -55,6 +60,11 @@ STARTED_BY = "update-tenants"
 WAIT = {"Delay": 15, "MaxAttempts": 240}
 # assay_tss.provision.program.SCANNED_PREFIXES: what every plan must scan after the update.
 SCANNED_PREFIXES = ["inbox/"]
+# assay_tss.provision.program.CASES_SCANNED_PREFIXES: what a cases bucket's plan must scan.
+CASES_SCANNED_PREFIXES = ["uploads/"]
+# assay_tss.naming: a tenant's bucket is `<prefix>-t-<8 hex>`, its cases bucket
+# `<prefix>-c-<the same 8 hex>`.
+TENANT_BUCKET = re.compile(r"^(?P<prefix>[a-z][a-z0-9-]{1,30}[a-z0-9])-t-(?P<hex>[0-9a-f]{8})$")
 ACTIVE = "ACTIVE"
 # A plan's status may take a moment to settle after an update.
 SETTLE_SECONDS = 120
@@ -142,26 +152,36 @@ def plan_for_bucket(guardduty: Any, bucket: str) -> dict[str, Any] | None:
             return None
 
 
+def cases_bucket(bucket: str) -> str | None:
+    """The cases bucket that goes with a tenant's bucket, by its name; None for a name that
+    is not a tenant bucket's."""
+    match = TENANT_BUCKET.match(bucket)
+    return f"{match['prefix']}-c-{match['hex']}" if match else None
+
+
 def check_plan(
     guardduty: Any,
     bucket: str,
     *,
+    prefixes: list[str] | None = None,
     settle_seconds: int = SETTLE_SECONDS,
     poll_seconds: int = SETTLE_POLL_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
 ) -> str | None:
-    """None when the bucket's plan is ACTIVE and scans exactly inbox/; otherwise what is wrong.
+    """None when the bucket's plan is ACTIVE and scans exactly `prefixes` (inbox/ unless
+    given); otherwise what is wrong.
 
     A status other than ACTIVE is read again until `settle_seconds` have passed.
     """
+    wanted = SCANNED_PREFIXES if prefixes is None else prefixes
     waited = 0
     while True:
         plan = plan_for_bucket(guardduty, bucket)
         if plan is None:
             return f"no malware protection plan protects {bucket}"
-        prefixes = plan.get("ProtectedResource", {}).get("S3Bucket", {}).get("ObjectPrefixes")
-        if sorted(prefixes or []) != SCANNED_PREFIXES:
-            return f"plan {plan['id']} scans {prefixes!r}, not {SCANNED_PREFIXES!r}"
+        scanned = plan.get("ProtectedResource", {}).get("S3Bucket", {}).get("ObjectPrefixes")
+        if sorted(scanned or []) != wanted:
+            return f"plan {plan['id']} scans {scanned!r}, not {wanted!r}"
         status = plan.get("Status")
         if status == ACTIVE:
             return None
@@ -252,11 +272,25 @@ def main() -> int:
     if updated:
         guardduty = session.client("guardduty")
         for entry in updated:
-            problem = check_plan(guardduty, str(entry.get("bucket")))
+            bucket = str(entry.get("bucket"))
+            problem = check_plan(guardduty, bucket)
             if problem:
                 problems.append(f"{entry['tenant_id']}: {problem}")
             else:
                 print(f"  {entry['tenant_id']}: malware protection plan ACTIVE, scanning inbox/")
+            # The cases bucket's own plan (2026-12-27): uploads/ only.
+            cases = cases_bucket(bucket)
+            if cases is None:
+                problems.append(f"{entry['tenant_id']}: {bucket!r} is not a tenant bucket's name")
+                continue
+            problem = check_plan(guardduty, cases, prefixes=CASES_SCANNED_PREFIXES)
+            if problem:
+                problems.append(f"{entry['tenant_id']}: {problem}")
+            else:
+                print(
+                    f"  {entry['tenant_id']}: the cases bucket's malware protection plan "
+                    "ACTIVE, scanning uploads/"
+                )
     if problems:
         print("\n" + "!" * 72, file=sys.stderr)
         print(

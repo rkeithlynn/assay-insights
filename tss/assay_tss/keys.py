@@ -20,6 +20,12 @@ a tenant uploaded.
     chat/{conversation_id}/{message_id}.json                 question, passages, answer
     chat/analysis/{analysis_id}.json                         a Contract Analysis's commentary
 
+And in a tenant's **cases bucket** (owner, 2026-12-27; temporary packages), which holds what
+is uploaded for a draft package and what is made from it, for the tenant's period:
+
+    uploads/{package_id}/{file_id}                           a package's uploaded file
+    text/, commentary/, summary/                             built with the slices that write them
+
 A PDF's document ID is its upload's file ID, so `inbox/{batch_id}/{doc_id}` and
 `quarantine/{doc_id}.pdf` name the same document. A companion file is paired with its PDF
 only when the batch closes, so an infected one is quarantined under its own file ID.
@@ -50,6 +56,31 @@ DERIVED_PREFIX = "derived/"
 QUARANTINE_PREFIX = "quarantine/"
 CHAT_PREFIX = "chat/"
 PREFIXES = (INBOX_PREFIX, ORIGINALS_PREFIX, DERIVED_PREFIX, QUARANTINE_PREFIX, CHAT_PREFIX)
+
+# The cases bucket's own layout (owner, 2026-12-27): what is uploaded for a draft package,
+# the text and values read from it, a commentary on a draft and an Envelope summary's
+# words. Every part of a key is an ID or fixed text. Nothing writes there before slice 2.
+CASES_UPLOADS_PREFIX = "uploads/"
+CASES_TEXT_PREFIX = "text/"
+CASES_COMMENTARY_PREFIX = "commentary/"
+CASES_SUMMARY_PREFIX = "summary/"
+CASES_PREFIXES = (
+    CASES_UPLOADS_PREFIX,
+    CASES_TEXT_PREFIX,
+    CASES_COMMENTARY_PREFIX,
+    CASES_SUMMARY_PREFIX,
+)
+# Each prefix's lifecycle rule, in days: **the backstop at each rule's longest limit, never
+# the proof.** 31 days where a tenant's limit is 30 (uploaded files, what was read from
+# them), 400 where it is 13 months (commentaries, summaries). S3 applies a rule about once a
+# day, so a rule is never what keeps a tenant's own, shorter period: the jobs that delete
+# on time are.
+CASES_BACKSTOP_DAYS = {
+    CASES_UPLOADS_PREFIX: 31,
+    CASES_TEXT_PREFIX: 31,
+    CASES_COMMENTARY_PREFIX: 400,
+    CASES_SUMMARY_PREFIX: 400,
+}
 
 # GuardDuty writes this one object at the bucket root when a malware protection plan is
 # created. Only the scan role may write it.
@@ -111,6 +142,12 @@ def parse_inbox_key(key: str) -> tuple[uuid.UUID, uuid.UUID] | None:
     if is_reserved(batch_id) or is_reserved(file_id):
         return None
     return batch_id, file_id
+
+
+def cases_upload_key(package_id: uuid.UUID, file_id: uuid.UUID) -> str:
+    """A file uploaded for a draft package, **in the tenant's cases bucket**, under two
+    opaque IDs. Its file name is in no key and in no row."""
+    return f"{CASES_UPLOADS_PREFIX}{_id(package_id)}/{_id(file_id)}"
 
 
 def original_key(doc_id: uuid.UUID) -> str:

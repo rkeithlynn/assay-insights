@@ -13,7 +13,15 @@ BUILD_SPEC.md section 6, rule 1. Creates, for one business tenant:
   owner decision 9): uploads are scanned; the pipeline's own writes elsewhere are not;
 - CORS for the tenant portal's origin (build step 6): the browser PUTs uploads through
   presigned links, and step 7's PDF viewer GETs originals the same way;
-- a Rekognition face collection named after the bucket.
+- a Rekognition face collection named after the bucket;
+- **the cases bucket `<prefix>-c-<8 hex>`** (owner, 2026-12-27; temporary packages, slice 1):
+  what is uploaded for a draft package and what is made from it. Block Public Access,
+  SSE-KMS with the tenant key and Bucket Keys, **no versioning and no Object Lock**, so a
+  delete removes the object; a bucket policy that refuses every principal but the three it
+  names; a lifecycle rule for each prefix, **the backstop at each rule's longest limit and
+  never the proof** (the tenant's own, shorter period is kept by the jobs that delete on
+  time); CORS for an upload from the tenant portal; and a second malware protection plan,
+  on `uploads/` only. Nothing reads or writes there before slice 2.
 
 Rekognition does not document customer-managed keys for face vectors, so the collection is
 not described as encrypted with the tenant key (section 8a).
@@ -47,6 +55,28 @@ CORS_METHODS = ("PUT", "GET")
 CORS_HEADERS = ("content-type", "x-amz-checksum-sha256", "range")
 CORS_EXPOSE = ("ETag",)
 CORS_MAX_AGE_SECONDS = 600
+
+# The cases bucket (owner, 2026-12-27). Each prefix's rule expires what the jobs that
+# delete on time did not (`keys.CASES_BACKSTOP_DAYS`, which the provisioning role's probe
+# compares the deployed rules with).
+CASES_BACKSTOP_DAYS = keys.CASES_BACKSTOP_DAYS
+# An upload that was begun in parts and never finished is removed after a day.
+CASES_ABORT_UPLOAD_DAYS = 1
+CASES_SCANNED_PREFIXES = (keys.CASES_UPLOADS_PREFIX,)
+# A browser sends a file to its signed link and does nothing else there.
+CASES_CORS_METHODS = ("PUT",)
+CASES_CORS_HEADERS = ("content-type", "x-amz-checksum-sha256")
+# The cases bucket's resources, by their names in the stack: what a tenant update creates.
+CASES_RESOURCES = (
+    "cases-bucket",
+    "cases-bucket-ownership",
+    "cases-bucket-public-access",
+    "cases-bucket-encryption",
+    "cases-bucket-policy",
+    "cases-bucket-lifecycle",
+    "cases-bucket-cors",
+    "cases-malware-protection",
+)
 
 # Stack outputs, read back by the provisioning task.
 OUT_BUCKET = "bucket"
@@ -266,6 +296,113 @@ def tenant_program(settings: ProvisionSettings, tenant_id: uuid.UUID) -> Callabl
             ],
             tags=tags,
             opts=pulumi.ResourceOptions(provider=provider, depends_on=[bucket_policy, encryption]),
+        )
+
+        # --- The cases bucket (owner, 2026-12-27) ---------------------------------------
+        cases_name = naming.cases_bucket_name(s.name_prefix, tenant_id)
+        cases = aws.s3.Bucket(
+            "cases-bucket",
+            bucket=cases_name,
+            force_destroy=False,
+            tags=tags,
+            opts=kept,
+        )
+        cases_ownership = aws.s3.BucketOwnershipControls(
+            "cases-bucket-ownership",
+            bucket=cases.id,
+            rule=aws.s3.BucketOwnershipControlsRuleArgs(object_ownership="BucketOwnerEnforced"),
+            opts=opts,
+        )
+        cases_public_access = aws.s3.BucketPublicAccessBlock(
+            "cases-bucket-public-access",
+            bucket=cases.id,
+            block_public_acls=True,
+            block_public_policy=True,
+            ignore_public_acls=True,
+            restrict_public_buckets=True,
+            opts=opts,
+        )
+        cases_encryption = aws.s3.BucketServerSideEncryptionConfiguration(
+            "cases-bucket-encryption",
+            bucket=cases.id,
+            rules=[
+                aws.s3.BucketServerSideEncryptionConfigurationRuleArgs(
+                    apply_server_side_encryption_by_default=aws.s3.BucketServerSideEncryptionConfigurationRuleApplyServerSideEncryptionByDefaultArgs(
+                        sse_algorithm="aws:kms", kms_master_key_id=key.arn
+                    ),
+                    bucket_key_enabled=True,
+                    blocked_encryption_types=list(BLOCKED_ENCRYPTION_TYPES),
+                )
+            ],
+            opts=pulumi.ResourceOptions(
+                provider=provider, depends_on=[cases_ownership, cases_public_access]
+            ),
+        )
+        cases_policy = aws.s3.BucketPolicy(
+            "cases-bucket-policy",
+            bucket=cases.id,
+            policy=policies.to_json(
+                policies.cases_bucket_policy(
+                    bucket=cases_name, tenant_id=tid, principals=s.principals
+                )
+            ),
+            # One bucket setting at a time, as for the tenant's bucket.
+            opts=pulumi.ResourceOptions(
+                provider=provider,
+                depends_on=[cases_ownership, cases_public_access, cases_encryption],
+            ),
+        )
+        cases_lifecycle = aws.s3.BucketLifecycleConfiguration(
+            "cases-bucket-lifecycle",
+            bucket=cases.id,
+            rules=[
+                aws.s3.BucketLifecycleConfigurationRuleArgs(
+                    id=f"expire-{prefix.rstrip('/')}",
+                    status="Enabled",
+                    filter=aws.s3.BucketLifecycleConfigurationRuleFilterArgs(prefix=prefix),
+                    expiration=aws.s3.BucketLifecycleConfigurationRuleExpirationArgs(days=days),
+                    abort_incomplete_multipart_upload=aws.s3.BucketLifecycleConfigurationRuleAbortIncompleteMultipartUploadArgs(
+                        days_after_initiation=CASES_ABORT_UPLOAD_DAYS
+                    ),
+                )
+                for prefix, days in CASES_BACKSTOP_DAYS.items()
+            ],
+            opts=pulumi.ResourceOptions(provider=provider, depends_on=[cases_policy]),
+        )
+        if s.upload_origins:
+            aws.s3.BucketCorsConfiguration(
+                "cases-bucket-cors",
+                bucket=cases.id,
+                cors_rules=[
+                    aws.s3.BucketCorsConfigurationCorsRuleArgs(
+                        allowed_methods=list(CASES_CORS_METHODS),
+                        allowed_origins=list(s.upload_origins),
+                        allowed_headers=list(CASES_CORS_HEADERS),
+                        expose_headers=list(CORS_EXPOSE),
+                        max_age_seconds=CORS_MAX_AGE_SECONDS,
+                    )
+                ],
+                opts=pulumi.ResourceOptions(provider=provider, depends_on=[cases_lifecycle]),
+            )
+        aws.guardduty.MalwareProtectionPlan(
+            "cases-malware-protection",
+            role=s.principals.scan_role_arn,
+            protected_resource=aws.guardduty.MalwareProtectionPlanProtectedResourceArgs(
+                s3_bucket=aws.guardduty.MalwareProtectionPlanProtectedResourceS3BucketArgs(
+                    bucket_name=cases.bucket, object_prefixes=list(CASES_SCANNED_PREFIXES)
+                )
+            ),
+            actions=[
+                aws.guardduty.MalwareProtectionPlanActionArgs(
+                    taggings=[
+                        aws.guardduty.MalwareProtectionPlanActionTaggingArgs(status="ENABLED")
+                    ]
+                )
+            ],
+            tags=tags,
+            opts=pulumi.ResourceOptions(
+                provider=provider, depends_on=[cases_policy, cases_encryption]
+            ),
         )
 
         pulumi.export(OUT_BUCKET, bucket.bucket)

@@ -162,6 +162,79 @@ def test_probe_report_passes_only_with_results_all_ok_and_exit_code_zero(
     assert run_isolation.report_probe(good, None) is False
 
 
+def cases_line(outcome: str, *, expected: str = "versioning:never_enabled") -> str:
+    return json.dumps(
+        {
+            "message": "probe",
+            "check": "cases bucket: versioning was never on",
+            "tenant_id": str(TENANT),
+            "expected": expected,
+            "outcome": outcome,
+            "ok": outcome == expected,
+        }
+    )
+
+
+@pytest.mark.parametrize("outcome", ["error:NoSuchBucket", "denied"])
+def test_a_cases_bucket_that_did_not_answer_is_said_with_what_to_do(
+    capsys: pytest.CaptureFixture[str], outcome: str
+) -> None:
+    """Since 2026-12-27 each tenant has a cases bucket, made when its stack is next run. Its
+    settings are read by the provisioning role's probe alone. A bucket that is not there
+    answers that it does not exist, or (through the VPC's S3 endpoint) a refusal: either
+    way the report says what to run."""
+    checks = run_isolation.probe_checks(
+        [probe_line("read an object", ok=True), cases_line(outcome)]
+    )
+    assert run_isolation.report_probe(checks, 1) is False
+    printed = capsys.readouterr().out
+    assert run_isolation.NO_CASES_BUCKET_YET in printed
+    assert "uv run scripts/update_tenants.py --preview" in printed
+
+
+def test_the_line_about_a_cases_bucket_is_said_only_for_that(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for lines in (
+        # Another check that failed.
+        [probe_line("list vectors", ok=False, outcome="allowed")],
+        # A cases bucket that answered, with a setting that is not as written.
+        [cases_line("versioning:enabled")],
+        # A cases check that expects a refusal and was allowed.
+        [
+            json.dumps(
+                {
+                    "message": "probe",
+                    "check": "cases bucket: write an object",
+                    "tenant_id": str(TENANT),
+                    "expected": "denied",
+                    "outcome": "allowed",
+                    "ok": False,
+                }
+            )
+        ],
+        # The archive bucket's own check, refused.
+        [
+            json.dumps(
+                {
+                    "message": "probe",
+                    "check": "archive bucket: has no lifecycle rule",
+                    "tenant_id": str(TENANT),
+                    "expected": "lifecycle:none",
+                    "outcome": "denied",
+                    "ok": False,
+                }
+            )
+        ],
+    ):
+        assert run_isolation.report_probe(run_isolation.probe_checks(lines), 1) is False
+        assert run_isolation.NO_CASES_BUCKET_YET not in capsys.readouterr().out
+    # Everything passed: nothing is said.
+    passed = run_isolation.probe_checks([cases_line("versioning:never_enabled")])
+    assert run_isolation.report_probe(passed, 0) is True
+    assert run_isolation.NO_CASES_BUCKET_YET not in capsys.readouterr().out
+
+
 # --- The worker task's probe, as run_isolation.py starts and reads it ------------------------
 
 

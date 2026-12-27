@@ -94,6 +94,19 @@ def test_program_creates_exactly_the_tenants_resources(
         "vector-index": "aws:s3/vectorsIndex:VectorsIndex",
         "face-collection": "aws:rekognition/collection:Collection",
         "malware-protection": "aws:guardduty/malwareProtectionPlan:MalwareProtectionPlan",
+        # The cases bucket (owner, 2026-12-27; temporary packages, slice 1).
+        "cases-bucket": "aws:s3/bucket:Bucket",
+        "cases-bucket-ownership": "aws:s3/bucketOwnershipControls:BucketOwnershipControls",
+        "cases-bucket-public-access": "aws:s3/bucketPublicAccessBlock:BucketPublicAccessBlock",
+        "cases-bucket-encryption": (
+            "aws:s3/bucketServerSideEncryptionConfiguration:BucketServerSideEncryptionConfiguration"
+        ),
+        "cases-bucket-policy": "aws:s3/bucketPolicy:BucketPolicy",
+        "cases-bucket-lifecycle": (
+            "aws:s3/bucketLifecycleConfiguration:BucketLifecycleConfiguration"
+        ),
+        "cases-bucket-cors": "aws:s3/bucketCorsConfiguration:BucketCorsConfiguration",
+        "cases-malware-protection": "aws:guardduty/malwareProtectionPlan:MalwareProtectionPlan",
     }
 
 
@@ -239,3 +252,112 @@ def test_every_taggable_resource_carries_the_tenant_id(
     for name in ("key", "bucket", "vector-bucket", "vector-index", "face-collection"):
         assert inputs(resources, name)["tags"] == TAGS, name
     assert inputs(resources, "malware-protection")["tags"] == TAGS
+
+
+# --- The cases bucket (owner, 2026-12-27; temporary packages, slice 1) -------------------------
+
+CASES = naming.cases_bucket_name(PREFIX, TENANT)
+
+
+def test_the_cases_bucket_is_named_for_the_tenant_and_keeps_no_versions(
+    resources: dict[str, tuple[str, dict[str, Any]]],
+) -> None:
+    """What is there is temporary: a delete must remove the object. So no versioning and no
+    Object Lock, where the tenant's own bucket has both."""
+    bucket = inputs(resources, "cases-bucket")
+    assert bucket["bucket"] == CASES == "assay-dev-c-7f3a91c2"
+    assert not bucket.get("objectLockEnabled")
+    assert bucket["forceDestroy"] is False
+    assert bucket["tags"] == TAGS
+    cases = {name for name in resources if name.startswith("cases-")}
+    assert cases == set(program.CASES_RESOURCES)
+    assert not any("versioning" in name or "object-lock" in name for name in cases)
+    # The tenant's own bucket still has both.
+    assert {"bucket-versioning", "bucket-object-lock"} <= set(resources)
+
+
+def test_the_cases_bucket_is_private_and_under_the_tenants_key(
+    resources: dict[str, tuple[str, dict[str, Any]]],
+) -> None:
+    block = inputs(resources, "cases-bucket-public-access")
+    assert all(
+        block[k] is True
+        for k in (
+            "blockPublicAcls",
+            "blockPublicPolicy",
+            "ignorePublicAcls",
+            "restrictPublicBuckets",
+        )
+    )
+    ownership = inputs(resources, "cases-bucket-ownership")
+    assert ownership["rule"] == {"objectOwnership": "BucketOwnerEnforced"}
+    # The same rule as the tenant's bucket: the tenant's key, with Bucket Keys.
+    assert (
+        inputs(resources, "cases-bucket-encryption")["rules"]
+        == (inputs(resources, "bucket-encryption")["rules"])
+    )
+    [rule] = inputs(resources, "cases-bucket-encryption")["rules"]
+    assert rule["applyServerSideEncryptionByDefault"] == {
+        "sseAlgorithm": "aws:kms",
+        "kmsMasterKeyId": KEY_ARN,
+    }
+    assert rule["bucketKeyEnabled"] is True
+
+
+def test_the_cases_buckets_policy_is_the_one_the_policy_module_writes(
+    resources: dict[str, tuple[str, dict[str, Any]]],
+) -> None:
+    policy = json.loads(inputs(resources, "cases-bucket-policy")["policy"])
+    assert policy == policies.cases_bucket_policy(
+        bucket=CASES, tenant_id=str(TENANT), principals=PRINCIPALS
+    )
+
+
+def test_the_cases_buckets_lifecycle_rules_are_the_four_backstops(
+    resources: dict[str, tuple[str, dict[str, Any]]],
+) -> None:
+    """One rule a prefix, each at its longest limit and a day or more past it: 31 days where
+    a tenant may keep 30, 400 where it may keep 13 months."""
+    rules = inputs(resources, "cases-bucket-lifecycle")["rules"]
+    assert [(r["id"], r["status"], r["filter"], r["expiration"]) for r in rules] == [
+        ("expire-uploads", "Enabled", {"prefix": "uploads/"}, {"days": 31}),
+        ("expire-text", "Enabled", {"prefix": "text/"}, {"days": 31}),
+        ("expire-commentary", "Enabled", {"prefix": "commentary/"}, {"days": 400}),
+        ("expire-summary", "Enabled", {"prefix": "summary/"}, {"days": 400}),
+    ]
+    assert all(r["abortIncompleteMultipartUpload"] == {"daysAfterInitiation": 1} for r in rules)
+    # No rule moves an object to another storage class, and none is for the whole bucket.
+    assert not any("transitions" in r or "noncurrentVersionExpiration" in r for r in rules)
+    # The tenant's own bucket has no lifecycle rule at all (owner, 2026-11-24).
+    lifecycles = [n for n, (t, _) in resources.items() if "Lifecycle" in t]
+    assert lifecycles == ["cases-bucket-lifecycle"]
+
+
+def test_the_cases_bucket_takes_a_put_from_the_portal_and_no_other_browser_request(
+    resources: dict[str, tuple[str, dict[str, Any]]],
+) -> None:
+    assert inputs(resources, "cases-bucket-cors")["corsRules"] == [
+        {
+            "allowedMethods": ["PUT"],
+            "allowedOrigins": ["https://portal.example.test"],
+            "allowedHeaders": ["content-type", "x-amz-checksum-sha256"],
+            "exposeHeaders": ["ETag"],
+            "maxAgeSeconds": 600,
+        }
+    ]
+
+
+def test_the_cases_bucket_has_a_malware_protection_plan_of_its_own_on_uploads_only(
+    resources: dict[str, tuple[str, dict[str, Any]]],
+) -> None:
+    plan = inputs(resources, "cases-malware-protection")
+    assert plan["role"] == PRINCIPALS.scan_role_arn
+    assert plan["protectedResource"] == {
+        "s3Bucket": {"bucketName": CASES, "objectPrefixes": ["uploads/"]}
+    }
+    assert plan["actions"] == [{"taggings": [{"status": "ENABLED"}]}]
+    assert plan["tags"] == TAGS
+    # The tenant bucket's plan is as it was.
+    assert inputs(resources, "malware-protection")["protectedResource"] == {
+        "s3Bucket": {"bucketName": BUCKET, "objectPrefixes": ["inbox/"]}
+    }
