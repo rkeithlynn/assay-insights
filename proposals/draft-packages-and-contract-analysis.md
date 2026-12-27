@@ -283,6 +283,30 @@ third-party gate as every document is.
 and specimens only): reading photos of pay stubs and IDs, stopping before $2.00;
 extraction on uploaded files, stopping before $2.00.
 
+**Measured before the build (Head 37, 2026-12-27; made-up pictures and a specimen ID only;
+$0.1050 in all).** `scripts/check_package_reading.py`, on the draft package the test-file
+command writes with `--draft-package`.
+
+| What | Result |
+| --- | --- |
+| A photographed pay stub, five ways (turned up to 8 degrees, down to 75 dots an inch) | Textract read 7 of 7 printed values every time; the extract step returned 70 of 70 right every time |
+| The specimen ID front (SPECIMEN across every line, in a light grey) | 8 of 8 read every time; 70 to 80 of 80 right (a ZIP code's last digit lost under a letter of the mark at 150 dots an inch) |
+| The same front with the mark printed darker | 7, 6, 7, 5 and 2 of 8 read; 60, 50, 60, 50 and 10 of 80 right |
+| The name across the application, the pay stub and the ID front, in code | Agreed in 10 sets of answers of 10; a pay stub in another person's name differed in 10 of 10 |
+| The kind by the split's own title rule | Right on every reading that kept its title line; none on the two that lost it |
+
+What it changes in the plan above:
+
+- **Step 4, an image's bytes to Textract as they are: confirmed** for a PNG in greys.
+- **A misreading gives a wrong value that is grounded** (a speck read as a comma; a digit
+  under the mark). The record of a package's read should carry Textract's word confidence
+  for each value read from a picture, so that a low one can be said beside the value. That
+  is the "OCR word confidence" design of 2026-11-29, which was never built; it is wanted
+  here more than for scans.
+- **The kind check is a note only**, as planned: a reading that loses the title line names
+  no kind.
+- **Not measured:** a colour JPEG from a phone, blur, glare, a real ID's background.
+
 ## 6. Retention
 
 | What | Default | Limits | Built |

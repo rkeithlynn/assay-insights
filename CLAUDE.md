@@ -385,6 +385,139 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-27, night, after Head 36: Head 37 (a draft package's photographs as made-up files; the two approved measurements of reading them) on `head-37`
+
+Where the section below says slice 3's two billed measurements are still to be made, this is
+the present state. **Committed on `head-37` (cut from `head-36`) and nothing of it deploys**: a
+script, a measurement script and tests. It changes no file an image or the portal is built
+from. **No existing assertion changed.**
+
+**CI on Head 36** (pull request #44, commit `cf2fb83`): `portal` and `portal-render` passed.
+**`python`: 7,239 passed and 1 failed, the one test left failing on purpose**
+(`test_no_listing.py::test_no_listing_call[workers/assay_workers/package_store.py]`); line
+endings, lint, the format check, the type check and Bandit passed. **Because the unit tests
+step failed, that job skipped its dependency audit step**, and it will on every head cut
+from `head-36` until the owner has decided on that test. The audit was run by hand on this
+head: 126 locked packages, both entries for `pyhanko-certvalidator` excepted until 2027-01-11, `ok`.
+
+**1. What it is.** Before the worker's path for a package's files is built (slice 3), this
+makes the files such a package holds and measures what reading them gives.
+
+| Where | What |
+| --- | --- |
+| `scripts/make_test_files.py` | `--draft-package` also writes files 53 to 56 (`draft_files`): a draft application as a one-page PDF, a photograph of its pay stub, a photograph of the front of a specimen ID, and the pay stub in another person's name. `photo()` makes a picture from typed lines: the paper in a scanner's greys, turned on a darker table, as a PNG in greys. `png()` writes the PNG with no library |
+| `scripts/check_package_reading.py` (new) | The measurement: Textract on each picture taken five ways, the extract step's own request on what was read, the names compared in code. **A billed call: tell the owner each time it is run.** `--max-cost` is required |
+| `tests/unit/test_make_test_files_draft.py` (9), `test_check_package_reading.py` (16) | The files, the mark, the measurement with stand-ins. No test makes a call |
+
+- **The ID is a specimen, made to decision 9 of the fraud brief**: its issuer is "State of
+  Example - a fictional issuer"; the word SPECIMEN lies across every typed line of it over
+  the page's whole written width (a test reads that from the drawn page, line by line and
+  eighth by eighth); it has no photograph of anyone ("Photograph: none. This is a
+  specimen.").
+- **The plain command writes none of the four**: they come only with `--draft-package`. So
+  the command's file set and its "PDF and JSON only" assertion are as they were.
+- **No picture goes to a Claude model**: a picture goes to Textract, and a model is sent
+  text (a test holds it on every request of a run).
+
+**2. The measurement** (made-up pictures and a specimen only; the owner's credentials; the
+stack's default ingest model, Claude Haiku 5.5, and no other; two runs on 2026-12-27).
+**Billed: 16 Textract pages, $0.0240, and 170 model calls (290,160 tokens in, 89,374 out),
+$0.0810: $0.1050.** Against Part 7's items: reading photos, $0.0240 of the $2.00;
+extraction on uploaded files, $0.0810 of the $2.00. **Billed in all since Part 7: $1.0824 of
+the $8.00** (the Envelope summary's words $0.9774, and this). Nothing else was billed.
+
+Each picture was taken five ways: as the command writes it (the paper turned 3 degrees, 150
+dots an inch), straight, turned 8 degrees, and at 100 and 75 dots an inch.
+
+| Printed values Textract read exactly as printed | As made | Straight | 8 degrees | 100 dots | 75 dots |
+| --- | --- | --- | --- | --- | --- |
+| Pay stub (7 values) | 7 | 7 | 7 | 7 | 7 |
+| ID front, the specimen's mark (8 values) | 8 | 8 | 8 | 8 | 8 |
+| ID front, the same mark printed darker (8 values) | 7 | 6 | 7 | 5 | 2 |
+| Pay stub in another name (7 values) | 6 | - | - | - | - |
+
+| Printed values the extract step returned right (10 answers a reading) | As made | Straight | 8 degrees | 100 dots | 75 dots |
+| --- | --- | --- | --- | --- | --- |
+| Pay stub (of 70) | 70 | 70 | 70 | 70 | 70 |
+| ID front, the specimen's mark (of 80) | 70 | 70 | 70 | 80 | 80 |
+| ID front, darker mark (of 80) | 60 | 50 | 60 | 50 | 10 |
+| Pay stub in another name (of 70) | 60 | - | - | - | - |
+| The application's text layer (of 70) | 70 | - | - | - | - |
+
+- **All 170 answers were usable**, each one call of the tool. No returned field was "not
+  found on the page" but 10 on one reading (the darker mark at 100 dots an inch).
+- **The name across the package, in code** (Contract Analysis's own `names_agree`): the
+  application's applicant, the pay stub's employee and the ID's name agreed in 10 sets of
+  answers of 10; the application and the pay stub in another name differed in 10 of 10.
+  (That run's ID front was the one with the darker mark. With the specimen's mark the name
+  came back right in 50 answers of 50.)
+- **The kind by the split's own title rule**: every pay stub reading "paystub"; the
+  specimen's ID front "id_document" in 5 of 5; with the darker mark in 3 of 5, and no kind
+  at 100 and 75 dots an inch, where Textract did not read the title line.
+- Textract's mean word confidence: 0.95 to 0.99 on the pay stub, 0.94 to 0.96 on the
+  specimen's ID front, 0.90 to 0.98 with the darker mark.
+
+**What the numbers say, for slice 3.**
+
+1. **A photograph of a typed pay stub is read whole**, down to half the size and at 8
+   degrees. A picture's bytes can go to Textract as they are.
+2. **A mark printed across an ID's values costs values, by how dark it is.** At the darker
+   grey Textract read the mark's letters into the ID's own lines ("SPECIMEN OF EXAMPLE" for
+   the issuer) and lost values; at the lighter grey it lost none. **A real ID's background
+   was not measured, and may not be**: specimens only.
+3. **A misreading gives a wrong value that is grounded.** Twice here: a speck read as a
+   comma in an employer's name (10 answers of 10 returned the name with the comma), and a
+   ZIP code's last digit under a letter of the mark (30 answers of 30 at 150 dots an inch).
+   The value is on the page as read, so the grounding check passes it. Contract Analysis's
+   comparison of employers ignores punctuation, so the comma raises no finding (tried).
+   **OCR word confidence on a field is still designed and not built.**
+4. **The person's choice of kind cannot always be checked by code**: on a reading that loses
+   the title line no rule names a kind.
+
+**3. Decisions I made** (Part 8: no dialog; for the owner to correct).
+
+1. **Measure before building the worker's path.** Slice 3 is planned and not built; this
+   head is what its plan needed first, and needs nothing new in AWS.
+2. **The four files come only with `--draft-package`.** The plain command's test asserts
+   that it writes PDF and JSON files only; admitting a picture there would loosen an
+   existing check.
+3. **Pictures are PNG, in greys.** A phone's picture is a colour JPEG; writing one needs an
+   image library, which waits for the head that changes the lock.
+4. **The specimen's mark is printed at the lighter grey (0.9)**, after the darker one (0.78)
+   was measured. It still lies across every line, and Textract still reads SPECIMEN on
+   every line of it.
+5. **One model only**: the stack's default ingest model, which is the model in use. Part 7
+   names no model, and a limit covers only what the owner named.
+6. **The pay stub carries no SPECIMEN mark**: decision 9 is about identity documents. Its
+   first line says it is a synthetic test document.
+7. **Two runs, and one relabelling.** The first run read the pay stub, the ID front (then
+   with the darker mark) and the other pay stub (11 pages, 120 calls, $0.0735). The second
+   read the ID front with the lighter mark alone (5 pages, 50 calls, $0.0315). The script
+   as committed calls the lighter one "ID front" and the other "ID front, darker mark".
+8. **A value is "right" as its stored form**, case and spacing ignored; for the document's
+   type and the issuing authority, which the page prints in capitals and with more words,
+   an answer that holds the stored form's words.
+
+**4. Known limits.**
+
+- Made-up pictures: clean type, a scanner's greys and specks, no blur, no glare, no fold, no
+  colour, no handwriting. An easier picture than a phone's.
+- One specimen ID, typed. No real licence's layout, by decision 9.
+- Ten answers a reading, one model.
+- The measurement ran with the owner's credentials from the development machine, not from
+  the worker task's role through the VPC's endpoints.
+
+**Tested, Head 37** (2026-12-27, the final tree, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **7,264 passed and 1 failed**, the one test left failing on purpose since Head 36 (7,240 tests at Head 36; 25 new). Ruff, the format check, mypy (543 files) and line endings (603 files) pass. The portal is not touched. Read-only in AWS: the stack's config through Pulumi. **Billed: the two runs above, $0.1050.**
+
+**Nothing to deploy and no preview of its own**: a wake on `head-37` deploys exactly what a
+wake on `head-36` deploys. The checkout: `git fetch origin`, then
+`git checkout -m --detach origin/head-37`.
+
+**To make the files and see them** (PowerShell, one line each):
+`uv run scripts/make_test_files.py --fresh --draft-package` writes the four files to
+`.test-files/`. `uv run scripts/check_package_reading.py --max-cost 0.50 --repeat 10` runs
+the whole measurement again (16 Textract pages and 170 model calls, about 11 cents).
+
 ### 2026-12-27, night, last: Head 36 (temporary packages, slice 2: packages, verdicts, removal and its proof; migration `0037`) on `head-36`
 
 Where the section below says no access kind exists for a cases bucket, that scan results
