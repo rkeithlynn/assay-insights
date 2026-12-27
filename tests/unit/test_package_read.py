@@ -818,7 +818,9 @@ def test_every_reason_a_read_can_fail_for_is_a_code_the_database_takes() -> None
 
     form = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
     assert all(form.fullmatch(reason) for reason in package_read.REASONS)
-    assert len(set(package_read.REASONS)) == len(package_read.REASONS) == 10
+    # Eleven since Head 43: a tenant with no usable ingest model to read values with.
+    assert len(set(package_read.REASONS)) == len(package_read.REASONS) == 11
+    assert "no_ingest_model" in package_read.REASONS
 
 
 def test_the_read_asks_no_model_and_names_no_key_itself() -> None:

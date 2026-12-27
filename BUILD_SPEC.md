@@ -2982,6 +2982,25 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**Temporary packages, slice 3, part 2c: values from the files that are forms (Head 43,
+2026-12-27)**
+
+- A package's file of kind `application`, `paystub` or `id_front` is read for its values
+  as a loan application, a pay stub or an identity document. **The person's choice of kind
+  decides the form: no model assigns a page.** The envelope, the back of an ID and a file
+  of kind `other` are not read for values.
+- The request, the checks and the grounding are the extract step's own. **Text only: what
+  the text layer said, or what Textract read on a picture. No image goes to a Claude
+  model.** The model is the tenant's selected ingest model.
+- **The values are in the package's text object and in no database table.** A sensitive
+  value is its last four characters there, and no quote is kept.
+- Each call that returned has its `ai_usage` row (the package's ID, the step
+  `package_extract`) before its reply is looked at. Textract's pages and the model's calls
+  are reserved against one cost cap for the read.
+- A tenant with no usable ingest model ends the read by name (`no_ingest_model`). A model
+  that cannot be reached is the task's failure, and nothing is written.
+- **Nothing starts this task for a package yet.**
+
 **Temporary packages, slice 3, part 2b: the read of a ready package (Head 42, 2026-12-27)**
 
 - The worker task, started for a package, is handed the package's ID, its grant's token and

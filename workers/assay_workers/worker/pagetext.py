@@ -17,6 +17,7 @@ path, a key or SQL.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -120,9 +121,9 @@ class PageTexts:
         self._reader: BinaryIO = path.open("rb")
 
     @classmethod
-    def from_pages(cls, pages: list[Any], store: Path) -> PageTexts:
-        """From a text object's `pages` (already parsed). Raises ValueError if they are not
-        pages 1 to n of the shape the text step writes."""
+    def from_pages(cls, pages: Iterable[Any], store: Path) -> PageTexts:
+        """From a text object's `pages` (already parsed), taken one at a time. Raises
+        ValueError if they are not pages 1 to n of the shape the text step writes."""
         offsets: list[int] = []
         at = 0
         with store.open("wb") as out:

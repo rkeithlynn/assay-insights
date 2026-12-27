@@ -70,6 +70,7 @@ from decimal import Decimal
 from typing import Any
 
 from pydantic import ValidationError
+from sqlalchemy import Engine
 from sqlalchemy import text as sql
 
 from assay_schemas.evidence import REFUSED_CODES
@@ -81,7 +82,7 @@ from assay_workers.worker.budget import (
     CostCapReached,
     worst_case,
 )
-from assay_workers.worker.context import Deps, Document, Source
+from assay_workers.worker.context import Deps, Document, ModelClient, Source
 from assay_workers.worker.model import Reply, Tool, WorkerModel
 from assay_workers.worker.pagetext import NotInHand, PageTexts
 
@@ -220,7 +221,13 @@ class NoRoomForText(Exception):
 def worker_model(deps: Deps) -> WorkerModel:
     """The tenant's selected ingest model and its prices, from `pipeline.worker_model()` for
     the task's own grant. No model ID is written anywhere in the worker."""
-    with deps.engine.begin() as conn:
+    return worker_model_of(deps.engine)
+
+
+def worker_model_of(engine: Engine) -> WorkerModel:
+    """The same, for whoever holds the bound session: a document's task, or the task that
+    reads a draft package (the lookup answers a session bound to either)."""
+    with engine.begin() as conn:
         row = conn.execute(
             sql(
                 "SELECT model_id, profile_id, price_in, price_out, strict_tools, "
@@ -480,7 +487,9 @@ def _input_bytes(question: Question[Any]) -> int:
     return sum(len(part.encode("utf-8")) for part in parts)
 
 
-def _send(deps: Deps, budget: Budget, wm: WorkerModel, question: Question[Any]) -> _Sent | None:
+def _send(
+    models: ModelClient, budget: Budget, wm: WorkerModel, question: Question[Any]
+) -> _Sent | None:
     """In a call thread: reserve the call's worst case, then make it. None: not sent."""
     try:
         worst = budget.reserve(
@@ -495,7 +504,7 @@ def _send(deps: Deps, budget: Budget, wm: WorkerModel, question: Question[Any]) 
         return None
     started = time.monotonic()
     try:
-        reply = deps.models.converse(
+        reply = models.converse(
             profile_id=wm.profile_id,
             system=question.system,
             text=question.block,
@@ -573,6 +582,31 @@ def ask[T](
     # Taken here, in the task's main thread: the attempt has one budget, and the call threads
     # must all reserve against it.
     budget = source.budget
+    return ask_with(
+        deps.models,
+        wm,
+        budget,
+        lambda question, sent: _record(deps, doc, wm, question, sent),
+        questions,
+    )
+
+
+# A call that returned, as whoever records it is handed it.
+Sent = _Sent
+
+
+def ask_with[T](
+    models: ModelClient,
+    wm: WorkerModel,
+    budget: Budget,
+    record: Callable[[Question[Any], _Sent], None],
+    questions: Sequence[Question[T]],
+) -> list[Answer[T]]:
+    """`ask`, for whoever holds a model client, the tenant's model, a budget and a way to
+    record a billed call: a document's attempt (`ask`), or a draft package's read.
+    `record(question, sent)` writes the usage row of a call that returned, before anything
+    is made of its reply; if it raises, the step fails once every other call that returned
+    has been recorded or logged."""
     answers: list[Answer[T]] = [Answer() for _ in questions]
     pending = list(range(len(questions)))
     # What each question is sent as: itself, or itself with a sentence for its retry.
@@ -583,7 +617,7 @@ def ask[T](
             if not pending or failure is not None:
                 break
             calls: list[tuple[int, Future[_Sent | None]]] = [
-                (index, pool.submit(_send, deps, budget, wm, sent_as[index])) for index in pending
+                (index, pool.submit(_send, models, budget, wm, sent_as[index])) for index in pending
             ]
             again: list[int] = []
             for index, call in calls:
@@ -615,7 +649,7 @@ def ask[T](
                         },
                     )
                 try:
-                    _record(deps, doc, wm, question, sent)
+                    record(question, sent)
                 except Exception as exc:
                     # Its bill is in the log. Go on: every other call that returned was
                     # billed too, and gets its row or its own log line before the step fails.
