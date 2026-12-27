@@ -158,7 +158,25 @@ only thing taken from a real one.
                                      its check digits were worked out for, and the
                                      certificate
 
-19 and 34 are drawn with PDFium (`pypdfium2`, which the worker's own tests already use), so
+    uv run scripts/make_test_files.py --fresh --draft-package
+
+also writes 53 to 56, a draft package as a person would upload it (owner, 2026-12-27): an
+application as a PDF, and photographs of a pay stub and of the front of an ID as pictures.
+They are not part of the plain run: nothing can take a picture yet.
+
+    53-draft-application.pdf         one typed page: the loan application of a draft package
+    54-paystub-photo.png             a picture of the package's pay stub, as a phone takes
+                                     it: the paper crooked on a darker table, in greys
+    55-id-front-photo.png            a picture of the front of a driver's license. A
+                                     specimen: a fictional issuer, SPECIMEN across every
+                                     line of it, and no photograph of anyone
+    56-paystub-photo-other-name.png  the same pay stub in another person's name
+
+The pictures are PNG, in greys. A phone's own picture is a colour JPEG: writing one needs an
+image library, which this script does not have.
+
+19, 34 and 54 to 56 are drawn with PDFium (`pypdfium2`, which the worker's own tests already
+use), so
 their bytes can differ from one machine to another: nothing pins them. It is a harder picture than
 08's clean capitals and an easier one than a real scan: print a file and scan it for that.
 
@@ -202,6 +220,7 @@ import json
 import math
 import random
 import secrets
+import struct
 import sys
 import uuid
 import zlib
@@ -579,6 +598,32 @@ def _typed(lines: list[str], top: int = 720) -> str:
     return "\n".join([*ops, "ET"])
 
 
+# A mark printed under a page's typed lines, in large light letters: its size, the distance
+# from one row of it to the next, and its grey (0 black, 1 white). A row's capital letters
+# are about 19 points tall and the rows 22 apart, so no typed line lies clear of the mark.
+MARK_SIZE, MARK_LEADING, MARK_GREY = 26, 22, 0.78
+MARK_REPEATS = 4
+TYPED_TOP, TYPED_LEADING = 720, 16
+
+
+def mark_rows(lines: int) -> list[int]:
+    """The baselines of the mark's rows under `lines` typed lines: from above the first line
+    to below the last."""
+    first = TYPED_TOP + TYPED_LEADING
+    last = TYPED_TOP - TYPED_LEADING * (lines + 1)
+    return list(range(first, last, -MARK_LEADING))
+
+
+def _marked(mark: str, lines: int, grey: float = MARK_GREY) -> str:
+    """Page content that prints `mark` across the whole width of the typed lines, row after
+    row, every other row begun further left: nothing typed is clear of it."""
+    ops = ["q", f"{grey} g", "BT", f"/F1 {MARK_SIZE} Tf"]
+    row = _text(" ".join([mark] * MARK_REPEATS))
+    for index, baseline in enumerate(mark_rows(lines)):
+        ops.append(f"1 0 0 1 {40 if index % 2 == 0 else 8} {baseline} Tm ({row}) Tj")
+    return "\n".join([*ops, "ET", "Q"])
+
+
 class Pages:
     """A PDF built page by page: typed lines, pictures, and form fields. Object 1 is the
     catalog, 2 the page tree, 3 Helvetica."""
@@ -607,9 +652,14 @@ class Pages:
         scan_box: tuple[float, float, float, float] = (0, 0, 612, 792),
         # Form fields: (name, value, left, bottom, width, height).
         fields: list[tuple[str, str, float, float, float, float]] | None = None,
+        # A word printed under the typed lines, across all of them (`_marked`).
+        mark: str | None = None,
+        mark_grey: float = MARK_GREY,
     ) -> None:
         content: list[str] = []
         resources = "/Font << /F1 3 0 R >>"
+        if mark is not None:
+            content.append(_marked(mark, len(typed or []), mark_grey))
         if scan is not None:
             left, bottom, width, height = scan_box
             pixels = (round(SCAN_WIDTH * width / 612), round(SCAN_HEIGHT * height / 792))
@@ -646,6 +696,30 @@ class Pages:
         number = self.add(
             (
                 f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                f"/Resources << /XObject << /Im1 {image} 0 R >> >> /Contents {contents} 0 R >>"
+            ).encode()
+        )
+        self.kids.append(number)
+
+    def picture_page(
+        self, pixels: bytes, width: int, height: int, degrees: float, dpi: int, margin: float
+    ) -> None:
+        """A page that is one picture in greys (a byte a pixel) at its own size, turned by
+        `degrees` about its middle, with `margin` points of empty page around it: a sheet
+        of paper lying crooked on a table."""
+        image = self.add(_image(zlib.compress(pixels, 6), width, height, bits=8))
+        turn = math.radians(degrees)
+        across, up = width * 72 / dpi, height * 72 / dpi
+        a, b = across * math.cos(turn), across * math.sin(turn)
+        c, d = -up * math.sin(turn), up * math.cos(turn)
+        page_width = abs(a) + abs(c) + 2 * margin
+        page_height = abs(b) + abs(d) + 2 * margin
+        e, f = (page_width - (a + c)) / 2, (page_height - (b + d)) / 2
+        content = f"q {a:.4f} {b:.4f} {c:.4f} {d:.4f} {e:.4f} {f:.4f} cm /Im1 Do Q"
+        contents = self.add(_stream("", content.encode("latin-1")))
+        number = self.add(
+            (
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {page_width:.2f} {page_height:.2f}] "
                 f"/Resources << /XObject << /Im1 {image} 0 R >> >> /Contents {contents} 0 R >>"
             ).encode()
         )
@@ -2081,6 +2155,149 @@ def analysis_files(run: str | None = None) -> dict[str, bytes]:
     }
 
 
+# --- A draft package as a person uploads it: a PDF and photographs (owner, 2026-12-27) ----------
+#
+# Contract Analysis and the Envelope summary are used before signing, on a draft package: an
+# application as a PDF, and pictures of a pay stub and of an ID taken with a phone. These
+# four files are that package, made up. The ID is a specimen (the fraud brief's decision 9):
+# its issuer is fictional, the word SPECIMEN lies across every line of it so that no crop of
+# a value is clear of it, and it has no photograph of anyone.
+
+DRAFT_APPLICATION_NAME = "53-draft-application.pdf"
+PHOTO_STUB_NAME = "54-paystub-photo.png"
+PHOTO_ID_NAME = "55-id-front-photo.png"
+PHOTO_OTHER_STUB_NAME = "56-paystub-photo-other-name.png"
+DRAFT_NAMES = (DRAFT_APPLICATION_NAME, PHOTO_STUB_NAME, PHOTO_ID_NAME, PHOTO_OTHER_STUB_NAME)
+DRAFT_APPLICANT, DRAFT_OTHER_PERSON = "Mae Testperson", "Mae Otherperson"
+DRAFT_LOAN = "TEST-053"
+SPECIMEN_MARK = "SPECIMEN"
+# The specimen's mark is printed lighter than `MARK_GREY`. Measured on 2026-12-27: at
+# `MARK_GREY` Textract read the mark's letters into the ID's own lines and lost values (6 or
+# 7 of 8 printed values at 150 dots an inch, 2 of 8 at 75); at this grey it read 8 of 8 at
+# every size, with the word SPECIMEN still read on every line.
+SPECIMEN_GREY = 0.9
+# A photograph: dots an inch, how far the paper is turned, the table around the paper (in
+# points of the paper's own scale) and the table's grey.
+PHOTO_DPI = 150
+PHOTO_SKEW_DEGREES = 3.0
+PHOTO_MARGIN = 20.0
+PHOTO_TABLE = 92
+# Above this a drawn pixel is the empty page around the paper: the paper's own lightest
+# grey is below it (`PRINT_PAPER`).
+PHOTO_EMPTY_ABOVE = 240
+# The paper: this far above the first typed line's baseline and below the last one's.
+PHOTO_ABOVE, PHOTO_BELOW = 34, 22
+
+
+def draft_pages() -> tuple[list[str], list[str], list[str], list[str]]:
+    """The draft package's four pages as typed lines: the application, the pay stub, the
+    front of the ID, and the pay stub in another person's name."""
+    application, stub, _certificate = _package(NOTE, "Package 053", DRAFT_APPLICANT, DRAFT_LOAN)
+    _, other_stub, _ = _package(NOTE, "Package 053", DRAFT_OTHER_PERSON, DRAFT_LOAN)
+    front = [
+        "STATE OF EXAMPLE - A FICTIONAL ISSUER",
+        "DRIVER LICENSE - SYNTHETIC SPECIMEN",
+        f"Name: {DRAFT_APPLICANT}",
+        "License number: E000-5555-0053",
+        # As the application gives them, so that the two agree.
+        "Date of birth: 1980-01-01",
+        "Issued: 2025-02-10   Expires: 2033-02-10",
+        "Address: 100 Example Street, Atlanta, GA 30301",
+        "Photograph: none. This is a specimen.",
+    ]
+    return application, stub, front, other_stub
+
+
+def png(pixels: bytes, width: int, height: int) -> bytes:
+    """A PNG file of a picture in greys, a byte a pixel."""
+    if len(pixels) != width * height:
+        raise ValueError("the picture is not its width times its height")
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        )
+
+    rows = b"".join(b"\x00" + pixels[row * width : (row + 1) * width] for row in range(height))
+    head = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", head)
+        + chunk(b"IDAT", zlib.compress(rows, 6))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _drawn(document: bytes, dpi: int) -> tuple[bytes, int, int]:
+    """A PDF's first page as PDFium draws it in greys: the pixels, a byte each, and the
+    picture's width and height."""
+    import pypdfium2 as pdfium  # only these files need it
+
+    opened = pdfium.PdfDocument(document)
+    try:
+        bitmap = opened[0].render(scale=dpi / 72, grayscale=True)
+        try:
+            width, height, stride = bitmap.width, bitmap.height, bitmap.stride
+            raw = bytes(bitmap.buffer)
+        finally:
+            bitmap.close()
+    finally:
+        opened.close()
+    return (
+        b"".join(raw[row * stride : row * stride + width] for row in range(height)),
+        width,
+        height,
+    )
+
+
+def photo(
+    lines: list[str],
+    seed: str,
+    *,
+    mark: str | None = None,
+    mark_grey: float = MARK_GREY,
+    degrees: float = PHOTO_SKEW_DEGREES,
+    dpi: int = PHOTO_DPI,
+) -> bytes:
+    """Typed lines as a photograph of the paper they are printed on, a PNG in greys: the
+    paper as a scanner's greys have it (`scanner_grey`), turned by `degrees` on a darker
+    table, at `dpi` dots an inch. `mark`: a word printed across every line of it."""
+    source = Pages(f"photo-source:{seed}")
+    source.page(typed=lines, mark=mark, mark_grey=mark_grey)
+    page, width, _height = _drawn(source.build(), PRINT_DPI)
+    # The paper is the part of the page that is written on.
+    first = round((792 - TYPED_TOP - PHOTO_ABOVE) * PRINT_DPI / 72)
+    last = round(
+        (792 - TYPED_TOP + TYPED_LEADING * (len(lines) - 1) + PHOTO_BELOW) * PRINT_DPI / 72
+    )
+    rows = last - first
+    paper = scanner_grey(page[first * width : last * width], width, rows, f"photo:{seed}")
+    lying = Pages(f"photo:{seed}")
+    lying.picture_page(paper, width, rows, degrees, PRINT_DPI, PHOTO_MARGIN)
+    taken, across, down = _drawn(lying.build(), dpi)
+    table = bytes(PHOTO_TABLE if grey > PHOTO_EMPTY_ABOVE else grey for grey in range(256))
+    return png(taken.translate(table), across, down)
+
+
+def _photo_lines(lines: list[str], run: str | None) -> list[str]:
+    """A photographed page's lines, with the run's line under its first as `package` adds it."""
+    return [lines[0], f"Test run: {run}", *lines[1:]] if run is not None else list(lines)
+
+
+def draft_files(run: str | None = None) -> dict[str, bytes]:
+    """Files 53 to 56. The PDF is the same bytes on every call without `run`; the pictures are
+    drawn by PDFium, so nothing pins their bytes."""
+    application, stub, front, other_stub = draft_pages()
+    return {
+        DRAFT_APPLICATION_NAME: pdf(_with_run([application], run), seed=f"draft-application:{run}"),
+        PHOTO_STUB_NAME: photo(_photo_lines(stub, run), f"stub:{run}"),
+        PHOTO_ID_NAME: photo(
+            _photo_lines(front, run), f"id-front:{run}", mark=SPECIMEN_MARK, mark_grey=SPECIMEN_GREY
+        ),
+        PHOTO_OTHER_STUB_NAME: photo(_photo_lines(other_stub, run), f"other-stub:{run}"),
+    }
+
+
 # --- A form filled through an e-signature service: its values apart from their labels ------------
 #
 # Owner, 2026-12-03: on a real form filled through an e-signature service the labels are the
@@ -3357,6 +3574,12 @@ def main() -> int:
         help=f"also write {LONG_NAME}: {LONG_PAGES} typed pages, to time one run of the whole "
         "pipeline and see its cost. No Textract page; the model calls cost about 25 cents",
     )
+    parser.add_argument(
+        "--draft-package",
+        action="store_true",
+        help=f"also write {', '.join(DRAFT_NAMES)}: a draft package as a person uploads "
+        "it, an application as a PDF and photographs of a pay stub and of a specimen ID",
+    )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     run = new_run_id() if args.fresh else None
@@ -3391,6 +3614,8 @@ def main() -> int:
         written |= large(run)
     if args.pages_100:
         written |= hundred_pages(run)
+    if args.draft_package:
+        written |= draft_files(run)
     for name, body in written.items():
         (args.out / name).write_bytes(body)
         digest = hashlib.sha256(body).hexdigest()[:16]
