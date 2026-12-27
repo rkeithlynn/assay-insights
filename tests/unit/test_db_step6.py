@@ -47,6 +47,10 @@ FUNCTIONS = {
     # Migration 0031 (owner, 2026-12-22): which tenants have stale vectors to remove.
     # Tenant IDs only, for the sweeper.
     "stale_vector_tenants": APP_TENANT,
+    # Migration 0037 (owner, 2026-12-27): whose a package file's key is, and which
+    # tenants have package work. Tenant IDs only.
+    "tenant_for_package_upload": APP_TENANT,
+    "tenants_with_package_work": APP_TENANT,
     "bind_worker": "app_worker",
     "worker_grant": "tss",
 }
@@ -103,6 +107,10 @@ def test_the_lookup_owner_reads_only_the_columns_the_lookups_need(db: TestDb) ->
         # and an attempt number: no digest, no place on a page, no count.
         "chunks": {"tenant_id", "document_id", "attempt"},
         "vector_removals": {"tenant_id", "document_id", "attempt"},
+        # Migration 0037: a package's state and times, and a file's key. No kind, no
+        # size, no digest, no verdict.
+        "packages": {"tenant_id", "status", "created_at", "emptied_at"},
+        "package_files": {"tenant_id", "s3_key"},
         # `attempt` since migration 0011: a document counts as started only if its current
         # attempt has a `start` event.
         # `status` and `text_version_id` since migration 0015 (owner, 2026-11-29), for

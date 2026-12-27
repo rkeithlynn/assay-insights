@@ -385,6 +385,298 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-27, night, last: Head 36 (temporary packages, slice 2: packages, verdicts, removal and its proof; migration `0037`) on `head-36`
+
+Where the section below says no access kind exists for a cases bucket, that scan results
+for a cases bucket are routed nowhere, or that no session deletes an object or lists, this
+is the present state. **Committed on `head-36` (cut from `head-35`) and not deployed.
+`head-36` holds Heads 32 to 36. Nothing of it is merged or deployed until the owner has
+answered.** Built with no dialog (the owner's Part 8).
+`proposals/draft-packages-and-contract-analysis.md`, part 5, has the slice as built;
+BUILD_SPEC.md section 14 has the rule; migration `0037`'s docstring is the authority for
+the database.
+
+**No tenant stack changes, no billed call. One test is left failing on purpose** (4 below).
+
+**1. As built.**
+
+| Where | What |
+| --- | --- |
+| `db/assay_db/migrations/versions/0037_packages.py`, `models.py` | `packages`, `package_files`, `tenants.package_file_retention_days`, two lookup functions |
+| `db/assay_db/packages.py` | What the API, the cases function and the sweeper share: making a package, a verdict, ending, removal marks, the proof, the period |
+| `tss/assay_tss/models.py`, `policies.py`, `service.py`, `keys.py`, `client.py` | Two access kinds bound to one package, `case_upload` and `case_remove` (`PACKAGE_ACCESS`); `package_session_policy`; `ResolveRequest.package_id`; the cases fixture's prefix and key |
+| `api/assay_api/routes/packages.py`, `storage.py` | `POST /packages`, `GET /packages`, `GET /packages/{id}`, `POST /packages/{id}/withdraw`; the upload link into the cases bucket |
+| `api/assay_api/routes/retention.py` | `GET` and `PUT /settings/retention/package-files`, `GET .../package-files/effect` |
+| `workers/assay_workers/cases.py` (new) | The function that records scan verdicts for cases buckets; removal and its proof; the sweeper's package work |
+| `workers/assay_workers/package_store.py` (new) | The session that removes: delete under one package's prefix, and the one listing |
+| `workers/assay_workers/sweeper.py` | Calls the package sweep after its own work; a failure there is one ERROR line and never the sweep's |
+| `infra/assay_infra/pipeline.py`, `alerts.py`, `infra/__main__.py` | The `cases` function with its role, rule, dead-letter queue and alarms; the storage callers; the second role that may publish a security notice |
+| `portal/src/pages/PackageFilesPanel.tsx`, `packageText.ts`, `Settings.tsx` | Settings, "Draft package files": the period, and what a shorter one removes |
+| `scripts/package_check.py` (new) | Makes a package through the portal's own API: a clean one, and the EICAR case |
+| `tests/isolation/test_packages.py` (new) | 9 tests on the two sessions, in AWS |
+
+- **A package** is made in one request with all its files: 1 to 12, each a kind
+  (`envelope`, `application`, `paystub`, `id_front`, `id_back`, `other`), a media type (PDF,
+  JPEG, PNG), a size and a SHA-256. **No file name is stored or sent.** An envelope is a
+  PDF, and a package has at most one. A PDF is at most 100 MB, an image 10 MB. Refusals:
+  `package_one_envelope`, `package_file_type_for_kind`, `package_file_size`,
+  `package_file_twice` (the same content twice: the browser matches its files to the links
+  by SHA-256).
+- **Each file has one presigned PUT** into the cases bucket at
+  `uploads/{package}/{file}`, signed for its size, type and SHA-256, good for 15 minutes.
+- **States.** Package: `uploading`; `ready` when every file scanned clean; `refused`
+  (`threat_found`, `not_scanned`, `no_verdict`); `withdrawn`; `expired` (`period_over`).
+  File: `registered`, `clean`, `infected`, `unscanned`, `no_verdict`.
+- **The cases function** (`assay-dev-pipeline-cases`): EventBridge invokes it for GuardDuty
+  scan results about `<prefix>-c-` buckets, and the scan function's rule still matches
+  `<prefix>-t-` only. It finds the tenant from the registered file's key, requires the
+  event's bucket to be that tenant's cases bucket, and records the verdict with the package
+  locked. **It reads no object.** The first verdict for a file stands.
+  - A threat: the package is refused, a `security` audit row is written in the same
+    transaction, every file of the package is removed at once, and a security notice is
+    sent last. A notice that could not be sent is sent by Lambda's retry, once.
+  - `UNSUPPORTED`, `FAILED` or `ACCESS_DENIED`: the package is refused (`not_scanned`) and
+    its files removed. `ACCESS_DENIED` with `OBJECT_E_TAG_CHANGED` is waited out.
+  - A verdict for a package that has already ended removes what is there again.
+  - A key under `uploads/` that no package file can have, a key no file was registered
+    under, and a bucket that is not the file's tenant's are each one ERROR line (an alarm)
+    and change nothing. The isolation tests' one key is ignored at INFO.
+- **Removal and its proof** (`cases.remove_and_prove`): with a `case_remove` session for
+  that package, every object under its prefix is deleted and the prefix listed again. Each
+  file's `removed_at` is set. **`emptied_at`, and each file's `seen_gone_at`, are set only
+  when the listing was empty and the package's upload links have ended**; the database
+  refuses an `emptied_at` earlier than `links_expire_at`. Each removal writes
+  `package_files_removed`; a sweep that finds nothing new writes nothing.
+- **The sweeper**, every five minutes, for each tenant with package work
+  (`pipeline.tenants_with_package_work`): no verdict 30 minutes after a package was made
+  refuses it; a live package whose period is over is expired; every ended package not yet
+  proved is removed again and, once its links have ended, proved. **A withdrawn package's
+  files are gone within about five minutes, and the proof follows within about twenty.**
+- **The period.** `tenants.package_file_retention_days`: 1 by default, 0 to 30, held by a
+  check for every role. A package records the period it was made under (`file_days`); its
+  files are kept for the shorter of that and the tenant's period of today, and never under
+  a day by the clock alone. Settings shows it under "Draft package files", and before a
+  shorter period is saved says how many files of live packages it removes. A change writes
+  `retention_changed` with `rule: "package_files"`, the days before and after and that
+  count.
+- **Audit**: `package_created` (how many files, how many of each kind, the period),
+  `package_withdrawn`, `package_files_removed` (category `document`, target type `package`,
+  no label); `package_threat_found` (category `security`: the uploader, the package and
+  file IDs, the file's kind, GuardDuty's threat name). No key anywhere.
+- **`scripts/package_check.py`**: `clean` (an envelope PDF, a pay stub PDF and a one-pixel
+  PNG, all made in memory; expects `ready`; then offers to withdraw and waits for the files
+  to be recorded as removed; `--wait-for-proof` waits for the proof) and `eicar` (expects
+  `refused`, `threat_found`, every file removed). It signs in with the portal tab's access
+  token at a hidden prompt, as `ingest_check.py` does, and needs that file beside it.
+
+**2. Decisions I made** (each the narrower way; for the owner to correct).
+
+1. **The word is "package"**, in the tables, the routes and the audit rows.
+2. **A package is made whole, in one request.** Nothing is added to it afterwards.
+3. **Six kinds**: the proposal's five and `envelope`, because the Envelope summary must
+   know which file is the envelope. `other` is allowed.
+4. **Code checks a kind against its media type and size only.** The first bytes of a file
+   are not looked at: nothing reads a file in this slice. That check is slice 3's, in the
+   sandbox.
+5. **One retention rule is built: the file period**, for every file of a package (the
+   owner's table: "A package's other uploaded files are kept for the photo ID period").
+   **The commentary-on-drafts rule waits for the slice that writes a draft's commentary.**
+6. **"Deleted once read" is a period of 0, and by the clock a day**, because nothing reads
+   a file yet. Slice 3 removes at the read.
+7. **A shorter period reaches packages already uploaded; a longer one never extends them.**
+8. **The cases function is a function of its own with a role of its own** (the upload
+   path's question 6). The archive's scan function gains nothing.
+9. **The cases function does not check the stored object's size or hash**: its session
+   reads nothing. The link's signature admits only the registered size, type and SHA-256.
+10. **No quarantine copy.** A threat's files are removed; the audit row and the notice are
+    what remain.
+11. **A file that could not be scanned refuses the whole package.**
+12. **A session's policy names the package's prefix, not each file's key**, so its size
+    does not grow with the files.
+13. **The storage service does not look a package up.** The caller names the package; a
+    session for a tenant reaches that tenant's cases bucket and no other.
+14. **Removed at once, proved after the links end.** A link signed before a package ended
+    still works for up to 15 minutes; an object arriving through it is removed at the next
+    sweep, and nothing is called proved until no link can work.
+15. **No sweep of a whole cases bucket.** An object under a prefix no package has can come
+    only from the isolation runner, and the bucket's 31-day rule removes it.
+16. **Tenant admins only**, for every package route (the upload path's question 1).
+17. **A withdraw route**, so that a person can take a package back.
+18. **No route returns a file, a link to read one, or a key.**
+19. **The cases function is not capped.** Only the scan function has reserved concurrency
+    (owner, 2026-11-25).
+20. **No page makes a package yet**: item 6 of the order of work. The script is how to try
+    one after a wake.
+21. **The lookup that names the tenants with package work reads nothing of `tenants`.** It
+    answers for a live package a day old or older, and the tenant's own session decides
+    whether its period is over. So a tenant that keeps files longer than a day is looked
+    at on every sweep while it has such a package, and nothing is done for it. The other
+    way was a fifth column of `tenants` for the lookup role.
+
+**3. Widenings, each for the owner's decision.**
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | `packages`, `package_files`: SELECT and INSERT; UPDATE by column (`packages`: status, reason, ended_at, emptied_at; `package_files`: status, scan_result, verdict_at, removed_at, seen_gone_at, notice_sent_at); no DELETE | `app_tenant` |
+| 2 | UPDATE on `tenants.package_file_retention_days`, its own row | `app_tenant` |
+| 3 | EXECUTE on `pipeline.tenant_for_package_upload(key)` and `pipeline.tenants_with_package_work(time)`: tenant IDs and nothing else | `app_tenant` |
+| 4 | SELECT on `package_files (tenant_id, s3_key)` and `packages (tenant_id, status, created_at, emptied_at)`, with a read policy on each new table. **Nothing new of `tenants`** | `pipeline_lookup` |
+| 5 | **`case_upload`**: `s3:PutObject` under `uploads/{package}/` of the tenant's cases bucket, and `kms:GenerateDataKey` on the tenant's key | The API, as a storage caller |
+| 6 | **`case_remove`: the first sessions that delete an object for good** (`s3:DeleteObject` under one package's prefix), **and the first that list** (`s3:ListBucket` on the cases bucket, for exactly that prefix). Cases buckets only | The sweeper and the new cases function |
+| 7 | Both kinds for the isolation runner, for the two test tenants only | The isolation runner |
+| 8 | **A new Lambda function with a role of its own**: database sign-in as `app_tenant`, the storage service's `/resolve` for `case_remove` and nothing else, its log group, a network interface in the VPC | `assay-dev-pipeline-cases` |
+| 9 | An EventBridge rule for scan results about `<prefix>-c-` buckets, its target, and a dead-letter queue the rule and the function's own role may send to | EventBridge; the cases role |
+| 10 | `sns:Publish` on the security-notice topic, and its key through SNS only | The cases role |
+| 11 | The topic's policy and the SNS endpoint's policy admit a second role | The cases role |
+| 12 | Four package routes and three retention routes | Tenant admins, own tenant |
+| 13 | Four audit actions; `retention_changed` with a second rule name. Both master roles read audit rows: IDs, counts, fixed codes, and for a threat the uploader's address and GuardDuty's threat name, as `file_quarantined` has them | Both master roles |
+| 14 | Three alarms more (the function's ERROR lines, its failures, its dead-letter queue) | The alarm topic |
+| 15 | **A person's upload goes to the cases bucket and is scanned by GuardDuty**; each isolation run writes, has scanned and removes one fixture object in each test tenant's cases bucket | Tenant admins; the isolation runner |
+| 16 | The sweeper's log gains the package sweep's counts; the storage service's line gains `package_id` | Whoever reads those logs: IDs and numbers |
+
+No change to the tenant role, any bucket, key or vector bucket policy, any other endpoint
+policy, or any tenant stack: `update_tenants.py` has nothing to apply for this head.
+No master route, master view or worker role has anything of a package.
+
+**4. One test left failing on purpose** (the owner's Part 8: a change that would loosen a
+check on something that exists today is not made).
+
+- `tests/unit/test_no_listing.py::test_no_listing_call[workers/assay_workers/package_store.py]`.
+  The rule since build step 6 is that the pipeline's code makes no listing call, with one
+  named exemption (the probe's refusal check). **`case_remove` lists**: one call,
+  `list_objects_v2` on one package's prefix, in one function
+  (`S3PackageRemover._listed`), to learn what to remove and to see the prefix empty.
+- **What approving it would change:** `REFUSAL_CHECKS` in that file gains a second entry
+  (`workers/assay_workers/package_store.py`, `_listed`), which also changes
+  `test_the_one_exemption_is_the_probes_refusal_check_and_no_other` and the two tests that
+  unpack one exemption. Not made.
+- **Said plainly:** `test_no_session_may_list_the_bucket` still passes, and only because it
+  walks the access kinds a caller may ask for by name, which the two package kinds are
+  not among. The session policy of `case_remove` does carry `s3:ListBucket`, on a cases
+  bucket, under a prefix condition.
+- **The other way**, if the owner refuses the listing: no proof by observation. Removal
+  would then be recorded from the database's rows alone (delete each registered key), and
+  "seen empty" could not be said; an object that arrived under another key would stay for
+  the 31-day rule.
+
+**5. The existing assertions it changed** (lists that grow for the new tables, kinds,
+function and designation; P3, P10 and P11 are flagged).
+
+| # | Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- | --- |
+| P1 | `pgtest.py` | `HEAD_REVISION = "0036"` | `"0037"` |
+| P2 | `test_db_security.py`, the forced-RLS test | `len(TENANT_TABLES) == 45` | `== 47` |
+| P3 | `test_db_security.py`, the privilege matrix | - | `packages` and `package_files` leave the tables `app_tenant` reads and writes at table level, and each is `{SELECT, INSERT}`: their UPDATE is by column |
+| P4 | `test_db_security.py`, the columns of `tenants` a tenant admin may update | ending `"summary_retention_days"` | and `"package_file_retention_days"` |
+| P5 | `test_db_step6.py`, `FUNCTIONS` | the lookup functions | and `tenant_for_package_upload`, `tenants_with_package_work`, both for `app_tenant` |
+| P6 | `test_db_step6.py`, the lookup owner's columns | - | new entries: `packages` (`tenant_id`, `status`, `created_at`, `emptied_at`) and `package_files` (`tenant_id`, `s3_key`). **`tenants` is as it was** |
+| P7 | `test_tss_policies.py`, `test_requestable_access_is_every_access_but_the_workers` | `set(StorageAccess) - {WORKER}` | `- {WORKER, CASE_UPLOAD, CASE_REMOVE}`: the two are asked for with a package, never by name alone |
+| P8 | `test_tss_tenant_limit.py`, the program's `RUNNER_ACCESS` | the one line `RUNNER_ACCESS = ("pipeline", "read", "upload", "chat", "vector_cleanup")` | the list read from the program: those five, then `case_upload`, `case_remove` |
+| **P9** | `test_cases_bucket.py`, `test_no_session_policy_of_today_names_a_cases_bucket` (Head 35's) | every `StorageAccess` | every access that is not bound to a package. **The two new kinds do name a cases bucket: that is what they are for** |
+| **P10** | `test_infra_pipeline.py`, `test_no_function_has_any_storage_or_ai_permission_of_its_own` | the notice key's statement, through SNS only: the scan function's and no other's | the scan function's and the cases function's |
+| **P11** | The same test | `sns:Publish` on the security-notice topic: the scan function only | the scan function and the cases function |
+| P12 | `test_tenancy_images.py`, the isolation image's test files | six files | and `test_packages.py` |
+| P13 | `test_pipeline_log_tenant.py`, the files whose log lines name a tenant through `tenant_fields` | six files | and `cases.py` |
+
+- Test setup, no assertion changed: `test_stale_vectors.py` builds a package kind's policy
+  with its own function before it asserts that no other kind removes a vector.
+- Generated, not assertions: `portal/src/api/openapi.json`, `schema.d.ts`. The rendered
+  check gained one screen and its stand-in API three routes; **no existing rendered
+  expectation and no existing portal test changed.**
+- **Two guards my own first build tripped, and what I changed** (my code, not the guards):
+  `test_db_limits.py`'s "the lookup owner reads four columns of `tenants` and nothing
+  else" failed while the lookup read the tenant's file period, so the lookup now reads
+  nothing of `tenants` (decision 21); and a `ValueError` I had put into
+  `function_role_policy` tripped two tests' setup and was taken out.
+
+**6. Known limits.**
+
+- **Until `0037` is in, the sweeper's package sweep logs "the package sweep failed" once
+  a run** (its lookup does not exist) and `sweeper-errors` fires; the package routes and
+  the Settings block fail. Nothing else names the new tables. Wake runs the migration
+  straight after the update.
+- A file's first bytes are not checked; a "PNG" that is no PNG is accepted, scanned and
+  kept until its period ends. Nothing reads it.
+- **Not known until the wake:** whether STS accepts each package session (four session
+  tags and an inline policy; the storage service logs how full the packed policy is);
+  whether `s3:ListBucket` with the `s3:prefix` condition is answered as written; what
+  GuardDuty reports for a JPEG or a PNG; how long a verdict takes in a cases bucket.
+- The proof says the prefix was seen empty after no link could work. It does not say what
+  S3 keeps internally after a delete.
+- A package withdrawn in its first 15 minutes is proved up to about 20 minutes later.
+- A tenant's period of 0 or 1 is the same thing today.
+- **Nothing limits how many packages a tenant makes.** Each uploaded byte is scanned
+  (GuardDuty: about 9 cents a GB after the first GB a month, and a fraction of a cent a
+  thousand objects; AWS's price list for `us-east-1`, effective 2026-12-01). A limit
+  belongs with the cost safeguards filed under pilot.
+- The portal has no page for a package; Settings has the period only.
+
+**Tested, Head 36** (2026-12-27, the final tree, in the scratch worktree; `head-36` holds Heads 32 to 36). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **7,238 passed and 2 failed** (7,102 tests at Head 35; 138 new tests and cases: `tests/unit/test_package_access.py`, `test_db_migration_0037.py`, `test_api_packages.py`, `test_package_verdicts.py`, `test_infra_packages.py`, `test_package_check.py`, and the cases existing parametrized tests gain). **The two failures:** the listing guard, left failing on purpose (4 above); and `test_worker_image.py::test_a_child_that_tries_to_exhaust_memory_is_stopped`, an existing test of the sandbox, which this head does not touch: under the suite's load the child reached its wall clock before its memory limit. Run alone straight afterwards it passed three times of three, and it passed in the whole run made an hour earlier on this head. Ruff, the format check, mypy (540 files), Bandit and line endings (600 files) pass. Migration `0037` goes up, down to `0036` and up again cleanly. Portal, in its pinned Node container: type check and lint pass; **645 of 645** unit tests (639 before; 6 new, `packageFilesPanel.test.tsx`); the rendered check **242 passed, 4 skipped** (240 before; the new screen at both widths), and its screenshot was looked at. **Not run: anything in AWS**: no package session has been issued, no object written to or removed from a cases bucket, and no scan result routed to the new function. **No billed call.** Read-only in AWS: one preview.
+
+**The preview for a wake on `head-36`, from asleep** (2026-12-27, read-only; this head
+previewed from its scratch folder and compared line by line with `head-35`'s preview of
+the same day: 40 lines are the same in both). From the scratch folder it reads 15 to
+create, 36 to update, 14 to replace, 336 unchanged; eight of those updates come only from
+running in another folder, as in every such preview.
+
+| From | Create | Replace | Update | Unchanged |
+| --- | --- | --- | --- | --- |
+| `main`'s tree deployed, as today (Heads 32 to 36 at once) | 15 | 14 | 28 | 344 |
+| Head 35 deployed first, then asleep (worked out, not previewed) | 15 | 14 | 23 | 349 |
+
+| Operation | Resources |
+| --- | --- |
+| Create (15) | The cases function's own: `assay-dev-pipeline-cases-role`, `-cases-policy`, `-cases-logs`, `-cases-fn`, `-cases-dlq`, `-cases-dlq-policy`, `-cases-results` (the rule), `-cases-invoke`, `-cases-target`, `-cases-retries`, `-cases-errors` (the metric filter) and three alarms (`-cases-errors-alarm`, `-cases-failed-alarm`, `-cases-dlq-depth-alarm`); and `assay-dev-tss-caller-cases` (its grant to call the storage service) |
+| Replace (14) | The eight image builds; the API, worker and provisioning task definitions; the portal build; **`assay-dev-tss-api-deployment`** (the storage API's policy names a new caller) and **`assay-dev-tss-iam-propagation`** (the 30-second wait, because a new role is named as a principal) |
+| Update (23, or 28) | The nine functions on those images (the storage function also for `TSS_CALLERS`); the two state machines; the API service; the two schedules and the `api-5xx` alarm's actions; **`assay-dev-tss-api-policy`** and **`assay-dev-tss-api-stage`**; **`assay-dev-security-notices-topic-policy`** and **`assay-dev-security-notices-sns-endpoint-policy`** (each admits the second role, in place); the four pipeline role policies (`scan`, `starter`, `steps`, `sweeper`). With `main`'s tree deployed, also Head 35's five |
+
+- **The four pipeline role policies show as changing only because their text is built
+  together with the new queue's ARN, which is not known until the queue exists.** Their
+  content does not change: a unit test holds that the scan function's policy is the same
+  character for character with and without the cases queue.
+- **`TSS_CALLERS`, as previewed**: the API's entry gains `case_upload`; the sweeper's gains
+  `case_remove`; the isolation runner's gains both, each with the two test tenants; and one
+  new entry, the cases role, with `case_remove` alone.
+- **The two notice policies, as previewed**: `aws:PrincipalArn` goes from the scan role's
+  ARN to a list of two, the second not known until the role exists.
+- Migration `0036` to `0037` (from `main`'s tree: `0035` to `0037`). Nothing deleted. No
+  tenant stack changes: `update_tenants.py` has nothing to apply for this head.
+- **Stop on any of these:** `replace` or `delete` on an endpoint policy or a topic policy;
+  a role created other than `assay-dev-pipeline-cases-role`; a sixteenth thing created;
+  the tenant role or its policy on any line once Head 35 is deployed; a bucket, key or
+  vector bucket policy; a user pool or an app client; anything deleted; a third migration.
+- **The checkout**, with the stack asleep: `git fetch origin`, then
+  `git checkout -m --detach origin/head-36` (the `-m` form works from `main` and from
+  `head-35` alike).
+- **Checks to expect: 175, 50, 204, 94 and 16** (the isolation Lambda 166 before: the nine
+  of `test_packages.py`, by collection; the two probes' constants read again; this head
+  adds no probe check). The tenants' stacks must have been run for Head 35 first, or the
+  cases checks fail as that head's record says.
+- **After the wake**, with made-up files only:
+  1. Settings, as a tenant admin: "Draft package files" shows 1 day. Enter 0 and Save: the
+     page says how many files it would remove (none) before it saves.
+  2. `uv run scripts/package_check.py clean --host <the tenant portal's host> --tenant cfd08356-aac4-4dfe-a3f5-32a2f3294c4e`,
+     with the access token of Isolation Test A's admin: it must print "As expected: every
+     file scanned clean, and the package is ready."; answer yes to withdraw, and within
+     about five minutes "As expected: every file is recorded as removed." Three tiny
+     objects are scanned: nothing that shows on a bill.
+  3. In AWS CloudShell, with `ingest_check.py` beside it:
+     `python3 package_check.py eicar --host <the tenant portal's host> --tenant cfd08356-aac4-4dfe-a3f5-32a2f3294c4e`.
+     It must print "As expected: refused for a threat, and every file removed.", and the
+     security notice must arrive: "malware in a draft package", with the package's and the
+     file's IDs and no key.
+  4. Audit history, as a master admin: `package_created`, `package_withdrawn`,
+     `package_files_removed` and, under `security`, `package_threat_found`: IDs, counts and
+     fixed codes.
+  5. How full a package session's packed policy is, which was not known before the wake
+     (PowerShell, one line; not tried):
+     `aws logs filter-log-events --log-group-name /aws/lambda/assay-dev-tss --filter-pattern '{ $.package_id = * }' --start-time ([DateTimeOffset]::UtcNow.AddHours(-1).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+  6. `uv run scripts/check_deployment.py`: the cases function's log group is a new
+     destination, and is `EMPTY` until step 2 or 3 has run.
+- **If the isolation run's package test fails at "the write" or "the listing of the
+  package's prefix" with a refusal, stop and tell Claude what S3 named**: it is the first
+  time a session with four tags and a package's inline policy is issued in AWS.
+
 ### 2026-12-27, night, later: Head 35 (temporary packages, slice 1: each tenant's cases bucket, with nothing using it) on `head-35`
 
 Where the sections below say the upload path is a design on file and nothing of it is

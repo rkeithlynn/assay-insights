@@ -20,6 +20,10 @@ And for every tenant that has them, whatever its other work (owner, 2026-12-21):
 4. **Stale vectors** (`assay_workers.stale_vectors`): the vectors of an attempt that is no
    longer its document's content are counted, and removed only when the stack says so
    (`STALE_VECTOR_REMOVAL`), within a cap a run. Its failure never stops the rest.
+5. **Temporary packages** (`assay_workers.cases.sweep`; owner, 2026-12-27): a package
+   with no verdict after 30 minutes is refused, a live package whose file period is
+   over is expired, and every ended package's files are removed from the tenant's cases
+   bucket and the removal proved. Its failure never stops the rest either.
 """
 
 from __future__ import annotations
@@ -34,7 +38,8 @@ from typing import Any
 from sqlalchemy import Engine
 
 from assay_db import audit, batch_audit, batches
-from assay_workers import companion_data, stale_vectors
+from assay_workers import cases, companion_data, stale_vectors
+from assay_workers.package_store import PackageRemoverSource
 from assay_workers.runtime import (
     IngestQueue,
     Settings,
@@ -61,6 +66,9 @@ class Deps:
     # from, and the stack's mode. Without a source, or in mode `count`, nothing is removed.
     cleanup: VectorCleanupSource | None = None
     stale_vectors: str = stale_vectors.MODE_COUNT
+    # Temporary packages: where a session that may remove one package's uploaded files
+    # comes from. Without one, packages are ended on time and nothing is removed.
+    packages: PackageRemoverSource | None = None
 
 
 @dataclass
@@ -182,6 +190,13 @@ def handle(deps: Deps, now: dt.datetime | None = None) -> dict[str, Any]:
         log.error("the stale vectors sweep failed", extra={"error": type(exc).__name__})
     else:
         log.info("stale vectors sweep finished", extra=stale)
+    try:
+        swept = cases.sweep(deps.engine, deps.packages, now, service=SERVICE)
+    except Exception as exc:
+        # Never the sweep's own failure: the ERROR line raises the sweeper's alarm.
+        log.error("the package sweep failed", extra={"error": type(exc).__name__})
+    else:
+        log.info("package sweep finished", extra=swept)
     return summary
 
 
@@ -191,6 +206,7 @@ _deps: Deps | None = None
 def _state() -> Deps:
     global _deps
     if _deps is None:
+        from assay_workers.package_store import TssPackageRemoverSource
         from assay_workers.runtime import SqsIngestQueue, TssStorageSource, app_tenant_engine
 
         settings = Settings.from_env()
@@ -202,6 +218,7 @@ def _state() -> Deps:
             cleanup=storage,
             # A setting that is neither mode stops the function at its first run, by name.
             stale_vectors=stale_vectors.mode_from(os.environ),
+            packages=TssPackageRemoverSource(settings.tss_endpoint_url, region=settings.region),
         )
     return _deps
 

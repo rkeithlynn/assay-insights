@@ -213,7 +213,9 @@ def test_no_function_has_any_storage_or_ai_permission_of_its_own() -> Any:
             notice_key = [
                 s for s in policy["Statement"] if s.get("Sid") == "NoticeKeyThroughSnsOnly"
             ]
-            assert len(notice_key) == (1 if function == "scan" else 0), function
+            # And since temporary packages (2026-12-27) the cases function's: a threat
+            # in a draft package is a security notice too.
+            assert len(notice_key) == (1 if function in ("scan", "cases") else 0), function
             for statement in notice_key:
                 assert statement == {
                     "Sid": "NoticeKeyThroughSnsOnly",
@@ -230,7 +232,9 @@ def test_no_function_has_any_storage_or_ai_permission_of_its_own() -> Any:
                 assert not any(a.startswith(forbidden) for a in actions), (function, forbidden)
             # Only the scan function publishes, and only to the security-notice topic.
             publish = [s for s in policy["Statement"] if s["Action"] == "sns:Publish"]
-            assert [s["Resource"] for s in publish] == ([NOTICES] if function == "scan" else [])
+            assert [s["Resource"] for s in publish] == (
+                [NOTICES] if function in ("scan", "cases") else []
+            )
             assert not any(a.startswith("sns:") and a != "sns:Publish" for a in actions)
             assert "rds-db:connect" in actions
             db = next(s for s in policy["Statement"] if s["Action"] == "rds-db:connect")

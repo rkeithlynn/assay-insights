@@ -409,9 +409,11 @@ def test_isolation_image_collects_the_tests_as_lambdas_user(isolation_image: str
     # `test_textract.py` since stage 2: the Textract endpoint refuses the runner's role.
     # `test_bedrock.py` since stage 3a: the Bedrock endpoint does too.
     # `test_cases.py` since 2026-12-27: no session of today reaches a cases bucket.
+    # `test_packages.py` since temporary packages, slice 2: a package's two sessions.
     assert result["files"] == [
         "test_bedrock.py",
         "test_cases.py",
+        "test_packages.py",
         "test_rows.py",
         "test_storage.py",
         "test_textract.py",

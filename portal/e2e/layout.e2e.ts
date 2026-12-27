@@ -640,6 +640,24 @@ const SCREENS: Screen[] = [
       );
     },
   },
+  {
+    // Settings: how long a draft package's uploaded files are kept. A shorter period says
+    // what it will remove before it is saved.
+    id: "tenant-admin-settings-package-files",
+    persona: "tenant-admin",
+    path: "/settings",
+    ready: "Claude Sonnet",
+    setup: async (page) => {
+      const block = page.getByTestId("package-files");
+      await expect(block.getByRole("heading", { name: "Draft package files" })).toBeVisible();
+      await expect(block).toContainText("They are never kept as documents");
+      await block.getByRole("spinbutton", { name: "Uploaded files, in days" }).fill("1");
+      await block.getByTestId("package-files-save").getByRole("button", { name: "Save" }).click();
+      await expect(page.getByTestId("package-files-effect")).toHaveText(
+        "4 uploaded files are older than 1 day. They are removed for good within a few minutes of saving, and the packages they belong to can no longer be used.",
+      );
+    },
+  },
 ];
 
 /** Choose a ready document on the Contract Analysis page, run an analysis and wait for its

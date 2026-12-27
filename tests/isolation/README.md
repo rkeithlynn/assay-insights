@@ -191,6 +191,8 @@ Every cross-tenant test runs in both directions (A against B, and B against A).
 | `test_rows.py` | As `app_tenant` with one tenant set, the other tenant's rows cannot be read or inserted, `tenant_storage` cannot be read at all, and with no tenant set nothing is visible. `chunks` shows no other tenant's rows and cannot be written as a tenant (stage 4a); `signature_stamps` the same (migration 0019). |
 | `test_textract.py` | The VPC's Textract endpoint refuses the runner's role, whose own IAM policy allows the worker task's Textract call word for word (stage 2). |
 | `test_bedrock.py` | The VPC's Bedrock endpoint refuses the runner's role, whose own IAM policy holds the worker task's Bedrock statements (stage 3a), for the tenant's inference profile and, since stage 4a, for the embedding model. The endpoint admits two roles, the worker task and (since 2026-12-07) the API task; the runner's role is neither. What it would send is one fixed sentence. |
+| `test_cases.py` | No kind of session the runner may ask for by name reaches a cases bucket: its own tenant's or the other's. The runner's own role is refused there by the bucket's policy. Nothing is written. |
+| `test_packages.py` | A package's two sessions (`case_upload`, `case_remove`), each bound to one package: the first writes under that package's prefix of the cases bucket and does nothing else; the second deletes there and lists exactly that prefix, and does nothing else. Neither reads an object, reaches the archive bucket, another package or the other tenant. The storage service issues neither without a package, and no other kind with one. |
 | The provisioning role's probe | The provisioning role cannot read an object that exists, write an object, list object versions, read, query or write vectors, or use the tenant's key directly. It can list keys, which hold IDs only. It may use the key only through S3 Vectors, to create the vector bucket and index (an accepted exception; BUILD_SPEC.md section 6). Three settings calls it is allowed must succeed. |
 
 The tests write only fixture objects, in a test tenant's own bucket, once, with that
@@ -228,6 +230,15 @@ The inbox fixture is the only one GuardDuty scans (each tenant's plan covers `in
 Its two writes, on the first run in a tenant, each produce a scan result. The scan Lambda
 ignores results for exactly that key at INFO, so they raise no alarm. Every other inbox key
 that is not a registered upload still logs at ERROR and raises the alarm.
+
+**One object is written and removed again on every run** (since temporary packages, slice
+2): `keys.isolation_fixture_cases_key()`, `uploads/{id}/{id}` in each test tenant's cases
+bucket, written with a `case_upload` session and removed with a `case_remove` session in the
+same test. A cases bucket keeps no versions, so the removal is final, and it is the positive
+control for the first sessions that delete an object. GuardDuty scans it (each tenant's
+cases plan covers `uploads/`); the function that records verdicts for cases buckets ignores
+results for exactly that key at INFO. If a run stops between the write and the removal, the
+next run removes it, or the bucket's one-day rule does.
 
 ## Rows the tests keep in the two test tenants
 

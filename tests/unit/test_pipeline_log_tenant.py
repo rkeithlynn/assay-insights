@@ -81,6 +81,7 @@ def test_no_pipeline_function_names_a_tenant_in_a_log_line_by_hand() -> None:
         if "tenant_fields(" in path.read_text("utf-8") and path.name != "runtime.py"
     }
     assert using == {
+        "cases.py",  # since temporary packages (2026-12-27): verdicts for cases buckets
         "companion_data.py",
         "scan.py",
         "stale_vectors.py",

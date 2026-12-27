@@ -56,6 +56,8 @@ export type AnalysisModelSettings = Schemas["AnalysisModelSettings"];
 export type EnvelopeSummaryOut = Schemas["SummaryOut"];
 export type EnvelopeSummaryRecord = Schemas["SummaryRecordOut"];
 export type TenantRetention = Schemas["Retention"];
+/** Temporary packages (owner, 2026-12-27): how long a package's uploaded files are kept. */
+export type PackageFileRetention = Schemas["FileRetention"];
 // Envelope types, slice 1 (owner, 2026-12-22): fields, forms, envelope types.
 export type FieldDefinition = Schemas["DefinitionOut"];
 export type DefinitionList = Schemas["DefinitionList"];

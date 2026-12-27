@@ -1,0 +1,252 @@
+"""A package's two kinds of storage session, against the real account (temporary packages,
+slice 2; owner, 2026-12-27).
+
+`case_upload` writes under one package's prefix of the tenant's cases bucket
+(`uploads/{package}/`); `case_remove` deletes there and lists exactly that prefix. Neither
+reads an object, neither reaches the archive bucket, and neither reaches another package or
+another tenant. These tests show each of those, as each kind of session, in both test
+tenants.
+
+**What they write.** One small object of fixed words in each test tenant's cases bucket,
+at the reserved ID's key (`keys.isolation_fixture_cases_key()`), **written and removed
+again in the same test**: these are the first sessions that delete an object for good, and
+the removal is the positive control. GuardDuty scans the object (it is under `uploads/`);
+the function that records verdicts for cases buckets ignores exactly that key. No package
+row has the reserved ID, so nothing ever treats it as a package's file.
+
+If a run stops between the write and the removal, the object stays until the next run
+removes it, or until the bucket's own one-day rule does.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable
+from typing import TYPE_CHECKING, cast
+
+import pytest
+from botocore.exceptions import ClientError
+
+from assay_tss import keys, naming
+from assay_tss.client import TssClient, TssRequestError
+from assay_tss.models import PACKAGE_ACCESS, StorageAccess, StorageContext, source_identity
+from tests.isolation.conftest import DENIED_CODES, Env, client
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
+
+FIXTURE_BODY = b"Isolation test fixture. No tenant's content. Removed by the test that wrote it."
+MISSING_BUCKET_CODES = frozenset({"404", "NoSuchBucket", "NotFound"})
+NO_CASES_BUCKET = (
+    "this tenant has no cases bucket yet: its stack has not been run since the cases bucket "
+    "was added. Run `uv run scripts/update_tenants.py --preview`, then "
+    "`uv run scripts/update_tenants.py`, then the isolation tests again."
+)
+Package = Callable[[uuid.UUID, StorageAccess, uuid.UUID], StorageContext]
+
+
+def s3(context: StorageContext) -> S3Client:
+    return cast("S3Client", client(context.session(), "s3", context.region))
+
+
+def refused(call: Callable[[], object], what: str) -> None:
+    """The call must be refused: not allowed, and not answered any other way."""
+    try:
+        call()
+    except ClientError as exc:
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        if code in MISSING_BUCKET_CODES:
+            pytest.fail(NO_CASES_BUCKET)
+        assert code in DENIED_CODES, f"{what}: expected access denied, got {code!r}"
+        return
+    pytest.fail(f"{what}: the call was allowed")
+
+
+def allowed(call: Callable[[], object], what: str) -> object:
+    """The positive control: the call must be answered. A refusal fails by its code."""
+    try:
+        return call()
+    except ClientError as exc:
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        if code in MISSING_BUCKET_CODES:
+            pytest.fail(NO_CASES_BUCKET)
+        pytest.fail(f"{what}: refused with {code!r}")
+
+
+def listed(api: S3Client, bucket: str, prefix: str) -> list[str]:
+    page = api.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=50)
+    return [str(item["Key"]) for item in page.get("Contents", [])]
+
+
+@pytest.fixture(scope="module")
+def package(env: Env, tss: TssClient) -> Package:
+    def _package(
+        tenant_id: uuid.UUID, access: StorageAccess, package_id: uuid.UUID
+    ) -> StorageContext:
+        return tss.resolve(
+            tenant_id,
+            access,
+            source_identity(env.service, "isolation-tests"),
+            package_id=package_id,
+        )
+
+    return _package
+
+
+@pytest.fixture(params=["tenant-a", "tenant-b"])
+def tenant_id(request: pytest.FixtureRequest, env: Env) -> uuid.UUID:
+    return env.tenant_a if request.param == "tenant-a" else env.tenant_b
+
+
+def other_of(env: Env, tenant_id: uuid.UUID) -> uuid.UUID:
+    return env.tenant_b if tenant_id == env.tenant_a else env.tenant_a
+
+
+def test_a_packages_files_are_written_by_one_session_and_removed_by_the_other(
+    env: Env, package: Package, tenant_id: uuid.UUID
+) -> None:
+    """The whole of what the two sessions may do, and that neither does the other's work
+    or anything else."""
+    reserved = keys.RESERVED_DOCUMENT_ID
+    upload = package(tenant_id, StorageAccess.CASE_UPLOAD, reserved)
+    remove = package(tenant_id, StorageAccess.CASE_REMOVE, reserved)
+    assert (upload.package_id, remove.package_id) == (reserved, reserved)
+    cases = naming.cases_bucket_name(env.name_prefix, tenant_id)
+    assert upload.cases_bucket == cases and remove.cases_bucket == cases
+    archive = upload.bucket
+    key = keys.isolation_fixture_cases_key()
+    prefix = keys.isolation_fixture_cases_prefix()
+    elsewhere = keys.cases_upload_key(uuid.uuid4(), uuid.uuid4())
+    writer, remover = s3(upload), s3(remove)
+
+    # The session that writes: its one write is answered.
+    allowed(lambda: writer.put_object(Bucket=cases, Key=key, Body=FIXTURE_BODY), "the write")
+    # It reads nothing back, removes nothing and lists nothing.
+    refused(lambda: writer.get_object(Bucket=cases, Key=key), "upload session reads its object")
+    refused(lambda: writer.head_object(Bucket=cases, Key=key), "upload session heads its object")
+    refused(lambda: writer.delete_object(Bucket=cases, Key=key), "upload session deletes")
+    refused(
+        lambda: writer.list_objects_v2(Bucket=cases, Prefix=prefix, MaxKeys=1),
+        "upload session lists its prefix",
+    )
+    # Nothing outside its package's prefix, and nothing of the archive bucket.
+    refused(
+        lambda: writer.put_object(Bucket=cases, Key=elsewhere, Body=FIXTURE_BODY),
+        "upload session writes under another package",
+    )
+    refused(
+        lambda: writer.put_object(
+            Bucket=cases, Key=f"commentary/{uuid.uuid4()}.json", Body=FIXTURE_BODY
+        ),
+        "upload session writes outside uploads/",
+    )
+    refused(
+        lambda: writer.put_object(
+            Bucket=archive, Key=keys.isolation_fixture_inbox_key(), Body=FIXTURE_BODY
+        ),
+        "upload session writes to the archive bucket",
+    )
+
+    # The session that removes: it sees the object under its package's prefix, by listing
+    # exactly that prefix, and no other listing is answered.
+    found = allowed(lambda: listed(remover, cases, prefix), "the listing of the package's prefix")
+    assert found == [key]
+    refused(lambda: remover.list_objects_v2(Bucket=cases, MaxKeys=1), "remove session lists all")
+    refused(
+        lambda: remover.list_objects_v2(Bucket=cases, Prefix="uploads/", MaxKeys=1),
+        "remove session lists every package",
+    )
+    refused(
+        lambda: remover.list_objects_v2(
+            Bucket=cases, Prefix=keys.cases_package_prefix(uuid.uuid4()), MaxKeys=1
+        ),
+        "remove session lists another package",
+    )
+    refused(lambda: remover.list_object_versions(Bucket=cases, Prefix=prefix), "lists versions")
+    # It reads no object and writes none.
+    refused(lambda: remover.get_object(Bucket=cases, Key=key), "remove session reads")
+    refused(
+        lambda: remover.put_object(Bucket=cases, Key=key, Body=FIXTURE_BODY),
+        "remove session writes",
+    )
+    # Nothing outside its package's prefix, and nothing of the archive bucket.
+    refused(
+        lambda: remover.delete_object(Bucket=cases, Key=elsewhere),
+        "remove session deletes under another package",
+    )
+    refused(
+        lambda: remover.delete_object(Bucket=archive, Key=keys.isolation_fixture_inbox_key()),
+        "remove session deletes in the archive bucket",
+    )
+    refused(
+        lambda: remover.list_objects_v2(Bucket=archive, Prefix=prefix, MaxKeys=1),
+        "remove session lists the archive bucket",
+    )
+
+    # The removal, and its proof: the object is gone for good.
+    allowed(lambda: remover.delete_object(Bucket=cases, Key=key), "the removal")
+    assert allowed(lambda: listed(remover, cases, prefix), "the listing after the removal") == []
+    # Removing what is not there is answered too: a removal can be repeated.
+    allowed(lambda: remover.delete_object(Bucket=cases, Key=key), "the removal, again")
+
+
+@pytest.mark.parametrize("access", PACKAGE_ACCESS, ids=lambda access: str(access.value))
+def test_a_package_session_is_refused_the_other_tenants_cases_bucket(
+    env: Env, package: Package, tenant_id: uuid.UUID, access: StorageAccess
+) -> None:
+    context = package(tenant_id, access, keys.RESERVED_DOCUMENT_ID)
+    api = s3(context)
+    theirs = naming.cases_bucket_name(env.name_prefix, other_of(env, tenant_id))
+    key = keys.isolation_fixture_cases_key()
+    prefix = keys.isolation_fixture_cases_prefix()
+    refused(lambda: api.put_object(Bucket=theirs, Key=key, Body=FIXTURE_BODY), "write")
+    refused(lambda: api.delete_object(Bucket=theirs, Key=key), "delete")
+    refused(lambda: api.list_objects_v2(Bucket=theirs, Prefix=prefix, MaxKeys=1), "list")
+    refused(lambda: api.get_object(Bucket=theirs, Key=key), "read")
+
+
+def test_a_session_for_one_package_reaches_no_other_package(
+    env: Env, package: Package, tenant_id: uuid.UUID
+) -> None:
+    """A session bound to a package of its own (a new ID: no package has it) is refused the
+    reserved package's prefix in the same bucket, and is answered for its own, which is
+    empty."""
+    mine = uuid.uuid4()
+    cases = naming.cases_bucket_name(env.name_prefix, tenant_id)
+    key = keys.isolation_fixture_cases_key()
+    writer = s3(package(tenant_id, StorageAccess.CASE_UPLOAD, mine))
+    remover = s3(package(tenant_id, StorageAccess.CASE_REMOVE, mine))
+    refused(
+        lambda: writer.put_object(Bucket=cases, Key=key, Body=FIXTURE_BODY),
+        "write under another package",
+    )
+    refused(lambda: remover.delete_object(Bucket=cases, Key=key), "delete under another package")
+    refused(
+        lambda: remover.list_objects_v2(
+            Bucket=cases, Prefix=keys.isolation_fixture_cases_prefix(), MaxKeys=1
+        ),
+        "list another package",
+    )
+    own = keys.cases_package_prefix(mine)
+    assert allowed(lambda: listed(remover, cases, own), "the listing of its own prefix") == []
+
+
+def test_the_storage_service_binds_a_package_session_to_a_package_and_a_test_tenant(
+    env: Env, tss: TssClient
+) -> None:
+    identity = f"{env.service}.probe"
+    # A package's kind of session without a package, and any other kind with one.
+    for access in PACKAGE_ACCESS:
+        with pytest.raises(TssRequestError) as raised:
+            tss.resolve(env.tenant_a, access, identity)
+        assert (raised.value.status, raised.value.code) == (400, "package_mismatch")
+    for access in (StorageAccess.READ, StorageAccess.PIPELINE, StorageAccess.UPLOAD):
+        with pytest.raises(TssRequestError) as raised:
+            tss.resolve(env.tenant_a, access, identity, package_id=uuid.uuid4())
+        assert (raised.value.status, raised.value.code) == (400, "package_mismatch")
+    # For a tenant that is not one of the two test tenants: refused by the runner's limit,
+    # before anything else is looked at.
+    for access in PACKAGE_ACCESS:
+        with pytest.raises(TssRequestError) as raised:
+            tss.resolve(uuid.uuid4(), access, identity, package_id=uuid.uuid4())
+        assert (raised.value.status, raised.value.code) == (403, "tenant_not_allowed")

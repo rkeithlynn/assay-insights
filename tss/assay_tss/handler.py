@@ -221,6 +221,8 @@ def _resolve(
         "access": request.access.value,
         "source_identity": request.source_identity,
     }
+    if request.package_id is not None:
+        fields["package_id"] = str(request.package_id)
     return resolver.resolve(request, caller=caller, timings=timings)
 
 

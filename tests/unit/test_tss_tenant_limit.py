@@ -276,7 +276,22 @@ def test_the_dev_stack_names_two_test_tenants_and_the_program_limits_the_runner_
         "tenants={access: config.tenancy.isolation_tenant_ids for access in RUNNER_ACCESS}"
         in program
     )
-    assert 'RUNNER_ACCESS = ("pipeline", "read", "upload", "chat", "vector_cleanup")' in program
+    # And since temporary packages (2026-12-27) the two accesses bound to a package.
+    start = program.index("RUNNER_ACCESS = (")
+    names = [
+        line.strip().strip('",')
+        for line in program[start : program.index(")\n", start)].splitlines()[1:]
+        if line.strip().startswith('"')
+    ]
+    assert names == [
+        "pipeline",
+        "read",
+        "upload",
+        "chat",
+        "vector_cleanup",
+        "case_upload",
+        "case_remove",
+    ]
     assert "access=RUNNER_ACCESS," in program
     # The runner is the one caller the program limits, and the one caller besides the
     # sweeper that may ask for `vector_cleanup`.

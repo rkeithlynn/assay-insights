@@ -42,6 +42,7 @@ from botocore.exceptions import ClientError
 from assay_tss import keys, naming, policies
 from assay_tss.models import (
     CREDENTIAL_SECONDS,
+    PACKAGE_ACCESS,
     Credentials,
     IsolationMode,
     ResolveRequest,
@@ -101,6 +102,14 @@ class TenantRoleRefused(TssError):
 class AccessNotAllowed(TssError):
     status = 403
     code = "access_not_allowed"
+
+
+class PackageMismatch(TssError):
+    """A package was named for an access that is bound to none, or not named for one
+    that is (`case_upload`, `case_remove`)."""
+
+    status = 400
+    code = "package_mismatch"
 
 
 class TenantNotAllowed(TssError):
@@ -365,14 +374,30 @@ class Resolver:
             raise TenantNotAllowed(
                 f"{caller.service} may not ask for {request.access.value} for that tenant"
             )
+        if (request.access in PACKAGE_ACCESS) != (request.package_id is not None):
+            raise PackageMismatch("a package is named for case_upload and case_remove only")
+        # The isolation tests' own prefix: for a caller limited to named tenants (the
+        # runner, for the two test tenants) and for no other.
+        reserved = request.package_id is not None and keys.is_reserved(request.package_id)
+        if reserved and allowed is None:
+            raise AccessNotAllowed("the reserved isolation-test ID is no package's")
         profile = self._checked_profile(request.tenant_id, timings)
+        if request.package_id is not None:
+            # Bound to one package of the tenant's cases bucket (the request's own
+            # check: a package is named for these two accesses and for no other).
+            policy = policies.package_session_policy_json(
+                request.access, profile, package_id=request.package_id
+            )
+        else:
+            policy = policies.session_policy_json(
+                request.access, profile, account_id=self._settings.account_id
+            )
         return self._issue(
             profile,
             access=request.access,
             identity=request.source_identity,
-            policy=policies.session_policy_json(
-                request.access, profile, account_id=self._settings.account_id
-            ),
+            policy=policy,
+            package_id=request.package_id,
             timings=timings,
         )
 
@@ -433,6 +458,7 @@ class Resolver:
         identity: str,
         policy: str,
         document_id: uuid.UUID | None = None,
+        package_id: uuid.UUID | None = None,
         timings: Timings | None = None,
     ) -> StorageContext:
         try:
@@ -463,6 +489,7 @@ class Resolver:
             access=access,
             source_identity=identity,
             document_id=document_id,
+            package_id=package_id,
             region=profile.region,
             bucket=profile.bucket,
             kms_key_arn=profile.kms_key_arn,

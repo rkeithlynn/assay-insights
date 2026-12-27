@@ -4,7 +4,8 @@
  * price per million tokens. The API rejects any other model. Above them, the organization's
  * profile (`OrganizationProfile`; owner, 2026-12-13); below them, the models a Contract
  * Analysis may use (`AnalysisModelsPanel`; owner, 2026-12-25), how long what is made from
- * drafts is kept (`RetentionPanel`; owner, 2026-12-27) and its page limit (`PageLimit`).
+ * drafts is kept (`RetentionPanel`; owner, 2026-12-27), how long a draft package's uploaded
+ * files are kept (`PackageFilesPanel`) and its page limit (`PageLimit`).
  * Since 2026-12-27 a third dropdown: the Envelope summary's model, where the organization
  * has one available.
  */
@@ -30,6 +31,7 @@ import { AnalysisModelsPanel } from "./AnalysisModelsPanel";
 import { EnvelopeSettings } from "./EnvelopeSettings";
 import { parsePages } from "./limits";
 import { pricePerMillion } from "./price";
+import { PackageFilesPanel } from "./PackageFilesPanel";
 import { OrganizationProfile } from "./ProfilePanel";
 import { RetentionPanel } from "./RetentionPanel";
 import { TEXT as SUMMARY_TEXT } from "./summaryText";
@@ -150,6 +152,7 @@ export function Settings() {
         )}
         <AnalysisModelsPanel />
         <RetentionPanel />
+        <PackageFilesPanel />
         <PageLimit />
         <EnvelopeSettings />
       </SpaceBetween>

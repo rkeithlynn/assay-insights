@@ -16,7 +16,7 @@ from typing import Any, Protocol
 import boto3
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
-from assay_tss import keys
+from assay_tss import keys, naming
 
 # Credentials always last 15 minutes, the shortest AWS STS allows.
 CREDENTIAL_SECONDS = 900
@@ -65,9 +65,20 @@ class StorageAccess(StrEnum):
     # that tenant's index**: S3 Vectors has no permission narrower than an index, so which
     # vectors are removed is held by the sweeper's own code, from the `chunks` rows.
     VECTOR_CLEANUP = "vector_cleanup"
+    # Temporary packages, slice 2 (owner, 2026-12-27). **Both are bound to one package
+    # of the tenant's cases bucket** (`uploads/{package}/`), named in the request, and
+    # neither reaches the archive bucket, a vector or the face collection.
+    # Write new objects under that one package's prefix, to sign its upload links.
+    # It reads nothing, removes nothing and lists nothing.
+    CASE_UPLOAD = "case_upload"
+    # Remove the objects under that one package's prefix, and list that prefix to
+    # see it empty: the deletion and its proof. **It reads no object and writes
+    # none. A delete in a cases bucket is final** (no versioning there).
+    CASE_REMOVE = "case_remove"
 
 
-# What a caller may ask `resolve` for by name. WORKER is not among them.
+# What a caller may ask `resolve` for by name, for a tenant as a whole. WORKER is not
+# among them, and neither are the two accesses bound to one package (`PACKAGE_ACCESS`).
 REQUESTABLE_ACCESS = (
     StorageAccess.READ,
     StorageAccess.UPLOAD,
@@ -75,6 +86,10 @@ REQUESTABLE_ACCESS = (
     StorageAccess.CHAT,
     StorageAccess.VECTOR_CLEANUP,
 )
+# What a caller may ask `resolve` for by name **with a package**: a request for one of
+# these must name the package, and a request for any other access may name none (the
+# storage service refuses either mistake).
+PACKAGE_ACCESS = (StorageAccess.CASE_UPLOAD, StorageAccess.CASE_REMOVE)
 
 
 def source_identity(service: str, job: str) -> str:
@@ -100,6 +115,9 @@ class ResolveRequest(BaseModel):
     tenant_id: uuid.UUID
     access: StorageAccess
     source_identity: str = Field(min_length=2, max_length=64)
+    # The one package a `case_upload` or `case_remove` session is for. Required for
+    # those two, refused for every other access (`Resolver.resolve`).
+    package_id: uuid.UUID | None = None
 
     @field_validator("source_identity")
     @classmethod
@@ -190,6 +208,8 @@ class StorageContext(BaseModel):
     credentials: Credentials
     # A WORKER context only: the one document its credentials reach.
     document_id: uuid.UUID | None = None
+    # A CASE_UPLOAD or CASE_REMOVE context only: the one package its credentials reach.
+    package_id: uuid.UUID | None = None
 
     # --- AWS clients ---------------------------------------------------------------------
 
@@ -206,7 +226,18 @@ class StorageContext(BaseModel):
         now = now or dt.datetime.now(dt.UTC)
         return now + dt.timedelta(seconds=margin_seconds) >= self.credentials.expiration
 
+    @property
+    def cases_bucket(self) -> str:
+        """The tenant's cases bucket, by the archive bucket's own name."""
+        return naming.cases_bucket_of(self.bucket)
+
     # --- Object keys: the only way to build one --------------------------------------------
+
+    def cases_upload_key(self, file_id: uuid.UUID) -> str:
+        """A file of this context's own package, in the cases bucket."""
+        if self.package_id is None:
+            raise ValueError("this context is bound to no package")
+        return keys.cases_upload_key(self.package_id, file_id)
 
     def inbox_key(self, batch_id: uuid.UUID, file_id: uuid.UUID) -> str:
         return keys.inbox_key(batch_id, file_id)
@@ -273,7 +304,12 @@ class TenantStorageService(Protocol):
     """
 
     def resolve(
-        self, tenant_id: uuid.UUID, access: StorageAccess, source_identity: str
+        self,
+        tenant_id: uuid.UUID,
+        access: StorageAccess,
+        source_identity: str,
+        *,
+        package_id: uuid.UUID | None = None,
     ) -> StorageContext: ...
 
     def provision(self, tenant_id: uuid.UUID, mode: IsolationMode) -> TenantStorageProfile: ...

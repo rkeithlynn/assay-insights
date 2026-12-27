@@ -85,6 +85,39 @@ SUMMARY_STATUSES = ("complete", "failed")
 # Thirteen months in days: the longest a tenant may keep an Envelope summary, and what it
 # keeps one unless its admin chooses fewer (migration 0036).
 SUMMARY_RETENTION_MOST = 396
+# Temporary packages (owner, 2026-12-27; migration 0037). A package is a draft loan
+# package's files, uploaded to be analysed or summarised and never kept as documents.
+# - `uploading`: its files are registered and their scan verdicts are awaited.
+# - `ready`: every file's verdict is clean.
+# - `refused`, `withdrawn`, `expired`: ended; its files are removed. `reason` says why.
+PACKAGE_STATUSES = ("uploading", "ready", "refused", "withdrawn", "expired")
+PACKAGE_LIVE_STATUSES = ("uploading", "ready")
+PACKAGE_REASONS = (
+    "threat_found",
+    "not_scanned",
+    "no_verdict",
+    "withdrawn",
+    "period_over",
+)
+# What a file is, chosen by the person who adds it.
+PACKAGE_FILE_KINDS = (
+    "envelope",
+    "application",
+    "paystub",
+    "id_front",
+    "id_back",
+    "other",
+)
+PACKAGE_MEDIA_TYPES = ("application/pdf", "image/jpeg", "image/png")
+# - `registered`: no verdict yet.
+# - `clean`, `infected`: GuardDuty's verdict.
+# - `unscanned`: GuardDuty said it could not scan the file.
+# - `no_verdict`: nothing came in time: never uploaded, or never scanned.
+PACKAGE_FILE_STATUSES = ("registered", "clean", "infected", "unscanned", "no_verdict")
+# How many days a tenant keeps a package's uploaded files, photo IDs among them: 1
+# unless its admin chooses otherwise, 30 at most, and 0 for "removed once read".
+PACKAGE_FILE_DAYS_DEFAULT = 1
+PACKAGE_FILE_DAYS_MOST = 30
 # As assay_schemas.analysis has them (a test holds the two alike): the database package
 # does not import the schemas.
 ANALYSIS_FINDING_CODES = (
@@ -354,6 +387,11 @@ class Tenant(Base):
             f"summary_retention_days BETWEEN 1 AND {SUMMARY_RETENTION_MOST}",
             name="summary_retention_days",
         ),
+        # Migration 0037: the limits of the file-retention rule, for every role.
+        CheckConstraint(
+            f"package_file_retention_days BETWEEN 0 AND {PACKAGE_FILE_DAYS_MOST}",
+            name="package_file_retention_days",
+        ),
     )
 
     # Here `id` is the tenant ID.
@@ -375,6 +413,11 @@ class Tenant(Base):
     # How many days the tenant keeps an Envelope summary (its admin's choice, 1 to 396).
     summary_retention_days: Mapped[int] = mapped_column(
         server_default=text(str(SUMMARY_RETENTION_MOST))
+    )
+    # How many days the tenant keeps a package's uploaded files, photo IDs among them
+    # (its admin's choice, 0 to 30; 0: removed once read).
+    package_file_retention_days: Mapped[int] = mapped_column(
+        server_default=text(str(PACKAGE_FILE_DAYS_DEFAULT))
     )
 
 
@@ -1501,6 +1544,99 @@ class EnvelopeSummary(Base):
     wording_version: Mapped[int]
     error_code: Mapped[str | None]
     duration_ms: Mapped[int | None]
+
+
+# --- Temporary packages (owner, 2026-12-27; migration 0037) --------------------------------
+
+
+class Package(Base):
+    """One draft package: files uploaded to be analysed or summarised, **never kept as
+    documents**. They live in the tenant's cases bucket under `uploads/{id}/` and nowhere
+    else, and are removed when the package ends or its period is over.
+
+    `file_days` is the tenant's file period when the package was made: a later, longer
+    period never keeps this package's files longer. `links_expire_at` is when its last
+    upload link stops working: nothing can be written under its prefix after that, so
+    **`emptied_at`, the time a listing of its prefix was seen empty, is set only after
+    it**. No file name is in this table or in its files'."""
+
+    __tablename__ = "packages"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        child_of("users", "created_by"),
+        one_of("status", PACKAGE_STATUSES),
+        one_of("reason", PACKAGE_REASONS),
+        CheckConstraint(f"file_days BETWEEN 0 AND {PACKAGE_FILE_DAYS_MOST}", name="file_days"),
+        # Live: no end and no reason. Ended: both.
+        CheckConstraint(
+            "(status IN ('uploading', 'ready')) = (ended_at IS NULL) "
+            "AND (ended_at IS NULL) = (reason IS NULL)",
+            name="ended",
+        ),
+        # The proof is of an ended package, and never earlier than its links' end.
+        CheckConstraint(
+            "emptied_at IS NULL OR (ended_at IS NOT NULL AND emptied_at >= links_expire_at)",
+            name="emptied",
+        ),
+        Index("ix_packages_tenant_id_created_at", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    created_by: Mapped[uuid_col]
+    created_at: Mapped[tstz_now]
+    status: Mapped[str] = mapped_column(server_default="uploading")
+    reason: Mapped[str | None]
+    file_days: Mapped[int]
+    links_expire_at: Mapped[tstz]
+    ended_at: Mapped[tstz | None]
+    emptied_at: Mapped[tstz | None]
+
+
+class PackageFile(Base):
+    """One file of a package. `id` is the last part of its key, and the key's shape is
+    held here: `uploads/{package}/{id}`. What it is (`kind`) was chosen by the person who
+    added it; `media_type`, `size_bytes` and `sha256` are what the browser registered, and
+    the upload link signs all three. **No file name.**
+
+    `removed_at`: when S3 accepted the removal of its object. `seen_gone_at`: when a
+    listing of its package's prefix was seen empty, after the package's links had ended."""
+
+    __tablename__ = "package_files"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        UniqueConstraint("s3_key"),
+        child_of("packages", "package_id"),
+        one_of("kind", PACKAGE_FILE_KINDS),
+        one_of("media_type", PACKAGE_MEDIA_TYPES),
+        one_of("status", PACKAGE_FILE_STATUSES),
+        CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256"),
+        CheckConstraint("size_bytes > 0", name="size_bytes"),
+        CheckConstraint(
+            "s3_key = 'uploads/' || package_id::text || '/' || id::text", name="s3_key"
+        ),
+        CheckConstraint("(status = 'registered') = (verdict_at IS NULL)", name="verdict"),
+        CheckConstraint(
+            "scan_result IS NULL OR scan_result ~ '^[A-Z_]{1,40}$'", name="scan_result"
+        ),
+        CheckConstraint("seen_gone_at IS NULL OR removed_at IS NOT NULL", name="seen_gone"),
+        Index("ix_package_files_tenant_id_package_id", "tenant_id", "package_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    package_id: Mapped[uuid_col]
+    kind: Mapped[str]
+    media_type: Mapped[str]
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str]
+    s3_key: Mapped[str]
+    status: Mapped[str] = mapped_column(server_default="registered")
+    scan_result: Mapped[str | None]
+    verdict_at: Mapped[tstz | None]
+    removed_at: Mapped[tstz | None]
+    seen_gone_at: Mapped[tstz | None]
+    notice_sent_at: Mapped[tstz | None]
 
 
 # --- Audit trail (section 7a) ----------------------------------------------------------

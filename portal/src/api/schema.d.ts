@@ -875,6 +875,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Packages */
+        get: operations["list_packages_api_packages_get"];
+        put?: never;
+        /** Create Package */
+        post: operations["create_package_api_packages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/packages/{package_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Package */
+        get: operations["get_package_api_packages__package_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/packages/{package_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw Package */
+        post: operations["withdraw_package_api_packages__package_id__withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/analysis-models": {
         parameters: {
             query?: never;
@@ -974,6 +1026,41 @@ export interface paths {
         };
         /** Retention Effect */
         get: operations["retention_effect_api_settings_retention_effect_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/retention/package-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** File Retention */
+        get: operations["file_retention_api_settings_retention_package_files_get"];
+        /** Set File Retention */
+        put: operations["set_file_retention_api_settings_retention_package_files_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/retention/package-files/effect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** File Retention Effect */
+        get: operations["file_retention_effect_api_settings_retention_package_files_effect_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2404,6 +2491,34 @@ export interface components {
             /** Key */
             key?: string | null;
         };
+        /**
+         * FileRetention
+         * @description How many days the tenant keeps a package's uploaded files, and the limits.
+         *     0: removed once read.
+         */
+        FileRetention: {
+            /** Days */
+            days: number;
+            /** Days Least */
+            days_least: number;
+            /** Days Most */
+            days_most: number;
+        };
+        /**
+         * FileRetentionEffect
+         * @description What a period would remove at the next sweep, as a count.
+         */
+        FileRetentionEffect: {
+            /** Days */
+            days: number;
+            /** Files */
+            files: number;
+        };
+        /** FileRetentionIn */
+        FileRetentionIn: {
+            /** Days */
+            days: number;
+        };
         /** FilesIn */
         FilesIn: {
             /** Files */
@@ -2815,6 +2930,178 @@ export interface components {
             compared: components["schemas"]["ComparedThing"][];
             /** Holds */
             holds: components["schemas"]["Held"][];
+        };
+        /** PackageCreated */
+        PackageCreated: {
+            /** File Days */
+            file_days: number;
+            /** Files */
+            files: components["schemas"]["PackageNewFileOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Links Expire At
+             * Format: date-time
+             */
+            links_expire_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "uploading" | "ready" | "refused" | "withdrawn" | "expired";
+        };
+        /**
+         * PackageFileIn
+         * @description One file as the browser registers it. No name: unknown keys are refused.
+         */
+        PackageFileIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "envelope" | "application" | "paystub" | "id_front" | "id_back" | "other";
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "application/pdf" | "image/jpeg" | "image/png";
+            /** Sha256 */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
+        /** PackageFileOut */
+        PackageFileOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "envelope" | "application" | "paystub" | "id_front" | "id_back" | "other";
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "application/pdf" | "image/jpeg" | "image/png";
+            /** Removed At */
+            removed_at: string | null;
+            /** Seen Gone At */
+            seen_gone_at: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "registered" | "clean" | "infected" | "unscanned" | "no_verdict";
+            /** Verdict At */
+            verdict_at: string | null;
+        };
+        /** PackageIn */
+        PackageIn: {
+            /** Files */
+            files: components["schemas"]["PackageFileIn"][];
+        };
+        /** PackageList */
+        PackageList: {
+            /** Packages */
+            packages: components["schemas"]["PackageSummary"][];
+        };
+        /** PackageNewFileOut */
+        PackageNewFileOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "envelope" | "application" | "paystub" | "id_front" | "id_back" | "other";
+            /** Sha256 */
+            sha256: string;
+            upload: components["schemas"]["PackageUploadOut"];
+        };
+        /** PackageOut */
+        PackageOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Emptied At */
+            emptied_at: string | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** File Days */
+            file_days: number;
+            /** Files */
+            files: components["schemas"]["PackageFileOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Links Expire At
+             * Format: date-time
+             */
+            links_expire_at: string;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "uploading" | "ready" | "refused" | "withdrawn" | "expired";
+        };
+        /** PackageSummary */
+        PackageSummary: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Emptied At */
+            emptied_at: string | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Files */
+            files: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "uploading" | "ready" | "refused" | "withdrawn" | "expired";
+        };
+        /** PackageUploadOut */
+        PackageUploadOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Headers */
+            headers: {
+                [key: string]: string;
+            };
+            /** Url */
+            url: string;
         };
         /**
          * PageSplitEvidence
@@ -5707,6 +5994,121 @@ export interface operations {
             };
         };
     };
+    list_packages_api_packages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageList"];
+                };
+            };
+        };
+    };
+    create_package_api_packages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PackageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_package_api_packages__package_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                package_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_package_api_packages__package_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                package_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     analysis_model_settings_api_settings_analysis_models_get: {
         parameters: {
             query?: never;
@@ -5990,6 +6392,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RetentionEffect"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    file_retention_api_settings_retention_package_files_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRetention"];
+                };
+            };
+        };
+    };
+    set_file_retention_api_settings_retention_package_files_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileRetentionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRetention"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    file_retention_effect_api_settings_retention_package_files_effect_get: {
+        parameters: {
+            query: {
+                days: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRetentionEffect"];
                 };
             };
             /** @description Validation Error */

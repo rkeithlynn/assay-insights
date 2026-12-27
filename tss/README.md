@@ -45,15 +45,18 @@ s3.get_object(Bucket=ctx.bucket, Key=ctx.text_key(document_id))
 | `PIPELINE` | Read and write every object, by key; read and write vectors, and delete none (owner, 2026-11-30: no session policy carries `DeleteVectors`); use the face collection |
 | `CHAT` | Put new objects under `chat/` only (owner, 2026-12-07): the API's log of each question and its answer |
 | `VECTOR_CLEANUP` | Remove vectors from the tenant's index, and nothing else (owner, 2026-12-21): no read, no write, no listing, no object. The sweeper's, for the vectors of an attempt that is no longer its document's content. **It can remove any vector of that tenant** (S3 Vectors has no permission narrower than an index): which vectors go is held by the sweeper's code, from the `chunks` rows |
+| `CASE_UPLOAD` | **Bound to one package** (temporary packages, slice 2; owner, 2026-12-27): put an object under `uploads/{package}/` of the tenant's cases bucket, for signing that package's upload links. No read, no delete, no listing, nothing of the archive bucket, no vector, no face collection |
+| `CASE_REMOVE` | **Bound to one package**: delete an object under `uploads/{package}/` of the cases bucket, and list the cases bucket for exactly that prefix, to see it empty. **The first sessions that delete an object for good, and the first that list** (a cases bucket has no versions). No read and no write of any object, nothing of the archive bucket |
 | `WORKER` | One document's own keys: read its PDF's upload in the inbox (one object, `inbox/{batch}/{document ID}`; never a companion file's upload, owner 2026-11-27), read and write its original, text and fields objects. Not its stored companion file (the pipeline's companion step writes that; owner decision F, 2026-11-27). Nothing else in the bucket, no face collection. **Vectors (stage 4a; owner, 2026-11-30): it writes them to its tenant's index and does nothing else** (no read, query, list or delete, not the index's settings). That one permission is tenant-wide, not its document's: S3 Vectors has no permission narrower than an index. What bounds it is the `chunks` row of each chunk, written by the same task's database session, which is bound to one document and one attempt: a search hit counts only against its row |
 
 | Caller (service) | Route | Accesses |
 | --- | --- | --- |
-| `api` (the API's task role) | `/resolve` | `UPLOAD`, `READ`, `CHAT` |
+| `api` (the API's task role) | `/resolve` | `UPLOAD`, `READ`, `CHAT`, `CASE_UPLOAD` |
 | `scan`, `pipeline` (the pipeline's scan and step Lambdas) | `/resolve` | `PIPELINE` |
-| `sweeper` (the pipeline's sweeper Lambda) | `/resolve` | `PIPELINE`, `VECTOR_CLEANUP` |
+| `sweeper` (the pipeline's sweeper Lambda) | `/resolve` | `PIPELINE`, `VECTOR_CLEANUP`, `CASE_REMOVE` |
+| `cases` (the Lambda that records scan verdicts for cases buckets) | `/resolve` | `CASE_REMOVE`, and nothing else |
 | `worker` (the pipeline's worker task) | `/resolve-worker` | `WORKER` |
-| `isolation` (the isolation test runner, development stacks only) | `/resolve` | `UPLOAD`, `READ`, `PIPELINE`, `CHAT`, `VECTOR_CLEANUP`, **each for the two isolation test tenants only** (stack config `isolationTenantIds`; owner, 2026-12-22) |
+| `isolation` (the isolation test runner, development stacks only) | `/resolve` | `UPLOAD`, `READ`, `PIPELINE`, `CHAT`, `VECTOR_CLEANUP`, `CASE_UPLOAD`, `CASE_REMOVE`, **each for the two isolation test tenants only** (stack config `isolationTenantIds`; owner, 2026-12-22) |
 
 A caller's entry may limit an access to named tenants (`tenants` in `TSS_CALLERS`): the
 TSS then refuses that access for any other tenant (`tenant_not_allowed`), before it looks
