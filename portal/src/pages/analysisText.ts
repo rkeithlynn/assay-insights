@@ -69,8 +69,12 @@ export const TEXT = {
   resultDocuments: "Documents analysed",
   modelDidNotAnswer: "The model's part could not be produced. The findings below are from the checks in code only.",
   notStored: "The analysis ran but its commentary could not be stored. Run it again.",
-  nothingFound: "No conflict or concern was found among these documents.",
-  nothingFoundByChecks: "The checks in code found no conflict or concern among these documents.",
+  // It also says that this is what was found, and not everything that could be (owner,
+  // 2026-12-27): no finding is not a statement that the documents are in order.
+  nothingFound:
+    "No conflict or concern was found among these documents. That is what this analysis found, not everything that could be found.",
+  nothingFoundByChecks:
+    "The checks in code found no conflict or concern among these documents. That is what these checks found, not everything that could be found.",
   modelNotRecorded: "Model not recorded",
   // Earlier analyses.
   earlier: "Earlier analyses",
