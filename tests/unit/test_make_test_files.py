@@ -473,6 +473,10 @@ def test_the_command_writes_every_file_and_no_key(
         script.PARTY_ROLES_NAME,
         # 50, a payment schedule of twenty rows (owner, 2026-12-06; the standing approval).
         script.PAYMENT_SCHEDULE_NAME,
+        # 51 and 52, an audit trail and a machine-readable zone that raise Contract
+        # Analysis's findings of Head 28 (asked for by the owner on 2026-12-26; joined under
+        # the standing approval above).
+        *script.ANALYSIS_NAMES,
     }
     assert set(written) == expected
     assert all(name.endswith((".pdf", ".json")) for name in written)

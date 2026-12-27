@@ -147,6 +147,17 @@ only thing taken from a real one.
                                      out the thirty fee lines without a note in 9 answers of
                                      10; Claude Haiku 5.5 returned all 41 in 10 of 10
 
+51 and 52 are for Contract Analysis's checks in code (owner, 2026-12-26):
+
+    51-trail-other-signers.pdf       the package under an audit trail that names two signers
+                                     with one email address, neither of them the
+                                     application's applicant, and records the document as
+                                     completed before the second of them signed
+    52-id-check-digit.pdf            a loan application, a passport page whose
+                                     machine-readable zone gives another birth date than
+                                     its check digits were worked out for, and the
+                                     certificate
+
 19 and 34 are drawn with PDFium (`pypdfium2`, which the worker's own tests already use), so
 their bytes can differ from one machine to another: nothing pins them. It is a harder picture than
 08's clean capitals and an easier one than a real scan: print a file and scan it for that.
@@ -1910,6 +1921,166 @@ def payment_schedule_files(run: str | None = None) -> dict[str, bytes]:
     }
 
 
+# --- Contract Analysis: an audit trail and a machine-readable zone for its checks in code --------
+#
+# Owner, 2026-12-26. Contract Analysis checks a chosen document's audit trail and the check
+# digits of a machine-readable zone in code (Head 28), and no made-up file raised either
+# finding. File 51 is a package whose trail names two signers under one email address,
+# neither of them the application's applicant, and records the document as completed before
+# the second of them signed. File 52 is a package with a passport page whose machine-readable
+# zone gives another birth date than its check digits were worked out for. Every name,
+# address and number is made up; the zone's state, "UTO", is the code ICAO's own specimens use.
+
+TRAIL_SIGNERS_NAME = "51-trail-other-signers.pdf"
+ZONE_NAME = "52-id-check-digit.pdf"
+ANALYSIS_NAMES = (TRAIL_SIGNERS_NAME, ZONE_NAME)
+
+TRAIL_SIGNERS_APPLICANT = "Ivy Testperson"
+TRAIL_SIGNERS = ("Rex Otherperson", "Kit Thirdperson")
+TRAIL_SIGNERS_EMAIL = "household@example.test"
+TRAIL_SIGNERS_DAY = "11/20/2026"
+TRAIL_SIGNERS_ROWS: tuple[tuple[str, str, str, str, str, str], ...] = (
+    # (status, time, IP address, location, action taken, the action's second line)
+    (
+        "Sent",
+        "09:01:12 AM EST",
+        "192.0.2.44",
+        "Atlanta, GA",
+        f"Sent for signature to {TRAIL_SIGNERS[0]}",
+        f"({TRAIL_SIGNERS_EMAIL})",
+    ),
+    (
+        "Sent",
+        "09:01:13 AM EST",
+        "192.0.2.44",
+        "Atlanta, GA",
+        f"Sent for signature to {TRAIL_SIGNERS[1]}",
+        f"({TRAIL_SIGNERS_EMAIL})",
+    ),
+    (
+        "Signed",
+        "09:17:05 AM EST",
+        "198.51.100.7",
+        "Decatur, GA",
+        f"Signed by {TRAIL_SIGNERS[0]}",
+        "",
+    ),
+    # Recorded as completed here, five hours before the second signer signed.
+    ("Completed", "09:20:00 AM EST", "", "", "The document has been completed.", ""),
+    (
+        "Signed",
+        "02:33:48 PM EST",
+        "198.51.100.7",
+        "Decatur, GA",
+        f"Signed by {TRAIL_SIGNERS[1]}",
+        "",
+    ),
+)
+
+
+def trail_signers_page() -> list[str]:
+    """The audit trail of file 51, as a history table in file 37's form."""
+    lines = [
+        NOTE,
+        HISTORY_NOTICE,
+        "",
+        "AUDIT TRAIL",
+        "Campaign: Example Loan Package 051",
+        f"Document ID: {uuid.uuid5(uuid.NAMESPACE_URL, 'TEST-051')}",
+        "Status: Completed",
+        "",
+        "History",
+        f"{'Status':<9} {'Date/time':<10} {'IP address':<13} {'Location':<11} Action taken",
+    ]
+    for status, time, address, location, action, more in TRAIL_SIGNERS_ROWS:
+        lines.append(f"{status:<9} {TRAIL_SIGNERS_DAY:<10} {address:<13} {location:<11} {action}")
+        lines.append(f"{'':<9} {time}" + (f"   {more}" if more else ""))
+    return lines
+
+
+def trail_signers_pages() -> list[list[str]]:
+    """A loan application, a paystub and the audit trail, each under the service's notice."""
+    application, paystub, _certificate = _package(
+        NOTE, "Package 051", TRAIL_SIGNERS_APPLICANT, "TEST-051"
+    )
+    return [
+        [application[0], HISTORY_NOTICE, *application[1:]],
+        [paystub[0], HISTORY_NOTICE, *paystub[1:]],
+        trail_signers_page(),
+    ]
+
+
+ZONE_HOLDER = ("TESTPERSON", "NIA")
+ZONE_STATE = "UTO"
+ZONE_NUMBER = "T00052001"
+# The birth date the page prints and the zone's check digits were worked out for, and the
+# one the zone gives: one digit differs.
+ZONE_BIRTH = "800101"
+ZONE_BIRTH_GIVEN = "800107"
+ZONE_EXPIRY = "320315"
+ZONE_LINE_CHARS = 44
+
+
+def zone_check_digit(characters: str) -> str:
+    """A machine-readable zone's check digit (ICAO 9303): the characters' values, weighted
+    7, 3 and 1 in turn, summed, modulo 10. A digit is its value, a letter 10 to 35, and the
+    filler nothing."""
+    total = 0
+    for place, character in enumerate(characters):
+        if character.isdigit():
+            value = int(character)
+        elif character == "<":
+            value = 0
+        else:
+            value = ord(character) - ord("A") + 10
+        total += value * (7, 3, 1)[place % 3]
+    return str(total % 10)
+
+
+def zone_lines(birth: str = ZONE_BIRTH_GIVEN) -> tuple[str, str]:
+    """A passport's two lines of 44. Every check digit is worked out for `ZONE_BIRTH`; the
+    line then gives `birth`. With `ZONE_BIRTH` itself, every check digit matches."""
+    surname, given = ZONE_HOLDER
+    first = f"P<{ZONE_STATE}{surname}<<{given}".ljust(ZONE_LINE_CHARS, "<")
+    number = ZONE_NUMBER + zone_check_digit(ZONE_NUMBER)
+    true_birth = ZONE_BIRTH + zone_check_digit(ZONE_BIRTH)
+    expiry = ZONE_EXPIRY + zone_check_digit(ZONE_EXPIRY)
+    optional = "<" * 14 + zone_check_digit("<" * 14)
+    whole = zone_check_digit(number + true_birth + expiry + optional)
+    second = f"{number}{ZONE_STATE}{birth}{true_birth[-1]}F{expiry}{optional}{whole}"
+    return first, second
+
+
+def zone_page() -> list[str]:
+    return [
+        NOTE,
+        "",
+        "PASSPORT - SYNTHETIC SPECIMEN",
+        "Issuing state: Utopia (UTO)",
+        # The name as the application writes it, so that the two documents agree on it.
+        "Name: Nia Testperson",
+        f"Passport number: {ZONE_NUMBER}",
+        "Date of birth: 1980-01-01",
+        "Date of issue: 2022-03-15   Date of expiry: 2032-03-15",
+        "",
+        *zone_lines(),
+    ]
+
+
+def zone_pages() -> list[list[str]]:
+    """A loan application, the passport page and the certificate of completion."""
+    application, _paystub, certificate = _package(NOTE, "Package 052", "Nia Testperson", "TEST-052")
+    return [application, zone_page(), certificate]
+
+
+def analysis_files(run: str | None = None) -> dict[str, bytes]:
+    """Files 51 and 52. The same bytes on every call without `run`."""
+    return {
+        TRAIL_SIGNERS_NAME: pdf(_with_run(trail_signers_pages(), run), seed=f"trail-signers:{run}"),
+        ZONE_NAME: pdf(_with_run(zone_pages(), run), seed=f"id-check-digit:{run}"),
+    }
+
+
 # --- A form filled through an e-signature service: its values apart from their labels ------------
 #
 # Owner, 2026-12-03: on a real form filled through an e-signature service the labels are the
@@ -3214,6 +3385,7 @@ def main() -> int:
         | trail_pages_files(run)
         | labels_under_files(run)
         | party_roles_files(run)
+        | analysis_files(run)
     )
     if args.pages_1000:
         written |= large(run)
