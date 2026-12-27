@@ -2905,6 +2905,29 @@ written as the work goes)**
   across a package, with the PDF417 barcode on the back of a driver's license decoded in
   the sandbox; then both pages take a package in place of stored documents.
 
+**Contract Analysis: a group checked against an envelope type (Head 34, 2026-12-27;
+`proposals/draft-packages-and-contract-analysis.md`, part 3)**
+
+- The person running an analysis (a tenant admin or user) may choose one of the tenant's
+  active envelope types. A type that is not the tenant's own, or is retired, stops the
+  analysis before anything is read or asked.
+- **Code says, of the chosen documents, which of the type's forms are present and which
+  required fields of its forms are filled**, and nothing else. A built-in form is present
+  when a chosen document has a part of that fixed type; one of the tenant's own forms when
+  a general form's stored title holds every word of the form's title or of one of its title
+  hints. A required field is filled when a value was stored under a name or label that
+  holds every word of its name (the pipeline's rule for a missing required field).
+- Two words for a form (present, not found) and two for a field (filled, not filled). Only
+  a form the type expects counts as missing; only required fields are listed.
+- **By code alone: nothing of a tenant's type goes to a model**, and the model's request is
+  what it is without a type. A title, a hint and a name are matched as whole words, never
+  as a pattern.
+- The result is a block of its own above the findings, never a finding. It is kept with the
+  commentary in the tenant's bucket; no database row holds a title, a code or a name. The
+  analysis's audit row has the type's ID, its version and two counts.
+- Known limits: a tenant's form is told only by a stored form title; a required field is
+  looked for among every value stored for the group; filled does not say a value is right.
+
 **The Envelope summary on stored documents (Head 33, 2026-12-27; migration `0036`;
 `proposals/envelope-summary.md` is the design as built)**
 
