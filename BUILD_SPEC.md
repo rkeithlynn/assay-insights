@@ -474,6 +474,8 @@ row commit in the same transaction.
 | `auth` | `first_sign_in_completed` (tenant pool: an invited user's first session; the status before and after) | `POST /auth/session-started` |
 | `audit` | `exported` (an Audit history or ingestion history CSV: who, the filters, the row count) | The API |
 | `security` | `file_quarantined` (tenant, uploader, batch and document IDs, GuardDuty's threat name, the quarantine key and source version; never a file name or content) | The scan Lambda, which also publishes a security notice |
+| `security` | `package_threat_found` (temporary packages, 2026-12-27: tenant, uploader, package and file IDs, the file's kind, GuardDuty's threat name; there is no file name, and no key) | The cases Lambda, which also publishes a security notice |
+| `document` | `package_created` (how many files, how many of each kind, the file period in days), `package_withdrawn`, `package_files_removed` (a fixed reason, how many files were marked and objects removed, whether the prefix was seen empty and whether that was recorded as the proof, and which function did it); target type `package`, never a label | The API (tenant admins), the cases Lambda and the sweeper (the actor is the system) |
 | `document` | `reprocess_requested`, `marked_reviewed`, `companion_replace_requested` | The API (tenant admins) |
 | `document` | `companion_replaced`, `companion_attached`, `companion_replace_rejected` (checked and refused: invalid, infected, or not what was registered), `companion_replace_expired` (never arrived, or never scanned) | The scan Lambda and the sweeper; every request ends in exactly one of these |
 | `document` | `file_removed` (one a file: a companion or a PDF), `batch_closed`, `batch_discarded` (each with the batch and document IDs, the file's kind, how it was done: `close_dialog`, `row_menu`, `portal`, `upload_script`, `not_stated` or `system`, a fixed reason code, the counts for a batch, and the session: the sign-in's `session_started` row ID; never a file name or document text) | The API (tenant admins; `via` is the caller's claim) and the sweeper (a batch open 24 hours; the actor is the system) |
@@ -2933,6 +2935,52 @@ written as the work goes)**
   probe is what shows them and what shows that the bucket exists; scan results for a cases
   bucket are routed nowhere until slice 2; each tenant uses two of the account's protected
   buckets (1,000 a Region by default).
+
+**Temporary packages, slice 2: packages, verdicts, removal and its proof (Head 36,
+2026-12-27; migration `0037`; `proposals/draft-packages-and-contract-analysis.md`, part 5)**
+
+- **A package is a draft loan package's files, uploaded to be analysed or summarised
+  before signing. Nothing of it is ever a document**: no `documents`, `batches` or
+  `batch_files` row, nothing in the archive bucket, in Ingestion history or in Ask.
+- Tables `packages` and `package_files`, under forced row-level security. A file is an
+  opaque ID, a kind, a media type, a size and a SHA-256. **No file name is stored or
+  sent.** Its key is `uploads/{package_id}/{file_id}` in the tenant's cases bucket, which
+  the database holds to that form.
+- **Made in one request, with all its files** (`POST /packages`, tenant admins): 1 to 12
+  files. Kinds: `envelope` (a PDF; one at most), `application`, `paystub`, `id_front`,
+  `id_back`, `other` (each a PDF, a JPEG or a PNG). A PDF at most 100 MB, an image 10 MB.
+  One presigned PUT a file, signed for its size, type and SHA-256, good for 15 minutes.
+- **Nothing reads an uploaded file before its scan verdict is clean, and in this slice
+  nothing reads one at all.** A package is `ready` when every file scanned clean.
+- **Verdicts are recorded by a function of its own, with a role of its own**, invoked for
+  scan results about cases buckets only. A threat, or a file that could not be scanned,
+  refuses the whole package and removes every file of it at once. A threat writes a
+  `security` audit row and sends a security notice. No quarantine copy is kept.
+- **Removal is final and is proved.** A file's `removed_at` is when S3 accepted the
+  removal. A package's `emptied_at` is when its prefix was listed and seen empty, **and is
+  recorded only once its upload links have ended**; the database refuses it earlier.
+- **Two kinds of storage session, each bound to one package**: `case_upload` (put under the
+  package's prefix; the API) and `case_remove` (delete there, and list exactly that prefix;
+  the cases function and the sweeper). Neither reads an object or reaches the archive
+  bucket. **These are the first sessions that delete an object for good and the first that
+  list**, in cases buckets only.
+- **The file period**: `tenants.package_file_retention_days`, 1 by default, 0 to 30, held
+  by the database for every role, set by a tenant admin on Settings. 0 means removed once
+  read (by the clock, a day). A package's files are kept for the shorter of the period it
+  was made under and the tenant's period of today. Before a shorter period is saved the
+  page says how many files it removes; a change writes `retention_changed`.
+- The sweeper, every five minutes: a package with no verdict after 30 minutes is refused;
+  a live package whose period is over is expired; every ended package's files are removed,
+  and the removal proved once its links have ended. A withdrawn package's files are gone
+  within about five minutes.
+- Audit: `package_created`, `package_withdrawn`, `package_files_removed` (category
+  `document`), `package_threat_found` (category `security`). IDs, counts and fixed codes.
+- No master route, no master view and no worker role has anything of a package.
+- Known limits: a file's first bytes are not checked against its media type until a later
+  slice reads files in the sandbox; "removed once read" is a day by the clock until then;
+  the storage service does not look a package up, so a caller names the package and can
+  reach only its own tenant's cases bucket; an object under a prefix no package has is
+  removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
 **Contract Analysis: a group checked against an envelope type (Head 34, 2026-12-27;
 `proposals/draft-packages-and-contract-analysis.md`, part 3)**

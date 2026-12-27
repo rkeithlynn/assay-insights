@@ -163,7 +163,7 @@ summary/{summary_id}.json          an Envelope summary's words the tenant's summ
 | Slice | Builds | In AWS |
 | --- | --- | --- |
 | 1 | The cases bucket for each tenant, with nothing using it: the tenant program, the names, the tenant role's fourth session tag, the provisioning role's and the scan role's statements, the isolation checks | **A tenant's stack changes** (`update_tenants.py` for all six). The owner wakes on it early |
-| 2 | Packages: registering files with a kind, upload links for PDF, JPEG and PNG, the verdicts, removal on a threat, removal at the tenant's period with its proof. No portal change | Scanned objects only |
+| 2 | Packages: registering files with a kind, upload links for PDF, JPEG and PNG, the verdicts, removal on a threat, removal at the tenant's period with its proof. The portal: the file period on Settings, and no page yet. **Built: Head 36** | Scanned objects only |
 | 3 | Reading a released package in the worker: text (Textract for a photo and for a page that needs it), values extracted with the pipeline's own tools, each file's kind checked | Textract pages; model calls for extraction |
 | 4 | Both pages take a package; commentaries and summaries' words go to the cases bucket; the retention settings for commentary and photo IDs; the table of stored documents goes | The analysis's and the summary's calls |
 | 5 | The retention job and its proof | Nothing billed |
@@ -186,11 +186,102 @@ differs from part 4 of the upload path's plan:
 - `update_tenants.py` checks the cases bucket's plan after an update.
 - The way back for the trust policy is written in the head's record, as the owner asked.
 
-**What slice 2 starts from.** No access kind for the cases bucket, no scan routing for it
-(the scan rule matches `<prefix>-t-` buckets), no database table, no key builder but
-`cases_upload_key`. Its first decisions: the access kinds (an upload kind that may PUT
-under `uploads/{package}/`, a case-reading kind, a removal kind), who routes a cases
-bucket's scan results, and the `packages` and `package_files` tables.
+**Slice 2 as built (Head 36, 2026-12-27; migration `0037`).** The record is CLAUDE.md,
+"Head 36". In short:
+
+- **A package is made in one request, with all its files** (`POST /packages`, tenant
+  admins): 1 to 12 files, each a kind, a media type, a size and a SHA-256. No name. The
+  answer has one upload link a file, into the cases bucket, good for 15 minutes; the browser
+  matches its files to the links by their SHA-256, so the same content twice in one package
+  is refused.
+- **The kinds** (the person's choice): `envelope`, `application`, `paystub`, `id_front`,
+  `id_back`, `other`. What code checks in this slice: an envelope is a PDF and a package
+  has at most one; every other kind is a PDF, a JPEG or a PNG; a PDF is at most 100 MB and
+  an image 10 MB. **The first bytes are not looked at yet**: nothing reads a file in this
+  slice. That check belongs to slice 3, in the sandbox.
+- **States.** A package: `uploading`, then `ready` (every file scanned clean), or `refused`
+  (`threat_found`, `not_scanned`, `no_verdict`), `withdrawn` or `expired`
+  (`period_over`). A file: `registered`, `clean`, `infected`, `unscanned`, `no_verdict`.
+- **Verdicts** are recorded by a function of its own with a role of its own (`cases`), which
+  EventBridge invokes for scan results about `<prefix>-c-` buckets only. It reads no
+  object. A threat or a file that could not be scanned refuses the whole package and
+  removes every file of it at once; a threat also writes a `security` audit row and sends
+  a security notice. There is no quarantine copy.
+- **Removal and its proof.** With a session bound to that one package (`case_remove`):
+  every object under `uploads/{package}/` is deleted, then the prefix is listed. Each file's
+  `removed_at` is set when S3 accepted the removal. **The proof (`emptied_at`, and each
+  file's `seen_gone_at`) is recorded only when the listing was empty and the package's
+  upload links have ended**, which the database also holds. Until then the sweeper comes
+  back every five minutes.
+- **The period.** One rule, `tenants.package_file_retention_days`: 1 day unless a tenant
+  admin chooses otherwise, 0 to 30. 0 means removed once read; nothing reads a file yet, so
+  by the clock it is a day. A package records the period it was made under, and its files
+  are kept for the shorter of that and the tenant's period of today: a shorter period
+  reaches packages already uploaded at the next sweep, and a longer one never extends
+  them. Settings says what a shorter period removes before it is saved.
+- **Two kinds of storage session, each bound to one package**: `case_upload` (put under
+  the package's prefix: the API, for the links) and `case_remove` (delete there, and list
+  exactly that prefix: the cases function and the sweeper). Neither reads an object.
+- **No page makes a package yet** (item 6 of the order of work). `scripts/package_check.py`
+  makes one through the portal's own API, as `ingest_check.py` does for a batch.
+
+**What slice 3 starts from.** Nothing can read an uploaded file: no session has a read of
+the cases bucket. Its first decisions: a reading session for a `ready` package only (the
+storage service must then look the package up, which needs a lookup function for its
+role), the worker reading each file in the sandbox (the first bytes against the media
+type; Textract for a photo), where the text and values go (`text/{package}.json`), the
+check of each file's kind, and "removed once read" for a period of 0.
+
+**Slice 3, as planned (not built; each widening is listed again with its head).**
+
+1. **Who reads: the worker task, and nothing else.** A PDF or a picture is opened only in
+   its sandbox child. A package's read is a task run of its own, given a package ID and a
+   token, as a document's is given a document ID and a token.
+2. **A package grant** (`package_grants`, in the form of `worker_grants`): one live grant a
+   package, a random token of which the hash is stored, an expiry. It counts toward the
+   tenant's worker slots. The storage service issues a **`case_read`** session only against
+   a live grant of a package that is `ready`: read under `uploads/{package}/`, read and
+   write `text/{package}.json`, nothing else. This is where "nothing reads an uploaded file
+   before its scan verdict is clean" becomes a storage control: no reading session exists
+   for a package that is not `ready`.
+3. **When: as soon as a package is ready.** The cases function queues the package; a
+   starter starts one execution a package. The text and the values are then there when a
+   person, or later the real-time API, asks for an analysis or a summary. The cost is a
+   read for a package nobody then uses.
+4. **The steps**, each file in turn:
+   - its first bytes against its registered media type, in the sandbox; a file that is not
+     what it was registered as stops the read for that package by a code;
+   - a PDF: the page limit, the text layer, Textract for a page that fails the quality
+     score, as the pipeline does; an image: its bytes to Textract as they are (10 MB is
+     also Textract's limit), never opened by the task's main process;
+   - the forms: a file of kind `application`, `paystub` or `id_front` is read with that
+     form's own tool; an `envelope` is split by the pipeline's rules and then its model; an
+     `other` is a general form;
+   - **the kind checked where code can**: the split's own title rules on the file's first
+     page, against the kind the person chose. A difference is a note on the file, never a
+     refusal.
+5. **Where it goes.** The text, the words' positions and every extracted value, with its
+   quote and its grounding, in `text/{package}.json` under the tenant's key. The database
+   gets a record of numbers and codes (pages, pages read by OCR, fields, flags, calls).
+   **No extracted value of a draft is in the database.** Code's checks in Contract Analysis
+   read that object for a package as they read the stored rows for a document.
+6. **Usage and cost.** Each call's `ai_usage` row names the package; the cost cap per
+   attempt applies to a package's read; the tenant's page limit applies to each PDF.
+7. **A period of 0.** The uploaded files are removed when the read has written its object,
+   and the object is kept a day. To be confirmed by the owner: the other reading is that
+   nothing of such a package outlives its first analysis.
+
+**Widenings it would bring** (as far as they can be named now): a table of grants and a
+record of reads; a third package access kind, the first that reads a cases bucket; a lookup
+for the storage service's role; `app_worker`'s sign-in bound to a package and its inserts
+there; `ai_usage.package_id`; a queue, a starter's rule and a state machine or a second
+entry of the existing one; the cases function's permission to send to that queue; **a
+draft's page pictures to Textract and its text to the tenant's ingest model**, under the
+third-party gate as every document is.
+
+**Billed, when it is built** (each approved by the owner on 2026-12-27, made-up documents
+and specimens only): reading photos of pay stubs and IDs, stopping before $2.00;
+extraction on uploaded files, stopping before $2.00.
 
 ## 6. Retention
 
@@ -198,8 +289,8 @@ bucket's scan results, and the `packages` and `package_files` tables.
 | --- | --- | --- | --- |
 | The Envelope summary | 13 months (396 days) | 1 day to 13 months | The setting and its limits: Head 33. Removal: with slice 5 |
 | Commentary on drafts | 13 months | 1 day to 13 months | With slice 4 |
-| Photo IDs | 1 day | Up to 30 days | With slice 2 |
-| A package's other uploaded files | The photo ID period | The photo ID period | With slice 2 |
+| Photo IDs | 1 day | Deleted once read, up to 30 days | **Head 36**: one rule for all of a package's files, 0 to 30 days, kept by the sweeper with its proof. "Once read" is by the clock a day until slice 3 reads a file |
+| A package's other uploaded files | The photo ID period | The photo ID period | Head 36: the same rule |
 
 The database holds each rule and its limits for every role (a check on the table). Before a
 shorter period is saved, the page says what it will remove; a change writes an audit row.
