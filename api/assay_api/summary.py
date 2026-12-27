@@ -144,7 +144,7 @@ SYSTEM = (
     "Leave out a form's own directions for filling it in, page headers and footers, and "
     "text that repeats from page to page. Say each thing once. Write at most 25 "
     "statements: what the person signing most needs to know comes before general terms. "
-    "Write plain text: no markdown, no lists inside a statement. "
+    "Write plain text with no markup of any kind, and no lists inside a statement. "
     "If the documents state nothing that can be summarised, give no statements. "
     "Answer by calling write_summary exactly once."
 )
