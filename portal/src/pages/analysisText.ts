@@ -41,21 +41,9 @@ export const TEXT = {
   rangeNeeded: "Choose a time range.",
   loading: "Loading…",
   noneInRange: "No ready document was received in this time range. Choose a longer range to reach older documents.",
-  onlyHistory: "This page analyses ready documents from Ingestion history. A tenant admin can add files here.",
-  // Adding files (tenant admins; owner, 2026-12-26). They go through the ordinary upload.
-  addFiles: "Add files",
-  addFilesHelp:
-    "PDF files only. A file added here goes through the ordinary upload: it is scanned, processed and kept as a document in Ingestion history, like any other upload. It is chosen for this analysis once it is ready.",
-  chooseFiles: "Choose files",
-  uploadBatchName: "Contract Analysis upload",
-  uploadOnlyPdf: "Only a PDF file can be added here. A companion file is added on the Upload page.",
-  uploadNothingSent: "No file was uploaded. Take these out and choose the files again:",
-  uploadNoRoom: "12 documents are chosen: remove one before adding a file.",
-  uploadBatchOpen: "You have an open batch on the Upload page. Close or discard it there first, then add the files here again.",
-  uploadLeftOpen: "The upload did not finish. Its batch is open on the Upload page: finish or discard it there.",
-  uploadLostTrack:
-    "The files are uploaded and are being processed, but this page could not follow them further. Choose them from the list when they are ready.",
-  uploadFiles: "Files added",
+  // Files are not added on this page (owner, 2026-12-27): a file added through the ordinary
+  // upload is kept as a document. Temporary packages will replace the table.
+  onlyHistory: "This page analyses ready documents from Ingestion history.",
   retry: "Retry",
   // The model and the run.
   model: "Model",
@@ -85,6 +73,15 @@ export const TEXT = {
   columnFindings: "Findings",
   columnStatus: "Status",
   columnRequestedBy: "Requested by",
+  columnModel: "Model",
+  // The overview, written by code (owner, 2026-12-27). Never called a summary: that word is
+  // the Envelope summary's and nothing else's.
+  overview: "Overview",
+  overviewHolds: "What these documents hold",
+  overviewCompared: "What was compared across the documents",
+  columnCompared: "Compared",
+  columnGave: "Documents that gave a value",
+  columnResult: "Result",
   // The pane's button on Ingestion history.
   paneButton: "Contract analysis",
   // The Settings block.
@@ -99,36 +96,38 @@ export const TEXT = {
   settingsNoCatalog: "No model can be allowed for Contract Analysis yet. Contact Assay Insights.",
 } as const;
 
-/** What the page says while added files are on their way. */
-export const UPLOAD_STEP_TEXT = {
-  sending: "Uploading the files.",
-  scanning: "The files are uploaded and are being scanned.",
-  processing: "The files are being processed. Keep this page open: each is chosen once it is ready.",
-} as const;
-export type UploadStep = keyof typeof UPLOAD_STEP_TEXT;
-
-/** What became of one added file, by its key: a document's final status, or the page's own. */
-export const UPLOAD_OUTCOME: Record<string, string> = {
-  sending: "Uploading.",
-  scanning: "Uploaded. Waiting for its scan.",
-  processing: "Being processed.",
-  ready: "Ready, and chosen for this analysis.",
-  ready_no_room: "Ready, but 12 documents are already chosen. Remove one, then choose it from the list.",
-  needs_review: "Needs review, so it is not chosen. Only ready documents can be analysed.",
-  duplicate: "The same file is already kept as a document, so it is not chosen. Choose that document from the list.",
-  failed: "Could not be processed, so it is not chosen. See Ingestion history.",
-  on_hold: "On hold, so it is not chosen. See Ingestion history.",
-  quarantined: "Quarantined, so it is not chosen.",
-  discarded: "Discarded, so it is not chosen.",
-  slow: "Still being processed. Choose it from the list when it is ready.",
+/** The overview's words for a kind of form, by its fixed type. */
+export const FORM_HELD: Record<string, string> = {
+  loan_application: "a loan application",
+  paystub: "a pay stub",
+  id_document: "an identity document",
+  audit_trail: "an e-signature audit trail",
+  general_form: "a general form",
 };
-export const UPLOAD_OUTCOME_OTHER = "Not chosen. See Ingestion history.";
+export const FORM_HELD_OTHER = "another form";
+export const HOLDS_NOTHING = "no form was found";
 
-/** "The analysis has room for 3 more documents. Choose at most 3 files." */
-export function tooManyText(room: number): string {
-  return room === 1
-    ? "The analysis has room for 1 more document. Choose 1 file."
-    : `The analysis has room for ${room} more documents. Choose at most ${room} files.`;
+/** What code compares across the documents, by its fixed code. */
+export const COMPARED_TEXT: Record<string, string> = {
+  applicant_name: "The applicant's name",
+  employer: "The employer",
+  birth_date: "The date of birth",
+  income: "The stated income, against a pay stub's pay",
+  signer: "The audit trail's signer, against the applicant",
+};
+
+/** The overview's three words for a result, and no others (owner, 2026-12-27). */
+export const STATE_TEXT: Record<string, string> = {
+  agree: "agree",
+  differ: "differ",
+  not_compared: "not compared",
+};
+export const GAVE_NONE = "none";
+
+/** "a loan application, a pay stub": the forms found in one document, each kind once. */
+export function heldText(forms: readonly string[]): string {
+  const kinds = [...new Set(forms.map((form) => FORM_HELD[form] ?? FORM_HELD_OTHER))];
+  return kinds.length === 0 ? HOLDS_NOTHING : kinds.join(", ");
 }
 
 /** The two groups of findings, in the order the page shows them. */
@@ -207,11 +206,12 @@ export function ownWords(): string[] {
     NOT_SHOWN_OTHER,
     ...Object.values(STATUS_TEXT),
     STATUS_OTHER,
-    ...Object.values(UPLOAD_STEP_TEXT),
-    ...Object.values(UPLOAD_OUTCOME),
-    UPLOAD_OUTCOME_OTHER,
-    tooManyText(1),
-    tooManyText(3),
+    ...Object.values(FORM_HELD),
+    FORM_HELD_OTHER,
+    HOLDS_NOTHING,
+    ...Object.values(COMPARED_TEXT),
+    ...Object.values(STATE_TEXT),
+    GAVE_NONE,
   ];
 }
 

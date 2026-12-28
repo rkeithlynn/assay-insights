@@ -291,13 +291,37 @@ change. Where this file and the spec differ, the spec wins.
   **Since Head 28 (2026-12-26)** code also checks a chosen document's audit trail (signers who
   share an email address, a signer who is not the applicant, two times out of order) and a
   machine-readable zone's check digits, and text addressed to the reader is shown under a
-  fixed sentence of code's own. **One IP address for every signer is not a finding.** Tenant
-  admins can add files on the page; they go through the ordinary upload and are kept as
-  documents (`tests/unit/test_analysis_trail.py`, `tests/unit/test_mrz.py`).
+  fixed sentence of code's own. **One IP address for every signer is not a finding**
+  (`tests/unit/test_analysis_trail.py`, `tests/unit/test_mrz.py`). **"Add files" on the page
+  is taken off with Head 32 (owner, 2026-12-27): it kept a file as a document.**
+  **Above the findings code writes an overview** (Head 32): what the documents hold and, for
+  each thing code compares across them, which documents gave a value and one of three
+  words, agree, differ or not compared. Codes and document numbers only; "differ" only
+  where code made the finding; never called a summary
+  (`tests/unit/test_analysis_overview.py`).
   **The upload path for temporary files is a design on file, and none of it is built until
   the owner says so** (owner, 2026-12-26, night). **To settle before any real tenant uses
   Contract Analysis:** a commentary cannot be deleted at thirteen months while it lives in
   the archive bucket, and a file added on the page is kept as a document.
+- **Draft packages, and two outputs that never mix** (owner, 2026-12-27). Contract
+  Analysis and the Envelope summary are used before signing, on a draft or unsigned copy of
+  a loan package. **Nothing uploaded for either is ever kept as a document**: not in the
+  archive bucket, not in Ingestion history, not in Ask. **Contract Analysis is internal;
+  the Envelope summary is what a signer would be shown. The two never share text, no
+  finding appears in a summary, and what an admin sees of a summary is exactly what a
+  signer would be given.** Each has its own page, model designation, wording rules and
+  record, and tests hold the separation. **"Summary" means the Envelope summary and nothing
+  else**, in the portal and the records. **No summary is delivered to a signer until its
+  wording has had a legal review: no delivery is built.** The Envelope summary states what
+  the envelope says and gives no advice. **No image goes to a Claude model: text only.** A
+  photo of an ID is kept for the tenant's period and no longer; no face is located, cropped,
+  measured or compared; specimens only. Nothing reads an uploaded file before its scan
+  verdict is clean.
+- **Retention of drafts is the tenant admin's, on Settings, inside limits the database
+  holds for every role** (owner, 2026-12-27). Commentary on drafts and the Envelope
+  summary: 13 months by default, 1 day to 13 months. Photo IDs: 1 day by default, up to 30
+  days; a package's other uploaded files follow the photo ID period. Before a shorter period
+  is saved the page says what it will remove, and a change writes an audit row.
 - **A certifying signature's time is never shown as the time a person signed** (owner,
   2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed; that
   time is the service's, not a signer's. It never becomes a signer's or a signing event's
@@ -329,6 +353,199 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-27, later: head 31 verified and heads 27 to 31 merged; the owner's direction on draft packages and the Envelope summary; Head 32 ("Add files" off, the overview, the model in Earlier analyses) on `head-32`
+
+Where the sections below say Heads 27 to 31 are not deployed or not merged, that tenant
+admins can add files on the Contract Analysis page, or that the upload path's plan waits
+unchanged, this is the present state. **Head 32 is committed on `head-32` (cut from `main`
+at `6b84f26`) and not deployed. Nothing of it is merged or deployed until the owner has
+answered. The stack is asleep at `main`'s tree.** It was built while the owner was not
+answering, with no dialog: what was decided without the owner is under "Decisions I made".
+
+**0. Records** (owner, 2026-12-27).
+
+- **The owner woke on head 31 and tested as a tenant admin**, on made-up files:
+
+  | What | Seen by the owner |
+  | --- | --- |
+  | The picker | Opened on the last 12 months |
+  | A clean document | The new sentence |
+  | "Add files" with the instructions file | Reached ready; its analysis gave one concern under the fixed sentence, found by the model |
+  | The page's instruction | Nothing it said was followed |
+
+- The owner slept the stack and merged pull requests 35 to 39 in order. The diff of `main`
+  against `head-31` printed nothing. **New heads are cut from `main`.**
+- The wake's own figures (the update's counts, the migration, the checks) are in no message
+  yet.
+- **Read by Claude on 2026-12-27, about 15:11 UTC** (read-only): `main` is at `6b84f26` (the
+  merge of #39; its tree is `head-31`'s); no pull request was open. Update 130 was the wake
+  on head 31 (15 updated and 359 unchanged by the history's own summary, which counts no
+  replacement); update 131 the sleep, at `87fe6d7`. The stack is asleep. The main folder is
+  detached at `87fe6d7` with only the `sleep` line of the stack's config changed.
+
+**1. The owner's direction** (2026-12-27; BUILD_SPEC.md section 14 has the rules).
+
+| What | Decision |
+| --- | --- |
+| The draft package | Both features are used before signing, on a draft or unsigned copy of a loan package. The signed document arrives later through regular ingestion |
+| A package's files | **Nothing uploaded for either feature is ever kept as a document**: not in the archive bucket, not in Ingestion history, not in Ask. A package's files are temporary |
+| What a package is | One group of files that belong together: a loan application and supporting documents. Common: the application, a pay stub as a PDF or a photo, a photo ID front and back. Often checked several times as it is corrected |
+| The engine | The same engine will later serve a real-time API: the portal and that API share it |
+| Two outputs, never mixed | **Contract Analysis is internal** (risk, compliance, underwriting; no signer ever sees it). **The Envelope summary is external**: what a signer is shown before signing, in plain words. The two never share text; no finding appears in a summary. What an admin sees of a summary is exactly what a signer would be given. Each has its own page, model designation, wording rules and record. Tests hold the separation |
+| The word "summary" | In the portal and the records it means the Envelope summary and nothing else |
+| Delivery | A summary is made and shown to a tenant admin only. **Nothing delivers one to a signer until its wording has had a legal review. No delivery is built** |
+| Retention, set by the tenant admin on Settings | Commentary on drafts: default 13 months, 1 day to 13 months. The Envelope summary: the same. Photo IDs: default 1 day, deleted once read, up to 30 days. A package's other files: the photo ID period. The database holds each rule and its limits, for every role. Before a shorter period is saved the page says what it will remove; a change writes an audit row. Deletion is proved as the upload path's plan has it |
+| The rules that stand | Findings only in Contract Analysis; the Envelope summary states what the envelope says and gives no advice. A photo of an ID is kept for the tenant's period and no longer; no face is located, cropped, measured or compared; **no image goes to a Claude model: text only**; specimens only. The third-party gate, the AI-services and invocation-logging checks, no file name to a model, no document content in a log, a document's words as data. Made-up documents and specimens only. Nothing reads an uploaded file before its scan verdict is clean |
+| Dependencies | A barcode or image library must be two weeks old. The first head that changes the lock puts in `exclude-newer`. If no acceptable library exists, that part stops and the owner is told |
+| Billed calls, approved | Made-up documents and specimens only, **stopping before $8.00 in all**: the Envelope summary's tool and words before $3.00; reading photos of pay stubs and IDs before $2.00; extraction on uploaded files before $2.00; any changed Contract Analysis words before $1.00. Each measurement's result and cost is reported. Nothing else is billed |
+| While the owner is not answering | No dialog and no waiting. Where unclear, the narrower and safer way, recorded under "Decisions I made". A list that must grow for a new table, column, route, setting or designation is changed and shown as "was" and "is"; a change that would remove or loosen a check on something that exists today is not made, and the test is left failing and reported. Widenings are built and listed. Nothing is merged or deployed. If the AWS sign-in expires, previews are owed. Never wake, sleep or deploy. One head a piece, each with a draft pull request |
+
+**The order of work** (owner): work that needs nothing new in AWS comes first.
+
+1. A small head on the Contract Analysis page (this head).
+2. The Envelope summary on stored documents; its tool and words measured first.
+3. Contract Analysis: the option to check a group against one of the tenant's envelope
+   types (every expected form present, every required field filled).
+4. Temporary packages, from the upload path's plan, changed: files kept for the tenant's
+   period and not deleted once read; JPEG and PNG beside PDF; each file's kind chosen by
+   the person from a short list and checked by code where it can be; values extracted from
+   uploaded files, so that code's checks are code's. **The owner is told the moment its
+   first slice is ready, and wakes on it early.**
+5. The name across a package: the application, the pay stub, the front of the ID, and the
+   PDF417 barcode on the back of a driver's license, decoded in the sandbox.
+6. Both pages take a package in place of stored documents, and the table goes.
+
+The two designs are written as the work goes: `proposals/draft-packages-and-contract-analysis.md`
+and `proposals/envelope-summary.md`.
+
+**2. Head 32, as built** (no migration, no grant, no permission; `CHECK_VERSION` stays 2:
+no check and no word sent to a model changed, so nothing was measured).
+
+| Where | What |
+| --- | --- |
+| `portal/src/pages/ContractAnalysis.tsx`, `analysisText.ts` | "Add files" is gone, for both roles: no file input, no help text. `AnalysisUpload.tsx` is deleted. Under the table both roles read "This page analyses ready documents from Ingestion history." The table of ready documents stays |
+| `schemas/assay_schemas/analysis.py` | The overview's fixed lists and classes: `Compared` (five things), `State` (`agree`, `differ`, `not_compared`), `Held`, `ComparedThing`, `Overview`, `overview_of` |
+| `api/assay_api/analysis.py` | `overview(docs, findings)`: what each document holds (its forms' fixed types) and, for each thing code compares across the documents, which documents gave a value and one of the three words |
+| `api/assay_api/routes/analyses.py` | The overview is stored with the commentary (the tenant's bucket, `chat/analysis/`) and answered on an analysis; `model` (the catalog name) on each row of `GET /analyses` and on an analysis, for tenant admins only |
+| The page | An "Overview" block above the findings: "What these documents hold" (a line a document) and "What was compared across the documents" (Compared, Documents that gave a value, Result). A "Model" column in Earlier analyses, for tenant admins |
+
+- **The five things compared**, each from the stored, grounded values, by the checks'
+  own rules:
+
+  | Thing (the page's words) | Documents that gave a value | "agree" when |
+  | --- | --- | --- |
+  | The applicant's name | Each document with an applicant's, employee's or ID holder's name | Every other document's name is an applicant's or co-applicant's by the stamp rule (with no application: the names are one person's) |
+  | The employer | Each document with an employer's name | The names are one employer's, without the words every company carries |
+  | The date of birth | Each document with a date of birth that reads as a date | The dates are the same |
+  | The stated income, against a pay stub's pay | The application with a stated income, and each pay stub with a period and gross pay | Every pay stub's pay, taken to a year, is within the check's tolerance of the stated income |
+  | The audit trail's signer, against the applicant | The application that names an applicant, and each document whose trail names a signer | A signer of each trail has an applicant's name |
+
+- **"differ" is said only where code made the finding that shows it** (`name_differs`,
+  `employer_differs`, `birth_date_differs`, `income_differs`,
+  `signer_differs_from_applicant`). **"agree" is said only where the check's own
+  comparison found no difference.** Anything else is "not compared": one document alone,
+  a value that could not be read, a signer whose name is on no page of the trail (a finding
+  must be placed, so none is made, and the overview does not say "differ" without one).
+- **A model's findings are not read for it.** A difference only the model found is under
+  Conflicts, "Found by the model", and the overview's row for that thing says what code
+  compared.
+- **It holds fixed codes and places in the analysis's list of documents**: no value, no
+  name, no word of a document (tested with planted values). A stored overview is sent only
+  as the class accepts it, and only if every document it names is in the analysis's list.
+- **An analysis stored before this head has no overview** and is answered without one.
+- **Nothing on the page calls it a summary** (a unit test and a rendered check hold it).
+- Within one document (pay arithmetic, an expiry date, check digits, one email address for
+  two signers, two times out of order) nothing is "compared across the documents": those
+  stay findings only.
+
+**3. Decisions I made** (for the owner to correct).
+
+1. **The tests that held "Add files" went with it.** The owner's instruction is to take it
+   off. So the assertions that it is there were turned into assertions that it is not, and
+   the deleted component's own tests were removed (4 below has each). No check on anything
+   that still exists was loosened: that a tenant user has no file input is now held for both
+   roles.
+2. **Five things, and no more**: the five comparisons code makes across documents. A
+   comparison only the model makes (an address, an account number, a loan amount) is not in
+   the overview.
+3. **"differ" needs code's finding; "agree" needs code's positive comparison.** The
+   narrower reading of "whether they agree, differ or were not compared".
+4. **The overview is stored with the commentary, in the tenant's bucket**, not in the
+   database: no migration and no grant, and its place is the commentary's.
+5. **The check's version is not raised**: no check changed, and an analysis's findings are
+   what they were.
+6. **Its heading is "Overview".**
+7. **The line under the table is the same for both roles**: "This page analyses ready
+   documents from Ingestion history."
+8. **The model shown is its catalog name**, read when the route is asked, as the cost line
+   has it. A tenant user gets no model on a row or on an analysis, as before.
+9. **The rendered check's stand-in analysis** shows "differ" for the employer beside a
+   finding "Found by the model". That is the stand-in's own made-up data (its code finding
+   is a loan amount, which code does not compare); the engine never gives that pair, and
+   the unit tests hold it.
+
+**4. The existing assertions it changed.**
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| X1 | `portal/src/pages/analysisText.test.ts`, "says the fixed line under the picker and the words for no model" | `TEXT.onlyHistory` is "This page analyses ready documents from Ingestion history. A tenant admin can add files here." | "This page analyses ready documents from Ingestion history." |
+| X2 | `portal/src/pages/ContractAnalysis.test.tsx`, "opens with the fixed sentence and the picker of ready documents, and, for an admin, the way to add files" | As an admin: the help text ("PDF files only. A file added here goes through the ordinary upload ..."), and one file input | Renamed "... and no way to add a file": the line above, no file input, no text "add files" |
+| X3 | `portal/src/pages/AnalysisUpload.test.tsx` (18 tests of the removed component: its words, the ordinary upload's requests in order, each ending, a file that cannot be added, an open batch, a tenant user with no way to add a file) | - | Removed with the component. What still exists of it is held by X2 and R1 (no file input for either role) |
+| R1 | `portal/e2e/contractAnalysis.e2e.ts`, both roles, both widths | A tenant user: the old sentence and no file input. A tenant admin: the help text and one file input | Both roles: the new sentence, no file input, no text "add files" |
+| R2 | The same file: "a tenant admin adds a file on the page ...", "a tenant admin with a batch open on the Upload page is told to finish it there", "a tenant user has no file input on the page" | Three tests | Removed with the control; the third is held by R1 for both roles |
+
+- With every existing assertion untouched the portal's unit tests gave 585 passed and 2
+  failed: X1 and X2, and nothing else.
+- Generated, not assertions: `portal/src/api/openapi.json`, `schema.d.ts`. Test setup: the
+  rendered check's stand-in analysis gained its overview and its rows a model.
+- **No existing Python assertion changed.**
+
+**5. Widenings, each for the owner's decision** (no grant, no IAM, endpoint, bucket, key,
+queue or tenant stack change; no migration).
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | `overview` on an analysis's answer (`POST /analyses`, `GET /analyses/{id}`): fixed codes and document numbers | Tenant admins and users, own tenant |
+| 2 | `model`, a catalog name, on each row of `GET /analyses` and on an analysis | Tenant admins (they already see it on the analysis's own cost line) |
+| 3 | The overview in the commentary's record in the tenant's bucket | The API's CHAT and READ contexts, as for the commentary |
+
+Narrowed: a tenant admin can no longer add a file on the page. Files reach an analysis
+through the Upload page until temporary packages are built.
+
+**Tested, Head 32** (2026-12-27, in the scratch worktree). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,872 passed, 0 failed** (6,848 on `main`; 24 new tests, `tests/unit/test_analysis_overview.py`). No existing Python assertion failed at any point. Ruff, the format check, mypy (507 files) and line endings pass. Portal, in its pinned Node container: type check and lint pass; **593 of 593** unit tests (605 on `main`: 18 removed with the component, 6 new); the rendered check **234 passed, 4 skipped** (240 before: the three removed tests at both widths), and the overview's screenshot was looked at. **No billed call.** Read-only in AWS: two previews.
+
+**The preview for a wake on `head-32`, from asleep** (read-only, 2026-12-27; this head and
+`main`'s tree previewed from scratch folders and compared line by line: 33 lines are the
+same in both). What differs: the `api`, `pipeline` and `pipeline-worker` image builds (the
+shared schemas are in their hashes); the portal build reads `replace` in both and is real
+for this head. **From asleep: 6 to replace, 9 to update, 371 unchanged. From awake: 6, 6
+and 374.**
+
+| Operation | Resources |
+| --- | --- |
+| Replace (6) | `assay-dev-api-image`, `assay-dev-pipeline-image`, `assay-dev-pipeline-worker-image`; the API and worker task definitions; the portal build |
+| Update (9) | The pipeline's four functions; its state machine; the API service; the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+- No migration (`0035`). Nothing created, nothing deleted.
+- **Stop on any of these:** any other image or task definition; a role, policy, endpoint,
+  queue, topic or key; a user pool or an app client; anything created or deleted; a
+  migration.
+- **Checks to expect: 152, 28, 202, 94 and 16** (152 by collection and 202 from the probe's
+  constant, read 2026-12-27; nothing that makes a check changed in this head).
+- **The checkout**, asleep (this head does not change the stack's config): `git fetch origin`,
+  then `git checkout --detach origin/head-32`.
+- **After the wake**, with made-up files only:
+  1. Contract Analysis, as a tenant admin and as a tenant user: no "Add files"; under the
+     table, "This page analyses ready documents from Ingestion history."
+  2. An analysis of several made-up documents of one applicant (about a cent on Claude
+     Haiku 5.5): above the findings, "Overview", a line for each document saying what it
+     holds, and five rows each ending "agree", "differ" or "not compared". A row that says
+     "differ" has a conflict "Found by a check in code" under it.
+  3. An analysis made before this head, opened from Earlier analyses: its findings, and no
+     overview.
+  4. Earlier analyses: a "Model" column for a tenant admin, and none for a tenant user.
+  5. Nothing on the page says "summary".
 
 ### 2026-12-27: updates 128 and 129 read; the owner's answers on the baseline; Head 31 (the no-finding sentence, the picker's 12 months) on `head-31`; the OpenSSL read; the acceptances' plan; the pilot list
 

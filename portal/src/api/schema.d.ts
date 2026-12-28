@@ -1174,12 +1174,15 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Model */
+            model?: string | null;
             /** Model Answered */
             model_answered: boolean;
             /** Not Shown */
             not_shown: {
                 [key: string]: number;
             };
+            overview?: components["schemas"]["Overview"] | null;
             /**
              * Requested At
              * Format: date-time
@@ -1204,6 +1207,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Model */
+            model?: string | null;
             /**
              * Requested At
              * Format: date-time
@@ -1619,6 +1624,24 @@ export interface components {
             signers: components["schemas"]["CompanionSignerOut"][];
             /** Version */
             version: number;
+        };
+        /**
+         * ComparedThing
+         * @description One thing code compares: the documents that gave a value for it, and the result.
+         */
+        ComparedThing: {
+            /** Documents */
+            documents: number[];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "agree" | "differ" | "not_compared";
+            /**
+             * Subject
+             * @enum {string}
+             */
+            subject: "applicant_name" | "employer" | "birth_date" | "income" | "signer";
         };
         /** ConversationOut */
         ConversationOut: {
@@ -2416,6 +2439,16 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * Held
+         * @description One document of the group and the kinds of form found in it, by their fixed types.
+         */
+        Held: {
+            /** Document */
+            document: number;
+            /** Forms */
+            forms: ("loan_application" | "paystub" | "id_document" | "audit_trail" | "general_form")[];
+        };
         /** IngestionDetail */
         IngestionDetail: {
             /**
@@ -2659,6 +2692,13 @@ export interface components {
         NameIn: {
             /** Name */
             name: string;
+        };
+        /** Overview */
+        Overview: {
+            /** Compared */
+            compared: components["schemas"]["ComparedThing"][];
+            /** Holds */
+            holds: components["schemas"]["Held"][];
         };
         /**
          * PageSplitEvidence

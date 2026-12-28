@@ -2815,9 +2815,10 @@ built, nothing deployed)**
     the model reports the page and quotes the text; code checks the quote on its page and
     shows the finding under a fixed sentence of its own. No word of the model's statement
     is shown for it.
-  - **Tenant admins can add files on the page.** They go through the ordinary upload's own
-    requests and no other, and **are kept as documents**: the page says so. A file's
-    document is chosen once it is ready; ready documents only. No new permission.
+  - **Taken off with Head 32 (owner, 2026-12-27), because it keeps a file as a document:**
+    tenant admins could add files on the page. They went through the ordinary upload's own
+    requests and no other, and **were kept as documents**. Files reach an analysis through
+    the Upload page until temporary packages are built.
   - **Open:** also cut a number whose last four match a masked stored field of the chosen
     documents.
 - **The upload path for temporary files is built in slices** (owner, 2026-12-26): way A
@@ -2840,4 +2841,66 @@ built, nothing deployed)**
 - **The document picker opens on the last 12 months** (owner, 2026-12-27; Head 31), newest
   first, 50 a page. **Open, not approved:** a search by file name, which needs a route of
   its own (the words must not travel in a URL, which the edge logs).
+- **An overview written by code stands above the findings** (owner, 2026-12-27; Head 32):
+  what the group of documents holds, and for each thing code compares across the documents
+  (the applicant's name, the employer, the date of birth, the stated income against a pay
+  stub's pay, the audit trail's signer against the applicant), which documents gave a value
+  and one of three words: agree, differ, not compared. It says "differ" only where code
+  made the finding, and "agree" only where the check's own comparison found no difference.
+  It holds fixed codes and document numbers and is stored with the commentary. **It is
+  never called a summary.** Tenant admins see the model of each earlier analysis.
 - **The third-party gate is unchanged**: made-up documents and the owner's own only.
+
+**Draft packages and the Envelope summary (owner, 2026-12-27; the designs are
+`proposals/draft-packages-and-contract-analysis.md` and `proposals/envelope-summary.md`,
+written as the work goes)**
+
+- **Both features are used before signing.** What they read is a draft or unsigned copy of
+  a loan package: one group of files that belong together (a loan application and
+  supporting documents; commonly the application, a pay stub as a PDF or a photo, and a
+  photo ID front and back). A package is often checked several times as it is corrected.
+  The signed document arrives later through regular ingestion.
+- **Nothing uploaded for either feature is ever kept as a document**: not in the archive
+  bucket, not in Ingestion history, not in Ask. A package's files are temporary.
+- **The same engine will later serve a real-time API**: the portal and that API share it.
+- **Two outputs, never mixed.**
+  - **Contract Analysis is internal**: for risk, compliance and underwriting. It says where
+    a package disagrees, raises a concern or is incomplete. No signer ever sees it.
+  - **The Envelope summary is external**: what a signer is shown before signing, what the
+    envelope says in plain words. It states what the envelope says and gives no advice. A
+    tenant admin can see it, and what the admin sees is exactly what a signer would be
+    given, not a version of it.
+  - The two never share text. No finding appears in a summary. Each has its own page, its
+    own model designation, its own wording rules and its own record. Tests hold the
+    separation.
+  - **"Summary" means the Envelope summary and nothing else**, in the portal and the
+    records.
+  - **For now a summary is made and shown to a tenant admin only. Nothing delivers one to
+    a signer until its wording has had a legal review. No delivery is built.**
+- **Retention is set by the tenant admin on Settings**, inside limits the database holds
+  for every role:
+
+  | What | Default | Limits |
+  | --- | --- | --- |
+  | Commentary on drafts | 13 months | 1 day to 13 months |
+  | The Envelope summary | 13 months | 1 day to 13 months |
+  | Photo IDs | 1 day | Deleted once read, up to 30 days |
+  | A package's other uploaded files | The photo ID period | The photo ID period |
+
+  Before a shorter period is saved, the page says what it will remove. A change writes an
+  audit row. Deletion is proved as the upload path's plan has it.
+- **A photo of an ID** is kept for the tenant's period and no longer. No face is located,
+  cropped, measured or compared. **No image goes to a Claude model: text only.** Specimens
+  only, in tests and measurements.
+- **Nothing reads an uploaded file before its scan verdict is clean.**
+- **What stands as everywhere:** the third-party gate, the AI-services and
+  invocation-logging checks, no file name to a model, no document content in a log, a
+  document's words as data and never instructions, made-up documents and specimens only in
+  tests and measurements.
+- **The order of work:** the Contract Analysis page without "Add files", with the overview
+  (Head 32); the Envelope summary on stored documents; a group checked against one of the
+  tenant's envelope types; temporary packages (the upload path's plan, with files kept for
+  the tenant's period, JPEG and PNG beside PDF, each file's kind chosen by the person and
+  checked by code where it can be, and values extracted from uploaded files); the name
+  across a package, with the PDF417 barcode on the back of a driver's license decoded in
+  the sandbox; then both pages take a package in place of stored documents.

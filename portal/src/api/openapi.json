@@ -354,6 +354,17 @@
             "title": "Id",
             "type": "string"
           },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
           "model_answered": {
             "title": "Model Answered",
             "type": "boolean"
@@ -364,6 +375,16 @@
             },
             "title": "Not Shown",
             "type": "object"
+          },
+          "overview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Overview"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "requested_at": {
             "format": "date-time",
@@ -440,6 +461,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           },
           "requested_at": {
             "format": "date-time",
@@ -1707,6 +1739,49 @@
           "labels"
         ],
         "title": "CompanionValues",
+        "type": "object"
+      },
+      "ComparedThing": {
+        "additionalProperties": false,
+        "description": "One thing code compares: the documents that gave a value for it, and the result.",
+        "properties": {
+          "documents": {
+            "items": {
+              "maximum": 12.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 12,
+            "title": "Documents",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "agree",
+              "differ",
+              "not_compared"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "subject": {
+            "enum": [
+              "applicant_name",
+              "employer",
+              "birth_date",
+              "income",
+              "signer"
+            ],
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "documents",
+          "state"
+        ],
+        "title": "ComparedThing",
         "type": "object"
       },
       "ConversationOut": {
@@ -4055,6 +4130,39 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "Held": {
+        "additionalProperties": false,
+        "description": "One document of the group and the kinds of form found in it, by their fixed types.",
+        "properties": {
+          "document": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Document",
+            "type": "integer"
+          },
+          "forms": {
+            "items": {
+              "enum": [
+                "loan_application",
+                "paystub",
+                "id_document",
+                "audit_trail",
+                "general_form"
+              ],
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Forms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "document",
+          "forms"
+        ],
+        "title": "Held",
+        "type": "object"
+      },
       "IngestionDetail": {
         "properties": {
           "document_id": {
@@ -4641,6 +4749,33 @@
           "name"
         ],
         "title": "NameIn",
+        "type": "object"
+      },
+      "Overview": {
+        "additionalProperties": false,
+        "properties": {
+          "compared": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedThing"
+            },
+            "maxItems": 5,
+            "title": "Compared",
+            "type": "array"
+          },
+          "holds": {
+            "items": {
+              "$ref": "#/components/schemas/Held"
+            },
+            "maxItems": 12,
+            "title": "Holds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "holds",
+          "compared"
+        ],
+        "title": "Overview",
         "type": "object"
       },
       "PageSplitEvidence": {

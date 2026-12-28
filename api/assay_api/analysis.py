@@ -889,6 +889,171 @@ def code_findings(docs: Sequence[Doc], today: dt.date) -> list[Finding]:
     ]
 
 
+# --- The overview: what the group holds, and what agrees ------------------------------------
+#
+# Written by code alone (owner, 2026-12-27). For each thing code compares across the
+# documents: which documents gave a value, and one of three words. **`differ` is said only
+# where code made the finding**, so the overview never says more than the findings show;
+# `agree` only on positive evidence, by the checks' own comparisons; anything else is
+# `not_compared`.
+
+_AGREE, _DIFFER, _NOT_COMPARED = "agree", "differ", "not_compared"
+
+
+def _givers(found: Sequence[tuple[Doc, Any]]) -> list[int]:
+    return sorted({doc.seq for doc, _ in found})
+
+
+def _names_compared(docs: Sequence[Doc]) -> tuple[list[int], str]:
+    applicants = [
+        (d, f)
+        for d in docs
+        for name in ("applicant_name", "co_applicant_name")
+        for f in d.of(LOAN_APPLICATION, name)
+    ]
+    others = [
+        (d, f)
+        for d in docs
+        for form, name in ((PAYSTUB, "employee_name"), (ID_DOCUMENT, "full_name"))
+        for f in d.of(form, name)
+    ]
+    givers = _givers([*applicants, *others])
+    if applicants and others:
+        stray = any(
+            not any(names_agree(f.value, a.value) for _, a in applicants) for _, f in others
+        )
+        return givers, _DIFFER if stray else _AGREE
+    if not applicants and len(others) >= 2:
+        return givers, _DIFFER if _differing(others, names_agree) else _AGREE
+    return givers, _NOT_COMPARED
+
+
+def _employers_compared(docs: Sequence[Doc]) -> tuple[list[int], str]:
+    found = [
+        (d, f)
+        for d in docs
+        for form in (LOAN_APPLICATION, PAYSTUB)
+        for f in d.of(form, "employer_name")
+    ]
+    if len(found) < 2:
+        return _givers(found), _NOT_COMPARED
+    return _givers(found), _DIFFER if _differing(found, employers_agree) else _AGREE
+
+
+def _birth_dates_compared(docs: Sequence[Doc]) -> tuple[list[int], str]:
+    found = [
+        (d, f)
+        for d in docs
+        for form, name in (
+            (LOAN_APPLICATION, "applicant_date_of_birth"),
+            (ID_DOCUMENT, "date_of_birth"),
+        )
+        for f in d.of(form, name)
+        if f.date is not None
+    ]
+    givers = _givers(found)
+    if len(givers) < 2:
+        return givers, _NOT_COMPARED
+    return givers, _DIFFER if len({f.date for _, f in found}) >= 2 else _AGREE
+
+
+def _income_compared(docs: Sequence[Doc]) -> tuple[list[int], str]:
+    stated = [(d, s) for d in docs if (s := _stated_income(d)) is not None]
+    givers: set[int] = set()
+    compared = differs = 0
+    for app, (yearly, _fact, _words) in stated:
+        for doc in docs:
+            for page in _stubs(doc):
+                gross = _one(doc, PAYSTUB, "gross_pay", page)
+                start = _one(doc, PAYSTUB, "pay_period_start", page)
+                end = _one(doc, PAYSTUB, "pay_period_end", page)
+                if (
+                    gross is None
+                    or start is None
+                    or end is None
+                    or gross.number is None
+                    or start.date is None
+                    or end.date is None
+                ):
+                    continue
+                days = (end.date - start.date).days + 1
+                if not 1 <= days <= MAX_PAY_PERIOD_DAYS:
+                    continue
+                compared += 1
+                givers.update((app.seq, doc.seq))
+                at_that_rate = gross.number * DAYS_IN_YEAR / days
+                if abs(at_that_rate - yearly) * 100 > yearly * INCOME_TOLERANCE_PERCENT:
+                    differs += 1
+    if not compared:
+        return sorted({d.seq for d, _ in stated}), _NOT_COMPARED
+    return sorted(givers), _DIFFER if differs else _AGREE
+
+
+def _signers_compared(docs: Sequence[Doc]) -> tuple[list[int], str]:
+    applicants = [
+        (d, f)
+        for d in docs
+        for name in ("applicant_name", "co_applicant_name")
+        for f in d.of(LOAN_APPLICATION, name)
+    ]
+    signed = [d for d in docs if any((s.name or "").strip() for s in d.signers)]
+    givers = sorted({d.seq for d, _ in applicants} | {d.seq for d in signed})
+    if not applicants or not signed:
+        return givers, _NOT_COMPARED
+    every = all(
+        any(
+            names_agree(s.name or "", a.value)
+            for s in d.signers
+            if (s.name or "").strip()
+            for _, a in applicants
+        )
+        for d in signed
+    )
+    return givers, _AGREE if every else _DIFFER
+
+
+# Each thing, how code reads it, and the findings of code's own that say it differs: a code,
+# and for a code that several checks share, the relations that are this thing's.
+_COMPARISONS: tuple[tuple[str, Any, str, frozenset[str] | None], ...] = (
+    ("applicant_name", _names_compared, "name_differs", None),
+    ("employer", _employers_compared, "employer_differs", None),
+    ("birth_date", _birth_dates_compared, "birth_date_differs", None),
+    ("income", _income_compared, "income_differs", None),
+    (
+        "signer",
+        _signers_compared,
+        "signer_differs_from_applicant",
+        frozenset({"signer_is_applicant", "signer_email_is_applicants"}),
+    ),
+)
+
+
+def overview(docs: Sequence[Doc], findings: Sequence[Finding]) -> rules.Overview:
+    """What the group holds and, for each thing code compares, which documents gave a value
+    and whether they agree, differ or were not compared. `findings`: code's own findings of
+    this analysis; a model's are not read."""
+    own = [f for f in findings if f.source == rules.CODE]
+    compared = []
+    for subject, read, code, relations in _COMPARISONS:
+        givers, verdict = read(docs)
+        found = any(
+            f.code == code and (relations is None or f.record.relation in relations) for f in own
+        )
+        # "differ" only with the finding that shows it; "agree" only when the check's own
+        # comparison found no difference and no finding says otherwise.
+        state = _DIFFER if found else (_AGREE if verdict == _AGREE else _NOT_COMPARED)
+        compared.append({"subject": subject, "documents": givers, "state": state})
+    return rules.Overview.model_validate(
+        {
+            "holds": [
+                {"document": doc.seq, "forms": list(doc.forms)[: rules.MAX_FORMS_HELD]}
+                for doc in docs
+            ],
+            "compared": compared,
+        }
+    )
+
+
 # How many checks code ran, for the analysis's own row: the three that compare across the
 # documents (name, employer, date of birth), the two income checks, the two pay checks and
 # the expiry check; and since 2026-12-26 the four of an audit trail (one email address for

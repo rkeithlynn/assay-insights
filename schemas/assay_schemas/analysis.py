@@ -25,7 +25,7 @@ from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-from assay_schemas.extraction import strict_schema
+from assay_schemas.extraction import FormType, strict_schema
 
 # The version of the checks and of the tool's words. Raise it with any change to what a
 # check compares, to a threshold, to a finding code's meaning or to the instructions.
@@ -325,6 +325,65 @@ def recorded(raw: Any) -> FindingRecord | None:
     it is not sent in part."""
     try:
         return FindingRecord.model_validate(raw)
+    except ValueError:
+        return None
+
+
+# --- The overview (owner, 2026-12-27) ---------------------------------------------------------
+#
+# What code says above the findings: what the group of documents holds, and for each thing
+# it compares across them, which documents gave a value and whether those values agree,
+# differ or were not compared. **Fixed codes and places in the analysis's own list of
+# documents: no value, no name and no word of a document.** It is written by code alone,
+# never by a model.
+
+# The things code compares across the documents, in the order they are shown.
+Compared = Literal[
+    # The applicant's name: a loan application's, a pay stub's employee, an identity document's.
+    "applicant_name",
+    # The employer: a loan application's and a pay stub's.
+    "employer",
+    # The date of birth: a loan application's and an identity document's.
+    "birth_date",
+    # The income a loan application states, against a pay stub's pay for its period.
+    "income",
+    # An audit trail's signers, against the applicant a loan application names.
+    "signer",
+]
+COMPARED: tuple[str, ...] = get_args(Compared)
+
+# What code found for a thing. `not_compared`: fewer than two documents gave what the check
+# needs, or the check could not place what it read.
+State = Literal["agree", "differ", "not_compared"]
+STATES: tuple[str, ...] = get_args(State)
+
+MAX_FORMS_HELD = 8
+
+
+class Held(_Strict):
+    """One document of the group and the kinds of form found in it, by their fixed types."""
+
+    document: Ordinal
+    forms: Annotated[list[FormType], Field(max_length=MAX_FORMS_HELD)]
+
+
+class ComparedThing(_Strict):
+    """One thing code compares: the documents that gave a value for it, and the result."""
+
+    subject: Compared
+    documents: Annotated[list[Ordinal], Field(max_length=MAX_DOCUMENTS)]
+    state: State
+
+
+class Overview(_Strict):
+    holds: Annotated[list[Held], Field(max_length=MAX_DOCUMENTS)]
+    compared: Annotated[list[ComparedThing], Field(max_length=len(COMPARED))]
+
+
+def overview_of(raw: Any) -> Overview | None:
+    """A stored overview as the class accepts it, or nothing: never sent in part."""
+    try:
+        return Overview.model_validate(raw)
     except ValueError:
         return None
 

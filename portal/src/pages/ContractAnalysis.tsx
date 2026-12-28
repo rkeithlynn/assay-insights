@@ -10,8 +10,10 @@
  * here reads markdown. What an analysis cost is sent to tenant admins only, and shown only
  * when it was sent.
  *
- * A tenant admin can also add files (owner, 2026-12-26): they go through the ordinary upload
- * (`AnalysisUpload`), are kept as documents, and are chosen here once they are ready.
+ * Above the findings stands an overview that code writes (owner, 2026-12-27): what the
+ * documents hold and, for each thing compared across them, which gave a value and one of
+ * three words: agree, differ, not compared. No file is added on this page: a file sent
+ * through the ordinary upload is kept as a document.
  */
 
 import Alert from "@cloudscape-design/components/alert";
@@ -35,13 +37,15 @@ import { type AnalysisFinding, type AnalysisOut, type AnalysisSummary, call, typ
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
-import { AnalysisUpload } from "./AnalysisUpload";
 import {
+  COMPARED_TEXT,
   countsText,
   DISCLAIMER,
   documentLabels,
   findingsOf,
+  GAVE_NONE,
   GROUPS,
+  heldText,
   isDocumentId,
   MAX_DOCUMENTS,
   notShown,
@@ -53,6 +57,7 @@ import {
   resultHeading,
   runMessage,
   SOURCE_TEXT,
+  STATE_TEXT,
   statusText,
   TEXT,
   usageText,
@@ -62,6 +67,8 @@ import { LAST_12_MONTHS, PAGE_SIZE, RangeField, RELATIVE_OPTIONS, receivedRangeO
 const WRAP = { overflowWrap: "anywhere" } as const;
 const ONE_LINE = { whiteSpace: "nowrap" } as const;
 const PLAIN_LIST = { margin: 0, paddingInlineStart: "1.4em" } as const;
+const OVERVIEW_TABLE = { borderCollapse: "collapse", width: "100%", tableLayout: "fixed" } as const;
+const OVERVIEW_CELL = { textAlign: "left", verticalAlign: "top", padding: "4px 12px 4px 0" } as const;
 
 /** A chosen document: what the picker shows of it, and its ID for the run. */
 export interface Chosen {
@@ -124,6 +131,49 @@ function Finding({
   );
 }
 
+/** The overview code wrote: what each document holds, and for each thing compared across the
+ * documents, which gave a value and one of three words. Codes from the API, words from
+ * `analysisText.ts`; a document is named as the list above names it. */
+function Overview({ overview, labels }: { overview: NonNullable<AnalysisOut["overview"]>; labels: Map<number, string> }) {
+  const name = (seq: number) => labels.get(seq) ?? String(seq);
+  return (
+    <div data-testid="analysis-overview">
+      <Box variant="h3">{TEXT.overview}</Box>
+      <Box variant="h4">{TEXT.overviewHolds}</Box>
+      <ul style={PLAIN_LIST} data-testid="analysis-overview-holds">
+        {overview.holds.map((held) => (
+          <li key={held.document} style={WRAP}>
+            {name(held.document)}: {heldText(held.forms)}
+          </li>
+        ))}
+      </ul>
+      <Box variant="h4">{TEXT.overviewCompared}</Box>
+      <table style={OVERVIEW_TABLE} data-testid="analysis-overview-compared">
+        <thead>
+          <tr>
+            <th style={OVERVIEW_CELL}>{TEXT.columnCompared}</th>
+            <th style={OVERVIEW_CELL}>{TEXT.columnGave}</th>
+            <th style={OVERVIEW_CELL}>{TEXT.columnResult}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {overview.compared.map((thing) => (
+            <tr key={thing.subject}>
+              <td style={OVERVIEW_CELL}>{COMPARED_TEXT[thing.subject] ?? thing.subject}</td>
+              <td style={{ ...OVERVIEW_CELL, ...WRAP }}>
+                {thing.documents.length === 0 ? GAVE_NONE : thing.documents.map((seq) => <div key={seq}>{name(seq)}</div>)}
+              </td>
+              <td style={{ ...OVERVIEW_CELL, ...ONE_LINE }} data-state={thing.state}>
+                {STATE_TEXT[thing.state] ?? STATE_TEXT.not_compared}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** One analysis: its documents, its findings in two groups, the counts, and for a tenant
  * admin what it cost. Exported for the tests. */
 export function AnalysisResult({
@@ -161,6 +211,7 @@ export function AnalysisResult({
           ))}
         </ol>
       </div>
+      {result.overview && <Overview overview={result.overview} labels={labels} />}
       {GROUPS.map((group) => {
         const findings = findingsOf(result.finding_list, group.kind);
         if (findings.length === 0) return null;
@@ -213,11 +264,6 @@ export function ContractAnalysis() {
   const [page, setPage] = useState(1);
   const [chosen, setChosen] = useState<Chosen[]>([]);
   const [pickError, setPickError] = useState<string | null>(null);
-  // What is chosen right now, for a file that becomes ready between two renders.
-  const chosenNow = useRef<Chosen[]>([]);
-  useEffect(() => {
-    chosenNow.current = chosen;
-  }, [chosen]);
   const fetchDocuments = useCallback(async () => {
     const { from, to } = receivedRangeOf(range);
     const found = await call(
@@ -250,15 +296,6 @@ export function ContractAnalysis() {
   }, [api, wanted, listSettled, documents.data]);
 
   const full = chosen.length >= MAX_DOCUMENTS;
-  // An added file that is ready is chosen, if there is still room: the answer says which.
-  const chooseReady = useCallback((document: Chosen): boolean => {
-    const now = chosenNow.current;
-    if (now.some((c) => c.id === document.id)) return true;
-    if (now.length >= MAX_DOCUMENTS) return false;
-    chosenNow.current = [...now, document];
-    setChosen(chosenNow.current);
-    return true;
-  }, []);
   const toggle = (document: DocumentRow, on: boolean) =>
     setChosen((now) => {
       const without = now.filter((c) => c.id !== document.id);
@@ -367,9 +404,12 @@ export function ContractAnalysis() {
     { id: "documents", header: TEXT.columnDocuments, cell: (a) => a.documents },
     { id: "findings", header: TEXT.columnFindings, cell: (a) => a.findings },
     { id: "status", header: TEXT.columnStatus, cell: (a) => <span style={ONE_LINE}>{statusText(a.status)}</span> },
-    // Who asked: the API sends it to tenant admins only.
+    // Who asked, and the model it was asked of: the API sends both to tenant admins only.
     ...(isAdmin
-      ? [{ id: "requested_by", header: TEXT.columnRequestedBy, cell: (a: AnalysisSummary) => <span style={WRAP}>{a.requested_by ?? "-"}</span> }]
+      ? [
+          { id: "model", header: TEXT.columnModel, cell: (a: AnalysisSummary) => <span style={WRAP}>{a.model ?? "-"}</span> },
+          { id: "requested_by", header: TEXT.columnRequestedBy, cell: (a: AnalysisSummary) => <span style={WRAP}>{a.requested_by ?? "-"}</span> },
+        ]
       : []),
   ];
 
@@ -454,13 +494,9 @@ export function ContractAnalysis() {
                 />
               </div>
             )}
-            {isAdmin ? (
-              <AnalysisUpload room={MAX_DOCUMENTS - chosen.length} onReady={chooseReady} onSettled={() => void documents.reload()} />
-            ) : (
-              <Box color="text-body-secondary" data-testid="analysis-only-history">
-                {TEXT.onlyHistory}
-              </Box>
-            )}
+            <Box color="text-body-secondary" data-testid="analysis-only-history">
+              {TEXT.onlyHistory}
+            </Box>
             {models.error ? (
               <Alert type="error" action={<Button onClick={() => void models.reload()}>{TEXT.retry}</Button>}>
                 {models.error}
