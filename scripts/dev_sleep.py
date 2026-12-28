@@ -36,6 +36,14 @@ commit the folder is at and that commit's subject, before `pulumi up` shows its 
 (owner, 2026-12-21, after three wakes begun on the wrong commit in one day). A second line
 follows only if tracked files other than the stack's config differ from that commit.
 
+**`sleep` changes nothing but the sleep** (owner, 2026-12-28, after a sleep begun on a
+folder that held another head started to deploy that head). Before `pulumi up` asks anything,
+`sleep` reads a preview of its own, which changes nothing, and refuses if anything but the
+four resources a sleep changes would change, or if one of them would change in any other
+way. It then says what else would change and which commit the folder is at, and puts the
+config back. A preview it cannot read is refused too. `wake` has no such guard: a wake is
+how a change is deployed.
+
 Development only. Two guards, each enough by itself: this script refuses any stack but the
 development stack, and the Pulumi program refuses `sleep` on a stack whose config lacks
 `allowSleep` (and refuses `allowSleep` on any other stack).
@@ -132,6 +140,83 @@ def commit_lines(
     return lines
 
 
+# What a sleep changes, and the only properties of each it may change: the resource's type,
+# how its Pulumi name ends, and the properties (`api.py`, `pipeline.py`, `migrations.py`).
+SLEEP_CHANGES: dict[tuple[str, str], frozenset[str]] = {
+    ("aws:ecs/service:Service", "-api-service"): frozenset({"desiredCount"}),
+    ("aws:cloudwatch/metricAlarm:MetricAlarm", "-api-5xx-alarm"): frozenset({"actionsEnabled"}),
+    ("aws:scheduler/schedule:Schedule", "-pipeline-sweep"): frozenset({"state"}),
+    ("aws:scheduler/schedule:Schedule", "-db-migrate-partitions"): frozenset({"state"}),
+}
+# A step of a preview that changes nothing: the resource stays, or is only read.
+NO_CHANGE = frozenset({"same", "read", "refresh"})
+OTHERS_SHOWN = 20
+
+
+class PreviewUnread(Exception):
+    """The preview could not be made or is not of the form this script knows."""
+
+
+def other_changes(preview: Any) -> list[str]:
+    """Everything a preview (`pulumi preview --json`) would change beyond a sleep's own
+    changes, one line a resource: the operation, the resource's name and type, and which of
+    its properties. Names only: a preview holds values, and none is ever said."""
+    steps = preview.get("steps") if isinstance(preview, dict) else None
+    if not isinstance(steps, list) or not steps:
+        raise PreviewUnread("it lists no resources")
+    others: list[str] = []
+    for step in steps:
+        op = step.get("op") if isinstance(step, dict) else None
+        urn = step.get("urn") if isinstance(step, dict) else None
+        if not isinstance(op, str) or not isinstance(urn, str) or urn.count("::") < 3:
+            raise PreviewUnread("a line of it is not of the form this script knows")
+        if op in NO_CHANGE:
+            continue
+        kind, name = urn.split("::", 2)[2].split("::", 1)
+        kind = kind.rsplit("$", 1)[-1]
+        reasons = step.get("diffReasons")
+        changed = {str(reason) for reason in reasons} if isinstance(reasons, list) else set()
+        allowed = next(
+            (
+                properties
+                for (its_kind, ending), properties in SLEEP_CHANGES.items()
+                if kind == its_kind and name.endswith(ending)
+            ),
+            frozenset[str](),
+        )
+        # An update that does not say what it changes is not known to be the sleep's.
+        if op == "update" and changed and changed <= allowed:
+            continue
+        what = f" ({', '.join(sorted(changed))})" if changed else ""
+        others.append(f"{op} {name}, {kind}{what}")
+    return sorted(set(others))
+
+
+def guard_sleep(tools: Tools, commit: Callable[[], list[str]]) -> None:
+    """Refuse unless the sleep's own preview changes the sleep's own resources and nothing
+    else. The config's `sleep` line is already set, so the preview is of the sleep itself."""
+    try:
+        others = other_changes(tools.preview())
+    except PreviewUnread as unread:
+        raise Refused(
+            f"the sleep's preview could not be read: {unread}. Nothing was changed. If the AWS "
+            "sign-in has expired, sign in and try again."
+        ) from unread
+    if not others:
+        return
+    shown = others[:OTHERS_SHOWN]
+    more = len(others) - len(shown)
+    raise Refused(
+        "this folder is not what is deployed: a sleep from it would also change "
+        f"{len(others)} other resource{'s' if len(others) != 1 else ''}.\n  "
+        + "\n  ".join(shown + ([f"... and {more} more"] if more else []))
+        + "\nThis folder is at:\n  "
+        + "\n  ".join(commit())
+        + "\nNothing was changed. Check out the commit that is deployed, then sleep again. "
+        "To deploy this folder, use wake."
+    )
+
+
 class Refused(Exception):
     """The script will not do this. The message says why; nothing was changed."""
 
@@ -141,6 +226,7 @@ class Tools(Protocol):
 
     def config_get(self, key: str) -> str: ...
     def outputs(self) -> dict[str, Any]: ...
+    def preview(self) -> Any: ...
     def pulumi_up(self) -> int: ...
     def run_script(self, name: str) -> int: ...
     def busy(self, outputs: dict[str, Any]) -> list[str]: ...
@@ -205,9 +291,17 @@ def prepare(stack: str, tools: Tools, path: Path) -> dict[str, Any]:
 
 def change(asleep: bool, tools: Tools, path: Path, say: Callable[[str], None]) -> bool:
     """Set `sleep` in the stack's config and run `pulumi up`. If the update does not finish
-    (declined at its prompt, or failed), the config goes back to what it was."""
+    (declined at its prompt, or failed), the config goes back to what it was. A sleep is
+    guarded first (`guard_sleep`), and a refused one puts the config back too."""
     before = read_sleep(path)
     write_sleep(path, asleep)
+    if asleep:
+        say("Reading the sleep's own preview, which changes nothing ...")
+        try:
+            guard_sleep(tools, commit_lines)
+        except BaseException:
+            write_sleep(path, before)
+            raise
     code = tools.pulumi_up()
     if code != 0:
         write_sleep(path, before)
@@ -299,6 +393,16 @@ class RealTools:
             sys.exit(f"could not read the stack's outputs:\n{result.stderr.strip()}")
         outputs: dict[str, Any] = json.loads(result.stdout)
         return outputs
+
+    def preview(self) -> Any:
+        result = self._pulumi("preview", "--json", "--non-interactive")
+        if result.returncode != 0:
+            # Its output can hold a resource's values: only that it failed is said.
+            raise PreviewUnread(f"`pulumi preview` failed (exit code {result.returncode})")
+        try:
+            return json.loads(result.stdout)
+        except ValueError as error:
+            raise PreviewUnread("its answer is not JSON") from error
 
     def pulumi_up(self) -> int:
         # Not captured: `pulumi up` shows its preview and asks its own question.
