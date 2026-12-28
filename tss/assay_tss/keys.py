@@ -157,6 +157,19 @@ def cases_text_key(package_id: uuid.UUID) -> str:
     return f"{CASES_TEXT_PREFIX}{_id(package_id)}.json"
 
 
+def cases_commentary_key(package_id: uuid.UUID, analysis_id: uuid.UUID) -> str:
+    """Contract Analysis's commentary on a draft package, **in the tenant's cases bucket**:
+    under the package's ID and the analysis's own. A stored document's commentary is in the
+    archive bucket (`analysis_key`)."""
+    return f"{CASES_COMMENTARY_PREFIX}{_id(package_id)}/{_id(analysis_id)}.json"
+
+
+def cases_summary_key(package_id: uuid.UUID, summary_id: uuid.UUID) -> str:
+    """An Envelope summary of a draft package, **in the tenant's cases bucket**: under a
+    prefix of its own, never beside a commentary."""
+    return f"{CASES_SUMMARY_PREFIX}{_id(package_id)}/{_id(summary_id)}.json"
+
+
 def cases_package_prefix(package_id: uuid.UUID) -> str:
     """`uploads/{package}/`: every file of one package, and nothing else. What a
     session bound to a package may write under, or remove under and see empty."""
@@ -331,6 +344,29 @@ def cases_session_text_key(package_id: uuid.UUID) -> str:
     if is_reserved(package_id):
         return isolation_fixture_cases_text_key()
     return cases_text_key(package_id)
+
+
+def cases_session_commentary_prefix(package_id: uuid.UUID) -> str:
+    """The commentaries a session bound to `package_id` reads and writes. For the reserved
+    ID, the isolation tests' own (issued to the isolation runner alone)."""
+    return f"{CASES_COMMENTARY_PREFIX}{package_id}/"
+
+
+def cases_session_summary_prefix(package_id: uuid.UUID) -> str:
+    """The Envelope summaries a session bound to `package_id` reads and writes; the same."""
+    return f"{CASES_SUMMARY_PREFIX}{package_id}/"
+
+
+def isolation_fixture_commentary_key() -> str:
+    """`commentary/{reserved}/{reserved}.json`: the one object the isolation tests write and
+    read back as `case_commentary`. No analysis and no package has the reserved ID. Nothing
+    removes it (no session of that kind can), so each run writes over it."""
+    return f"{cases_session_commentary_prefix(RESERVED_DOCUMENT_ID)}{RESERVED_DOCUMENT_ID}.json"
+
+
+def isolation_fixture_summary_key() -> str:
+    """`summary/{reserved}/{reserved}.json`: the same, as `case_summary`."""
+    return f"{cases_session_summary_prefix(RESERVED_DOCUMENT_ID)}{RESERVED_DOCUMENT_ID}.json"
 
 
 def isolation_fixture_cases_key() -> str:

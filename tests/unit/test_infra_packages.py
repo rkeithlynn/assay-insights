@@ -264,7 +264,16 @@ def callers() -> dict[str, tuple[str, ...]]:
 
 def test_each_caller_may_ask_for_exactly_these_sessions() -> None:
     assert callers() == {
-        "api": ("read", "upload", "chat", "case_upload"),
+        # Head 46: and the three sessions for what the platform made from a package.
+        "api": (
+            "read",
+            "upload",
+            "chat",
+            "case_upload",
+            "case_text_read",
+            "case_commentary",
+            "case_summary",
+        ),
         "SCAN_SERVICE": ("pipeline",),
         "STEPS_SERVICE": ("pipeline",),
         # Head 41: each also removes what was read from a package, with a session of its own.

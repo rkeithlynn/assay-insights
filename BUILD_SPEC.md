@@ -2982,6 +2982,18 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**The API's sessions for a draft package (Head 46, 2026-12-28; migration `0041`)**
+
+- Three storage sessions, each bound to one package: what was read from it
+  (`case_text_read`, read only, only while the package is `ready`), its commentaries
+  (`case_commentary`) and its Envelope summaries (`case_summary`).
+- **A commentary's session reaches no summary, and a summary's no commentary.** None reaches
+  an uploaded file, the archive bucket or another package; none removes or lists.
+- The storage service asks the database whether the package is ready
+  (`pipeline.package_is_ready`), never the caller.
+- Keys in the tenant's cases bucket: `commentary/{package}/{analysis}.json` and
+  `summary/{package}/{summary}.json`.
+
 **A draft package as documents, and the name across it (Head 45, 2026-12-28)**
 
 - Contract Analysis reads every file of a package as one document each; the Envelope

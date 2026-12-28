@@ -89,6 +89,19 @@ class StorageAccess(StrEnum):
     # grant's row names, **and only while the package is `ready`** (every file scanned
     # clean). No removal, no listing, no archive bucket, no vector, no face collection.
     CASE_READ = "case_read"
+    # Contract Analysis and the Envelope summary on a draft package (owner, 2026-12-27): the
+    # API's three. **Each is bound to one package, named in the request, and none reaches an
+    # uploaded file**, the archive bucket, a vector or the face collection; none removes and
+    # none lists.
+    # Read what was read from that package (`text/{package}.json`), **only while the package
+    # is `ready`**: the storage service asks the database before it issues one.
+    CASE_TEXT_READ = "case_text_read"
+    # Read and write that package's commentaries (`commentary/{package}/`): Contract
+    # Analysis's, and nothing of a summary.
+    CASE_COMMENTARY = "case_commentary"
+    # Read and write that package's Envelope summaries (`summary/{package}/`), and nothing of
+    # a commentary. Two sessions, so that neither page can reach the other's words.
+    CASE_SUMMARY = "case_summary"
 
 
 # What a caller may ask `resolve` for by name, for a tenant as a whole. WORKER and
@@ -108,6 +121,14 @@ PACKAGE_ACCESS = (
     StorageAccess.CASE_UPLOAD,
     StorageAccess.CASE_REMOVE,
     StorageAccess.CASE_TEXT_REMOVE,
+)
+# Asked for with a package too, and a list of their own: these three read (and two write)
+# what the platform itself made from a package, never an uploaded file, where none of the
+# three above reads anything.
+PACKAGE_RECORD_ACCESS = (
+    StorageAccess.CASE_TEXT_READ,
+    StorageAccess.CASE_COMMENTARY,
+    StorageAccess.CASE_SUMMARY,
 )
 
 
@@ -281,6 +302,18 @@ class StorageContext(BaseModel):
         if self.package_id is None:
             raise ValueError("this context is bound to no package")
         return keys.cases_text_key(self.package_id)
+
+    def cases_commentary_key(self, analysis_id: uuid.UUID) -> str:
+        """One analysis's commentary on this context's own package, in the cases bucket."""
+        if self.package_id is None:
+            raise ValueError("this context is bound to no package")
+        return keys.cases_commentary_key(self.package_id, analysis_id)
+
+    def cases_summary_key(self, summary_id: uuid.UUID) -> str:
+        """One Envelope summary of this context's own package, in the cases bucket."""
+        if self.package_id is None:
+            raise ValueError("this context is bound to no package")
+        return keys.cases_summary_key(self.package_id, summary_id)
 
     def inbox_key(self, batch_id: uuid.UUID, file_id: uuid.UUID) -> str:
         return keys.inbox_key(batch_id, file_id)

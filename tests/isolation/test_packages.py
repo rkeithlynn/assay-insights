@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -29,7 +30,13 @@ from botocore.exceptions import ClientError
 
 from assay_tss import keys, naming
 from assay_tss.client import TssClient, TssRequestError
-from assay_tss.models import PACKAGE_ACCESS, StorageAccess, StorageContext, source_identity
+from assay_tss.models import (
+    PACKAGE_ACCESS,
+    PACKAGE_RECORD_ACCESS,
+    StorageAccess,
+    StorageContext,
+    source_identity,
+)
 from tests.isolation.conftest import DENIED_CODES, Env, client
 
 if TYPE_CHECKING:
@@ -323,3 +330,111 @@ def test_the_storage_service_binds_a_package_session_to_a_package_and_a_test_ten
         with pytest.raises(TssRequestError) as raised:
             tss.resolve(uuid.uuid4(), access, identity, package_id=uuid.uuid4())
         assert (raised.value.status, raised.value.code) == (403, "tenant_not_allowed")
+
+
+# --- The API's three sessions for a draft package (owner, 2026-12-27) ----------------------------
+
+
+@pytest.mark.parametrize(
+    ("access", "key", "others"),
+    [
+        (
+            StorageAccess.CASE_COMMENTARY,
+            keys.isolation_fixture_commentary_key(),
+            keys.isolation_fixture_summary_key(),
+        ),
+        (
+            StorageAccess.CASE_SUMMARY,
+            keys.isolation_fixture_summary_key(),
+            keys.isolation_fixture_commentary_key(),
+        ),
+    ],
+    ids=["case_commentary", "case_summary"],
+)
+def test_a_packages_record_is_written_and_read_by_its_own_kind_of_session_only(
+    env: Env,
+    package: Package,
+    tenant_id: uuid.UUID,
+    access: StorageAccess,
+    key: str,
+    others: str,
+) -> None:
+    """A commentary's session and a summary's each write and read back their own object, and
+    are refused the other's. The object holds fixed words and stays: no session of either
+    kind can remove it, which is one of the things shown."""
+    context = package(tenant_id, access, keys.RESERVED_DOCUMENT_ID)
+    cases = context.cases_bucket
+    api = s3(context)
+    allowed(lambda: api.put_object(Bucket=cases, Key=key, Body=FIXTURE_BODY), "the write")
+    got = allowed(lambda: api.get_object(Bucket=cases, Key=key)["Body"].read(), "the read back")
+    assert got == FIXTURE_BODY
+    # Not the other page's words, not another package's, not what was read, not a file.
+    for name, elsewhere in (
+        ("the other record", others),
+        ("another package's record", key.replace(str(keys.RESERVED_DOCUMENT_ID), "x", 1)),
+        ("what was read", keys.isolation_fixture_cases_text_key()),
+        ("an uploaded file", keys.isolation_fixture_cases_key()),
+    ):
+        refused(partial(api.get_object, Bucket=cases, Key=elsewhere), f"reads {name}")
+        refused(
+            partial(api.put_object, Bucket=cases, Key=elsewhere, Body=FIXTURE_BODY),
+            f"writes {name}",
+        )
+    refused(lambda: api.delete_object(Bucket=cases, Key=key), "removes its record")
+    refused(lambda: api.list_objects_v2(Bucket=cases, Prefix=key, MaxKeys=1), "lists")
+    refused(
+        lambda: api.put_object(
+            Bucket=context.bucket, Key=keys.isolation_fixture_inbox_key(), Body=FIXTURE_BODY
+        ),
+        "writes to the archive bucket",
+    )
+
+
+def test_the_session_that_reads_what_was_read_does_nothing_else(
+    env: Env, package: Package, tenant_id: uuid.UUID
+) -> None:
+    """There is no object to read for the reserved ID (nothing the tests hold writes under
+    `text/`), so this shows refusals only: the positive control comes with a fixture
+    package."""
+    context = package(tenant_id, StorageAccess.CASE_TEXT_READ, keys.RESERVED_DOCUMENT_ID)
+    cases = context.cases_bucket
+    api = s3(context)
+    own = keys.isolation_fixture_cases_text_key()
+    for name, key in (
+        ("a commentary", keys.isolation_fixture_commentary_key()),
+        ("a summary", keys.isolation_fixture_summary_key()),
+        ("another package's text", keys.cases_text_key(uuid.uuid4())),
+        ("an uploaded file", keys.isolation_fixture_cases_key()),
+    ):
+        refused(partial(api.get_object, Bucket=cases, Key=key), f"reads {name}")
+    refused(lambda: api.put_object(Bucket=cases, Key=own, Body=FIXTURE_BODY), "writes")
+    refused(lambda: api.delete_object(Bucket=cases, Key=own), "removes")
+    refused(lambda: api.list_objects_v2(Bucket=cases, Prefix=own, MaxKeys=1), "lists")
+
+
+@pytest.mark.parametrize("access", PACKAGE_RECORD_ACCESS, ids=lambda access: str(access.value))
+def test_a_record_session_is_refused_the_other_tenants_cases_bucket(
+    env: Env, package: Package, tenant_id: uuid.UUID, access: StorageAccess
+) -> None:
+    api = s3(package(tenant_id, access, keys.RESERVED_DOCUMENT_ID))
+    theirs = naming.cases_bucket_name(env.name_prefix, other_of(env, tenant_id))
+    for key in (
+        keys.isolation_fixture_commentary_key(),
+        keys.isolation_fixture_summary_key(),
+        keys.isolation_fixture_cases_text_key(),
+    ):
+        refused(partial(api.get_object, Bucket=theirs, Key=key), "read")
+        refused(partial(api.put_object, Bucket=theirs, Key=key, Body=FIXTURE_BODY), "write")
+
+
+def test_what_was_read_is_refused_for_a_package_that_is_not_ready(env: Env, tss: TssClient) -> None:
+    """The storage service asks the database: an ID that is no ready package of the tenant's
+    gets no session. And each of the three must name a package."""
+    identity = f"{env.service}.probe"
+    with pytest.raises(TssRequestError) as raised:
+        tss.resolve(env.tenant_a, StorageAccess.CASE_TEXT_READ, identity, package_id=uuid.uuid4())
+    assert (raised.value.status, raised.value.code) == (409, "package_not_ready")
+    for access in PACKAGE_RECORD_ACCESS:
+        with pytest.raises(TssRequestError) as raised:
+            tss.resolve(env.tenant_a, access, identity)
+        assert (raised.value.status, raised.value.code) == (400, "package_mismatch")

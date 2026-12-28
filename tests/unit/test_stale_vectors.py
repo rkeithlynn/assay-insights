@@ -27,7 +27,12 @@ from typing import Any
 import pytest
 
 from assay_tss import keys, policies
-from assay_tss.models import PACKAGE_ACCESS, StorageAccess, TenantStorageProfile
+from assay_tss.models import (
+    PACKAGE_ACCESS,
+    PACKAGE_RECORD_ACCESS,
+    StorageAccess,
+    TenantStorageProfile,
+)
 from assay_workers import runtime, stale_vectors, sweeper
 from assay_workers.stale_vectors import MODE_COUNT, MODE_REMOVE, StaleAttempt
 from tests.unit.pgtest import requires_db
@@ -445,6 +450,8 @@ def test_no_other_kind_of_sessions_policy_removes_a_vector(access: StorageAccess
     if access in PACKAGE_ACCESS:
         # Bound to one package of the cases bucket: its policy names the package.
         policy = policies.package_session_policy(access, profile(), package_id=uuid.uuid4())
+    elif access in PACKAGE_RECORD_ACCESS:
+        policy = policies.package_record_policy(access, profile(), package_id=uuid.uuid4())
     elif access is StorageAccess.CASE_READ:
         # A ready package's read (slice 3): its policy names the package too.
         policy = policies.package_read_policy(profile(), package_id=uuid.uuid4())

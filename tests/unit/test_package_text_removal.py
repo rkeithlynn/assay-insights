@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import uuid
 from pathlib import Path
 from typing import Any
@@ -263,5 +264,15 @@ def test_the_program_gives_the_text_removal_to_the_two_that_remove_files_and_to_
     )
     assert 'role=pipeline_role.cases, access=("case_remove", "case_text_remove")' in program
     # Not the API, which signs upload links, and not the worker task, which reads.
-    assert 'access=("read", "upload", "chat", "case_upload")' in program
+    api = program[program.index('"api": TssCaller(') : program.index("SCAN_SERVICE: TssCaller")]
+    # Head 46: and the three sessions for what the platform made from a package; no removal.
+    assert re.findall(r'^ +"(\w+)",$', api, re.M) == [
+        "read",
+        "upload",
+        "chat",
+        "case_upload",
+        "case_text_read",
+        "case_commentary",
+        "case_summary",
+    ]
     assert 'WORKER_SERVICE: TssCaller(role=pipeline_role.worker, access=("worker",))' in program

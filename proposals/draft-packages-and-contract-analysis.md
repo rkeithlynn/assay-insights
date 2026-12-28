@@ -249,6 +249,11 @@ record is CLAUDE.md, "Head 39". In short:
   policy. A ready package's prefix holds clean files only.
 - **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
 
+**The API's three sessions, as built (Head 46, 2026-12-28; migration `0041`).** What was
+read from a ready package, its commentaries and its Envelope summaries, each a storage
+session of its own bound to that one package. No route uses one yet. The record is
+CLAUDE.md, "Head 46".
+
 **The name across a package, as built (Head 45, 2026-12-28).** `package_docs` turns a
 package's text object into the documents Contract Analysis reads, and the name a license's
 barcode gives is compared with the application's, the pay stub's and the front's, in code.

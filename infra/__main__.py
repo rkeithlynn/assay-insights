@@ -157,7 +157,20 @@ tss_callers: dict[str, TssCaller] = {
     # And since temporary packages (2026-12-27) `case_upload`: write under one package's
     # prefix of the tenant's cases bucket, to sign that package's upload links.
     "api": TssCaller(  # assay_api.storage.SERVICE
-        role=api_role, access=("read", "upload", "chat", "case_upload")
+        # And since Contract Analysis and the Envelope summary take a draft package
+        # (2026-12-27): what was read from a ready one (`case_text_read`), that package's
+        # commentaries (`case_commentary`) and its summaries (`case_summary`), each a session
+        # of its own for one package. No uploaded file, no removal.
+        role=api_role,
+        access=(
+            "read",
+            "upload",
+            "chat",
+            "case_upload",
+            "case_text_read",
+            "case_commentary",
+            "case_summary",
+        ),
     ),
     SCAN_SERVICE: TssCaller(role=pipeline_role.scan, access=PIPELINE_ACCESS),
     STEPS_SERVICE: TssCaller(role=pipeline_role.steps, access=PIPELINE_ACCESS),
@@ -191,6 +204,10 @@ RUNNER_ACCESS = (
     "case_remove",
     # Slice 3: the run shows that the session removes its own text key and no other.
     "case_text_remove",
+    # The API's three for a draft package: what each reads and writes, and nothing else.
+    "case_text_read",
+    "case_commentary",
+    "case_summary",
 )
 if config.tenancy.isolation_tests:
     tss_callers[ISOLATION_SERVICE] = TssCaller(
