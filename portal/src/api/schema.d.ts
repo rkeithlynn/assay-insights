@@ -1179,6 +1179,8 @@ export interface components {
         AnalysisIn: {
             /** Document Ids */
             document_ids: string[];
+            /** Envelope Type Id */
+            envelope_type_id?: string | null;
             /** Model Id */
             model_id?: string | null;
         };
@@ -1262,6 +1264,7 @@ export interface components {
             requested_by?: string | null;
             /** Status */
             status: string;
+            type_check?: components["schemas"]["TypeCheck"] | null;
             usage?: components["schemas"]["AnalysisUsage"] | null;
         };
         /** AnalysisSummary */
@@ -1606,6 +1609,47 @@ export interface components {
         CeilingIn: {
             /** Max Pages Ceiling */
             max_pages_ceiling: number;
+        };
+        /**
+         * CheckedField
+         * @description One required field of a form of the type: the form's place, the field's name, and
+         *     where a value was stored under that name.
+         */
+        CheckedField: {
+            /** Form */
+            form: number;
+            /** Name */
+            name: string;
+            /** Places */
+            places: components["schemas"]["RecordedPlace"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "filled" | "not_filled";
+        };
+        /**
+         * CheckedForm
+         * @description One form of the envelope type: its place in the type, its title (a tenant's own form)
+         *     or its fixed type (a built-in form), whether the type expects it, and the documents of
+         *     the group that hold it.
+         */
+        CheckedForm: {
+            /** Built In */
+            built_in?: ("loan_application" | "paystub" | "id_document" | "audit_trail" | "general_form") | null;
+            /** Documents */
+            documents: number[];
+            /** Expected */
+            expected: boolean;
+            /** Position */
+            position: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "present" | "not_found";
+            /** Title */
+            title: string;
         };
         /** CitationOut */
         CitationOut: {
@@ -3000,6 +3044,17 @@ export interface components {
             reasons: string[];
         };
         /**
+         * RecordedPlace
+         * @description A place by numbers: the document's place in the analysis's own list of documents
+         *     (`analysis_documents.seq`) and a page of it.
+         */
+        RecordedPlace: {
+            /** Document */
+            document: number;
+            /** Page */
+            page: number;
+        };
+        /**
          * RefusedAnswer
          * @description How many answers a step refused for one reason. A code and a number.
          */
@@ -3632,6 +3687,27 @@ export interface components {
             total: number;
             /** Unread */
             unread: number;
+        };
+        /** TypeCheck */
+        TypeCheck: {
+            /** Code */
+            code: string;
+            /** Envelope Type Id */
+            envelope_type_id: string;
+            /** Envelope Type Version */
+            envelope_type_version: number;
+            /** Fields */
+            fields: components["schemas"]["CheckedField"][];
+            /** Fields Missing */
+            fields_missing: number;
+            /** Forms */
+            forms: components["schemas"]["CheckedForm"][];
+            /** Forms Missing */
+            forms_missing: number;
+            /** Title */
+            title: string;
+            /** Version */
+            version: number;
         };
         /** UploadOut */
         UploadOut: {

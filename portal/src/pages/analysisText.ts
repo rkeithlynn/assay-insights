@@ -82,6 +82,23 @@ export const TEXT = {
   columnCompared: "Compared",
   columnGave: "Documents that gave a value",
   columnResult: "Result",
+  // The check against one of the tenant's envelope types (owner, 2026-12-27): by code alone.
+  typeField: "Check against an envelope type (optional)",
+  typeFieldHelp:
+    "Code then also says which of the type's forms are among the chosen documents and which required fields are filled. No model is asked for this.",
+  typeNone: "No envelope type",
+  typeCheck: "Checked against an envelope type",
+  typeForms: "The type's forms",
+  typeFields: "Required fields",
+  typeNoFields: "None of the type's forms has a required field.",
+  typeHow:
+    "A built-in form counts as present when a chosen document holds one. One of your own forms counts as present when a form title read from a chosen document holds the form's title or one of its title hints. A required field counts as filled when a value was stored under its name. This check is made by code, and it does not say that a value is right.",
+  columnForm: "Form",
+  columnExpected: "Expected",
+  columnFoundIn: "Found in",
+  columnField: "Field",
+  columnOfForm: "Of form",
+  columnStoredAt: "Stored at",
   // The pane's button on Ingestion history.
   paneButton: "Contract analysis",
   // The Settings block.
@@ -123,6 +140,44 @@ export const STATE_TEXT: Record<string, string> = {
   not_compared: "not compared",
 };
 export const GAVE_NONE = "none";
+
+/** A built-in form as an envelope type lists it, by its fixed type. */
+export const FORM_NAME: Record<string, string> = {
+  loan_application: "Loan application",
+  paystub: "Pay stub",
+  id_document: "Identity document",
+  audit_trail: "E-signature audit trail",
+  general_form: "General form",
+};
+
+/** The check's two words for a form and two for a field, and no others (owner, 2026-12-27). */
+export const FORM_STATE_TEXT: Record<string, string> = { present: "present", not_found: "not found" };
+export const FIELD_STATE_TEXT: Record<string, string> = { filled: "filled", not_filled: "not filled" };
+export const EXPECTED_TEXT = { expected: "expected", optional: "optional" } as const;
+export const FOUND_NOWHERE = "none";
+
+type Checked = NonNullable<AnalysisOut["type_check"]>;
+
+/** A form of the type by the name the tenant or the platform gave it. */
+export function checkedFormName(form: Checked["forms"][number]): string {
+  return form.built_in ? (FORM_NAME[form.built_in] ?? form.built_in) : form.title;
+}
+
+/** "EQORV · Closing set (version 2)": which type, and which version of it, the check used. */
+export function typeHeading(check: Pick<Checked, "code" | "title" | "envelope_type_version">): string {
+  return `${check.code} · ${check.title} (version ${check.envelope_type_version})`;
+}
+
+/** "2 of 3 expected forms are present. 1 of 2 required fields is filled." */
+export function typeCounts(check: Pick<Checked, "forms" | "fields" | "forms_missing" | "fields_missing">): string {
+  const expected = check.forms.filter((form) => form.expected).length;
+  const present = Math.max(0, expected - check.forms_missing);
+  const required = check.fields.length;
+  const filled = Math.max(0, required - check.fields_missing);
+  const forms = `${present} of ${expected} expected ${expected === 1 ? "form is" : "forms are"} present.`;
+  if (required === 0) return forms;
+  return `${forms} ${filled} of ${required} required ${required === 1 ? "field is" : "fields are"} filled.`;
+}
 
 /** "a loan application, a pay stub": the forms found in one document, each kind once. */
 export function heldText(forms: readonly string[]): string {
@@ -212,6 +267,11 @@ export function ownWords(): string[] {
     ...Object.values(COMPARED_TEXT),
     ...Object.values(STATE_TEXT),
     GAVE_NONE,
+    ...Object.values(FORM_NAME),
+    ...Object.values(FORM_STATE_TEXT),
+    ...Object.values(FIELD_STATE_TEXT),
+    ...Object.values(EXPECTED_TEXT),
+    FOUND_NOWHERE,
   ];
 }
 

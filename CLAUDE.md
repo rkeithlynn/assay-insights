@@ -299,6 +299,12 @@ change. Where this file and the spec differ, the spec wins.
   words, agree, differ or not compared. Codes and document numbers only; "differ" only
   where code made the finding; never called a summary
   (`tests/unit/test_analysis_overview.py`).
+  **The person running an analysis may choose one of the tenant's envelope types** (Head 34,
+  2026-12-27): code then says which of the type's forms are present and which required
+  fields are filled, in a block of its own. By code alone: nothing of a tenant's type goes
+  to a model. The type's titles and names stay in the commentary, in the tenant's bucket;
+  the audit row has the type's ID, its version and two counts
+  (`tests/unit/test_analysis_typecheck.py`, `tests/unit/test_api_analysis_type.py`).
   **The upload path for temporary files is a design on file, and none of it is built until
   the owner says so** (owner, 2026-12-26, night). **To settle before any real tenant uses
   Contract Analysis:** a commentary cannot be deleted at thirteen months while it lives in
@@ -364,6 +370,112 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-27, night: Head 34 (Contract Analysis: a group checked against one of the tenant's envelope types) on `head-34`
+
+Where the section below says the check against an envelope type is next, this is the
+present state. **Committed on `head-34` (cut from `head-33`) and not deployed. `head-34`
+holds Heads 32 to 34. Nothing of it is merged or deployed until the owner has answered.**
+Built with no dialog. `proposals/draft-packages-and-contract-analysis.md`, part 3, is the
+design as built; BUILD_SPEC.md section 14 has the rule.
+
+**1. As built.** No migration, no grant, no permission, no billed call, and no word sent to
+a model changed.
+
+| Where | What |
+| --- | --- |
+| `schemas/assay_schemas/analysis.py` | `TypeCheck`, `CheckedForm`, `CheckedField`: the record; two words for a form (`present`, `not_found`), two for a field (`filled`, `not_filled`); `TYPE_CHECK_VERSION = 1` |
+| `api/assay_api/typecheck.py` (new) | The check. Pure code: no model, no database |
+| `api/assay_api/routes/analyses.py` | `envelope_type_id` on `POST /analyses`; the type and its forms read as the caller; the names of the stored values read; `type_check` on an analysis's answer |
+| `portal/src/pages/ContractAnalysis.tsx`, `analysisText.ts` | The optional choice under the model; the block between the overview and the findings |
+
+- **The choice**: "Check against an envelope type (optional)", for whoever runs the
+  analysis (tenant admins and users), listing the tenant's active types. Not shown when the
+  tenant has none or the list cannot be read.
+- **A form is present** when: a built-in form, a chosen document has a part of that fixed
+  type; one of the tenant's own forms, a general form's stored title of a chosen document
+  holds every word of the form's title or of one of its title hints.
+- **A required field is filled** when a value was stored for a chosen document under a name
+  or label that holds every word of the field's name: the rule the pipeline's last step
+  uses (`doctypes.matches`).
+- Only a form the type marks as expected counts as missing; only required fields are
+  listed.
+- **The block**: the type's code, title and the version it was checked against; "2 of 3
+  expected forms are present. 2 of 3 required fields are filled."; a table of the forms
+  (expected or optional, the documents each was found in, present or not found); a table of
+  the required fields (its form, where a value was stored, filled or not filled); and how
+  the check is made, ending "This check is made by code, and it does not say that a value
+  is right."
+- **By code alone**: the model's request with a type is byte for byte the request without
+  one (tested). A title, a hint and a name are matched as whole words, never as a pattern.
+- **Kept with the commentary in the tenant's bucket**, whole (`type_check`): the type's
+  titles and field names are the tenant's wording. **No database row holds any of it.**
+- **Refused before anything is read or asked**: a type that is not the caller's tenant's
+  (404 `envelope_type_not_found`), a retired one (409 `envelope_type_retired`).
+- `CHECK_VERSION` stays 2: no finding's check changed.
+
+**2. Decisions I made** (the proposal's part 3 has all nine).
+
+1. The result is a block of its own, not findings: a form that is not there has no
+   document, page or quoted words, which every finding must have. No finding code was added.
+2. No database column: the record is in the commentary, and the audit row has the type's
+   ID, its version and two counts. "Earlier analyses" does not say which analyses were
+   checked against a type until one is opened.
+3. One of the tenant's own forms is told by a stored form title and nothing else: not by a
+   file name, and not by reading page text (that is recognition, which waits for live
+   documents).
+4. A required field is looked for among every value stored for the group, whichever form
+   it was read from, as the pipeline's own rule does.
+5. Filled means a value was stored, grounded or not, masked or not.
+6. A tenant user may choose a type; a retired type is refused.
+7. The no-finding sentence is unchanged; the block stands above it.
+
+**3. New on existing read paths, each for the owner's decision** (no grant).
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | `POST /analyses` reads the chosen envelope type, its forms, their title hints and required fields, as `app_tenant` under the grants it holds | The API, for tenant admins and users (both already read the tenant's envelope types) |
+| 2 | `POST /analyses` reads the name, page and form type of every value stored for the chosen documents, and a general form's title: one more statement over `extracted_fields`. No other value is read | The API |
+| 3 | `type_check` on an analysis's answer: the type's code and title, its forms' titles, its required fields' names, and document numbers and pages | Tenant admins and users, own tenant |
+| 4 | The same, whole, in the commentary object under `chat/analysis/` | The API's CHAT and READ contexts |
+| 5 | Four more keys in the `contract_analysis_run` audit row's detail when a type was chosen: the type's ID, its version, `forms_missing`, `fields_missing` | Both master roles, as every audit row |
+| 6 | The API's log line "contract analysis run" gains `type_checked`, `forms_missing`, `fields_missing` | Whoever reads the API's log |
+
+Nothing of a tenant's type goes to a model. No master role sees a title, a code or a name:
+the audit row has an ID, a version and counts.
+
+**4. Existing assertions changed: none.** The existing portal tests' stand-in APIs refuse a
+request they do not know; the page treats a list of types that cannot be read as no types,
+so every existing test passes as it is. Generated, not assertions:
+`portal/src/api/openapi.json`, `schema.d.ts`. The rendered check's fixture analysis gained a
+type check, and its existing test gained expectations for the block.
+
+**5. Known limits.**
+
+- A tenant's form whose document prints no title the pipeline stored reads "not found".
+- A required field can read "filled" from another form's value whose label holds the same
+  words ("Borrower" is filled by a stored "Co-Borrower").
+- Built-in forms have no field list of the tenant's.
+- The check reads stored documents until temporary packages exist.
+
+**Tested, Head 34** (2026-12-27, in the scratch worktree; `head-34` holds Heads 32 to 34). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **7,002 passed and 1 failed** (6,981 at Head 33; 21 new tests: `tests/unit/test_analysis_typecheck.py`, 13, and `test_api_analysis_type.py`, 8). The one failure was Head 33's own, not this head's: that run was made on a tree cut before Head 33's last commit, which reworded one sentence of the Envelope summary's instructions (`test_query_instructions.py`, the guard on the Ask answer's phrase). With `head-34` moved onto Head 33's final commit, that file and the files of both heads were run again: 78 passed. **The whole suite was not run a second time locally: CI's run is the whole run on the final tree.** Ruff, the format check, mypy (522 files) and line endings (582 files) pass. Portal, in its pinned Node container: type check and lint pass; **639 of 639** unit tests (629 at Head 33; 10 new, `analysisTypeCheck.test.tsx`); the rendered check **240 passed, 4 skipped** (the same count: the existing Contract Analysis screen gained the block's expectations), and its screenshot was looked at. **No billed call.** Read-only in AWS: one preview.
+
+**The preview for a wake on `head-34`, from asleep** (2026-12-27, read-only; this head and `main`'s tree previewed from scratch folders and compared line by line: 36 lines in each, 28 the same). **It is Head 33's preview, resource for resource**: this head changes the API's sources and the portal, which Head 33 already replaces. **12 to replace, 15 to update, 359 unchanged.**
+
+| Operation | Resources |
+| --- | --- |
+| Replace (12) | The eight image builds (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`); the API, worker and provisioning task definitions; the portal build |
+| Update (15) | The nine functions on those images; the two state machines; the API service; the two schedules and the `api-5xx` alarm's actions |
+
+- Migration `0035` to `0036` (Head 33's; this head has none). Nothing created, nothing deleted.
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; a user pool or an app client; anything created or deleted; a second migration.
+- **Checks to expect: 152, 28, 202, 94 and 16** (no isolation check added; 152 by collection and 202 from the probe's constant, read from this head's code).
+- **The checkout** (Head 33 changes `infra/Pulumi.dev.yaml`, and the stack is asleep): `git fetch origin`, then `git checkout -m --detach origin/head-34`.
+- **After the wake**, with made-up documents only, beside Head 33's list:
+  1. Contract Analysis, as a tenant that has an active envelope type: "Check against an envelope type (optional)" stands under the model. Choose a type and run the analysis on two or three ready documents (about a cent on Claude Haiku 5.5).
+  2. The block between the overview and the findings names the type, its code and version, each form as "Present" (with its documents) or "Not found", and each required field as "Filled" (with document and page) or "Not filled".
+  3. A retired envelope type is not offered. A tenant with no active type shows no such field.
+  4. Audit history, as a master admin: the `contract_analysis_run` row has the type's ID, its version and two counts, and no title, code or name.
 
 ### 2026-12-27, evening: Head 33 (the Envelope summary on stored documents; migration `0036`) on `head-33`
 

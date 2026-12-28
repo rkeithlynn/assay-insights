@@ -604,6 +604,28 @@ function analysis(persona: Persona) {
         { subject: "signer", documents: [], state: "not_compared" },
       ],
     },
+    // The group checked against an envelope type (owner, 2026-12-27): the tenant's own
+    // titles and names, two words for a form and two for a field.
+    type_check: {
+      version: 1,
+      envelope_type_id: "5e0d9a7b-1c2e-4f3a-8b4c-6d7e8f9a0b1c",
+      envelope_type_version: 4,
+      code: "ELOAN",
+      title: "Loan packet",
+      forms: [
+        { position: 1, title: "Promissory note and disclosure statement", built_in: null, expected: true, state: "present", documents: [1] },
+        { position: 2, title: "", built_in: "loan_application", expected: true, state: "present", documents: [1, 2] },
+        { position: 3, title: "", built_in: "id_document", expected: true, state: "not_found", documents: [] },
+        { position: 4, title: "", built_in: "audit_trail", expected: false, state: "present", documents: [2] },
+      ],
+      fields: [
+        { form: 1, name: "Borrower", state: "filled", places: [{ document: 1, page: 1 }, { document: 2, page: 3 }] },
+        { form: 1, name: "Maturity date of the note as stated", state: "not_filled", places: [] },
+        { form: 1, name: "loan_amount", state: "filled", places: [{ document: 1, page: 2 }] },
+      ],
+      forms_missing: 1,
+      fields_missing: 1,
+    },
     checks_run: 9,
     check_version: 1,
     model_answered: true,

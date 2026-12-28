@@ -25,6 +25,7 @@ from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
+from assay_schemas import envelopes as envelope_rules
 from assay_schemas.extraction import FormType, strict_schema
 
 # The version of the checks and of the tool's words. Raise it with any change to what a
@@ -384,6 +385,73 @@ def overview_of(raw: Any) -> Overview | None:
     """A stored overview as the class accepts it, or nothing: never sent in part."""
     try:
         return Overview.model_validate(raw)
+    except ValueError:
+        return None
+
+
+# --- The check against an envelope type (owner, 2026-12-27) -----------------------------------
+#
+# The person running an analysis may choose one of the tenant's envelope types. Code then
+# says, for the group of documents: which of the type's forms are present, and which
+# required fields of its forms are filled. **By code alone: nothing of a tenant's type goes
+# to a model.** A form's title and a field's name are the tenant's own wording: this record
+# is kept with the commentary in the tenant's bucket and in no database row. The audit row
+# has the type's ID, its version and two counts.
+
+TYPE_CHECK_VERSION = 1
+
+FormState = Literal["present", "not_found"]
+FieldState = Literal["filled", "not_filled"]
+FORM_STATES: tuple[str, ...] = get_args(FormState)
+FIELD_STATES: tuple[str, ...] = get_args(FieldState)
+
+# The most places shown for one filled field.
+MAX_FIELD_PLACES = 4
+MAX_CHECKED_FIELDS = envelope_rules.ENVELOPE_FORMS_MAX * envelope_rules.FORM_FIELDS_MAX
+
+Position = Annotated[StrictInt, Field(ge=1, le=10_000)]
+
+
+class CheckedForm(_Strict):
+    """One form of the envelope type: its place in the type, its title (a tenant's own form)
+    or its fixed type (a built-in form), whether the type expects it, and the documents of
+    the group that hold it."""
+
+    position: Position
+    title: Annotated[str, Field(max_length=envelope_rules.TITLE_MAX)]
+    built_in: FormType | None = None
+    expected: StrictBool
+    state: FormState
+    documents: Annotated[list[Ordinal], Field(max_length=MAX_DOCUMENTS)]
+
+
+class CheckedField(_Strict):
+    """One required field of a form of the type: the form's place, the field's name, and
+    where a value was stored under that name."""
+
+    form: Position
+    name: Annotated[str, Field(min_length=1, max_length=envelope_rules.FIELD_NAME_MAX)]
+    state: FieldState
+    places: Annotated[list[RecordedPlace], Field(max_length=MAX_FIELD_PLACES)]
+
+
+class TypeCheck(_Strict):
+    version: StrictInt
+    envelope_type_id: Annotated[str, Field(pattern=r"^[0-9a-f-]{36}$")]
+    envelope_type_version: Annotated[StrictInt, Field(ge=1)]
+    code: Annotated[str, Field(min_length=1, max_length=10)]
+    title: Annotated[str, Field(max_length=envelope_rules.TITLE_MAX)]
+    forms: Annotated[list[CheckedForm], Field(max_length=envelope_rules.ENVELOPE_FORMS_MAX)]
+    fields: Annotated[list[CheckedField], Field(max_length=MAX_CHECKED_FIELDS)]
+    # Expected forms that were not found, and required fields that were not filled.
+    forms_missing: Count
+    fields_missing: Count
+
+
+def type_check_of(raw: Any) -> TypeCheck | None:
+    """A stored check as the class accepts it, or nothing: never sent in part."""
+    try:
+        return TypeCheck.model_validate(raw)
     except ValueError:
         return None
 
