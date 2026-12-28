@@ -2982,6 +2982,17 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**The Envelope summary of a draft package (Head 48, 2026-12-28; migration `0043`)**
+
+- `POST /summaries` takes a ready, read draft package in place of a stored document: exactly
+  one of the two. Tenant admins only. It reads the package's envelope files and nothing else
+  of the package.
+- **A package's summary is kept, word for word as it was answered**, in the tenant's cases
+  bucket (`summary/{package}/{summary}.json`), and is served back whole or not at all. A
+  stored document's summary is kept nowhere, as before.
+- A summary that could not be stored is not shown.
+- Nothing of Contract Analysis is in a summary or its record.
+
 **Contract Analysis on a draft package (Head 47, 2026-12-28; migration `0042`)**
 
 - `POST /analyses` takes a ready, read draft package in place of stored documents: exactly

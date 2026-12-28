@@ -217,7 +217,7 @@ export function EnvelopeSummary() {
   ];
   const earlierColumns: TableProps.ColumnDefinition<EnvelopeSummaryRecord>[] = [
     { id: "when", header: TEXT.when, cell: (s) => <span style={ONE_LINE}>{timeText(s.requested_at)}</span> },
-    { id: "document", header: TEXT.document, cell: (s) => <span style={WRAP}>{s.document.file_name ?? "-"}</span> },
+    { id: "document", header: TEXT.document, cell: (s) => <span style={WRAP}>{s.document?.file_name ?? "-"}</span> },
     { id: "statements", header: TEXT.statements, cell: (s) => s.statements_shown },
     { id: "status", header: TEXT.status, cell: (s) => <span style={ONE_LINE}>{statusText(s.status)}</span> },
     { id: "model", header: TEXT.model, cell: (s) => <span style={WRAP}>{s.model ?? "-"}</span> },
@@ -320,7 +320,7 @@ export function EnvelopeSummary() {
                     {openError}
                   </Alert>
                 )}
-                <Sources result={result} onOpen={(pageNo) => void openPdf(result.document.id, pageNo)} />
+                <Sources result={result} onOpen={(pageNo) => result.document && void openPdf(result.document.id, pageNo)} />
                 <Record result={result} />
               </SpaceBetween>
             </Container>

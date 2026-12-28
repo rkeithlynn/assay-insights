@@ -249,6 +249,12 @@ record is CLAUDE.md, "Head 39". In short:
   policy. A ready package's prefix holds clean files only.
 - **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
 
+**The Envelope summary of a package, as built (Head 48, 2026-12-28; migration `0043`).**
+`POST /summaries` takes `package_id` in place of `document_id` and reads the package's
+envelope files alone. Its words are kept at `summary/{package}/{summary}.json` in the cases
+bucket. No page uses it yet. The record is CLAUDE.md, "Head 48"; the design is
+`proposals/envelope-summary.md`, section 5a.
+
 **Contract Analysis on a package, as built (Head 47, 2026-12-28; migration `0042`).** The
 API takes `package_id` in place of `document_ids`; the commentary goes to
 `commentary/{package}/{analysis}.json` in the cases bucket. No page uses it yet. The record

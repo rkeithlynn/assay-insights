@@ -7106,6 +7106,17 @@
       },
       "SourcePlaceOut": {
         "properties": {
+          "envelope_file": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envelope File"
+          },
           "page": {
             "title": "Page",
             "type": "integer"
@@ -7557,14 +7568,30 @@
         "additionalProperties": false,
         "properties": {
           "document_id": {
-            "format": "uuid",
-            "title": "Document Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Id"
           }
         },
-        "required": [
-          "document_id"
-        ],
         "title": "SummaryIn",
         "type": "object"
       },
@@ -7578,7 +7605,14 @@
             "type": "object"
           },
           "document": {
-            "$ref": "#/components/schemas/SummaryDocumentOut"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryDocumentOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "error": {
             "anyOf": [
@@ -7613,6 +7647,18 @@
             },
             "title": "Not Shown",
             "type": "object"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Id"
           },
           "pages": {
             "title": "Pages",
@@ -7687,7 +7733,6 @@
           "id",
           "requested_at",
           "status",
-          "document",
           "pages",
           "statements_given",
           "statements_shown",
@@ -7710,7 +7755,14 @@
             "type": "object"
           },
           "document": {
-            "$ref": "#/components/schemas/SummaryDocumentOut"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryDocumentOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "error": {
             "anyOf": [
@@ -7745,6 +7797,18 @@
             },
             "title": "Not Shown",
             "type": "object"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Id"
           },
           "pages": {
             "title": "Pages",
@@ -7801,7 +7865,6 @@
           "id",
           "requested_at",
           "status",
-          "document",
           "pages",
           "statements_given",
           "statements_shown",
