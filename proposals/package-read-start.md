@@ -1,6 +1,10 @@
-# Starting a package's read within seconds (a proposal, no code)
+# Starting a package's read within seconds (built as Head 57)
 
-Asked by the owner on 2026-12-28.
+Asked by the owner on 2026-12-28, and approved to build the same day.
+
+**One correction, made while building.** "Nothing starts twice" below was not quite true: a
+job that arrived after the first try had its grant would have started a second try. The
+starter now drops a job for a package whose read is under way.
 
 ## What sets the time today
 

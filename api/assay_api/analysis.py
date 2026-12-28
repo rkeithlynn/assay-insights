@@ -117,11 +117,22 @@ class Fact:
 # the sandbox; owner, 2026-12-27). A fact of an identity document that no page prints as
 # words: a finding says "the barcode on page N", never that the page writes it.
 BARCODE_NAME = "barcode_name"
+# The same card's two dates (owner, 2026-12-28): the date of birth joins the dates of birth
+# that must be one, and the expiry date is read by the expiry check.
+BARCODE_BIRTH_DATE = "barcode_date_of_birth"
+BARCODE_EXPIRY_DATE = "barcode_expiry_date"
+OF_BARCODE = frozenset({BARCODE_NAME, BARCODE_BIRTH_DATE, BARCODE_EXPIRY_DATE})
 # The names, beside a loan application's applicants, that must be the applicant's.
 OTHER_NAMES = (
     (PAYSTUB, "employee_name"),
     (ID_DOCUMENT, "full_name"),
     (ID_DOCUMENT, BARCODE_NAME),
+)
+# The dates of birth that must be one.
+BIRTH_DATES = (
+    (LOAN_APPLICATION, "applicant_date_of_birth"),
+    (ID_DOCUMENT, "date_of_birth"),
+    (ID_DOCUMENT, BARCODE_BIRTH_DATE),
 )
 
 
@@ -189,8 +200,8 @@ class Doc:
 class Shown:
     """A place a finding rests on, as it is shown and stored in the tenant's bucket: the
     document's place in the list, the page, and the words (already masked). `barcode`: the
-    words are the name a license's barcode gave, on that page, and no words the page
-    prints."""
+    words are what a license's barcode gave (a name or a date), on that page, and no words
+    the page prints."""
 
     seq: int
     page: int
@@ -251,7 +262,7 @@ def employers_agree(one: str, other: str) -> bool:
 
 
 def _of_barcode(fact: Fact) -> bool:
-    return fact.form == ID_DOCUMENT and fact.name == BARCODE_NAME
+    return fact.form == ID_DOCUMENT and fact.name in OF_BARCODE
 
 
 def _place(doc: Doc, fact: Fact) -> Shown:
@@ -387,10 +398,7 @@ def _birth_dates(docs: Sequence[Doc]) -> Finding | None:
     found = [
         (d, f)
         for d in docs
-        for form, name in (
-            (LOAN_APPLICATION, "applicant_date_of_birth"),
-            (ID_DOCUMENT, "date_of_birth"),
-        )
+        for form, name in BIRTH_DATES
         for f in d.of(form, name)
         if f.date is not None
     ]
@@ -567,15 +575,22 @@ def _income(docs: Sequence[Doc]) -> list[Finding]:
 
 
 def _expired(docs: Sequence[Doc], today: dt.date) -> list[Finding]:
+    """An identity document whose expiry date is before today, by the date it prints or by
+    the date its barcode gives. The front and the back of one ID are two documents here, so
+    each that says so is a finding of its own."""
     out: list[Finding] = []
     for doc in docs:
-        for fact in doc.of(ID_DOCUMENT, "expiry_date"):
+        for fact in (
+            *doc.of(ID_DOCUMENT, "expiry_date"),
+            *doc.of(ID_DOCUMENT, BARCODE_EXPIRY_DATE),
+        ):
+            says = "gives" if _of_barcode(fact) else "prints"
             if fact.date is not None and fact.date < today:
                 out.append(
                     _made(
                         "document_expired",
                         "identity_document",
-                        f"{_title(doc, ID_DOCUMENT)} prints an expiry date of {fact.value} "
+                        f"{_title(doc, ID_DOCUMENT)} {says} an expiry date of {fact.value} "
                         f"{_where(doc, fact)}, which is before the day of this analysis, "
                         f"{today.isoformat()} (UTC).",
                         [_place(doc, fact)],
@@ -918,11 +933,9 @@ def _name_unread(doc: Doc) -> bool:
 
 
 def _birth_date_unread(doc: Doc) -> bool:
-    """The same for a date of birth. The back of an ID is not asked: nothing of its barcode
-    but the name is compared."""
-    carried = [(LOAN_APPLICATION, "applicant_date_of_birth")]
-    if not doc.id_back:
-        carried.append((ID_DOCUMENT, "date_of_birth"))
+    """The same for a date of birth. The back of an ID is asked for its barcode's."""
+    id_date = BARCODE_BIRTH_DATE if doc.id_back else "date_of_birth"
+    carried = ((LOAN_APPLICATION, "applicant_date_of_birth"), (ID_DOCUMENT, id_date))
     return any(
         doc.holds(form) and not any(f.date is not None for f in doc.of(form, name))
         for form, name in carried
@@ -967,10 +980,7 @@ def _birth_dates_compared(docs: Sequence[Doc]) -> tuple[list[int], str]:
     found = [
         (d, f)
         for d in docs
-        for form, name in (
-            (LOAN_APPLICATION, "applicant_date_of_birth"),
-            (ID_DOCUMENT, "date_of_birth"),
-        )
+        for form, name in BIRTH_DATES
         for f in d.of(form, name)
         if f.date is not None
     ]

@@ -278,11 +278,16 @@ def test_a_file_is_read_as_the_form_its_kind_says_and_no_other() -> None:
 def test_the_barcodes_name_is_a_fact_of_the_back_of_the_id() -> None:
     [doc] = docs_of(stored(back()), PACKAGE)
 
-    assert doc.facts == [
-        analysis.Fact("id_document", analysis.BARCODE_NAME, APPLICANT.upper(), None, None, 1)
-    ]
-    # Nothing else of the barcode is compared: not its dates, not its issuer.
-    assert {f.name for f in doc.facts} == {"barcode_name"}
+    assert doc.facts[0] == analysis.Fact(
+        "id_document", analysis.BARCODE_NAME, APPLICANT.upper(), None, None, 1
+    )
+    # Since 2026-12-28 its date of birth and its expiry date are facts too
+    # (`test_package_barcode_dates.py`), and nothing else: not its issue date, not its issuer.
+    assert {f.name for f in doc.facts} == {
+        "barcode_name",
+        "barcode_date_of_birth",
+        "barcode_expiry_date",
+    }
 
 
 @pytest.mark.parametrize(
@@ -315,7 +320,8 @@ def test_a_barcodes_name_is_used_only_where_it_may_be_compared(change: dict[str,
 def test_a_barcodes_name_has_its_spacing_made_single() -> None:
     [doc] = docs_of(stored(back() | {"license": card(full_name=" DANA \n TESTPERSON ")}), PACKAGE)
 
-    assert [f.value for f in doc.facts] == ["DANA TESTPERSON"]
+    names_read = [f.value for f in doc.facts if f.name == analysis.BARCODE_NAME]
+    assert names_read == ["DANA TESTPERSON"]
 
 
 # --- The name across a package -------------------------------------------------------------------
