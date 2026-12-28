@@ -4,6 +4,11 @@ Compiled on 2026-12-28 from each head's own section of CLAUDE.md, which stays th
 For each head: the decisions Claude made, the widenings, and the existing assertions changed
 (was and is). **F** marks one to look at.
 
+**Answered since (owner, 2026-12-28).** Head 36's part 4, the listing: yes, for one package's
+prefix only. That part says one function lists; there are three, all within one package
+(Heads 36, 41 and 49). Head 51's part 3, several stored documents no longer compared in the
+portal: right as it is. Everything else here still waits.
+
 ## Head 32 (pull request #40, commit `9684572`)
 
 head 31 verified and heads 27 to 31 merged; the owner's direction on draft packages and the Envelope summary; Head 32 ("Add files" off, the overview, the model in Earlier analyses) on `head-32`
