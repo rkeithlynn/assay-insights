@@ -509,6 +509,18 @@ def read_recorded(conn: Connection, package_id: uuid.UUID) -> bool:
     )
 
 
+def read_outcome(conn: Connection, package_id: uuid.UUID) -> str | None:
+    """How the package's latest read ended (`read` or `failed`); nothing if none has."""
+    row = conn.execute(
+        text(
+            "SELECT outcome FROM assay.package_reads WHERE package_id = :id "
+            "ORDER BY at DESC, id LIMIT 1"
+        ),
+        {"id": package_id},
+    ).one_or_none()
+    return None if row is None else str(row.outcome)
+
+
 def read_tries(conn: Connection, package_id: uuid.UUID) -> int:
     """How often the package's read was started with a worker slot: its grants, live or not."""
     return int(

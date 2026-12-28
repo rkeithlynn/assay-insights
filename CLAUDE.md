@@ -387,6 +387,85 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-28, later: Head 47 (Contract Analysis on a draft package, the API; migration `0042`) on `head-47`
+
+Where the sections below say no route analyses a package, or that a draft's commentary has
+nowhere to live, this is the present state once this head is deployed. **Committed on
+`head-47` (cut from `head-46`) and not deployed.** No portal page uses it yet.
+
+**CI on Head 46** (pull request #54, commit `54ed6f3`): `portal` and `portal-render` passed. `python` was still running when this was written: its result is in the record of Head 48. **On Head 45** (#53): `portal` and `portal-render` passed; `python` 7,740 passed and 1 failed, the no-listing test left failing on purpose.
+
+**0. What it is.** The owner's item 6, for Contract Analysis, in the API: a ready draft
+package in place of stored documents, by the same engine, under the same limits.
+
+**1. As built.**
+
+- **`POST /analyses` takes `package_id` in place of `document_ids`**: exactly one of the two.
+- **Tenant admins only**, as every route of a package. A tenant user is refused, and sees no
+  analysis of a package in the list or by its ID.
+- **Refused before anything is asked of storage:** `package_not_found` (404; another
+  tenant's too), `package_not_ready`, `package_not_read` (its read has not ended),
+  `package_read_failed` (409 each). A text object that is not the shape our read writes is
+  `package_text_unavailable` (502), logged at ERROR by a fixed code.
+- **Each file is one document of the analysis**, by its kind in fixed words. Code's checks
+  run on the values the package's read extracted, the name in a license's barcode among
+  them; then one model call with the page texts as data.
+- **The commentary is in the tenant's cases bucket**, at
+  `commentary/{package}/{analysis}.json`, and never in the archive bucket. **The database
+  holds it**: a check on `analyses` admits no other key for a package's analysis, and none
+  under `commentary/` for a stored document's.
+- **A place whose words are the barcode's says so** (`barcode: true`), so that no page calls
+  it words a page prints.
+- **Migration `0042`**: `analyses.package_id`, with its foreign key and that check.
+- `api/assay_api/package_objects.py` (new) reads and writes a package's own objects for both
+  pages. It is neither page's: a test reads that it names neither engine.
+
+**2. Decisions I made** (the narrower and safer way each time).
+
+1. **An envelope type is refused with a package** (`envelope_type_not_for_package`). The
+   forms inside a draft envelope are not told apart, so every form of the type would read
+   "not found".
+2. **The check's version stays 2.** Nothing changed for stored documents. An analysis of a
+   package is told by its `package_id`.
+3. **A tenant user gets 404, not 403**, for an analysis of a package: it is not said to exist.
+4. **The commentary can be read after the package has ended**: its period is its own.
+5. No new measurement: no word sent to a model changed.
+
+**3. Widenings, each for the owner's decision.** Nothing is merged or deployed until
+answered.
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | **Every page's text of a package's files goes to the tenant's Contract Analysis model**: the draft envelope, the application, the pay stub, and what OCR read of an ID, its number included. Text only, never an image, a file name, a kind or the barcode's values. The third-party gate is unchanged | The tenant's allowed model |
+| 2 | `POST /analyses` with a package; the analysis of one in `GET /analyses` and `GET /analyses/{id}`, with `package_id` and `barcode` | Tenant admins, own tenant |
+| 3 | `analyses.package_id`, by the table grant it holds | `app_tenant` |
+| 4 | The audit row's detail gains the package's ID | Both master roles, as every audit row |
+
+**4. The existing assertion it changed**: `tests/unit/pgtest.py`, `HEAD_REVISION`, `"0041"`
+to `"0042"`. No other. Generated: `portal/src/api/openapi.json`, `schema.d.ts`.
+
+**5. Known limits.**
+
+- **Nothing removes a commentary of a package yet**: the next head but one. No tenant should
+  use this before it is deployed too.
+- A package is analysed whole: no file of it can be left out.
+- **Until `0042` is in, the Contract Analysis routes fail.** Wake runs the migration straight
+  after the update.
+
+**Tested, Head 47** (2026-12-28, in the scratch worktree; `head-47` holds Heads 32 to 47). The whole Python suite, in three parts at once on three test databases, the image tests required, nothing skipped: **7,810 passed and 1 failed**, the no-listing test left failing on purpose. Ruff, the format check, mypy (576 files) and line endings pass. New tests: `tests/unit/test_api_package_analysis.py`. Portal: the type check, lint and 645 of 645 unit tests pass on the generated types; the rendered check was not run locally (no page changed). **No billed call.** No AWS call.
+
+**The preview is owed: the AWS sign-in expired.** **Worked out from the triggers, not
+previewed:** on top of Head 46 deployed, asleep: the eight images whose tag hashes
+`db/assay_db`, the API, worker and provisioning task definitions and the portal build
+replaced; the functions on them, the state machines and the API service updated. Migration
+`0041` to `0042`. **Checks to expect: 194, 50, 210, 94 and 16** (none added).
+
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; anything created
+  or deleted; a second migration.
+- **The checkout:** `git fetch origin`, then `git checkout -m --detach origin/head-47`.
+- **After the wake:** nothing on a page yet. Contract Analysis on stored documents answers as
+  before.
+
 ### 2026-12-28, later: Head 46 (the API's three sessions for a draft package; migration `0041`) on `head-46`
 
 Where the sections below say nothing in the API can read what was read from a package, or

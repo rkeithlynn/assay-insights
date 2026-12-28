@@ -1265,11 +1265,13 @@ export interface components {
         /** AnalysisIn */
         AnalysisIn: {
             /** Document Ids */
-            document_ids: string[];
+            document_ids?: string[] | null;
             /** Envelope Type Id */
             envelope_type_id?: string | null;
             /** Model Id */
             model_id?: string | null;
+            /** Package Id */
+            package_id?: string | null;
         };
         /**
          * AnalysisModelSettings
@@ -1342,6 +1344,8 @@ export interface components {
                 [key: string]: number;
             };
             overview?: components["schemas"]["Overview"] | null;
+            /** Package Id */
+            package_id?: string | null;
             /**
              * Requested At
              * Format: date-time
@@ -1369,6 +1373,8 @@ export interface components {
             id: string;
             /** Model */
             model?: string | null;
+            /** Package Id */
+            package_id?: string | null;
             /**
              * Requested At
              * Format: date-time
@@ -3158,6 +3164,8 @@ export interface components {
         };
         /** PlaceOut */
         PlaceOut: {
+            /** Barcode */
+            barcode?: boolean | null;
             /** Document */
             document: number;
             /** Page */

@@ -166,14 +166,21 @@
         "additionalProperties": false,
         "properties": {
           "document_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "maxItems": 12,
-            "minItems": 1,
-            "title": "Document Ids",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 12,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Ids"
           },
           "envelope_type_id": {
             "anyOf": [
@@ -198,11 +205,20 @@
               }
             ],
             "title": "Model Id"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Id"
           }
         },
-        "required": [
-          "document_ids"
-        ],
         "title": "AnalysisIn",
         "type": "object"
       },
@@ -398,6 +414,18 @@
               }
             ]
           },
+          "package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Id"
+          },
           "requested_at": {
             "format": "date-time",
             "title": "Requested At",
@@ -494,6 +522,18 @@
               }
             ],
             "title": "Model"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Id"
           },
           "requested_at": {
             "format": "date-time",
@@ -5618,6 +5658,17 @@
       },
       "PlaceOut": {
         "properties": {
+          "barcode": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Barcode"
+          },
           "document": {
             "title": "Document",
             "type": "integer"
