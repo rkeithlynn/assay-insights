@@ -387,6 +387,84 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-28, later: Head 48 (the Envelope summary of a draft package, the API; migration `0043`) on `head-48`
+
+Where the sections below say no route summarises a package, or that a summary's words are
+kept nowhere, this is the present state for a package's summary once this head is deployed.
+**Committed on `head-48` (cut from `head-47`) and not deployed.** No portal page uses it yet.
+
+**CI on Head 47** (pull request #55, commit `b5ef0c3`): `portal` and `portal-render` passed; its `python` job had not finished when this was written, and its result is in the next head's record. **CI on Head 46** (pull request #54): `portal` and `portal-render` passed; `python`: 7,784 passed and 1 failed, the no-listing test left failing on purpose.
+
+**0. What it is.** The owner's item 6, for the Envelope summary, in the API: a ready draft
+package in place of a stored document.
+
+**1. As built.**
+
+- **`POST /summaries` takes `package_id` in place of `document_id`**: exactly one of the two.
+  Tenant admins only, as before.
+- **It reads the package's envelope files and nothing else of it**: not the application, the
+  pay stub, an ID or another file. With no envelope file: `package_has_no_envelope` (409).
+  The other refusals are Head 47's.
+- **Its words are kept**, in the tenant's cases bucket, at
+  `summary/{package}/{summary}.json`: exactly what was answered. `GET /summaries/{id}` gives
+  the same summary back and asks no model. **A stored document's summary is still kept
+  nowhere**: nothing in the archive bucket can be deleted.
+- **What an admin sees is what a signer would be given**: one object, stored and served
+  whole, or not at all. A record that is not that summary's own is never given.
+- Where a package has several envelope files, each source says which (`envelope_file`).
+- **Migration `0043`**: `envelope_summaries.package_id` and `result_key`; `document_id` and
+  `attempt` may be empty, for a package's summary only. Two checks hold that a summary is of
+  one or the other, and that its key is its own place and no other.
+- **Nothing of Contract Analysis is in one**: a test plants another person's name in the
+  package's pay stub and finds it in no summary and no record.
+
+**2. Decisions I made** (the narrower and safer way each time).
+
+1. **A package's summary is kept and a document's is not**, because only the cases bucket can
+   delete one.
+2. **A summary that could not be stored is not shown** (`record_not_stored`), as for a
+   commentary. The call is recorded and its cost shown.
+3. No new measurement: no word sent to a model changed.
+
+**3. Widenings, each for the owner's decision.** Nothing is merged or deployed until
+answered.
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | The page texts of a draft envelope go to the tenant's summary model, as a stored document's do | The tenant's selected model |
+| 2 | **A summary's words and its quotes are stored** under `summary/` in the tenant's cases bucket, under the tenant's key | The API's `case_summary` session |
+| 3 | `POST /summaries` with a package; `GET /summaries/{id}` gives a package's summary back | Tenant admins, own tenant |
+| 4 | `envelope_summaries.package_id`, `result_key`, by the table grant it holds | `app_tenant` |
+| 5 | The audit row's detail has the package's ID in place of a document's | Both master roles, as every audit row |
+
+**4. The existing assertions it changed** (lists that grow for the new columns; none
+loosened): `tests/unit/pgtest.py`, `HEAD_REVISION`, `"0042"` to `"0043"`; and
+`test_db_migration_0036.py`, `test_what_the_revision_freezes_is_what_the_models_say`: the
+columns of `envelope_summaries` were fifteen and are those and `package_id` and
+`result_key`; its text columns were `status` and `error_code` and are those and `result_key`,
+with a new line that the database holds that key to the package's and the summary's IDs (so
+still no column can hold a word of a summary). Portal: two lines of the page tolerate a record with no document;
+generated: `openapi.json`, `schema.d.ts`.
+
+**5. Known limits.**
+
+- **Nothing removes a kept summary yet**: the next head. No tenant should use this before it
+  is deployed too.
+- **Until `0043` is in, the Envelope summary's routes fail.**
+- The page says "The words of a summary are not kept", which is true of stored documents.
+  The page's own head changes it for packages.
+
+**Tested, Head 48** (2026-12-28, in the scratch worktree; `head-48` holds Heads 32 to 48). The whole Python suite, in three parts at once on three test databases, the image tests required, nothing skipped: **7,827 passed and 2 failed**: the no-listing test left failing on purpose, and the last line of `test_what_the_revision_freezes_is_what_the_models_say`, a list this head grows. That file was corrected and run again whole: 21 of 21. **The whole suite was not run a second time locally: CI's run is the whole run on the final tree.** Ruff, the format check, mypy (578 files) and line endings pass. New tests: `tests/unit/test_api_package_summary.py` (18). Portal: the type check, lint and 645 of 645 unit tests pass; the rendered check was not run locally. **No billed call.** No AWS call.
+
+**The preview is owed: the AWS sign-in expired.** **Worked out from the triggers, not
+previewed:** on top of Head 47 deployed, asleep: the same resources as Head 47's. Migration
+`0042` to `0043`. **Checks to expect: 194, 50, 210, 94 and 16** (none added).
+
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; anything created
+  or deleted; a second migration.
+- **The checkout:** `git fetch origin`, then `git checkout -m --detach origin/head-48`.
+- **After the wake:** nothing on a page yet. A stored document's summary is made as before.
+
 ### 2026-12-28, later: Head 47 (Contract Analysis on a draft package, the API; migration `0042`) on `head-47`
 
 Where the sections below say no route analyses a package, or that a draft's commentary has

@@ -1530,7 +1530,11 @@ class EnvelopeSummary(Base):
     """One Envelope summary that was asked for: who asked, when, of which document at which
     attempt, with which model, how it ended, and the summary by numbers and fixed codes
     (`record`: `assay_schemas.summary.SummaryRecord`). **No word of a summary and no word
-    of a document.** It shares nothing with Contract Analysis's tables."""
+    of a document.** It shares nothing with Contract Analysis's tables.
+
+    Or of one draft package's envelope, in place of a document (0043): then `result_key`
+    says where its words are kept, in the tenant's cases bucket. A stored document's
+    summary has no key: its words are kept nowhere."""
 
     __tablename__ = "envelope_summaries"
     __table_args__ = (
@@ -1551,13 +1555,26 @@ class EnvelopeSummary(Base):
             "AND statements_shown = 0)",
             name="outcome",
         ),
+        CheckConstraint(
+            "(package_id IS NULL) = (document_id IS NOT NULL) "
+            "AND (document_id IS NULL) = (attempt IS NULL)",
+            name="subject",
+        ),
+        CheckConstraint(
+            "CASE WHEN package_id IS NULL THEN result_key IS NULL "
+            "WHEN result_key IS NULL THEN status = 'failed' "
+            "ELSE result_key = 'summary/' || package_id::text || '/' || id::text || '.json' END",
+            name="result_key",
+        ),
+        child_of("packages", "package_id"),
         Index("ix_envelope_summaries_tenant_id_requested_at", "tenant_id", "requested_at"),
+        Index("ix_envelope_summaries_tenant_id_package_id", "tenant_id", "package_id"),
     )
 
     id: Mapped[uuid_pk]
     tenant_id: Mapped[uuid.UUID] = tenant_fk()
-    document_id: Mapped[uuid_col]
-    attempt: Mapped[int]
+    document_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    attempt: Mapped[int | None]
     requested_by: Mapped[uuid_col]
     requested_at: Mapped[tstz_now]
     status: Mapped[str]
@@ -1569,6 +1586,8 @@ class EnvelopeSummary(Base):
     wording_version: Mapped[int]
     error_code: Mapped[str | None]
     duration_ms: Mapped[int | None]
+    package_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    result_key: Mapped[str | None]
 
 
 # --- Temporary packages (owner, 2026-12-27; migration 0037) --------------------------------

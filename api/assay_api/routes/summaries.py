@@ -3,6 +3,9 @@
 - `POST /summaries`: one ready document of the caller's own tenant; one call to the
   tenant's selected summary model; every statement judged in code
   (`assay_api.summary`). The answer is the summary, with where each statement comes from.
+  **Or one draft package in place of a document** (a ready package whose files were read):
+  its envelope files, and nothing else of the package, by the same engine under the same
+  limits.
 - `GET /summaries`, `GET /summaries/{id}`: the tenant's own records.
 
 **What an admin is shown of a summary is exactly what a signer would be given**: the
@@ -19,9 +22,13 @@ What is kept where:
 - **The database** has the record: who asked, when, of which document, with which model,
   and the summary by numbers and fixed codes (`envelope_summaries`), and the call's usage
   row (job `summary`).
-- **A summary's words are kept nowhere.** They are in the answer to the request that made
-  it and in no table, no object and no log line: nothing the platform stores today can be
-  deleted when a tenant's retention period ends, so nothing is stored until it can be.
+- **The words of a stored document's summary are kept nowhere.** They are in the answer to
+  the request that made it and in no table, no object and no log line: nothing in the
+  archive bucket can be deleted when a tenant's retention period ends.
+- **The words of a draft package's summary are kept in the tenant's cases bucket**, where
+  they can be: one object, exactly what was answered (`summary/{package}/{summary}.json`),
+  under the tenant's key, written and read with a `case_summary` context. Read again, it
+  is given back as it was made and never made anew.
 - **A model** is sent the document's page text, as data, under a label: no file name, no
   ID, no tenant. Nothing of it is logged.
 
@@ -33,22 +40,33 @@ job on Billing.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import uuid
 from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_serializer, model_validator
 from sqlalchemy import text
 from starlette import status as http
 
 from assay_api import query, summary, timing
 from assay_api.bedrock import Bedrock, BedrockFailed
+from assay_api.package_envelope import NoEnvelope, envelope_docs
+from assay_api.package_objects import (
+    PackageObjects,
+    S3PackageObjects,
+    read_package,
+    text_unavailable,
+)
+from assay_api.package_text import NotAPackageText
 from assay_api.requestinfo import request_info
 from assay_api.routes.batches import StorageDep
 from assay_api.routes.chat import _context
+from assay_api.routes.packages import StorageDep as PackageStorageDep
 from assay_api.security import Caller, TenantAdmin
+from assay_api.storage import PackageStorage
 from assay_api.texts import S3TextStore, TextStore, pages_of
 from assay_db import audit
 from assay_db.models import SUMMARY_JOB
@@ -63,6 +81,8 @@ MAX_LISTED = 50
 # How a summary that could not be made ended, by a fixed code.
 MODEL_NOT_ANSWERED = "model_not_answered"
 NO_STATEMENT_SHOWN = "no_statement_shown"
+RECORD_NOT_STORED = "record_not_stored"
+RECORD_VERSION = 1
 
 
 class Summarising:
@@ -77,11 +97,13 @@ class Summarising:
         profiles: frozenset[str],
         cost_cap: Decimal | None = None,
         texts: TextStore | None = None,
+        package_objects: PackageObjects | None = None,
     ) -> None:
         self.bedrock = bedrock
         self.profiles = profiles
         self.cost_cap = cost_cap
         self.texts: TextStore = texts or S3TextStore()
+        self.package_objects: PackageObjects = package_objects or S3PackageObjects()
 
 
 def summarising(request: Request) -> Summarising:
@@ -106,7 +128,15 @@ def _conflict(code: str) -> HTTPException:
 class SummaryIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    document_id: uuid.UUID
+    # Exactly one of the two: a stored document, or a draft package.
+    document_id: uuid.UUID | None = None
+    package_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _a_document_or_a_package(self) -> SummaryIn:
+        if (self.document_id is None) == (self.package_id is None):
+            raise ValueError("a document or a package, and not both")
+        return self
 
 
 class SummaryDocumentOut(BaseModel):
@@ -131,6 +161,16 @@ class SummaryTextOut(BaseModel):
 class SourcePlaceOut(BaseModel):
     page: int
     quote: str
+    # Which of a package's envelope files, from 1, where it has more than one.
+    envelope_file: int | None = None
+
+    @model_serializer(mode="wrap")
+    def _only_where_there_are_several(self, handler):  # type: ignore[no-untyped-def]
+        """The key is left out where there is one file to be in."""
+        out = handler(self)
+        if out.get("envelope_file") is None:
+            out.pop("envelope_file", None)
+        return out
 
 
 class SourceOut(BaseModel):
@@ -157,7 +197,9 @@ class SummaryRecordOut(BaseModel):
     requested_at: dt.datetime
     status: str
     error: str | None = None
-    document: SummaryDocumentOut
+    # The stored document it is of; none for a draft package's.
+    document: SummaryDocumentOut | None = None
+    package_id: uuid.UUID | None = None
     pages: int
     statements_given: int
     statements_shown: int
@@ -170,10 +212,19 @@ class SummaryRecordOut(BaseModel):
     requested_by: str | None = None
     usage: SummaryUsage | None = None
 
+    @model_serializer(mode="wrap")
+    def _only_for_a_package(self, handler):  # type: ignore[no-untyped-def]
+        """The key is left out for a stored document's, as every answer was before."""
+        out = handler(self)
+        if out.get("package_id") is None:
+            out.pop("package_id", None)
+        return out
+
 
 class SummaryOut(SummaryRecordOut):
-    # The summary, in the answer to the request that made it. None afterwards: a summary's
-    # words are kept nowhere (the module's docstring). None also when none could be made.
+    # The summary. For a stored document's, only in the answer to the request that made it:
+    # its words are kept nowhere (the module's docstring). For a draft package's, also when
+    # it is read again. None when none could be made, or a kept one could not be read.
     summary: SummaryTextOut | None = None
     sources: list[SourceOut] = []
 
@@ -182,10 +233,11 @@ class SummaryOut(SummaryRecordOut):
 
 ONE = (
     "SELECT s.id, s.requested_at, s.status, s.error_code, s.document_id, s.pages, "
-    "s.statements_given, s.statements_shown, s.record, s.wording_version, "
+    "s.statements_given, s.statements_shown, s.record, s.wording_version, s.package_id, "
+    "s.result_key, "
     "d.file_name, d.received_at, u.email AS requested_email, m.name AS model_name "
     "FROM assay.envelope_summaries s "
-    "JOIN assay.documents d ON d.tenant_id = s.tenant_id AND d.id = s.document_id "
+    "LEFT JOIN assay.documents d ON d.tenant_id = s.tenant_id AND d.id = s.document_id "
     "LEFT JOIN assay.users u ON u.tenant_id = s.tenant_id AND u.id = s.requested_by "
     "LEFT JOIN assay.ai_models m ON m.id = s.model_id "
 )
@@ -221,9 +273,14 @@ def _record(row: Any, caller: Caller, *, usage: bool) -> dict[str, Any]:
         "requested_at": row.requested_at,
         "status": row.status,
         "error": row.error_code,
-        "document": SummaryDocumentOut(
-            id=row.document_id, file_name=row.file_name, received_at=row.received_at
+        "document": (
+            None
+            if row.document_id is None
+            else SummaryDocumentOut(
+                id=row.document_id, file_name=row.file_name, received_at=row.received_at
+            )
         ),
+        "package_id": row.package_id,
         "pages": row.pages,
         "statements_given": row.statements_given,
         "statements_shown": row.statements_shown,
@@ -246,11 +303,41 @@ def list_summaries(caller: TenantAdmin) -> list[SummaryRecordOut]:
 
 
 @router.get("/summaries/{summary_id}", response_model=SummaryOut)
-def get_summary(summary_id: uuid.UUID, caller: TenantAdmin) -> SummaryOut:
+def get_summary(
+    summary_id: uuid.UUID,
+    caller: TenantAdmin,
+    package_store: PackageStorageDep,
+    summarising: SummarisingDep,
+) -> SummaryOut:
     row = caller.conn.execute(text(ONE + "WHERE s.id = :id"), {"id": summary_id}).one_or_none()
     if row is None:
         raise HTTPException(status_code=http.HTTP_404_NOT_FOUND, detail="summary_not_found")
-    return SummaryOut(**_record(row, caller, usage=True))
+    kept, sources = _kept(caller, package_store, summarising, row)
+    return SummaryOut(**_record(row, caller, usage=True), summary=kept, sources=sources)
+
+
+def _kept(
+    caller: Caller, store: PackageStorage, summarising: Summarising, row: Any
+) -> tuple[SummaryTextOut | None, list[SourceOut]]:
+    """A draft package's summary as it was made, from the cases bucket: whole or not at all.
+    The storage service answers for a package that has ended too: a summary's period is
+    its own."""
+    if row.package_id is None or not row.result_key:
+        return None, []
+    try:
+        ctx = store.package(
+            caller.account.tenant_id, StorageAccess.CASE_SUMMARY, "summary_read", row.package_id
+        )
+        value = json.loads(summarising.package_objects.get(ctx, row.result_key))
+        if value["summary_id"] != str(row.id):
+            raise ValueError("not this summary's record")
+        return (
+            SummaryTextOut.model_validate(value["summary"]),
+            [SourceOut.model_validate(source) for source in value["sources"]],
+        )
+    except Exception as exc:  # by its name only: a key or a message could hold an ID
+        log.error("a summary's record could not be read", extra={"error": type(exc).__name__})
+        return None, []
 
 
 # --- Making one -----------------------------------------------------------------------------
@@ -296,20 +383,11 @@ def _query_model(row: Any) -> query.QueryModel:
     )
 
 
-@router.post("/summaries", response_model=SummaryOut)
-def make_summary(
-    body: SummaryIn,
-    caller: TenantAdmin,
-    store: StorageDep,
-    summarising: SummarisingDep,
-    request: Request,
-) -> SummaryOut:
-    started = timing.clock()
-    conn = caller.conn
-    account = caller.account
-    model_row = _model(caller, summarising)
-    model = _query_model(model_row)
-    document = conn.execute(text(DOCUMENT), {"id": body.document_id}).one_or_none()
+def _document_docs(
+    caller: Caller, store: Any, summarising: Summarising, document_id: uuid.UUID
+) -> tuple[Any, list[summary.Doc]]:
+    """One ready document of the caller's own tenant, with its page texts."""
+    document = caller.conn.execute(text(DOCUMENT), {"id": document_id}).one_or_none()
     if document is None:
         raise HTTPException(status_code=http.HTTP_404_NOT_FOUND, detail="document_not_found")
     if (
@@ -331,9 +409,79 @@ def make_summary(
         raise HTTPException(
             status_code=http.HTTP_502_BAD_GATEWAY, detail="document_text_unavailable"
         )
-    if len(pages) > rules.MAX_PAGES:
+    return document, [
+        summary.Doc(seq=1, document_id=document.id, file_name=document.file_name, pages=pages)
+    ]
+
+
+def _sources(kept: list[summary.Statement], *, several: bool) -> list[SourceOut]:
+    """Where each statement comes from, by its topic and its place among that topic's."""
+    sources: list[SourceOut] = []
+    place_in_topic: dict[str, int] = {}
+    for statement in kept:
+        place_in_topic[statement.topic] = place_in_topic.get(statement.topic, 0) + 1
+        sources.append(
+            SourceOut(
+                topic=statement.topic,
+                statement=place_in_topic[statement.topic],
+                places=[
+                    SourcePlaceOut(
+                        page=p.page, quote=p.quote, envelope_file=p.seq if several else None
+                    )
+                    for p in statement.places
+                ],
+            )
+        )
+    return sources
+
+
+def _package_docs(
+    caller: Caller, store: PackageStorage, summarising: Summarising, package_id: uuid.UUID
+) -> list[summary.Doc]:
+    """A draft package's envelope files, and nothing else of it. The package is the caller's
+    own tenant's, ready, and read; anything else is refused before storage is asked."""
+    raw = read_package(
+        caller.conn,
+        store,
+        summarising.package_objects,
+        tenant_id=caller.account.tenant_id,
+        package_id=package_id,
+        job="summary_package",
+    )
+    try:
+        return envelope_docs(raw, package_id)
+    except NotAPackageText as exc:  # a fixed code, and nothing of the object
+        log.error("a package's text object was refused", extra={"why": exc.code})
+        raise text_unavailable() from None
+    except NoEnvelope:
+        raise _conflict("package_has_no_envelope") from None
+
+
+@router.post("/summaries", response_model=SummaryOut)
+def make_summary(
+    body: SummaryIn,
+    caller: TenantAdmin,
+    store: StorageDep,
+    package_store: PackageStorageDep,
+    summarising: SummarisingDep,
+    request: Request,
+) -> SummaryOut:
+    started = timing.clock()
+    conn = caller.conn
+    account = caller.account
+    model_row = _model(caller, summarising)
+    model = _query_model(model_row)
+    package_id = body.package_id
+    document: Any = None
+    if package_id is not None:
+        docs = _package_docs(caller, package_store, summarising, package_id)
+    elif body.document_id is not None:
+        document, docs = _document_docs(caller, store, summarising, body.document_id)
+    else:  # refused before it reaches here: the request's own rule is one of the two
+        raise HTTPException(status_code=http.HTTP_422_UNPROCESSABLE_ENTITY, detail="no_subject")
+    pages = sum(len(doc.pages) for doc in docs)
+    if pages > rules.MAX_PAGES:
         raise _conflict("summary_too_many_pages")
-    docs = [summary.Doc(seq=1, document_id=document.id, file_name=document.file_name, pages=pages)]
     # Never cut: a summary of part of an envelope would read as one of all of it.
     size = summary.request_bytes(docs)
     if summary.text_bytes(docs) > summary.MAX_TEXT_BYTES or size > summary.ceiling_bytes(model):
@@ -385,26 +533,57 @@ def make_summary(
 
     summary_id = uuid.uuid4()
     requested_at = dt.datetime.now(dt.UTC)
+    composed = summary.composed(kept)
+    sources = _sources(kept, several=len(docs) > 1)
+    result_key: str | None = None
+    if package_id is not None and composed is not None:
+        # Exactly what is answered, so that reading it again gives the same summary.
+        stored = {
+            "kind": "envelope_summary",
+            "version": RECORD_VERSION,
+            "summary_id": str(summary_id),
+            "package_id": str(package_id),
+            "requested_at": requested_at.isoformat(),
+            "wording_version": rules.WORDING_VERSION,
+            "summary": composed,
+            "sources": [source.model_dump() for source in sources],
+        }
+        key = keys.cases_summary_key(package_id, summary_id)
+        try:
+            write = package_store.package(
+                account.tenant_id, StorageAccess.CASE_SUMMARY, "summary_record", package_id
+            )
+            body_bytes = json.dumps(stored, ensure_ascii=False).encode("utf-8")
+            summarising.package_objects.put(write, key, body_bytes)
+            result_key = key
+        except Exception as exc:
+            # The call was made and is recorded all the same; the summary is not shown.
+            log.error("a summary could not be stored", extra={"error": type(exc).__name__})
+            error, composed, sources = RECORD_NOT_STORED, None, []
+    shown = record.shown if error is None else 0
     conn.execute(
         text(
             "INSERT INTO assay.envelope_summaries (id, tenant_id, document_id, attempt, "
             "requested_by, requested_at, status, model_id, pages, statements_given, "
-            "statements_shown, record, wording_version, error_code, duration_ms) VALUES (:id, "
+            "statements_shown, record, wording_version, error_code, duration_ms, package_id, "
+            "result_key) VALUES (:id, "
             ":tenant, :document, :attempt, :by, :at, :status, :model, :pages, :given, :shown, "
-            "CAST(:record AS jsonb), :version, :error, :duration)"
+            "CAST(:record AS jsonb), :version, :error, :duration, :package, :key)"
         ),
         {
             "id": summary_id,
             "tenant": account.tenant_id,
-            "document": document.id,
-            "attempt": document.content_attempt,
+            "document": None if document is None else document.id,
+            "attempt": None if document is None else document.content_attempt,
+            "package": package_id,
+            "key": result_key,
             "by": account.user_id,
             "at": requested_at,
             "status": "complete" if error is None else "failed",
             "model": model.model_id,
-            "pages": len(pages),
+            "pages": pages,
             "given": record.given,
-            "shown": record.shown,
+            "shown": shown,
             "record": record.model_dump_json(),
             "version": rules.WORDING_VERSION,
             "error": error,
@@ -443,10 +622,14 @@ def make_summary(
         target_id=str(summary_id),
         target_label=None,
         detail={
-            "document_id": str(document.id),
-            "pages": len(pages),
+            **(
+                {"document_id": str(document.id)}
+                if document is not None
+                else {"package_id": str(package_id)}
+            ),
+            "pages": pages,
             "statements_given": record.given,
-            "statements_shown": record.shown,
+            "statements_shown": shown,
             "model": model_row.name,
             "status": "complete" if error is None else "failed",
             "wording_version": rules.WORDING_VERSION,
@@ -457,10 +640,10 @@ def make_summary(
     log.info(
         "envelope summary made",
         extra={
-            "pages": len(pages),
+            "pages": pages,
             "request_bytes": size,
             "statements_given": record.given,
-            "statements_shown": record.shown,
+            "statements_shown": shown,
             "not_shown": dict(record.dropped),
             "places_corrected": record.places_corrected,
             "model_calls": calls,
@@ -473,18 +656,6 @@ def make_summary(
         },
     )
     row = conn.execute(text(ONE + "WHERE s.id = :id"), {"id": summary_id}).one()
-    composed = summary.composed(kept)
-    sources: list[SourceOut] = []
-    place_in_topic: dict[str, int] = {}
-    for statement in kept:
-        place_in_topic[statement.topic] = place_in_topic.get(statement.topic, 0) + 1
-        sources.append(
-            SourceOut(
-                topic=statement.topic,
-                statement=place_in_topic[statement.topic],
-                places=[SourcePlaceOut(page=p.page, quote=p.quote) for p in statement.places],
-            )
-        )
     return SummaryOut(
         **_record(row, caller, usage=True),
         summary=None if composed is None else SummaryTextOut.model_validate(composed),

@@ -15,7 +15,7 @@ internal, and no word of one is ever in the other.
 | Statements of what the documents themselves say: who they name, what is agreed, what is paid and when, the charges, the dates, what they ask of the signer, how they are signed | Advice, an opinion of a term, or an explanation of the law |
 | Each statement taken from a place in the envelope that code checks | A report on the documents: it compares nothing and points out nothing that differs, is blank or is missing |
 | Made and shown to a tenant admin only, exactly as a signer would be given it | Delivered to anyone. **No delivery is built**, and none is until the wording has had a legal review |
-| A record of counts and fixed codes in the database | Words kept anywhere (today: section 5) |
+| A record of counts and fixed codes in the database | Words kept anywhere for a stored document (section 5). A draft package's are kept for the tenant's period (section 5a) |
 
 ## 2. What Head 33 builds: the summary of one stored, ready document
 
@@ -134,9 +134,9 @@ differ, the document is what counts."
 
 | Route | Who | What |
 | --- | --- | --- |
-| `POST /summaries` | Tenant admins | Makes the summary of one ready document and answers with it. The only answer that ever holds a summary's words |
+| `POST /summaries` | Tenant admins | Makes the summary of one ready document, or of one ready draft package (Head 48), and answers with it |
 | `GET /summaries` | Tenant admins | The tenant's summary records: counts, codes, IDs |
-| `GET /summaries/{id}` | Tenant admins | One record. `summary` is empty: the words are not kept |
+| `GET /summaries/{id}` | Tenant admins | One record. For a stored document `summary` is empty: the words are not kept. For a draft package it is the summary as it was made (Head 48) |
 | `GET /settings/retention` | Tenant admins | The tenant's period and its limits |
 | `GET /settings/retention/effect?summary_days=N` | Tenant admins | How many of the tenant's summaries are older than N days |
 | `PUT /settings/retention` | Tenant admins | Sets the period |
@@ -148,7 +148,7 @@ No master route reads a summary or its record.
 
 | What | Where | For how long |
 | --- | --- | --- |
-| A summary's words (its statements, its quotes) | **Nowhere.** They are in the answer to the request that made them and in the admin's browser until the page is left | - |
+| A summary's words (its statements, its quotes) | **A stored document's: nowhere.** They are in the answer to the request that made them and in the admin's browser until the page is left. **A draft package's: the tenant's cases bucket** (section 5a) | A package's: the tenant's period |
 | The record: who asked, when, which document at which attempt, which model, the status, and counts and fixed codes (`envelope_summaries`, migration `0036`) | The database | Kept. The retention job that removes by the tenant's period is not built (section 5) |
 | The usage row (job `summary`): tokens, cost, the request ID | `ai_usage` | As every usage row |
 | The audit row `envelope_summary_made`: the document's ID, counts, the model's catalog name | `audit_log` | As every audit row |
@@ -193,6 +193,23 @@ bucket exists** (temporary packages, slice 1), a summary's words go there under 
 key, in a prefix of their own, deleted at the tenant's period by the retention job with a
 lifecycle rule behind it, and "Earlier summaries" can then open one. That is the same place
 and the same rule the owner chose for commentaries on 2026-12-26.
+
+## 5a. A draft package's summary, and where its words live (Head 48; migration `0043`)
+
+- **`POST /summaries` takes `package_id` in place of `document_id`**, exactly one of the two.
+  The package is ready and its files were read.
+- **Its envelope files are read, and nothing else of it**: no application, pay stub, photo of
+  an ID or other file. With no envelope file there is nothing to summarise
+  (`package_has_no_envelope`).
+- **The same engine and the same words to the model**, so nothing was measured again. With
+  several envelope files each is one document, and each source says which file.
+- **The words are kept** at `summary/{package}/{summary}.json` in the tenant's cases bucket,
+  under the tenant's key, by a session that reaches that package's summaries and no
+  commentary. `GET /summaries/{id}` gives back exactly what was answered, or no words at all.
+- **A summary that could not be stored is not shown** (`record_not_stored`).
+- The row has the package and the key (IDs only); the database holds that a summary is of a
+  document or of a package, and that its key is its own place.
+- **Removal at the tenant's period is Head 49's.**
 
 ## 6. The measurement of the tool and words
 

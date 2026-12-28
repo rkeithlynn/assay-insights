@@ -3631,6 +3631,8 @@ export interface components {
         };
         /** SourcePlaceOut */
         SourcePlaceOut: {
+            /** Envelope File */
+            envelope_file?: number | null;
             /** Page */
             page: number;
             /** Quote */
@@ -3763,11 +3765,10 @@ export interface components {
         };
         /** SummaryIn */
         SummaryIn: {
-            /**
-             * Document Id
-             * Format: uuid
-             */
-            document_id: string;
+            /** Document Id */
+            document_id?: string | null;
+            /** Package Id */
+            package_id?: string | null;
         };
         /** SummaryOut */
         SummaryOut: {
@@ -3775,7 +3776,7 @@ export interface components {
             by_topic: {
                 [key: string]: number;
             };
-            document: components["schemas"]["SummaryDocumentOut"];
+            document?: components["schemas"]["SummaryDocumentOut"] | null;
             /** Error */
             error?: string | null;
             /**
@@ -3789,6 +3790,8 @@ export interface components {
             not_shown: {
                 [key: string]: number;
             };
+            /** Package Id */
+            package_id?: string | null;
             /** Pages */
             pages: number;
             /** Places Corrected */
@@ -3825,7 +3828,7 @@ export interface components {
             by_topic: {
                 [key: string]: number;
             };
-            document: components["schemas"]["SummaryDocumentOut"];
+            document?: components["schemas"]["SummaryDocumentOut"] | null;
             /** Error */
             error?: string | null;
             /**
@@ -3839,6 +3842,8 @@ export interface components {
             not_shown: {
                 [key: string]: number;
             };
+            /** Package Id */
+            package_id?: string | null;
             /** Pages */
             pages: number;
             /** Places Corrected */

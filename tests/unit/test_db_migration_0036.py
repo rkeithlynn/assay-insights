@@ -23,6 +23,7 @@ from types import ModuleType
 import psycopg
 import pytest
 from psycopg import errors
+from sqlalchemy import CheckConstraint
 
 from assay_db import models
 from assay_db.roles import (
@@ -111,9 +112,27 @@ def test_what_the_revision_freezes_is_what_the_models_say() -> None:
         "wording_version",
         "error_code",
         "duration_ms",
+        # Since 0043, for the summary of a draft package: which one, and where its words are.
+        # IDs only.
+        "package_id",
+        "result_key",
     }
-    # No column can hold a summary's words: text columns are the status and a fixed code.
-    assert {c.name for c in table.columns if c.type.python_type is str} == {"status", "error_code"}
+    # No column can hold a summary's words: text columns are the status, a fixed code, and
+    # since 0043 the key of a package's summary, which the database holds to its two IDs.
+    assert {c.name for c in table.columns if c.type.python_type is str} == {
+        "status",
+        "error_code",
+        "result_key",
+    }
+    held = [
+        str(c.sqltext)
+        for c in models.EnvelopeSummary.__table_args__
+        if isinstance(c, CheckConstraint) and c.name is not None and "result_key" in str(c.name)
+    ]
+    assert len(held) == 1
+    assert held[0].endswith(
+        "ELSE result_key = 'summary/' || package_id::text || '/' || id::text || '.json' END"
+    )
 
 
 def test_migration_0036_gains_exactly_what_was_built_and_goes_down_and_up() -> None:
