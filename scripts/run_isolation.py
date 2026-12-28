@@ -732,6 +732,17 @@ def worker_entries(messages: list[str]) -> list[dict[str, Any]]:
     return entries
 
 
+def report_package_text(outcome: str) -> bool:
+    """One line: the session that reads a draft package's text back reads the object the
+    worker task's probe wrote. Not one of the probe's own checks, so not in their count."""
+    held = outcome == "allowed"
+    print(
+        f"{'PASS' if held else 'FAIL'}  what the worker task read from a draft package is read "
+        f"back by a session of its own (expected allowed, was {outcome})"
+    )
+    return held
+
+
 def report_worker_probe(entries: list[dict[str, Any]], exit_code: int | None) -> bool:
     """Print one line per check. True when the task exited 0 and every check held."""
     checks = [e for e in entries if "check" in e]
@@ -833,7 +844,19 @@ def run_worker_probe(
         if not results.whole:
             print(results_not_whole(WORKER_SECTION, results, task, exit_code, where))
             return False
-        return report_worker_probe(worker_entries(results.messages), exit_code)
+        # Before the cleanup withdraws the package: the session that reads a package's text
+        # back is issued for a ready package only.
+        answer = invoke_runner(
+            session,
+            function,
+            {
+                "action": "package_text",
+                **names,
+                "package_id": cases["package"]["package_id"],
+            },
+        )
+        read_back = report_package_text(str(answer.get("outcome")))
+        return report_worker_probe(worker_entries(results.messages), exit_code) and read_back
     finally:
         invoke_runner(session, function, {"action": "worker_cleanup", **names})
 

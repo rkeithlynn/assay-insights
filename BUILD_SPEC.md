@@ -2982,6 +2982,13 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**A ready package is read for real in every isolation run (Head 53, 2026-12-28)**
+
+- The worker's probe is given the grant of a ready fixture package: it must read that
+  package's file, write and read its one text object and record its read, and must be refused
+  another ready package of the same tenant. The session that reads a package's text back is
+  then tried on what the worker wrote. The fixture packages are withdrawn afterwards.
+
 **The isolation checks on a draft package's rows (Head 52, 2026-12-28)**
 
 - Each test tenant holds one row, written once, in each of the six tables of a draft package

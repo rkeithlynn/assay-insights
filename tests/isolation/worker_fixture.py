@@ -31,6 +31,16 @@ tenants:
   first document of tenant A (the probe's own), an ended one and then a live one for the
   second (the live one is ended mid-run, on request), and an expired one for tenant B's.
 
+- **two draft packages of tenant A, new on every run** (owner, 2026-12-27; the positive
+  control for a package's read): each `ready`, with one clean file, one small object under
+  its own prefix of the tenant's cases bucket, and a live grant. The worker reads the first
+  and must be refused the second. A package that ended can never be ready again, so these
+  cannot be the same two each time. The rows, the file's verdict and the grant are written
+  in one transaction before the object is: GuardDuty's result for the object finds a file
+  that has its verdict and changes nothing, and a package with a live grant is never
+  queued for a read. `cleanup` withdraws them, and the sweeper removes their files as it
+  removes any withdrawn package's.
+
 The tokens go back to `scripts/run_isolation.py`, which passes them to the probe task. They
 are grants on test documents only, and `cleanup` ends them.
 
@@ -50,10 +60,10 @@ from typing import Any
 from botocore.exceptions import ClientError
 from sqlalchemy import Connection, Engine, text
 
-from assay_db import grants
+from assay_db import grants, package_grants, packages
 from assay_db.connect import DbTarget, iam_engine
 from assay_tss import keys
-from assay_tss.client import TssClient
+from assay_tss.client import TssClient, TssRequestError
 from assay_tss.models import StorageAccess, StorageContext, source_identity
 
 DB_USER = "app_tenant"  # assay_db.roles.APP_TENANT
@@ -304,6 +314,126 @@ def _claim(
     return {"document_id": str(document), "attempt": attempt, "token": token}
 
 
+# A fixture package's one file. The same words every time, so its SHA-256 says which
+# packages are the fixture's: also one that a run left behind.
+PACKAGE_BODY = (
+    b"isolation-test-fixture: the worker probe's draft package, never read by a pipeline\n"
+)
+PACKAGE_SHA256 = hashlib.sha256(PACKAGE_BODY).hexdigest()
+PACKAGE_SCAN_RESULT = "ISOLATION_FIXTURE"
+# How the text object that the probe writes begins (`assay_workers.worker.probe`; this
+# image does not hold it).
+PACKAGE_TEXT_BEGINS = b'{"isolation_test_fixture"'
+
+
+def ensure_package(conn: Connection, tenant_id: uuid.UUID) -> dict[str, Any]:
+    """A new ready package of one clean file, with a live grant: the rows only. All in the
+    caller's transaction, so nothing ever sees it ready and without its grant."""
+    user = conn.execute(text("SELECT id FROM assay.users ORDER BY id LIMIT 1")).scalar_one()
+    package_id = uuid.uuid4()
+    now = dt.datetime.now(dt.UTC)
+    made = packages.create(
+        conn,
+        tenant_id=tenant_id,
+        user_id=user,
+        package_id=package_id,
+        files=[packages.NewFile("other", packages.PDF, len(PACKAGE_BODY), PACKAGE_SHA256)],
+        key_for=lambda file_id: keys.cases_upload_key(package_id, file_id),
+        now=now,
+    )
+    package = packages.lock(conn, package_id)
+    [file] = packages.files_of(conn, package_id)
+    assert package is not None  # nosec B101  (made above)
+    verdict = packages.record_verdict(
+        conn,
+        package,
+        file,
+        status=packages.CLEAN,
+        scan_result=PACKAGE_SCAN_RESULT,
+        now=now,
+    )
+    if verdict.package_status != packages.READY:
+        raise RuntimeError("the fixture package is not ready")
+    token = package_grants.claim(
+        conn,
+        tenant_id=tenant_id,
+        package_id=package_id,
+        max_per_tenant=NO_CAP,
+        ttl=GRANT_TTL,
+    )
+    assert token is not None  # nosec B101  (no cap applies)
+    return {
+        "package_id": str(package_id),
+        "file_id": str(made.files[0].file_id),
+        "token": token,
+    }
+
+
+def write_package_file(context: StorageContext, package: uuid.UUID, file: uuid.UUID) -> None:
+    """The fixture package's one object, with a session that writes under its prefix only."""
+    api: Any = context.session().client("s3", region_name=context.region)
+    api.put_object(
+        Bucket=context.cases_bucket,
+        Key=keys.cases_upload_key(package, file),
+        Body=PACKAGE_BODY,
+        ContentType="application/pdf",
+    )
+
+
+def read_package_text(context: StorageContext, package: uuid.UUID) -> bytes:
+    api: Any = context.session().client("s3", region_name=context.region)
+    found = api.get_object(Bucket=context.cases_bucket, Key=keys.cases_text_key(package))
+    return bytes(found["Body"].read(1024))
+
+
+def package_text(
+    tss: TssClient,
+    service: str,
+    tenant_id: uuid.UUID,
+    package: uuid.UUID,
+    *,
+    read: Callable[[StorageContext, uuid.UUID], bytes] = read_package_text,
+) -> str:
+    """What the session that reads a package's text back gets of the object the worker just
+    wrote: `allowed`, `another_object`, or the kind of error. The positive control for that
+    session (`case_text_read`): it is issued for a ready package only, so this is asked
+    before the package is withdrawn."""
+    try:
+        context = tss.resolve(
+            tenant_id,
+            StorageAccess.CASE_TEXT_READ,
+            source_identity(service, "worker-fixture"),
+            package_id=package,
+        )
+        found = read(context, package)
+    except TssRequestError as exc:
+        return f"error:{exc.status}:{exc.code}"
+    except ClientError as exc:
+        return f"error:{exc.response.get('Error', {}).get('Code', '')}"
+    return "allowed" if found.startswith(PACKAGE_TEXT_BEGINS) else "another_object"
+
+
+def end_packages(conn: Connection) -> int:
+    """Withdraw every fixture package of the session's tenant that is still live, and end
+    its grants: withdrawn first, so that none is ever ready without a grant."""
+    live = [
+        row.package_id
+        for row in conn.execute(
+            text(
+                "SELECT DISTINCT f.package_id FROM assay.package_files f "
+                "JOIN assay.packages p ON p.tenant_id = f.tenant_id AND p.id = f.package_id "
+                "WHERE f.sha256 = :sha AND f.scan_result = :result "
+                "AND p.status IN ('uploading', 'ready')"
+            ),
+            {"sha": PACKAGE_SHA256, "result": PACKAGE_SCAN_RESULT},
+        )
+    ]
+    for package_id in live:
+        packages.withdraw(conn, package_id, dt.datetime.now(dt.UTC))
+        package_grants.end(conn, package_id=package_id)
+    return len(live)
+
+
 def prepare(
     engine: Engine,
     tss: TssClient,
@@ -314,6 +444,7 @@ def prepare(
     write: Callable[[StorageContext, uuid.UUID], None] = ensure_objects,
     write_upload: Callable[[StorageContext, uuid.UUID, uuid.UUID], None] = ensure_upload_object,
     version_of: Callable[[StorageContext, uuid.UUID], str] = text_object_version,
+    write_package: Callable[[StorageContext, uuid.UUID, uuid.UUID], None] = write_package_file,
 ) -> dict[str, Any]:
     """Documents, objects, text results and grants; returns the probe's cases."""
     with engine.begin() as conn:
@@ -360,6 +491,15 @@ def prepare(
     with engine.begin() as conn:
         _tenant(conn, tenant_b)
         ensure_text_result(conn, tenant_b, other, 1, OTHER_TENANT_TEXT_VERSION)
+    # The two draft packages, last: their grants start here. Rows first, objects after.
+    with engine.begin() as conn:
+        _tenant(conn, tenant_a)
+        drafts = [ensure_package(conn, tenant_a) for _ in range(2)]
+    for draft in drafts:
+        package = uuid.UUID(draft["package_id"])
+        context = tss.resolve(tenant_a, StorageAccess.CASE_UPLOAD, identity, package_id=package)
+        write_package(context, package, uuid.UUID(draft["file_id"]))
+    own_package, other_package = drafts
     return {
         "tenant_a": str(tenant_a),
         "tenant_b": str(tenant_b),
@@ -384,6 +524,9 @@ def prepare(
         "ended": ended,
         "expired": expired,
         "to_end": to_end,
+        "package": own_package,
+        # Without its token: the probe is to be refused it, whatever it asks.
+        "other_package": {k: v for k, v in other_package.items() if k != "token"},
     }
 
 
@@ -394,8 +537,12 @@ def end_grant(engine: Engine, tenant_id: uuid.UUID, document: uuid.UUID) -> int:
 
 
 def cleanup(engine: Engine, tenant_a: uuid.UUID, tenant_b: uuid.UUID) -> int:
-    """End every fixture grant and take the fixture documents out of the history views."""
+    """End every fixture grant, take the fixture documents out of the history views and
+    withdraw the fixture packages (the sweeper then removes their files)."""
     ended = 0
+    with engine.begin() as conn:
+        _tenant(conn, tenant_a)
+        end_packages(conn)
     for tenant_id, numbers in ((tenant_a, (1, 2)), (tenant_b, (1,))):
         with engine.begin() as conn:
             _tenant(conn, tenant_id)
@@ -413,7 +560,8 @@ def cleanup(engine: Engine, tenant_a: uuid.UUID, tenant_b: uuid.UUID) -> int:
 
 
 def handle(event: dict[str, Any]) -> dict[str, Any]:
-    """The runner's `worker_fixture`, `end_worker_grant` and `worker_cleanup` actions."""
+    """The runner's `worker_fixture`, `end_worker_grant`, `package_text` and
+    `worker_cleanup` actions."""
     tenant_a = uuid.UUID(str(event["tenant_a"]))
     tenant_b = uuid.UUID(str(event["tenant_b"]))
     engine = iam_engine(DbTarget.from_env(), DB_USER, application_name="assay-isolation-fixture")
@@ -426,6 +574,11 @@ def handle(event: dict[str, Any]) -> dict[str, Any]:
         if action == "end_worker_grant":
             ended = end_grant(engine, tenant_a, uuid.UUID(str(event["document_id"])))
             return {"ok": ended == 1, "ended": ended}
+        if action == "package_text":
+            tss = TssClient(os.environ["TSS_ENDPOINT"], region=os.environ["AWS_REGION"])
+            package = uuid.UUID(str(event["package_id"]))
+            outcome = package_text(tss, os.environ["TSS_SERVICE"], tenant_a, package)
+            return {"ok": True, "outcome": outcome}
         if action == "worker_cleanup":
             return {"ok": True, "ended": cleanup(engine, tenant_a, tenant_b)}
         raise ValueError("unknown action")

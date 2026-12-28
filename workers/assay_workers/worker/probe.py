@@ -10,8 +10,8 @@ object at its `originals/` key, and grants in every state.
 Checked (owner conditions b and c, 2026-11-24):
 
 - **TSS.** `/resolve` refuses the worker for every access, a package's read among them
-  (which `/resolve-worker` issues only against a package grant: the probe holds none, and
-  is refused). `/resolve-worker` issues
+  (which `/resolve-worker` issues only against a package grant: under its document's grant
+  the probe is refused). `/resolve-worker` issues
   credentials for the live grant, for the tenant the grant names, and refuses an ended, an
   expired, a wrong-attempt and a wrong-token grant, and another document under this
   document's token.
@@ -19,6 +19,14 @@ Checked (owner conditions b and c, 2026-11-24):
   run in which everything fails cannot pass); another document of the same tenant, a
   document of the other tenant, and the tenant's `quarantine/` and `derived/` fixtures are
   refused, as is writing another document's key. Each refused object exists.
+- **A draft package** (owner, 2026-12-27). The fixture makes a ready package and hands the
+  probe its grant. Under it, `/resolve-worker` issues a session that reads that package's
+  uploaded file and writes and reads its one text object, and nothing else: no write and no
+  removal of an uploaded file, nothing of another ready package of the tenant, nothing in
+  the other tenant's cases bucket, no document's original. (That it lists nothing is held by
+  the session policy's own test: no code of the worker's may make a listing call.) A
+  database session bound to it is bound to that package, sees no document, and records its
+  read for that package and no other.
 - **Database.** An `app_worker` session that is not bound sees no rows. Ended, expired and
   wrong-attempt grants do not bind. A bound session sees its one document, not its tenant's
   other document nor the other tenant's, and may not read `users`, the chat tables or
@@ -255,6 +263,13 @@ ROW_SECURITY = "refused:row_security"
 # The package binding (migration 0039): the statement, and the words of its own refusal.
 BIND_PACKAGE = "SELECT pipeline.bind_package_worker(%s, %s)"
 PACKAGE_GRANT_REFUSED = "package grant refused"
+# What the probe writes as its fixture package's text: fixed words, nobody's content.
+PACKAGE_TEXT = b'{"isolation_test_fixture": "written by the worker probe; no package\'s text"}\n'
+# The record of a read that failed: a package that has one is offered to nobody.
+PACKAGE_READ_ROW = (
+    "INSERT INTO assay.package_reads (tenant_id, package_id, outcome, reason) "
+    "VALUES (%s, %s, 'failed', 'isolation_probe')"
+)
 PERMISSION_DENIED = "refused:permission_denied"
 NOT_THE_BOUND_ATTEMPT = "refused:not_the_bound_attempt"
 # What the probe writes into the content pointer of its own fixture document.
@@ -779,6 +794,125 @@ class Probe:
             READ_NOT_IN_THE_SESSION_POLICY,
             s3_refusal(get(ctx.bucket, companion_upload)),
         )
+
+    # --- A draft package --------------------------------------------------------------------
+
+    def package_checks(self) -> None:
+        """The positive control for a package's read, and what it does not reach (owner,
+        2026-12-27)."""
+        case = self.cases["package"]
+        package = uuid.UUID(str(case["package_id"]))
+        file, token = uuid.UUID(str(case["file_id"])), str(case["token"])
+        another = uuid.UUID(str(self.cases["other_package"]["package_id"]))
+        another_file = uuid.UUID(str(self.cases["other_package"]["file_id"]))
+
+        self.check(
+            "/resolve-worker refuses another package under this package's token",
+            REFUSED,
+            self._resolve_package(another, token),
+        )
+        try:
+            ctx = self.tss.resolve_package_worker(package, token)
+            outcome = ALLOWED if isinstance(ctx, StorageContext) else "error:not_a_context"
+        except TssRequestError as exc:
+            ctx, outcome = None, f"error:{exc.status}:{exc.code}"
+        self.check("/resolve-worker serves a ready package's live grant", ALLOWED, outcome)
+        if ctx is not None and outcome == ALLOWED:
+            self.check(
+                "the package's credentials are for the tenant its grant names",
+                str(self.tenant_a),
+                str(ctx.tenant_id),
+            )
+            self._package_storage(ctx, package, file, another, another_file)
+        self._package_database(package, token, another)
+
+    def _package_storage(
+        self,
+        ctx: StorageContext,
+        package: uuid.UUID,
+        file: uuid.UUID,
+        another: uuid.UUID,
+        another_file: uuid.UUID,
+    ) -> None:
+        s3 = self.s3(ctx)
+        cases = naming.cases_bucket_name(self.name_prefix, self.tenant_a)
+        theirs = naming.cases_bucket_name(self.name_prefix, self.tenant_b)
+        own_file, own_text = keys.cases_upload_key(package, file), keys.cases_text_key(package)
+        other_file = keys.cases_upload_key(another, another_file)
+        other_text = keys.cases_text_key(another)
+
+        def get(bucket: str, key: str) -> Callable[[], object]:
+            return lambda: s3.get_object(Bucket=bucket, Key=key)["Body"].read(1)
+
+        def put(bucket: str, key: str) -> Callable[[], object]:
+            return lambda: s3.put_object(Bucket=bucket, Key=key, Body=PACKAGE_TEXT)
+
+        for name, expected, call in (
+            ("reads its package's uploaded file", ALLOWED, get(cases, own_file)),
+            ("writes its package's text", ALLOWED, put(cases, own_text)),
+            ("reads its package's text", ALLOWED, get(cases, own_text)),
+            ("writing its package's uploaded file", DENIED, put(cases, own_file)),
+            (
+                "removing its package's uploaded file",
+                DENIED,
+                lambda: s3.delete_object(Bucket=cases, Key=own_file),
+            ),
+            ("another package's uploaded file", DENIED, get(cases, other_file)),
+            ("writing another package's text", DENIED, put(cases, other_text)),
+            ("a package's file in the other tenant's bucket", DENIED, get(theirs, own_file)),
+            (
+                "a document's original, with a package's credentials",
+                DENIED,
+                get(ctx.bucket, keys.original_key(self.own.document_id)),
+            ),
+        ):
+            self.check(f"storage: {name}", expected, s3_attempt(call))
+
+    def _package_database(self, package: uuid.UUID, token: str, another: uuid.UUID) -> None:
+        self.check(
+            "database: another package under this package's token does not bind",
+            REFUSED,
+            self._binds_package(another, token),
+        )
+        with self.connect() as bound:
+            try:
+                bound.execute(BIND_PACKAGE, (package, token))
+                bound.commit()
+                outcome = ALLOWED
+            except psycopg.Error as error:
+                bound.rollback()
+                outcome = f"error:{type(error).__name__}"
+            self.check("database: a ready package's live grant binds", ALLOWED, outcome)
+            if outcome != ALLOWED:
+                return
+            row = bound.execute(
+                "SELECT pipeline.bound_package_tenant(), pipeline.bound_package()"
+            ).fetchone()
+            bound.commit()
+            self.check(
+                "database: a session bound to its package is bound to that one, in its tenant",
+                "its own",
+                "its own" if row == (self.tenant_a, package) else "another",
+            )
+            self.check(
+                "database: a session bound to its package sees no documents",
+                "0",
+                self._count(bound, "documents"),
+            )
+            for name, target, expected in (
+                ("its own package", package, ALLOWED),
+                ("another package", another, ROW_SECURITY),
+            ):
+                self.check(
+                    f"database: a package_reads row for {name}",
+                    expected,
+                    sql_attempt(bound, PACKAGE_READ_ROW, (self.tenant_a, target)),
+                )
+            self.check(
+                "database: a session bound to its package cannot read package_reads",
+                DENIED,
+                self._count(bound, "package_reads"),
+            )
 
     # --- The database -------------------------------------------------------------------------
 
@@ -2151,6 +2285,7 @@ class Probe:
         ctx = self.tss_checks()
         if ctx is not None:
             self.storage_checks(ctx)
+        self.package_checks()
         self.database_checks()
         self.sandbox_checks()
         self.inspect_checks()

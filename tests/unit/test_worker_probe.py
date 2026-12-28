@@ -52,7 +52,15 @@ TENANT_ROLE = f"arn:aws:iam::{ACCOUNT}:role/{PREFIX}-tenant"
 WORKER = CallerGrant(service="worker", access=frozenset({StorageAccess.WORKER}))
 RUNNER = CallerGrant(
     service="isolation",
-    access=frozenset({StorageAccess.PIPELINE, StorageAccess.READ, StorageAccess.UPLOAD}),
+    access=frozenset(
+        {
+            StorageAccess.PIPELINE,
+            StorageAccess.READ,
+            StorageAccess.UPLOAD,
+            StorageAccess.CASE_UPLOAD,
+            StorageAccess.CASE_TEXT_READ,
+        }
+    ),
 )
 EXPIRATION = dt.datetime(2026, 11, 25, 12, 15, tzinfo=dt.UTC)
 # What a Textract page costs in these tests. Not the stack's price: the probe must record
@@ -101,8 +109,17 @@ class FakeTss:
         self._resolver = resolver
         self._caller = caller
 
-    def resolve(self, tenant_id: uuid.UUID, access: StorageAccess, identity: str) -> StorageContext:
-        request = ResolveRequest(tenant_id=tenant_id, access=access, source_identity=identity)
+    def resolve(
+        self,
+        tenant_id: uuid.UUID,
+        access: StorageAccess,
+        identity: str,
+        *,
+        package_id: uuid.UUID | None = None,
+    ) -> StorageContext:
+        request = ResolveRequest(
+            tenant_id=tenant_id, access=access, source_identity=identity, package_id=package_id
+        )
         try:
             return self._resolver.resolve(request, caller=self._caller)
         except service.TssError as exc:
@@ -148,7 +165,10 @@ class PolicyS3:
         for statement in self._policy["Statement"]:
             resources = statement["Resource"]
             resources = resources if isinstance(resources, list) else [resources]
-            if action in statement["Action"] and resource in resources:
+            # A resource that ends in `*` is a prefix (a package's uploaded files).
+            if action in statement["Action"] and any(
+                resource.startswith(r[:-1]) if r.endswith("*") else resource == r for r in resources
+            ):
                 return
         missing = action == "s3:GetObject" and (bucket, key) not in self._objects
         named = "s3:ListBucket" if missing else action
@@ -176,6 +196,11 @@ class PolicyS3:
     def put_object(self, *, Bucket: str, Key: str, Body: bytes) -> dict[str, Any]:
         self._check("s3:PutObject", Bucket, Key)
         self._objects.add((Bucket, Key))
+        return {}
+
+    def delete_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+        self._check("s3:DeleteObject", Bucket, Key)
+        self._objects.discard((Bucket, Key))
         return {}
 
 
@@ -509,6 +534,14 @@ class World:
         # The fixture's companion upload, in the inbox of the probe's own document.
         self.objects.add((context.bucket, context.inbox_key(batch, file)))
 
+    def write_package(self, context: StorageContext, package: uuid.UUID, file: uuid.UUID) -> None:
+        # A fixture package's one file, with a session that writes under its prefix only.
+        self.s3(context).put_object(
+            Bucket=str(context.cases_bucket),
+            Key=keys.cases_upload_key(package, file),
+            Body=worker_fixture.PACKAGE_BODY,
+        )
+
     def version_of(self, context: StorageContext, document: uuid.UUID) -> str:
         # Stage 3b: the version of a fixture text object, as S3 would name it.
         return f"version-of-{document.hex[:12]}"
@@ -534,6 +567,7 @@ class World:
             write=self.write,
             write_upload=self.write_upload,
             version_of=self.version_of,
+            write_package=self.write_package,
         )
         # As scripts/run_isolation.py does: the run's marker for the fixed prompt.
         cases["marker"] = MARKER
@@ -612,8 +646,9 @@ STAGE_3_TABLES = (
 # How many checks a run of the probe makes: what `scripts/run_isolation.py` reports.
 # And 1: /resolve refuses the worker (chat); and 1: the usage totals view, 2026-12-07; and
 # 1: /resolve refuses the worker (vector_cleanup), 2026-12-22. And 3 for a draft package's
-# read (2026-12-27): refused by name, and twice by the grant lookup.
-CHECKS = 210
+# read (2026-12-27): refused by name, and twice by the grant lookup. And 19: a ready
+# package's own grant, what it reaches and what it does not (2026-12-28).
+CHECKS = 229
 
 
 def failed(checks: list[worker_probe.Check]) -> list[str]:
@@ -1042,7 +1077,14 @@ def test_a_tss_that_serves_the_worker_on_resolve_fails_the_route_checks(world: W
     cases = world.prepare()
 
     class Lax(FakeTss):
-        def resolve(self, tenant_id: uuid.UUID, access: StorageAccess, identity: str) -> Any:
+        def resolve(
+            self,
+            tenant_id: uuid.UUID,
+            access: StorageAccess,
+            identity: str,
+            *,
+            package_id: uuid.UUID | None = None,
+        ) -> Any:
             return object()
 
     lax = Lax(world.worker_tss._resolver, WORKER)
@@ -1206,7 +1248,8 @@ def test_a_session_policy_that_still_names_the_companion_file_fails_its_check(
 
     def with_companion(ctx: StorageContext) -> PolicyS3:
         policy = world.sts.policies[ctx.credentials.access_key_id]
-        assert ctx.document_id is not None
+        if ctx.document_id is None:  # the ready package's session (2026-12-28)
+            return PolicyS3(policy, world.objects)
         extra = f"arn:aws:s3:::{ctx.bucket}/{ctx.companion_key(ctx.document_id)}"
         return PolicyS3(
             {

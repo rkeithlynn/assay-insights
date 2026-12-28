@@ -8,7 +8,7 @@ A skipped test counts against the run: `ok` is true only when every test passed.
 details never include credentials (they are `SecretStr` values, and tracebacks are short).
 
 With an `action`, it prepares or clears the worker probe's fixture instead
-(`tests/isolation/worker_fixture.py`): `worker_fixture`, `end_worker_grant`,
+(`tests/isolation/worker_fixture.py`): `worker_fixture`, `end_worker_grant`, `package_text`,
 `worker_cleanup`. The probe itself runs as the worker task, not here.
 
 The action `endpoint_policies` runs no test: it says whether the VPC endpoint policies that
@@ -49,7 +49,9 @@ class Collector:
         )
 
 
-FIXTURE_ACTIONS = frozenset({"worker_fixture", "end_worker_grant", "worker_cleanup"})
+FIXTURE_ACTIONS = frozenset(
+    {"worker_fixture", "end_worker_grant", "package_text", "worker_cleanup"}
+)
 
 
 ENDPOINT_POLICIES_ACTION = "endpoint_policies"
