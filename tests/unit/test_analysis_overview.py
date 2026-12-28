@@ -128,10 +128,10 @@ def test_a_date_of_birth_that_could_not_be_read_is_the_same() -> None:
     assert states([one, two])["birth_date"] == ([1, 2], "agree")
     for unread in (doc(3), doc(3, fact(ID, "date_of_birth", "mid January 1980"))):
         assert states([one, two, held(unread, ID)])["birth_date"] == ([1, 2], "not_compared")
-    # The back of an ID gives no date that is compared, so it is not asked for one.
+    # The back of an ID is asked for its barcode's (owner, 2026-12-28).
     back = held(doc(3), ID)
     back.id_back = True
-    assert states([one, two, back])["birth_date"] == ([1, 2], "agree")
+    assert states([one, two, back])["birth_date"] == ([1, 2], "not_compared")
 
 
 def test_employers_and_dates_of_birth() -> None:

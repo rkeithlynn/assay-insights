@@ -18,8 +18,11 @@ call, read a draft package exactly as they read stored documents.
   and the barcode. It is used only where the read says a license's barcode was read, the
   name is plain printable text, and the card does not say the name was cut short (a
   truncated name would disagree with the whole one for no reason).
-- **Nothing of the barcode but the name is compared.** Its dates are in the object and are
-  not facts here.
+- **The barcode's date of birth and expiry date** (owner, 2026-12-28) are facts too, each
+  only as a day of the calendar in its stored form: the first is compared with the front of
+  the ID and the application, the second is read by the expiry check. A name that was cut
+  short does not take the dates with it. **Nothing else of the barcode is a fact**: not its
+  issue date, not its issuer.
 - **The envelope is one file of several forms**, which its read told apart
   (`package_extract.envelope`): each is a form of that one document, with its values, as a
   stored document's forms are. What the read says of a form is checked like every other
@@ -135,6 +138,26 @@ def barcode_name(kind: str, head: Mapping[str, Any]) -> str | None:
     if not name or len(name) > MAX_NAME_CHARS or not name.isprintable():
         return None
     return name
+
+
+def barcode_dates(kind: str, head: Mapping[str, Any]) -> list[tuple[str, str, dt.date]]:
+    """The date of birth and the expiry date a license's barcode gave: each one's name as a
+    fact, its stored form and the day. A date that is no day of the calendar is left out."""
+    card = head.get("license")
+    if kind != ID_BACK or head.get("barcode") != BARCODE_READ or not isinstance(card, dict):
+        return []
+    found: list[tuple[str, str, dt.date]] = []
+    for key, name in (
+        ("date_of_birth", analysis.BARCODE_BIRTH_DATE),
+        ("expiry_date", analysis.BARCODE_EXPIRY_DATE),
+    ):
+        value = card.get(key)
+        if not isinstance(value, str):
+            continue
+        day = _date(DATE, value)
+        if day is not None:
+            found.append((name, value, day))
+    return found
 
 
 class NoEnvelopeFile(ValueError):
@@ -270,6 +293,11 @@ def docs_of(raw: bytes, package_id: uuid.UUID) -> list[analysis.Doc]:
                     date=None,
                     page=1,
                 )
+            )
+        if file.pages:
+            doc.facts.extend(
+                analysis.Fact(ID_DOCUMENT, name, value, None, day, 1)
+                for name, value, day in barcode_dates(file.kind, file.head)
             )
         docs.append(doc)
     return docs
