@@ -475,6 +475,14 @@ measured or compared; no image goes to a Claude model.**
   JPEG and PNG only; a phone that saves HEIC must be set to JPEG, or the file is refused.
 - A JPEG's orientation tag is not read: the reader tries the picture turned.
 
+### Who makes a package, and the barcode's dates (Heads 56 and 58, 2026-12-28, as built)
+
+- Tenant users make packages too, and reach only their own; tenant admins reach all of the
+  tenant's. This replaces "tenant admins only" wherever this file says it of a package or
+  of Contract Analysis. The Envelope summary stays with admins.
+- The barcode's date of birth is compared with the front of the ID and the application, and
+  its expiry date is read by the expiry check.
+
 ## 8. Questions for the owner
 
 1. The kinds a person chooses from (part 5): is the list right, and is "other" allowed?

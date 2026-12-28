@@ -2989,6 +2989,24 @@ written as the work goes)**
 - In Contract Analysis's overview a name or a date of birth that could not be read from one
   of the documents that carry it is "not compared", never "agree".
 
+**Tenant users' packages, a read started with the last verdict, and the barcode's dates
+(Heads 56 to 58, 2026-12-28). Where an entry below says otherwise, this holds.**
+
+- **Tenant users make draft packages and run Contract Analysis on them.** A tenant user
+  reaches only the packages they made and the analyses of those; another person's package,
+  and an analysis of one, answer 404. A tenant admin reaches all of the tenant's. The API
+  enforces it on every route. No model or cost is shown to a tenant user. The Envelope
+  summary and Settings are for tenant admins.
+- **The verdict that makes a package ready queues its read**; the sweeper queues whatever is
+  still due. A job for a package whose read is under way starts nothing.
+- **A license's barcode gives three values that code compares**: the name, the date of birth
+  and the expiry date. Never its number, its address or its issuer.
+- **For the legal review** (owner): the text of an ID, its whole number included, goes to the
+  ingest model and to the Contract Analysis model, and its photograph to Textract. **No real
+  ID is uploaded before that review.**
+- Known limit: with a file period of 0 a package's files are kept for a day, not removed at
+  the read (`proposals/package-files-removed-once-read.md`).
+
 **The forms inside a draft envelope (Head 54, 2026-12-28)**
 
 - When a package is read, its envelope is split into forms and each form is read, by the

@@ -334,6 +334,12 @@ change. Where this file and the spec differ, the spec wins.
   photo of an ID is kept for the tenant's period and no longer; no face is located, cropped,
   measured or compared; specimens only. Nothing reads an uploaded file before its scan
   verdict is clean.
+- **Tenant users make draft packages too** (owner, 2026-12-28), and reach only the packages
+  they made and the analyses of those; another person's answers 404. A tenant admin reaches
+  all of the tenant's. Held by `tests/unit/test_packages_of_users.py`.
+- **No real ID is uploaded before the legal review** (owner, 2026-12-28): the text of an ID,
+  its whole number included, goes to the ingest model and the Contract Analysis model, and
+  its photograph to Textract.
 - **Retention of drafts is the tenant admin's, on Settings, inside limits the database
   holds for every role** (owner, 2026-12-27). Commentary on drafts and the Envelope
   summary: 13 months by default, 1 day to 13 months. Photo IDs: 1 day by default, up to 30
@@ -395,6 +401,170 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-28, 10 am Eastern: the owner's answers on heads 32 to 55; Heads 56 to 58 (tenant users' packages; a read started within seconds; the barcode's two dates) on `head-58`
+
+Where the sections below say only a tenant admin makes or analyses a draft package, that a
+read starts at the next sweep, that nothing of a license's barcode but the name is compared,
+or that a widening of Heads 32 to 54 waits for an answer, this is the present state. **Three
+heads, stacked: `head-56` (cut from `head-54`), `head-57`, `head-58`. None is deployed.**
+They wait for wake 2; one wake on `head-58` then deploys all three. No migration.
+
+**1. The owner's answers** (2026-12-28).
+
+| What | Decision |
+| --- | --- |
+| The widenings of Heads 32 to 54 | Approved as listed, subject to the two questions of 2 below |
+| The changed assertions of Heads 32 to 54, the flagged ones included | Approved |
+| The listing exemption for the three functions named | Approved |
+| My decisions in those heads | Accepted, except as Heads 56 to 58 change them |
+| Head 55 (the guard on sleep) | Approved |
+| Two wakes, and the merge plan | Approved: #40 to #43 after wake 1; after wake 2, #62 into `main`, and #44 to #61 closed |
+| **For the legal review** | **The text of an ID, its whole number included, goes to the ingest model and to the Contract Analysis model, and its photograph to Textract. No real ID is uploaded before that review** |
+| Tenant users | They make draft packages and run Contract Analysis on them (3 below) |
+| The faster start of a read, with its three widenings | Approved to build (4 below) |
+| The barcode's date of birth and expiry date | To be read (5 below) |
+
+- **#63 (Head 55):** its one commit is part of `head-54`. It can be merged by itself at any
+  time; if it is left, GitHub marks it merged when #62 reaches `main`.
+
+**2. The two questions.**
+
+- **The lifecycle request of the isolation run is a write, and harmless.** For each of the
+  two test tenants the provisioning role's probe sends `PutBucketLifecycleConfiguration` to
+  the archive bucket, and requires the refusal. It sends one rule: switched off
+  (`Disabled`), for the prefix `isolation-probe-never-used/`, which would end unfinished
+  multipart uploads after 7 days. It has no expiration of any kind. If it were ever allowed,
+  the bucket would hold that one switched-off rule: no object would be touched, and the
+  probe's next check ("has no lifecycle rule") would fail by name. The rule would then be
+  taken off by hand.
+- **With the photo ID period at 0, nothing is removed at the read: it is a day.** The files
+  and the text go together, about five minutes after the package is a day old, or when it is
+  withdrawn. Settings says "once they have been read, and within a day at the latest", which
+  promises more than is done. The fix is a proposal, no code:
+  `proposals/package-files-removed-once-read.md`.
+
+**3. Head 56: tenant users' packages** (pull request #64).
+
+- `POST /packages`, `GET /packages`, `GET /packages/{id}` and
+  `POST /packages/{id}/withdraw` are for tenant admins and tenant users.
+  **A tenant user reaches only the packages they made**; another person's answers 404, with
+  the very answer of one that never was. An admin reaches all of the tenant's.
+- `POST /analyses` with a package, `GET /analyses` and `GET /analyses/{id}` follow the same
+  rule. **What was made of a package is for its maker and the admins**, whoever ran it: an
+  admin's analysis of a user's package is readable by that user.
+- The rule is one function (`packages.only_own`) and one filter in the database
+  (`made_by`); a test fails if a route reads a package without it.
+- A tenant user chooses among the tenant's allowed models and sees no model, cost or name
+  of who asked in a result.
+- An admin's list says who made another person's package. An audit row about somebody
+  else's package names its maker by user ID (`package_made_by`); the maker's own rows have
+  the maker as the actor.
+- The Envelope summary and Settings stay with admins. Scanning, limits and retention are
+  the same.
+
+**4. Head 57: a read starts with the last clean verdict** (pull request #65).
+
+- The function that records a package's scan verdicts queues the read as soon as the verdict
+  that makes the package ready is committed. The sweeper stays as the net. A send that fails
+  is one WARNING line and never a failure of the verdict.
+- **Correction to my proposal, which said nothing could start twice.** A second job that
+  arrived after the first try had its grant would have started a second try. The starter now
+  drops a job for a package whose read is under way.
+- A read begins about half a minute after the last verdict: the task's own start.
+
+**5. Head 58: the barcode's date of birth and expiry date** (pull request #66).
+
+- The date of birth joins the check that the dates of birth are one: the application, the
+  front of the ID, the barcode. A barcode that gave none makes the overview say "not
+  compared", never "agree".
+- The expiry date is read by the existing expiry check. The finding says the back **gives**
+  the date and names the barcode; it never says the page prints it.
+- A date is taken only where a license's barcode was read and the date is a day of the
+  calendar. A name that was cut short does not take the dates with it. Nothing else of the
+  barcode is compared, and nothing of it goes to a model.
+
+**6. The widenings.**
+
+| # | Head | What | Who |
+| --- | --- | --- | --- |
+| 1 | 56 | Make, list, read and withdraw packages: their own | Tenant users |
+| 2 | 56 | An upload session to the cases bucket for a package a tenant user makes. The API's own access is unchanged | The API, on a tenant user's request |
+| 3 | 56 | Analyse their own packages: the package's text goes to the tenant's allowed model, as for an admin | Tenant users |
+| 4 | 56 | Read the analyses of their own packages, an admin's included | Tenant users |
+| 5 | 56 | `made_by`: the email address of who made another person's package | Tenant admins, own tenant |
+| 6 | 56 | `package_made_by`, a user ID, in the audit rows of a withdrawal and an analysis | Both master roles, as every audit row |
+| 7 | 57 | `sqs:SendMessage` on the ingest queue | The cases function's role |
+| 8 | 57 | The queue's policy and the SQS endpoint's policy admit that role | The queue; the endpoint |
+| 9 | 57 | The queue's address in the isolation runner's environment, so that its refusal can be tried. **Not in the approved three** | The isolation Lambda |
+| 10 | 58 | The barcode's date of birth and expiry date can stand in a commentary | Whoever reads that analysis |
+
+No database grant, storage session kind, bucket or key policy, or stack config changes.
+
+**7. The existing assertions changed** (ten, shown in a dialog; all approved 2026-12-28).
+
+| Where | Was | Is |
+| --- | --- | --- |
+| `test_api_packages.py`, `test_only_the_tenants_own_admins_reach_a_package` (renamed) | A tenant user gets 403 on every package and file-retention route | 403 on the retention routes; 404 on another person's package; an empty list. Master roles: 403, unchanged |
+| `test_api_package_analysis.py`, `test_only_tenant_admins_analyse_a_package_...` (renamed) | A tenant user on an admin's package: 403 `forbidden` | 404 `package_not_found` |
+| `ContractAnalysis.test.tsx`, the tenant user's page | No file input, no package block, packages not asked for | One file input, inside the package block; packages asked for; documents still not |
+| `draftPackage.test.tsx` | The block is not offered to a tenant user | It is |
+| `e2e/contractAnalysis.e2e.ts` | File inputs: an admin 1, a user 0 | 1 and 1 |
+| `test_infra_packages.py`, the cases function's role | Six statements; the ingest queue in none | Seven; the ingest queue in `QueueIngestJobs` alone |
+| `test_infra_pipeline.py`, who may queue ingest jobs | Three senders | Four |
+| `test_package_docs.py`, the barcode's facts | The name alone | The name, the date of birth, the expiry date |
+| The same file, a name's spacing | Every fact's value | The name's |
+| `test_analysis_overview.py`, a back that gave no date | "agree" | "not compared" |
+
+**8. Decisions I made.**
+
+1. Access to an analysis follows who made the package, not who ran the analysis.
+2. An admin is told who made another person's package; a tenant user is told nobody's
+   address.
+3. A card expired on both sides gives two findings: the front and the back are two files.
+4. The check's version stays 2: nothing changed for a stored document.
+5. The isolation run tries one send to the ingest queue as a role that is no named sender.
+
+**9. A miss of mine, corrected.** CI's security scan (Bandit) failed on Heads 49 to 54, on
+three queries of Head 49 that take a table's name from a fixed list and lacked the marker
+the others have. The unit tests step was red on most of those heads for the test left
+failing on purpose, and I reported only that. Fixed on `head-54` (`55d6076`: three comments,
+no code). Bandit now runs locally on every head.
+
+**10. Known limits.**
+
+- What a person reaches follows their role of today: a user made an admin then reaches all of
+  the tenant's packages.
+- A user who is disabled leaves packages only an admin can reach.
+- A real license's barcode has still not been read.
+
+**11. Tested** (2026-12-28; `head-58` holds all three). The whole Python suite, in three parts at once on three test databases, the image tests required, nothing skipped: **8019 passed, none failed**. Ruff, the format check, mypy (590 files), Bandit and line endings (652 files) pass. New: `test_packages_of_users.py` (14 tests), `test_package_read_queued.py`, `test_package_barcode_dates.py` (26), `portal/src/pages/userPackages.test.tsx` (5) and one isolation test. Portal: type check and lint pass, **667 of 667** unit tests; the rendered check **250 passed, 4 skipped**, and the tenant user's screen was looked at. **Not run: anything in AWS** but the read-only previews. **No billed call.**
+
+**12. The previews** (read-only, the stack asleep at `main`; each head compared line by line
+with the one before).
+
+- `head-56` shows the same resources as `head-54`, and `head-58` the same as `head-57`.
+- `head-57` adds two updates in place: the ingest queue's policy
+  (`assay-dev-pipeline-ingest-policy`) and the SQS endpoint's
+  (`assay-dev-auth-events-sqs-endpoint-policy`). The isolation function gains a variable.
+- **For a wake on `head-58` after wake 2, worked out and not previewed: 0 to create, 12 to
+  replace, about 20 to update, the rest unchanged.** Replaced: the eight image builds, the
+  three task definitions, the portal build. Updated: the ten functions on those images, the
+  three state machines, the API service, the three every wake changes, the two policies
+  above and the cases function's role policy.
+- **Stop on any of these:** anything created or deleted; `replace` on an endpoint or queue
+  policy; a role policy other than the cases function's; a user pool, topic, bucket or key;
+  a migration.
+- **Checks to expect: 213, 50, 229, 94 and 16** (213 by collection: one more). No migration
+  (`0044`).
+- The checkout: `git fetch origin`, then `git checkout --detach origin/head-58` (the `-m`
+  form if Git refuses over the `sleep` line).
+- **After the wake**, with made-up files only:
+  1. As a tenant user: Contract Analysis has the draft package block. Make a package, wait
+     until it can be chosen (about a minute after the scans), analyse it: no model or cost.
+  2. As another tenant user: that package and its analysis are not listed.
+  3. As a tenant admin: it is listed "by" its maker's address.
+  4. The specimen files 55 and 57 in one package: no finding on the date of birth.
 
 ### 2026-12-28, 9 am Eastern: the owner's first answers on heads 32 to 54; `head-54` completed (the listing exemption, a name that was not read); two wakes; Head 55 (a guard on sleep)
 
