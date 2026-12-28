@@ -1,7 +1,8 @@
 /**
  * Settings, "Draft package files" (tenant admins; owner, 2026-12-27): how long the files
  * uploaded for a draft package are kept. 1 day unless the admin chooses otherwise; 0 means
- * removed once read (a day at the latest); 30 days at most. The limits are the database's
+ * removed once read, while the text read from them stays until the package is a day old;
+ * 30 days at most. The limits are the database's
  * own; the field says them.
  *
  * **Before a shorter period is saved, the page says what it will remove**: the API counts
@@ -26,7 +27,7 @@ import { call, type PackageFileRetention } from "../api/client";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
-import { fileEffect, fileLimits, fileProblem, TEXT } from "./packageText";
+import { fileEffect, fileLimits, fileProblem, fileRules, TEXT } from "./packageText";
 
 const PATH = "/api/settings/retention/package-files";
 
@@ -119,6 +120,13 @@ export function PackageFilesPanel() {
                       onChange={({ detail }) => setDraft(detail.value)}
                     />
                   </FormField>
+                  <Box color="text-body-secondary">
+                    <ul data-testid="package-files-rules" style={{ margin: 0, paddingInlineStart: "1.4em" }}>
+                      {fileRules(data.days_least).map((rule) => (
+                        <li key={rule}>{rule}</li>
+                      ))}
+                    </ul>
+                  </Box>
                   <Box color="text-body-secondary" data-testid="package-files-longer">
                     {TEXT.longerNote}
                   </Box>

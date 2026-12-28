@@ -3894,7 +3894,7 @@
         "type": "object"
       },
       "FileRetention": {
-        "description": "How many days the tenant keeps a package's uploaded files, and the limits.\n0: removed once read.",
+        "description": "How many days the tenant keeps a package's uploaded files, and the limits.\n0: a package's files are removed once it has been read; the text read from them stays\nuntil the package ends, a day after it was made or when it is withdrawn.",
         "properties": {
           "days": {
             "title": "Days",
@@ -5442,6 +5442,17 @@
           "files": {
             "title": "Files",
             "type": "integer"
+          },
+          "files_removed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files Removed"
           },
           "id": {
             "format": "uuid",

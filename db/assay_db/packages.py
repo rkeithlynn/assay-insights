@@ -64,9 +64,13 @@ MAX_IMAGE_BYTES = 10 * 1024 * 1024
 LINK_SECONDS = 900
 # A file with no verdict this long after its package was made gets none.
 VERDICT_WAIT = dt.timedelta(minutes=30)
-# "Removed once read" (a period of 0) is the reader's to do. By the clock alone a package's
-# files are kept a day at least.
+# By the clock alone a package lives a day at least, also under a period of 0. What 0 adds
+# ("removed once read"; owner, 2026-12-28) is `read_to_remove`: the uploaded files of a
+# package whose read is recorded go at the next sweep, and the package, with the text read
+# from it, stays until it ends.
 LEAST_DAYS_BY_CLOCK = 1
+# The reason an audit row gives for files removed because they had been read.
+READ_REASON = "read"
 
 UPLOADING, READY, REFUSED, WITHDRAWN, EXPIRED = (
     "uploading",
@@ -290,7 +294,9 @@ def recent(
                 "(SELECT r.outcome FROM assay.package_reads r WHERE r.package_id = p.id "
                 "ORDER BY r.at DESC, r.id LIMIT 1) AS read, "
                 "(SELECT u.email FROM assay.users u WHERE u.tenant_id = p.tenant_id "
-                "AND u.id = p.created_by) AS made_by_email "
+                "AND u.id = p.created_by) AS made_by_email, "
+                "NOT EXISTS (SELECT 1 FROM assay.package_files f WHERE f.package_id = p.id "
+                "AND f.removed_at IS NULL) AS files_removed "
                 f"FROM assay.packages p WHERE {MADE_BY} "
                 "ORDER BY created_at DESC, id LIMIT :limit"
             ),
@@ -472,16 +478,73 @@ def mark_emptied(conn: Connection, package_id: uuid.UUID, now: dt.datetime) -> b
     return True
 
 
+# A ready package under a period of 0 (the shorter of its own and the tenant's of today)
+# whose read ran to its end, well or badly: nothing reads its files again.
+_READ_AND_DUE = (
+    "p.status = 'ready' AND least(p.file_days, :today) = 0 "
+    "AND EXISTS (SELECT 1 FROM assay.package_reads r WHERE r.package_id = p.id)"
+)
+
+
+def read_to_remove(conn: Connection, tenant_id: uuid.UUID, now: dt.datetime) -> list[uuid.UUID]:
+    """The tenant's packages whose uploaded files are to go because they have been read:
+    those with a file not yet removed, and, once their upload links have ended, those with
+    a file not yet seen gone (a link still open could have put it back). Oldest first."""
+    return [
+        row.id
+        for row in conn.execute(
+            text(
+                f"SELECT p.id FROM assay.packages p WHERE {_READ_AND_DUE} "  # noqa: S608  # nosec B608
+                "AND EXISTS (SELECT 1 FROM assay.package_files f WHERE f.package_id = p.id "
+                "AND (f.removed_at IS NULL OR (f.seen_gone_at IS NULL "
+                "AND p.links_expire_at <= :now))) ORDER BY p.created_at, p.id"
+            ),
+            {"today": file_days(conn, tenant_id), "now": now},
+        )
+    ]
+
+
+def lock_read_to_remove(conn: Connection, tenant_id: uuid.UUID, package_id: uuid.UUID) -> bool:
+    """Whether the package still is one whose read files are to go, with its row locked."""
+    row = conn.execute(
+        text(
+            f"SELECT p.id FROM assay.packages p WHERE p.id = :id AND {_READ_AND_DUE} "  # noqa: S608  # nosec B608
+            "FOR UPDATE OF p"
+        ),
+        {"id": package_id, "today": file_days(conn, tenant_id)},
+    ).one_or_none()
+    return row is not None
+
+
+def mark_read_files_gone(
+    conn: Connection, package_id: uuid.UUID, began: dt.datetime, now: dt.datetime
+) -> int:
+    """A listing of a package's uploads was seen empty, by a removal that began at `began`.
+    If its links had ended by then, its removed files are recorded as seen gone. How many.
+    The package itself is not empty: the text read from it is there until it ends."""
+    done = conn.execute(
+        text(
+            "UPDATE assay.package_files f SET seen_gone_at = :at FROM assay.packages p "
+            "WHERE f.package_id = :id AND p.id = f.package_id AND p.links_expire_at <= :began "
+            "AND f.removed_at IS NOT NULL AND f.seen_gone_at IS NULL"
+        ),
+        {"id": package_id, "began": began, "at": now},
+    )
+    return int(done.rowcount)
+
+
 def files_kept_longer_than(conn: Connection, days: int, now: dt.datetime) -> int:
     """How many files of live packages a period of `days` would remove at the next sweep:
-    what the Settings page says before a shorter period is saved."""
+    what the Settings page says before a shorter period is saved. With 0, also those of
+    packages that have been read."""
     count = conn.execute(
         text(
             "SELECT count(*) FROM assay.package_files f JOIN assay.packages p "
             "ON p.tenant_id = f.tenant_id AND p.id = f.package_id "
             "WHERE p.status IN ('uploading', 'ready') AND f.removed_at IS NULL "
-            "AND p.created_at + make_interval(days => greatest(least(p.file_days, :days), "
-            ":least)) <= :now"
+            "AND (p.created_at + make_interval(days => greatest(least(p.file_days, :days), "
+            ":least)) <= :now OR (:days = 0 AND p.status = 'ready' AND EXISTS "
+            "(SELECT 1 FROM assay.package_reads r WHERE r.package_id = p.id)))"
         ),
         {"days": days, "least": LEAST_DAYS_BY_CLOCK, "now": now},
     ).scalar_one()

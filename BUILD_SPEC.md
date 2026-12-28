@@ -2989,6 +2989,20 @@ written as the work goes)**
 - In Contract Analysis's overview a name or a date of birth that could not be read from one
   of the documents that carry it is "not compared", never "agree".
 
+**A package's files removed once they have been read (Head 59, 2026-12-28). Where an entry
+below says that a file period of 0 is a day, this holds.**
+
+- **With a file period of 0**, a package's uploaded files are removed at the first sweep
+  after its read is recorded, whether the read succeeded or failed: within about five
+  minutes. The text and values read from them stay until the package ends, a day after it
+  was made or when it is withdrawn, and the package can be used until then. Files that were
+  never read go when the package ends.
+- With a period of 1 to 30 days the files and the text go together, when it is over.
+- The shorter of the package's own period and the tenant's of today decides. The removal is
+  audited (`package_files_removed`, reason `read`) and proved as every other: seen gone only
+  from an empty listing after the upload links have ended.
+- Settings says when the files go and when the text goes.
+
 **Tenant users' packages, a read started with the last verdict, and the barcode's dates
 (Heads 56 to 58, 2026-12-28). Where an entry below says otherwise, this holds.**
 
@@ -3004,8 +3018,7 @@ written as the work goes)**
 - **For the legal review** (owner): the text of an ID, its whole number included, goes to the
   ingest model and to the Contract Analysis model, and its photograph to Textract. **No real
   ID is uploaded before that review.**
-- Known limit: with a file period of 0 a package's files are kept for a day, not removed at
-  the read (`proposals/package-files-removed-once-read.md`).
+- Until Head 59 a file period of 0 kept a package's files for a day.
 
 **The forms inside a draft envelope (Head 54, 2026-12-28)**
 

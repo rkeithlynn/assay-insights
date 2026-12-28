@@ -122,7 +122,8 @@ class PackageNewFileOut(BaseModel):
 class PackageCreated(BaseModel):
     id: uuid.UUID
     status: PackageStatus
-    # How many days this package's files are kept at most; 0: removed once read.
+    # How many days this package's files are kept at most; 0: removed once read, while the
+    # text read from them stays until the package ends (a day).
     file_days: int
     links_expire_at: dt.datetime
     files: list[PackageNewFileOut]
@@ -163,12 +164,16 @@ class PackageSummary(BaseModel):
     files: int
     # Who made it, for a tenant admin and a package that is not their own.
     made_by: str | None = None
+    # True for a package still ready whose uploaded files are gone, because they had been
+    # read. Left out otherwise.
+    files_removed: bool | None = None
 
     @model_serializer(mode="wrap")
-    def _only_another_persons(self, handler):  # type: ignore[no-untyped-def]
+    def _only_what_applies(self, handler):  # type: ignore[no-untyped-def]
         out = handler(self)
-        if out.get("made_by") is None:
-            out.pop("made_by", None)
+        for key in ("made_by", "files_removed"):
+            if out.get(key) is None:
+                out.pop(key, None)
         return out
 
 
@@ -323,6 +328,7 @@ def list_packages(caller: TenantMember) -> PackageList:
                     if own is None and r.created_by != caller.account.user_id
                     else None
                 ),
+                files_removed=True if r.status == packages.READY and r.files_removed else None,
             )
             for r in packages.recent(caller.conn, made_by=own)
         ]
