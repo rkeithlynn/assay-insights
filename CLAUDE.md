@@ -387,6 +387,94 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-28, later: Head 53 (the worker's read of a ready package, tried for real in the isolation run) on `head-53`
+
+Where the sections below say `case_text_read` or a package's read has no positive control in
+AWS, or give the worker probe's count as 210, this is the present state once this head is
+deployed. **Committed on `head-53` (cut from `head-52`) and not deployed.** No migration, no
+grant, no permission, no product code: the worker's probe, its fixture, and the script that
+runs them.
+
+**CI on Head 52** (pull request #60, commit `4f37eb7`): `portal` and `portal-render` passed; `python` 7,892 passed and 1 failed, the no-listing test left failing on purpose. **CI on Heads 50 and 51** (pull requests #58 and #59): the same, with 7,879 passed and that 1 failed on each.
+
+**1. Why.** Until this head every check on a package's read in AWS was a refusal. A read that
+is refused to everybody passes all of them, and the first package a person uploaded would
+have been the first try.
+
+**2. As built.**
+
+- **The fixture makes two draft packages in Isolation Test A, new on every run**
+  (`tests/isolation/worker_fixture.py`): each `ready`, with one file of fixed words in the
+  tenant's cases bucket and a live grant. A package that ended can never be ready again, so
+  they cannot be the same two each time.
+  - The rows, the file's verdict and the grant are one transaction, before the object is
+    written. So GuardDuty's result for the object changes nothing (the function logs "scan
+    result already recorded"), and the sweeper never queues either package for a read.
+  - **Afterwards they are withdrawn**, also those of a run that stopped half-way, and the
+    sweeper removes their files as any withdrawn package's.
+- **The worker's probe: 229 checks** (210 before). Under the first package's grant:
+
+  | It must be able to | It must be refused |
+  | --- | --- |
+  | Get a storage session, for that tenant | The other package under this token |
+  | Read the uploaded file | Writing or removing the uploaded file |
+  | Write and read the package's one text object | The other package's file and text; the other tenant's cases bucket; a document's original |
+  | Bind a database session to that package | Binding to the other package; seeing a document; reading `package_reads` |
+  | Record its own read | Recording a read of the other package |
+
+- **One line more, not in the 229:** the isolation Lambda then reads the text back with the
+  session the API uses (`case_text_read`).
+- The record it writes is a **failed** read (`isolation_probe`), so neither page offers the
+  package.
+
+**3. Decisions I made.**
+
+1. **Two packages a run, and their rows stay** (nothing is deleted): two rows in `packages`,
+   two in `package_files`, two ended grants and one failed read, each run. The two test
+   tenants' portals list them among recent packages as withdrawn.
+2. **The probe does not try to list the bucket.** No code of the worker's may make a listing
+   call (`test_no_listing.py`), and I did not add an exemption. The session policy's unit
+   test holds it.
+3. No Textract or model call is made for it: it reads no page.
+
+**4. Widenings: none.** The runner has held `case_upload` and `case_text_read` for the two
+test tenants since Heads 36 and 46.
+
+**5. The existing assertions it changed.**
+
+| Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- |
+| `test_worker_probe.py`, `CHECKS` | 210 | 229 |
+| `test_worker_probe_older_method.py`, `_signature.py`, `_stage4a.py`, `_stage4b.py`, `_stamps.py`: the same count | `... + 3 + 3 == 210` | `... + 3 + 3 + 19 == 229` |
+
+Test setup: the stand-in storage service takes a package's ID, the runner's
+stand-in holds the two accesses, and the stand-in S3 reads a prefix in a policy and can be
+asked to delete. One stand-in asserted that every session it is given names a document; it now
+leaves the ready package session as it is.
+
+**6. Known limits.** The two packages are live for the minutes of a run: a tenant admin of
+Isolation Test A who looks then sees them as ready and not read. And if the run is stopped,
+they stay ready until the next run or until their period is over; when their grants end,
+after 30 minutes, the sweeper may start a read of what is no PDF, which fails and is
+recorded.
+
+**Tested, Head 53** (2026-12-28, in the scratch worktree; `head-53` holds Heads 32 to 53). The whole Python suite, in three parts at once on three test databases, the image tests required, nothing skipped: **7,908 passed and 1 failed**, the no-listing test left failing on purpose. (The computer slept for eight hours in the middle of the run, and one test's database connection timed out over it; its file was run again whole, 22 of 22.) New: `tests/unit/test_worker_probe_ready_package.py` (16 tests). Ruff, the format check, mypy (585 files) and line endings pass. The portal is not touched. **Not run: anything in AWS**: whether the nineteen checks pass there is what this head is for. **No billed call.** No AWS call.
+
+**The preview is owed: the AWS sign-in expired.** **Worked out from the triggers, not
+previewed:** on top of Head 52 deployed: the isolation-tests, `pipeline` and `pipeline-worker`
+images and the worker's task definition replaced (4); the isolation function, the pipeline's
+functions and its state machine updated. **Checks to expect: 212, 50, 229, 94 and 16**, and the
+line "what the worker task read from a draft package is read back by a session of its own".
+
+- **Stop on any of these:** a role, policy or endpoint; the API's image; the portal build;
+  anything created or deleted; a migration.
+- **The checkout:** `git fetch origin`, then `git checkout -m --detach origin/head-53`. It
+  holds Heads 32 to 53.
+- **If "/resolve-worker serves a ready package's live grant" or "reads its package's uploaded
+  file" fails, stop:** no person's package could be read either.
+- **After the wake:** in Isolation Test A, two more withdrawn packages; about a quarter of an
+  hour later their files are recorded as removed.
+
 ### 2026-12-28, later: Head 52 (rows of a draft package seeded once in the two test tenants, so the isolation checks ask real rows) on `head-52`
 
 Where the sections below say the tables of a draft package or `envelope_summaries` have no

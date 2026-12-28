@@ -130,6 +130,14 @@ marker, below):
      its own attempt and for nothing else (another document, another tenant, another
      attempt), and cannot read the table. The probe's row is an envelope stamp of fixed
      words: no name and no time. With these five the probe makes 192 checks.
+   - **A draft package** (2026-12-28): the fixture makes two ready packages of tenant A, new
+     on every run, each with one small file in the tenant's cases bucket. Under the first
+     one's grant the worker reads that file, and writes and reads that package's one text
+     object, and nothing else; a database session bound to it records a read of it and of no
+     other. With these nineteen the probe makes 229 checks. Afterwards the script asks the
+     isolation Lambda to read the text back with the session the API uses (`case_text_read`),
+     which is one line more and none of the 229. `worker_cleanup` withdraws both packages,
+     and the pipeline's sweeper removes their files.
 
    The isolation Lambda also checks (`test_textract.py`) that the Textract endpoint refuses
    its own role, which holds the worker's Textract permission word for word: the endpoint's

@@ -50,7 +50,14 @@ def test_a_storage_service_that_issues_a_packages_read_by_name_fails_its_check(
     world: World,
 ) -> None:
     class Lax(FakeTss):
-        def resolve(self, tenant_id: uuid.UUID, access: StorageAccess, identity: str) -> Any:
+        def resolve(
+            self,
+            tenant_id: uuid.UUID,
+            access: StorageAccess,
+            identity: str,
+            *,
+            package_id: uuid.UUID | None = None,
+        ) -> Any:
             if access is StorageAccess.CASE_READ:
                 return object()
             return super().resolve(tenant_id, access, identity)
