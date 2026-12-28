@@ -33,6 +33,15 @@ change. Where this file and the spec differ, the spec wins.
   `git checkout -m --detach origin/<branch>`** (found 2026-12-22: asleep, the main folder's
   copy has its `sleep` line changed, and Git refuses the plain form over it; `-m` carries
   that line over).
+- **A sleep changes the sleep's own four resources, or it does not start** (owner,
+  2026-12-28; Head 55, after stack update 128: a sleep begun on a folder that held another
+  head began to deploy that head). `dev_sleep.py sleep` reads a preview of its own before
+  `pulumi up` asks anything, and refuses if anything but the API service's task count, the
+  two schedules' state and the `api-5xx` alarm's actions would change, or if the preview
+  cannot be read. It names what else would change and the commit the folder is at, and puts
+  the config back. **So a sleep must be started from the folder and the commit that are
+  deployed.** `wake` is not guarded: a wake deploys. Held by
+  `tests/unit/test_dev_sleep_guard.py`.
 - **Never run `pulumi up` or `pulumi destroy`** (or `pulumi refresh`, `pulumi state ...`,
   or anything else that changes stack state or AWS resources). Run `pulumi preview`, show
   the owner the result, and wait for the owner to run `pulumi up`.
@@ -386,6 +395,207 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-28, 9 am Eastern: the owner's first answers on heads 32 to 54; `head-54` completed (the listing exemption, a name that was not read); two wakes; Head 55 (a guard on sleep)
+
+Where the sections below say the no-listing test is left failing on purpose, that one listing
+is made in one function, that one wake covers heads 32 to 54, or that a name's "agree" rests
+on the documents that gave one, this is the present state. **Nothing is merged or deployed.**
+
+**1. The owner's answers** (2026-12-28).
+
+| What | Decision |
+| --- | --- |
+| Listing | "Code may list one package's prefix in a cases bucket, to remove its files and see them gone." The functions are exempted by name; the ban stands for archive buckets and for all other code |
+| Several stored documents can no longer be compared in the portal | Right as it is |
+| The widenings and the changed assertions | The owner is reading them |
+| The wakes | Two: `head-35` with its tenant update, then `head-54` |
+| The start of a package's read | A proposal, no code: `proposals/package-read-start.md` |
+| A name that could not be read | The page says "not compared", never "agree" |
+| Sleep | A guard, as a small head |
+
+**2. The listing exemption** (`tests/unit/test_no_listing.py`). **A correction: the code makes
+three such listings, not one.** Head 36's record and its module's words said one function;
+Heads 41 and 49 each added one. All three stay inside one package:
+
+| Function of `workers/assay_workers/package_store.py` | What it lists |
+| --- | --- |
+| `S3PackageRemover._listed` | `uploads/{package}/`: the package's own uploaded files |
+| `S3PackageTextRemover._listed` | Exactly one key, `text/{package}.json` |
+| `S3RecordRemover.remove` | Exactly one key, under `commentary/{package}/` or `summary/{package}/` |
+
+- **No listing of the code under the ban is wider than one package.** Each call's bucket is
+  the session's cases bucket, and each session's own policy allows the listing for that
+  prefix only.
+- **Was:** one exemption (`REFUSAL_CHECKS`, the worker probe's refused vector listing), and
+  the case `test_no_listing_call[workers/assay_workers/package_store.py]` failing. **Is:** a
+  second one beside it (`PACKAGE_REMOVALS`), three functions by class and name.
+  **`REFUSAL_CHECKS` and all four tests of it are unchanged, word for word.** Three new tests
+  hold the new one: exactly those three, one call in each; the bucket, the prefix and
+  nothing else in each call; no other call, class, function or file freed.
+- **For the owner's knowledge, not under this ban and not changed:** the provisioning role's
+  isolation probe lists one key of each test tenant's archive bucket, as it has since build
+  step 4 (`tss/assay_tss/provision/probe.py`).
+
+**3. A name that was not read** (`analysis.overview`). From the saved answers of 2026-12-27,
+with no new call:
+
+- **The 370 of 400:** the 30 misses are all the ID's address, and in it only the ZIP code: ten
+  answers read "GA 3030" and twenty no ZIP. Textract had lost it under the mark. Every name
+  (50 of 50), number, date and issuer was right.
+- **A correction:** the record of Head 37 says Textract read 8 of 8 printed values on that ID.
+  Its count did not notice the ZIP code; on three of the five pictures it was lost.
+- **A name was missed in the other run**, the same ID with its mark printed darker: 20 of 50
+  answers had no name (at 100 and 75 dots an inch, where Textract did not read that line).
+  None gave a wrong name.
+- **What the page said then was wrong**: an application and a pay stub that agreed read
+  "agree" although the ID had given no name. **Now it is "not compared"** when any document
+  that carries a name gave none: the application, the pay stub, the front of an ID, and the
+  barcode on its back (also one that was not found, or that cut the name short). The same
+  for a date of birth. A difference among the names that were read is still "differ".
+- **No existing assertion changed.** Employer, income and signer compare as before.
+- **An effect to know:** a package whose ID back was uploaded as a PDF, where no barcode is
+  looked for, always reads "not compared" for the name.
+
+**4. The two wakes.** `head-35` can be woken by itself. The previews were made on 2026-12-28.
+
+| | Wake 1: `head-35` | Wake 2: `head-54`, on top of wake 1 |
+| --- | --- | --- |
+| From asleep | 0 created, 20 updated, 12 replaced, 354 unchanged | 19 created, 24 updated, 14 replaced, 348 unchanged |
+| From awake | - | 19 created, 21 updated, 14 replaced, 351 unchanged |
+| Migration | `0035` to `0036` | `0036` to `0044` |
+| Ends verified? | **No, until the tenant update**; then the isolation run passes | **Yes** |
+| Checks | 166, 50, 204, 94 and 16 | 212, 50, 229, 94 and 16, and the read-back line |
+
+- Wake 1 was previewed as it is. Wake 2 could be previewed only against today's stack (19,
+  29, 14 and 343, from the main folder itself); five of its updates are Head 35's role
+  policies and trust policy, whose text is the same in both heads, compared word for word,
+  so they are done by wake 1.
+- **`head-54` needs no second tenant update**: the tenant program did not change after
+  Head 35.
+- **The way back from wake 2 is a wake on `head-35`, and it cannot end verified**: the
+  database stays at `0044`, which Head 35's code does not know, so `migrate.py` stops with
+  "Can't locate revision identified by '0044'". The stack itself works: 124 of Head 35's own
+  test files (API, worker, pipeline, storage, database) were run on a database at `0044` (3,472 passed; the 10 that
+  failed are the ones that pin the exact list of tables, columns, functions and grants).
+  Files of packages already made are then removed by the bucket's 31-day rule only.
+- The way back from wake 1 is in Head 35's record.
+
+**5. Which heads stay red.** `head-32` to `head-35` are green. `head-36` to `head-53` stay red
+by the listing test, and `head-44` to `head-53` by the expired clock too; `head-54` is green
+with the dependency audit running. Merged one by one in order, `main` would be red eighteen
+times and end green; no code is lost by it, but nothing checks the audit in between.
+**Proposed instead:** merge #40 to #43, then point #62 at `main` and merge that one. It holds
+every commit of `head-36` to `head-53`.
+
+**6. Head 55, the guard on sleep** (branch `head-55`, pull request #63, cut from `main`;
+merged into `head-54` as well, so that the folder of wake 2 has it). The working rules have
+it.
+
+**Tested** (2026-12-28). `head-54` before the guard was merged in: the whole Python suite, in three parts at once, the image tests required, nothing skipped: **7,940 passed, none failed**. Ruff, the format check, mypy and line endings pass; the portal is not touched. `head-55`: its 25 new tests and the 53 existing sleep tests pass; **its whole suite is CI's run.** The guard was tried on a real preview from a scratch folder: it refused, named 33 resources and left the config as it was. **Not tried:** a real sleep with it. **No billed call.** Read-only in AWS: the previews.
+
+### 2026-12-28, later: Head 54 (the forms inside a draft envelope told apart; a package checked against an envelope type) on `head-54`; the previews owed since Head 39
+
+Where the sections below say a package is refused an envelope type
+(`envelope_type_not_for_package`), that the forms inside a draft envelope are not told
+apart, or that a preview is owed because the AWS sign-in expired, this is the present state.
+**Committed on `head-54` (cut from `head-53`) and not deployed.** No migration, no grant, no
+permission, no stack config.
+
+**CI on Head 53** (pull request #61, commit `84bc6ea`): `portal` and `portal-render` passed; `python` was still running when this was written. **It is expected red by two tests, not one**: the no-listing test left failing on purpose, and, if the job reached it after 12:00 UTC on 2026-12-28, the test whose clock had run out (below).
+
+**1. Why.** The owner's third item is Contract Analysis checked against one of the tenant's
+envelope types (Head 34). It worked for stored documents only. Once the table had gone
+(Head 51) it worked for one document opened from its pane, and never for a draft package,
+which is what the page is now for.
+
+**2. As built.**
+
+- **When the worker reads a package it also splits the envelope into its forms**, with the
+  document pipeline's own rules, prompt and tools (`split.assign`, taken out of
+  `split.split`, which behaves as before). Each form is then read with the extract step's own
+  request. **No word sent to a model changed, so nothing was measured.**
+- The package's text object gains, for the envelope, `parts`: each form's type, first and
+  last page, how it was placed, its confidence and its grounded fields.
+- **`POST /analyses` takes `envelope_type_id` with a package.** Code holds the type against
+  the forms inside the envelope. The answer has the type check a stored document's has.
+- The page has the field "Check against an envelope type (optional)" in the package's block.
+
+| Refused | Code |
+| --- | --- |
+| The package has no envelope among its files | 409 `package_has_no_envelope` |
+| Its envelope was not told apart (below, or read before this head) | 409 `package_forms_not_told_apart` |
+| A type that is not the tenant's | 404 `envelope_type_not_found`, as for a document |
+
+**3. Decisions I made.**
+
+1. **Only what is inside the envelope counts.** A pay stub added beside the envelope is not
+   the type's pay stub. The page says so.
+2. **The read never fails for this.** With no usable ingest model, or no room under the cost
+   cap, the envelope is stored with no `parts`, everything else works, and the type check is
+   refused by name.
+3. An audit trail inside an envelope is named and not read: a draft has not been signed.
+4. The envelope is read apart from the other files, so a role word in one never judges a name
+   in another.
+
+**4. Widenings, each for the owner's decision.** Nothing is merged or deployed until answered.
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | **Every page's text of a package's envelope also goes to the tenant's ingest model**: one split call (a call for each 40 pages) and one a form. Also for a package made only for a summary | The tenant's own ingest model |
+| 2 | Those calls' usage rows, the split's under a step of its own (`package_split`): counts and cost on Billing | Both master roles |
+| 3 | The envelope's form types and their fields in the package's text object, removed with it | The worker writes it; the API reads it |
+| 4 | The analysis model is told which kinds of form the envelope holds, in the platform's words | The analysis model |
+| 5 | A type check on the commentary of a package | Tenant admins |
+
+**5. The existing assertion it changed.** **F: it reverses a refusal of mine from Head 47,
+which has not been deployed.**
+
+| Where (`tests/unit/test_api_package_analysis.py`) | Was | Is |
+| --- | --- | --- |
+| `test_an_envelope_type_is_not_checked_on_a_package` | 409 `envelope_type_not_for_package`, for an ID that is no type's | Renamed `test_an_envelope_type_that_is_not_the_tenants_stops_a_package_too`: 404 `envelope_type_not_found` for the same ID. A new test holds that the tenant's own type is checked |
+
+**6. Known effects and limits.**
+
+- A package with an envelope takes longer and costs more to read. The cost cap of an attempt
+  bounds it.
+- The envelope's own values now enter code's comparisons, so a package can raise findings in
+  code that it did not before.
+- A package read before this head must be made again to be checked against a type.
+- **Not seen in AWS: any of it.** No package has been read there by a person.
+- Several stored documents still cannot be compared in the portal (Head 51).
+
+**A test of mine that expired, found and fixed here.** Head 36's package tests had a fixed "now" (2026-12-27 12:00 UTC), and a package's files last one day. Since 12:00 UTC on 2026-12-28 one test of Head 44 (`test_the_sweeper_runs_the_package_reads_sweep_last_and_its_failure_stops_nothing`) therefore fails: the sweeper judges by the real clock and rightly ends the package first. Only the test was wrong. `NOW` in `test_db_migration_0037.py` is now the run's own time; no assertion changed. **The branches `head-44` to `head-53` still have the old clock, so their CI is red by that test too if it is run again. `head-54` holds them all and the fix.**
+
+**Tested, Head 54** (2026-12-28, in the scratch worktree; `head-54` holds Heads 32 to 54). The whole Python suite, in three parts at once on three test databases, the image tests required, nothing skipped: **7,932 passed and 2 failed**: the no-listing test left failing on purpose, and the expired one. With the clock fixed, every test file that touches a package or a summary was run again (28 files): 913 passed. **The whole suite was not run a second time locally: CI's run is the whole run on the final tree.** New: `tests/unit/test_package_envelope_forms.py` (24 tests). Ruff, the format check, mypy (586 files) and line endings pass. Portal, in its pinned Node container: type check and lint pass, **662 of 662** unit tests; the rendered check **248 passed**, and the package page's screenshot was looked at. **Not run: anything in AWS** but the read-only previews. **No billed call.**
+
+**7. The previews, made on 2026-12-28** (read-only, the stack asleep at `main`). The AWS
+sign-in answered again, so **no preview is owed any more**. `main` and Heads 34 and 38 to 54
+were each previewed from a scratch folder and compared line by line.
+
+- **`head-54` against what is deployed, Heads 32 to 54 in one wake, from asleep: 19 to
+  create, 29 to update, 14 to replace, 343 unchanged.** The scratch folder's own figures are
+  19, 37, 14 and 335; eight of its updates come only from the folder, as `main`'s own preview
+  from such a folder shows.
+
+  | Operation | Resources |
+  | --- | --- |
+  | Create (19) | The cases function with its role, policy, storage-caller policy, log group, invoke permission, retry setting, event rule and target (9); its dead-letter queue and that queue's policy (2); its error filter and three alarms (4); the packages state machine, its log group and two alarms (4) |
+  | Replace (14) | The eight image builds; the API, worker and provisioning task definitions; the portal build; the storage API's deployment; the wait for new roles |
+  | Update (29) | The nine functions on those images; the API service; the two state machines; the two schedules and the `api-5xx` alarm's actions (every wake); **the tenant role's policy and its trust policy**; the policies of the scan, starter, steps and sweeper functions, the isolation function, the provisioning task and the malware scan role; the storage API's policy and stage; the security-notice topic's policy; **the `sns` and `states` endpoint policies** |
+
+- **What each head adds to that list:** Heads 39 to 43 show the same resources as Head 38;
+  Head 44 adds the packages state machine, its log group, its two alarms and the `states`
+  endpoint's policy; **Heads 45 to 54 show the same resources as Head 44.**
+- **Stop on any of these:** anything deleted; `replace` on an endpoint policy, a role, a
+  queue or a user pool; a user pool, an app client or a sign-in domain on any line; a KMS
+  key; a policy that is not in the table.
+- **Checks to expect: 212, 50, 229, 94 and 16**, and the line "what the worker task read from
+  a draft package is read back by a session of its own". Migration `0035` to `0044`.
+- **The checkout:** `git fetch origin`, then `git checkout -m --detach origin/head-54`.
+- **After the wake:** make a package of made-up files with an envelope; choose one of the
+  tenant's envelope types; the analysis lists each form of the type as found or not found in
+  the envelope.
 
 ### 2026-12-28, later: Head 53 (the worker's read of a ready package, tried for real in the isolation run) on `head-53`
 

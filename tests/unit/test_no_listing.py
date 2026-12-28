@@ -6,11 +6,17 @@ appear in the API, the pipeline or the shared schemas. The isolation tests and t
 provisioning role's probe list on purpose (to prove a refusal, or the one key they read),
 and are not part of either.
 
-**One exemption** (owner, 2026-12-01): the worker's isolation probe asks S3 Vectors to list
-its own tenant's index, once, in one named function, to show that a worker session is
-refused. Only the worker task holds a worker session, so the call has to be in the pipeline's
-code. `REFUSAL_CHECKS` names the file, the call and the function; the call may appear nowhere
-else, and no more than once there.
+**Two exemptions. The first** (owner, 2026-12-01): the worker's isolation probe asks S3
+Vectors to list its own tenant's index, once, in one named function, to show that a worker
+session is refused. Only the worker task holds a worker session, so the call has to be in the
+pipeline's code. `REFUSAL_CHECKS` names the file, the call and the function; the call may
+appear nowhere else, and no more than once there.
+
+**The second** (owner, 2026-12-28): "Code may list one package's prefix in a cases bucket, to
+remove its files and see them gone. ... The ban stands for archive buckets and for all other
+code." `PACKAGE_REMOVALS` names the three functions, each by its class and its name: one
+`list_objects_v2` in each, of the session's own cases bucket, under a prefix that is one
+package's or one key of it.
 """
 
 from __future__ import annotations
@@ -40,6 +46,15 @@ LISTING_CALLS = frozenset(
 REFUSAL_CHECKS = {
     ("workers/assay_workers/worker/probe.py", "list_vectors"): "_listing_vectors_is_refused",
 }
+# The functions that remove what one draft package left in a cases bucket and see it gone, and
+# what each asks the listing for: the package's own prefix, or exactly one key.
+PACKAGE_STORE = "workers/assay_workers/package_store.py"
+PACKAGE_LISTING = "list_objects_v2"
+PACKAGE_REMOVALS = {
+    ("S3PackageRemover", "_listed"): "self._prefix",
+    ("S3PackageTextRemover", "_listed"): "self._key",
+    ("S3RecordRemover", "remove"): "key",
+}
 
 
 def _sources() -> list[Path]:
@@ -65,7 +80,21 @@ def _exempt(path: Path, tree: ast.AST) -> set[int]:
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == function:
                 exempt |= {id(inner) for inner in ast.walk(node) if _name(inner) == call}
+    if relative == PACKAGE_STORE:
+        for method in _removals(tree).values():
+            exempt |= {id(inner) for inner in ast.walk(method) if _name(inner) == PACKAGE_LISTING}
     return exempt
+
+
+def _removals(tree: ast.AST) -> dict[tuple[str, str], ast.FunctionDef]:
+    """The methods `PACKAGE_REMOVALS` names, each found in its own class."""
+    return {
+        (owner.name, method.name): method
+        for owner in ast.walk(tree)
+        if isinstance(owner, ast.ClassDef)
+        for method in owner.body
+        if isinstance(method, ast.FunctionDef) and (owner.name, method.name) in PACKAGE_REMOVALS
+    }
 
 
 def test_there_are_sources_to_check() -> None:
@@ -122,3 +151,73 @@ def test_the_exemption_frees_no_other_call_and_no_other_function() -> None:
     assert len(_exempt(path, in_place)) == 1
     # And in any other file the function's name frees nothing.
     assert _exempt(ROOT / "workers/assay_workers/steps.py", in_place) == set()
+
+
+# --- The removals of a draft package (owner, 2026-12-28) ---------------------------------------
+
+
+def _package_store() -> ast.Module:
+    return ast.parse((ROOT / PACKAGE_STORE).read_text(encoding="utf-8"))
+
+
+def test_exactly_three_functions_may_list_a_packages_own_prefix() -> None:
+    assert PACKAGE_REMOVALS == {
+        ("S3PackageRemover", "_listed"): "self._prefix",
+        ("S3PackageTextRemover", "_listed"): "self._key",
+        ("S3RecordRemover", "remove"): "key",
+    }
+    tree = _package_store()
+    found = _removals(tree)
+    assert set(found) == set(PACKAGE_REMOVALS)
+    everywhere = [node for node in ast.walk(tree) if _name(node) == PACKAGE_LISTING]
+    inside = [
+        node
+        for method in found.values()
+        for node in ast.walk(method)
+        if _name(node) == PACKAGE_LISTING
+    ]
+    # One call in each, made as an attribute, and none anywhere else in the file.
+    assert len(everywhere) == len(inside) == len(PACKAGE_REMOVALS)
+    assert all(isinstance(node, ast.Attribute) for node in inside)
+
+
+def test_each_lists_the_sessions_cases_bucket_under_one_package_and_nothing_wider() -> None:
+    tree = _package_store()
+    for name, method in _removals(tree).items():
+        [call] = [
+            node
+            for node in ast.walk(method)
+            if isinstance(node, ast.Call) and _name(node.func) == PACKAGE_LISTING
+        ]
+        assert not call.args, name
+        given = {word.arg: ast.unparse(word.value) for word in call.keywords}
+        assert given == {
+            "Bucket": "self._bucket",
+            "Prefix": PACKAGE_REMOVALS[name],
+            "MaxKeys": "PASS_KEYS",
+        }, name
+    # And the bucket each class lists is its session's cases bucket, never the archive's.
+    buckets = [
+        ast.unparse(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "self._bucket"
+    ]
+    assert buckets == ["ctx.cases_bucket"] * 3
+
+
+def test_that_exemption_frees_no_other_call_class_function_or_file() -> None:
+    path = ROOT / PACKAGE_STORE
+
+    def freed(source: str, where: Path = path) -> int:
+        return len(_exempt(where, ast.parse(source)))
+
+    listing = "        self._s3.list_objects_v2()\n"
+    in_place = f"class S3PackageRemover:\n    def _listed(self):\n{listing}"
+    assert freed(in_place) == 1
+    assert freed(in_place, ROOT / "workers/assay_workers/steps.py") == 0
+    assert freed(f"class S3PackageRemover:\n    def remove(self):\n{listing}") == 0
+    assert freed(f"class Another:\n    def _listed(self):\n{listing}") == 0
+    assert freed("def _listed(s3):\n    s3.list_objects_v2()\n") == 0
+    for call in LISTING_CALLS - {PACKAGE_LISTING}:
+        other = f"class S3PackageRemover:\n    def _listed(self):\n        self._s3.{call}()\n"
+        assert freed(other) == 0

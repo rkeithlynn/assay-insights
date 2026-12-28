@@ -6,8 +6,8 @@
   **Or one draft package in place of documents** (owner, 2026-12-27; tenant admins, who
   alone make packages): a ready package whose files were read, each file one document of
   the analysis, by the same engine under the same limits. A package's files have no name:
-  the kind the person chose stands in its place. No envelope type with a package: the
-  forms inside a draft envelope are not told apart.
+  the kind the person chose stands in its place. An envelope type is held against the
+  forms inside the package's envelope, and against nothing added beside it.
 - `GET /analyses`, `GET /analyses/{id}`: the tenant's own results.
 - `GET /analysis/models`: the models the tenant allows, by name, for the page's picker.
 - `GET`, `PUT /settings/analysis-models` (tenant admins): the models the tenant allows for
@@ -50,7 +50,12 @@ from starlette import status as http
 
 from assay_api import analysis, query, timing, typecheck
 from assay_api.bedrock import Bedrock, BedrockFailed
-from assay_api.package_docs import docs_of
+from assay_api.package_docs import (
+    FormsNotToldApart,
+    NoEnvelopeFile,
+    docs_of,
+    envelope_forms,
+)
 from assay_api.package_objects import (
     PackageObjects,
     S3PackageObjects,
@@ -600,10 +605,18 @@ def _read_docs(
 
 
 def _package_docs(
-    caller: Caller, store: PackageStorage, analysing: Analysing, package_id: uuid.UUID
-) -> list[analysis.Doc]:
+    caller: Caller,
+    store: PackageStorage,
+    analysing: Analysing,
+    package_id: uuid.UUID,
+    *,
+    typed: bool,
+) -> tuple[list[analysis.Doc], tuple[list[typecheck.DocForms], list[typecheck.StoredValue]]]:
     """A draft package's files as the analysis's documents. The package is the caller's own
-    tenant's, ready, and read; anything else is refused before storage is asked."""
+    tenant's, ready, and read; anything else is refused before storage is asked. `typed`: an
+    envelope type was chosen, so the forms inside the envelope are wanted too; a package
+    with no envelope, or one whose forms were not told apart, is then refused by name (every
+    form of the type would otherwise read "not found")."""
     raw = read_package(
         caller.conn,
         store,
@@ -613,7 +626,11 @@ def _package_docs(
         job="analysis_package",
     )
     try:
-        return docs_of(raw, package_id)
+        return docs_of(raw, package_id), (envelope_forms(raw, package_id) if typed else ([], []))
+    except NoEnvelopeFile:
+        raise _conflict("package_has_no_envelope") from None
+    except FormsNotToldApart:
+        raise _conflict("package_forms_not_told_apart") from None
     except NotAPackageText as exc:  # a fixed code, and nothing of the object
         log.error("a package's text object was refused", extra={"why": exc.code})
         raise text_unavailable() from None
@@ -888,21 +905,19 @@ def run_analysis(
     conn = caller.conn
     account = caller.account
     package_id = body.package_id
-    if package_id is not None:
-        if account.role != ADMIN:
-            raise HTTPException(status_code=http.HTTP_403_FORBIDDEN, detail="forbidden")
-        if body.envelope_type_id is not None:
-            # The forms inside a draft envelope are not told apart, so every one of the
-            # type's would read "not found".
-            raise _conflict("envelope_type_not_for_package")
+    if package_id is not None and account.role != ADMIN:
+        raise HTTPException(status_code=http.HTTP_403_FORBIDDEN, detail="forbidden")
     model_row = _chosen_model(caller, analysing, body.model_id)
     model = _query_model(model_row)
     # Before any document is read or any call is made: a type that is not the tenant's own,
     # or is retired, stops the analysis.
     of_type = _type_of(caller, body.envelope_type_id) if body.envelope_type_id else None
     rows: list[Any] = []
+    held: tuple[list[typecheck.DocForms], list[typecheck.StoredValue]] = ([], [])
     if package_id is not None:
-        docs = _package_docs(caller, package_store, analysing, package_id)
+        docs, held = _package_docs(
+            caller, package_store, analysing, package_id, typed=of_type is not None
+        )
     else:
         rows = _documents(caller, body.document_ids or [])
         read = _context(store, caller, StorageAccess.READ, "analysis_text")
@@ -928,15 +943,15 @@ def run_analysis(
     by_code = analysis.code_findings(docs, today)
     # The group against the chosen envelope type: code alone, from stored names. Nothing of
     # the type is in the model's request.
-    checked = (
-        typecheck.check(
-            of_type,
-            [typecheck.DocForms(doc.seq, doc.forms) for doc in docs],
-            _stored_names(caller, docs),
-        )
-        if of_type is not None
-        else None
-    )
+    # Of a draft package, its envelope alone is held against the type.
+    checked = None
+    if of_type is not None:
+        if package_id is None:
+            held = (
+                [typecheck.DocForms(doc.seq, doc.forms) for doc in docs],
+                _stored_names(caller, docs),
+            )
+        checked = typecheck.check(of_type, *held)
     arguments = analysis.request(profile_id=model.profile_id, strict=model.strict_tools, docs=docs)
     tokens_in = tokens_out = calls = not_valid = 0
     call_ms = 0

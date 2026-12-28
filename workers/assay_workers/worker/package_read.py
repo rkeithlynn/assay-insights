@@ -34,6 +34,11 @@ for a ready package only, and the database binds the session to a ready package 
    that was just read. **This module asks no model and imports nothing that does**: it
    hands over page texts, never a file, and is handed back values. A sensitive value
    comes back as its last four characters.
+   **The forms inside the envelope** are told apart the same way, where the task was handed
+   a way to (`PackageDeps.envelope`; `package_extract` too): the split step's rules and
+   its question over the envelope's own pages, then each form read for its values. The
+   envelope's file then has `parts`. A file with no `parts` had its forms not told apart,
+   and whoever reads the object must say so rather than take it for an envelope of none.
 8. **The text object**, `text/{package}.json` in the tenant's cases bucket, written once,
    whole, with the reading session. Each file by its ID and kind, each page as a
    document's page is written. **No file name exists to write.**
@@ -146,6 +151,7 @@ PDF, JPEG, PNG = "application/pdf", "image/jpeg", "image/png"
 FIRST_BYTES = {PDF: b"%PDF-", JPEG: b"\xff\xd8\xff", PNG: b"\x89PNG\r\n\x1a\n"}
 SUFFIX = {PDF: ".pdf", JPEG: ".jpg", PNG: ".png"}
 ID_BACK = "id_back"
+ENVELOPE = "envelope"
 # The form the split step's title rules name, for the kinds a rule can check.
 KIND_TITLES = {
     "application": LOAN_APPLICATION,
@@ -232,6 +238,26 @@ class Extracted:
 Values = Callable[[PageTexts, Sequence[FormFile], Budget, Bound], Extracted]
 
 
+@dataclass
+class EnvelopeRead:
+    """The forms inside one envelope file. `parts`: each form's fixed type, its pages within
+    the file, how it was found, and its values. None: the forms could not be told apart
+    (the tenant has no usable ingest model, or the cost cap had no room for the question).
+    `summary`: codes and numbers."""
+
+    parts: list[dict[str, Any]] | None = None
+    summary: dict[str, Any] | None = None
+    count: int = 0
+    flagged: int = 0
+    model_calls: int = 0
+
+
+# Tells apart the forms inside one envelope and reads their values. The page texts are the
+# envelope's own, numbered from 1; the number is how many pages the package has before it
+# (a usage row names the page as the package numbers it).
+Envelope = Callable[[PageTexts, int, Budget, Bound], EnvelopeRead]
+
+
 @dataclass(frozen=True)
 class PackageDeps:
     # Bound to the package's grant: it sees nothing, and may write the read's rows.
@@ -252,6 +278,8 @@ class PackageDeps:
     # The values of the files that are forms (`package_extract`), handed in by the entry
     # point. None: the read is of text alone.
     values: Values | None = None
+    # The forms inside the envelope (`package_extract` too). None: they are not told apart.
+    envelope: Envelope | None = None
 
 
 @dataclass
@@ -267,6 +295,9 @@ class FileRead:
     # For a file read as a form: the form, and its values.
     form_type: str | None = None
     fields: list[dict[str, Any]] | None = None
+    # For an envelope: the forms inside it, and what telling them apart says of itself.
+    parts: list[dict[str, Any]] | None = None
+    parts_summary: dict[str, Any] | None = None
 
 
 @dataclass
@@ -631,6 +662,33 @@ class _Reader:
         self.counts.model_calls = got.model_calls
         return got.summary
 
+    def envelopes(self, spool: Spool, private: Path) -> None:
+        """The forms inside each envelope, where the task was handed a way to tell them
+        apart: over that file's own pages and no other's."""
+        before = 0
+        for index, read in enumerate(self.reads):
+            first, before = before, before + len(read.facts)
+            if self.deps.envelope is None or read.spec.kind != ENVELOPE:
+                continue
+            if not any(_has_text(f) for f in read.facts):
+                continue
+            with spool.reader() as lines:
+                texts = PageTexts.from_pages(
+                    (
+                        text_step.page_object(fact, lines) | {"page": number}
+                        for number, fact in enumerate(read.facts, start=1)
+                    ),
+                    private / f"envelope-{index}.jsonl",
+                )
+            try:
+                got = self.deps.envelope(texts, first, self.budget, self.who)
+            finally:
+                texts.close()
+            read.parts, read.parts_summary = got.parts, got.summary
+            self.counts.fields += got.count
+            self.counts.fields_flagged += got.flagged
+            self.counts.model_calls += got.model_calls
+
     def kinds(self, spool: Spool) -> None:
         """Whether each file's heading names the kind the person chose, where a rule can
         say: the first page's text, by the split step's own title rules."""
@@ -668,6 +726,10 @@ def _file_head(read: FileRead) -> dict[str, Any]:
     if read.form_type is not None:
         head["form_type"] = read.form_type
         head["fields"] = read.fields or []
+    if read.parts is not None:
+        head["parts"] = read.parts
+    if read.parts_summary is not None:
+        head["parts_summary"] = read.parts_summary
     return head
 
 
@@ -742,6 +804,7 @@ def read(job: PackageJob, deps: PackageDeps) -> str:
                     reader.one(spec, index, shared, private, spool)
                 reader.kinds(spool)
                 summary = reader.values(spool, private)
+                reader.envelopes(spool, private)
                 target = private / "text.json"
                 with spool.reader() as lines:
                     fits = write_text_object(

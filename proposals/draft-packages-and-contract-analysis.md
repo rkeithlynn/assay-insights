@@ -249,6 +249,13 @@ record is CLAUDE.md, "Head 39". In short:
   policy. A ready package's prefix holds clean files only.
 - **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
 
+**The envelope's forms, and the check against an envelope type, as built (Head 54,
+2026-12-28).** The worker splits a package's envelope and reads each form with the pipeline's
+own requests; the package's text object holds the forms; Contract Analysis then checks the
+envelope against one of the tenant's types as it does a stored document. A file beside the
+envelope does not count as one of the type's forms. An envelope that was not told apart is
+refused the check by name.
+
 **The positive control of a package's read, as built (Head 53, 2026-12-28).** Two ready
 fixture packages a run in one test tenant: the worker reads the first and is refused the
 second, and the text it writes is read back with the API's kind of session.

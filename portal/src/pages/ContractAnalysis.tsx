@@ -405,7 +405,11 @@ export function ContractAnalysis() {
         api.POST("/api/analyses", {
           body:
             packaged !== null
-              ? { package_id: packaged, model_id: modelOption.value }
+              ? {
+                  package_id: packaged,
+                  model_id: modelOption.value,
+                  ...(typeOption.value ? { envelope_type_id: typeOption.value } : {}),
+                }
               : {
                   document_ids: stored ? [stored.id] : [],
                   model_id: modelOption.value,
@@ -493,6 +497,19 @@ export function ContractAnalysis() {
     </FormField>
   );
 
+  // The envelope type, likewise; shown once the tenant has an active one.
+  const typeField = (help: string) =>
+    typeOptions.length > 1 && (
+      <FormField label={TEXT.typeField} description={help}>
+        <Select
+          data-testid="analysis-type-select"
+          selectedOption={typeOption}
+          options={typeOptions}
+          onChange={({ detail }) => setTypeChoice(detail.selectedOption.value ?? null)}
+        />
+      </FormField>
+    );
+
   return (
     <ContentLayout header={<Header variant="h1" description={TEXT.description}>{TEXT.title}</Header>}>
       <SpaceBetween size="m">
@@ -505,6 +522,7 @@ export function ContractAnalysis() {
             <SpaceBetween size="m">
               <DraftPackage chosen={packageId} onChoose={setPackageId} disabled={running} />
               {modelField}
+              {typeField(TEXT.typeFieldPackageHelp)}
               <SpaceBetween direction="horizontal" size="s" alignItems="center">
                 <span data-testid="analysis-run-package">
                   <Button
@@ -563,16 +581,7 @@ export function ContractAnalysis() {
               </div>
             )}
             {modelField}
-            {typeOptions.length > 1 && (
-              <FormField label={TEXT.typeField} description={TEXT.typeFieldHelp}>
-                <Select
-                  data-testid="analysis-type-select"
-                  selectedOption={typeOption}
-                  options={typeOptions}
-                  onChange={({ detail }) => setTypeChoice(detail.selectedOption.value ?? null)}
-                />
-              </FormField>
-            )}
+            {typeField(TEXT.typeFieldHelp)}
             <SpaceBetween direction="horizontal" size="s" alignItems="center">
               <Button
                 variant="primary"

@@ -270,12 +270,12 @@ const ANALYSIS: AnalysisOut = {
 };
 
 describe("Contract Analysis of a package", () => {
-  function page(answer: () => Reply, packages = [made()], role = "tenant-admin") {
+  function page(answer: () => Reply, packages = [made()], role = "tenant-admin", types: unknown[] = []) {
     const made = session({ packages }, {
       get: (path) => {
         if (path === "/api/analysis/models") return ok({ models: [{ id: "m1", name: "Made-up Small" }], default: "m1" });
         if (path === "/api/analyses") return ok([]);
-        if (path === "/api/envelope-types") return ok({ envelope_types: [] });
+        if (path === "/api/envelope-types") return ok({ envelope_types: types });
         return null;
       },
       post: (path) => (path === "/api/analyses" ? answer() : null),
@@ -309,6 +309,31 @@ describe("Contract Analysis of a package", () => {
     expect(within(within(result).getByTestId("analysis-finding")).queryByRole("button")).toBeNull();
     expect(within(result).getByTestId("analysis-barcode")).toHaveTextContent("(read from the barcode)");
     expect(within(result).getByTestId("analysis-of-package")).toHaveTextContent("This is of a draft package.");
+  });
+
+  it("offers an active envelope type for the package's envelope, and sends the one chosen", async () => {
+    const type = (id: string, code: string, status: string) => ({ id, code, title: "Closing set", status });
+    const { post } = page(() => ok(ANALYSIS), [made()], "tenant-admin", [
+      type("t1", "ECLOSE", "active"),
+      type("t2", "EOLD", "retired"),
+    ]);
+    await pick();
+    expect(screen.getByText(/A file added beside the envelope does not count/)).toBeInTheDocument();
+    await userEvent.click(within(screen.getByTestId("analysis-type-select")).getByRole("button"));
+    expect(screen.queryByRole("option", { name: /EOLD/ })).toBeNull();
+    await userEvent.click(await screen.findByRole("option", { name: "ECLOSE · Closing set" }));
+    await userEvent.click(runPackage());
+    await screen.findByTestId("analysis-result");
+    expect(post).toHaveBeenCalledWith("/api/analyses", {
+      body: { package_id: PACKAGE, model_id: "m1", envelope_type_id: "t1" },
+    });
+  });
+
+  it("says that an envelope's forms could not be told apart", async () => {
+    page(() => refused(409, "package_forms_not_told_apart"));
+    await pick();
+    await userEvent.click(runPackage());
+    expect(await screen.findByTestId("analysis-package-error")).toHaveTextContent("could not be told apart");
   });
 
   it("says why a package could not be used, beside the package", async () => {

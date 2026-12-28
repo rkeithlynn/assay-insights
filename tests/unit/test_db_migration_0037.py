@@ -33,7 +33,9 @@ from tests.unit.test_db_stage4a import state
 
 pytestmark = requires_db
 
-NOW = dt.datetime(2026, 12, 27, 12, 0, tzinfo=dt.UTC)
+# The run's own time, not a fixed one: a package's files last a day, and the sweeper judges
+# by the real clock.
+NOW = dt.datetime.now(dt.UTC).replace(microsecond=0)
 SHA = "ab" * 32
 OTHER_ROLES = ("platform_reader", "platform_writer", "platform_view_owner", "audit_writer", "tss")
 

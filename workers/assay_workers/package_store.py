@@ -6,11 +6,14 @@ object under `uploads/{package}/` and list the cases bucket for exactly that pre
 reads no object and writes none**, and it reaches nothing of the archive bucket. A delete in
 a cases bucket is final: the bucket has no versioning.
 
-**The one listing a tenant session ever makes** (the upload path's plan, widening 4): of
-one package's own prefix, to learn what to remove and to see that nothing is left. It is in
-one function, `_listed`, and nowhere else. A listing shows keys, which are two IDs, and
-sizes. The pipeline still works from database rows and scan events: what a package's files
-*are* comes from its rows; the listing only shows what is still there.
+**The only listings a tenant session ever makes** (owner, 2026-12-28: "Code may list one
+package's prefix in a cases bucket, to remove its files and see them gone"), in three
+functions of this module and nowhere else: `S3PackageRemover._listed` lists one package's
+uploaded files; `S3PackageTextRemover._listed` and `S3RecordRemover.remove` each ask for
+exactly one key of that package. `tests/unit/test_no_listing.py` names the three. A
+listing shows keys, which are two IDs, and sizes. The pipeline still works from database
+rows and scan events: what a package's files *are* comes from its rows; the listing only
+shows what is still there.
 """
 
 from __future__ import annotations
