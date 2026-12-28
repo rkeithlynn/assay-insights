@@ -200,6 +200,8 @@ class SummaryRecordOut(BaseModel):
     # The stored document it is of; none for a draft package's.
     document: SummaryDocumentOut | None = None
     package_id: uuid.UUID | None = None
+    # When its words were removed because the tenant's period for them was over.
+    removed_at: dt.datetime | None = None
     pages: int
     statements_given: int
     statements_shown: int
@@ -214,10 +216,11 @@ class SummaryRecordOut(BaseModel):
 
     @model_serializer(mode="wrap")
     def _only_for_a_package(self, handler):  # type: ignore[no-untyped-def]
-        """The key is left out for a stored document's, as every answer was before."""
+        """The keys are left out for a stored document's, as every answer was before."""
         out = handler(self)
-        if out.get("package_id") is None:
-            out.pop("package_id", None)
+        for key in ("package_id", "removed_at"):
+            if out.get(key) is None:
+                out.pop(key, None)
         return out
 
 
@@ -235,8 +238,11 @@ ONE = (
     "SELECT s.id, s.requested_at, s.status, s.error_code, s.document_id, s.pages, "
     "s.statements_given, s.statements_shown, s.record, s.wording_version, s.package_id, "
     "s.result_key, "
-    "d.file_name, d.received_at, u.email AS requested_email, m.name AS model_name "
+    "d.file_name, d.received_at, u.email AS requested_email, m.name AS model_name, "
+    "x.removed_at "
     "FROM assay.envelope_summaries s "
+    "LEFT JOIN assay.record_removals x ON x.tenant_id = s.tenant_id AND x.kind = 'summary' "
+    "AND x.record_id = s.id "
     "LEFT JOIN assay.documents d ON d.tenant_id = s.tenant_id AND d.id = s.document_id "
     "LEFT JOIN assay.users u ON u.tenant_id = s.tenant_id AND u.id = s.requested_by "
     "LEFT JOIN assay.ai_models m ON m.id = s.model_id "
@@ -281,6 +287,7 @@ def _record(row: Any, caller: Caller, *, usage: bool) -> dict[str, Any]:
             )
         ),
         "package_id": row.package_id,
+        "removed_at": row.removed_at,
         "pages": row.pages,
         "statements_given": row.statements_given,
         "statements_shown": row.statements_shown,
@@ -322,7 +329,7 @@ def _kept(
     """A draft package's summary as it was made, from the cases bucket: whole or not at all.
     The storage service answers for a package that has ended too: a summary's period is
     its own."""
-    if row.package_id is None or not row.result_key:
+    if row.package_id is None or not row.result_key or row.removed_at is not None:
         return None, []
     try:
         ctx = store.package(

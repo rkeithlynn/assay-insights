@@ -181,7 +181,16 @@ tss_callers: dict[str, TssCaller] = {
     # And what was read from such a package (slice 3): `case_text_remove`, its one object.
     SWEEPER_SERVICE: TssCaller(
         role=pipeline_role.sweeper,
-        access=(*PIPELINE_ACCESS, "vector_cleanup", "case_remove", "case_text_remove"),
+        # And a draft's commentary or Envelope summary whose period is over: each kind by a
+        # session of its own, one package at a time.
+        access=(
+            *PIPELINE_ACCESS,
+            "vector_cleanup",
+            "case_remove",
+            "case_text_remove",
+            "case_commentary_remove",
+            "case_summary_remove",
+        ),
     ),
     # The function that records scan verdicts for cases buckets: it removes a refused
     # package's files, and can ask for nothing else. No pipeline access.
@@ -208,6 +217,9 @@ RUNNER_ACCESS = (
     "case_text_read",
     "case_commentary",
     "case_summary",
+    # The two that remove such a record: each its own prefix, and no read of either.
+    "case_commentary_remove",
+    "case_summary_remove",
 )
 if config.tenancy.isolation_tests:
     tss_callers[ISOLATION_SERVICE] = TssCaller(

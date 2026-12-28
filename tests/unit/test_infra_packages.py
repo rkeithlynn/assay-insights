@@ -277,7 +277,15 @@ def test_each_caller_may_ask_for_exactly_these_sessions() -> None:
         "SCAN_SERVICE": ("pipeline",),
         "STEPS_SERVICE": ("pipeline",),
         # Head 41: each also removes what was read from a package, with a session of its own.
-        "SWEEPER_SERVICE": ("pipeline", "vector_cleanup", "case_remove", "case_text_remove"),
+        # Head 49: and a draft's commentary or summary past its period, each kind its own.
+        "SWEEPER_SERVICE": (
+            "pipeline",
+            "vector_cleanup",
+            "case_remove",
+            "case_text_remove",
+            "case_commentary_remove",
+            "case_summary_remove",
+        ),
         "CASES_SERVICE": ("case_remove", "case_text_remove"),
         "WORKER_SERVICE": ("worker",),
     }

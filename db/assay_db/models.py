@@ -387,6 +387,10 @@ class Tenant(Base):
             f"summary_retention_days BETWEEN 1 AND {SUMMARY_RETENTION_MOST}",
             name="summary_retention_days",
         ),
+        CheckConstraint(
+            f"commentary_retention_days BETWEEN 1 AND {SUMMARY_RETENTION_MOST}",
+            name="commentary_retention_days",
+        ),
         # Migration 0037: the limits of the file-retention rule, for every role.
         CheckConstraint(
             f"package_file_retention_days BETWEEN 0 AND {PACKAGE_FILE_DAYS_MOST}",
@@ -412,6 +416,10 @@ class Tenant(Base):
     summary_model: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.ai_models.id"))
     # How many days the tenant keeps an Envelope summary (its admin's choice, 1 to 396).
     summary_retention_days: Mapped[int] = mapped_column(
+        server_default=text(str(SUMMARY_RETENTION_MOST))
+    )
+    # How long the commentary of a Contract Analysis of a draft package is kept (0044).
+    commentary_retention_days: Mapped[int] = mapped_column(
         server_default=text(str(SUMMARY_RETENTION_MOST))
     )
     # How many days the tenant keeps a package's uploaded files, photo IDs among them
@@ -1759,6 +1767,29 @@ class PackageRead(Base):
     fields: Mapped[int] = mapped_column(server_default=text("0"))
     fields_flagged: Mapped[int] = mapped_column(server_default=text("0"))
     model_calls: Mapped[int] = mapped_column(server_default=text("0"))
+
+
+class RecordRemoval(Base):
+    """A commentary or an Envelope summary of a draft package that was removed from the
+    tenant's cases bucket when its period was over, **and seen gone** (owner, 2026-12-27;
+    migration 0044). IDs, a fixed code and a time. Insert-only; `record_id` is the
+    analysis's or the summary's own ID, by `kind`."""
+
+    __tablename__ = "record_removals"
+    __table_args__ = (
+        one_of("kind", ("commentary", "summary")),
+        child_of("packages", "package_id"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey(f"{SCHEMA}.tenants.id"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(primary_key=True)
+    record_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    package_id: Mapped[uuid_col]
+    removed_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
 
 
 # --- Audit trail (section 7a) ----------------------------------------------------------

@@ -47,14 +47,18 @@ s3.get_object(Bucket=ctx.bucket, Key=ctx.text_key(document_id))
 | `VECTOR_CLEANUP` | Remove vectors from the tenant's index, and nothing else (owner, 2026-12-21): no read, no write, no listing, no object. The sweeper's, for the vectors of an attempt that is no longer its document's content. **It can remove any vector of that tenant** (S3 Vectors has no permission narrower than an index): which vectors go is held by the sweeper's code, from the `chunks` rows |
 | `CASE_UPLOAD` | **Bound to one package** (temporary packages, slice 2; owner, 2026-12-27): put an object under `uploads/{package}/` of the tenant's cases bucket, for signing that package's upload links. No read, no delete, no listing, nothing of the archive bucket, no vector, no face collection |
 | `CASE_REMOVE` | **Bound to one package**: delete an object under `uploads/{package}/` of the cases bucket, and list the cases bucket for exactly that prefix, to see it empty. **The first sessions that delete an object for good, and the first that list** (a cases bucket has no versions). No read and no write of any object, nothing of the archive bucket |
+| `CASE_TEXT_REMOVE` | **Bound to one package**: delete the one object that holds what was read from it (`text/{package}.json`), and list for exactly that key |
+| `CASE_TEXT_READ` | **Bound to one package**: read that object, only while the package is `ready` |
+| `CASE_COMMENTARY`, `CASE_SUMMARY` | **Bound to one package**: read and write its commentaries (`commentary/{package}/`), or its Envelope summaries (`summary/{package}/`). Neither reaches the other's |
+| `CASE_COMMENTARY_REMOVE`, `CASE_SUMMARY_REMOVE` | **Bound to one package**: delete its commentaries, or its Envelope summaries, when the tenant's period is over, and list under that one prefix to see each gone. No read, no write, nothing of the other kind |
 | `WORKER` | One document's own keys: read its PDF's upload in the inbox (one object, `inbox/{batch}/{document ID}`; never a companion file's upload, owner 2026-11-27), read and write its original, text and fields objects. Not its stored companion file (the pipeline's companion step writes that; owner decision F, 2026-11-27). Nothing else in the bucket, no face collection. **Vectors (stage 4a; owner, 2026-11-30): it writes them to its tenant's index and does nothing else** (no read, query, list or delete, not the index's settings). That one permission is tenant-wide, not its document's: S3 Vectors has no permission narrower than an index. What bounds it is the `chunks` row of each chunk, written by the same task's database session, which is bound to one document and one attempt: a search hit counts only against its row |
 
 | Caller (service) | Route | Accesses |
 | --- | --- | --- |
-| `api` (the API's task role) | `/resolve` | `UPLOAD`, `READ`, `CHAT`, `CASE_UPLOAD` |
+| `api` (the API's task role) | `/resolve` | `UPLOAD`, `READ`, `CHAT`, `CASE_UPLOAD`, `CASE_TEXT_READ`, `CASE_COMMENTARY`, `CASE_SUMMARY` |
 | `scan`, `pipeline` (the pipeline's scan and step Lambdas) | `/resolve` | `PIPELINE` |
-| `sweeper` (the pipeline's sweeper Lambda) | `/resolve` | `PIPELINE`, `VECTOR_CLEANUP`, `CASE_REMOVE` |
-| `cases` (the Lambda that records scan verdicts for cases buckets) | `/resolve` | `CASE_REMOVE`, and nothing else |
+| `sweeper` (the pipeline's sweeper Lambda) | `/resolve` | `PIPELINE`, `VECTOR_CLEANUP`, `CASE_REMOVE`, `CASE_TEXT_REMOVE`, `CASE_COMMENTARY_REMOVE`, `CASE_SUMMARY_REMOVE` |
+| `cases` (the Lambda that records scan verdicts for cases buckets) | `/resolve` | `CASE_REMOVE` and `CASE_TEXT_REMOVE`, and nothing else |
 | `worker` (the pipeline's worker task) | `/resolve-worker` | `WORKER` |
 | `isolation` (the isolation test runner, development stacks only) | `/resolve` | `UPLOAD`, `READ`, `PIPELINE`, `CHAT`, `VECTOR_CLEANUP`, `CASE_UPLOAD`, `CASE_REMOVE`, **each for the two isolation test tenants only** (stack config `isolationTenantIds`; owner, 2026-12-22) |
 

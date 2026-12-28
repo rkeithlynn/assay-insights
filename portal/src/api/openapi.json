@@ -426,6 +426,18 @@
             ],
             "title": "Package Id"
           },
+          "removed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
+          },
           "requested_at": {
             "format": "date-time",
             "title": "Requested At",
@@ -534,6 +546,18 @@
               }
             ],
             "title": "Package Id"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
           },
           "requested_at": {
             "format": "date-time",
@@ -6368,6 +6392,65 @@
         "title": "ReasonsIn",
         "type": "object"
       },
+      "RecordRetention": {
+        "description": "How many days the tenant keeps the commentary of a draft package, and the limits.",
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "days_least": {
+            "title": "Days Least",
+            "type": "integer"
+          },
+          "days_most": {
+            "title": "Days Most",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "days_least",
+          "days_most"
+        ],
+        "title": "RecordRetention",
+        "type": "object"
+      },
+      "RecordRetentionEffect": {
+        "description": "What a period would remove at the next sweep, as a count.",
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "records": {
+            "title": "Records",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "records"
+        ],
+        "title": "RecordRetentionEffect",
+        "type": "object"
+      },
+      "RecordRetentionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "maximum": 396.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "title": "RecordRetentionIn",
+        "type": "object"
+      },
       "RecordedPlace": {
         "additionalProperties": false,
         "description": "A place by numbers: the document's place in the analysis's own list of documents\n(`analysis_documents.seq`) and a page of it.",
@@ -7668,6 +7751,18 @@
             "title": "Places Corrected",
             "type": "integer"
           },
+          "removed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
+          },
           "requested_at": {
             "format": "date-time",
             "title": "Requested At",
@@ -7817,6 +7912,18 @@
           "places_corrected": {
             "title": "Places Corrected",
             "type": "integer"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
           },
           "requested_at": {
             "format": "date-time",
@@ -12267,6 +12374,116 @@
         "summary": "Set Retention"
       }
     },
+    "/api/settings/retention/commentary": {
+      "get": {
+        "operationId": "commentary_retention_api_settings_retention_commentary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRetention"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Commentary Retention"
+      },
+      "put": {
+        "operationId": "set_commentary_retention_api_settings_retention_commentary_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordRetentionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRetention"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Commentary Retention"
+      }
+    },
+    "/api/settings/retention/commentary/effect": {
+      "get": {
+        "operationId": "commentary_retention_effect_api_settings_retention_commentary_effect_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": true,
+            "schema": {
+              "maximum": 396,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRetentionEffect"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Commentary Retention Effect"
+      }
+    },
     "/api/settings/retention/effect": {
       "get": {
         "operationId": "retention_effect_api_settings_retention_effect_get",
@@ -12311,6 +12528,52 @@
           }
         ],
         "summary": "Retention Effect"
+      }
+    },
+    "/api/settings/retention/kept-summaries/effect": {
+      "get": {
+        "operationId": "kept_summaries_effect_api_settings_retention_kept_summaries_effect_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": true,
+            "schema": {
+              "maximum": 396,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordRetentionEffect"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Kept Summaries Effect"
       }
     },
     "/api/settings/retention/package-files": {

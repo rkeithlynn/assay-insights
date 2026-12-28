@@ -31,6 +31,7 @@ from assay_tss import keys, naming, policies
 from assay_tss.models import (
     PACKAGE_ACCESS,
     PACKAGE_RECORD_ACCESS,
+    PACKAGE_RECORD_REMOVAL,
     REQUESTABLE_ACCESS,
     IsolationMode,
     StorageAccess,
@@ -313,11 +314,18 @@ def test_the_template_deletes_no_version_anywhere_and_a_cases_delete_is_final() 
     # Every access but the two that are bound to one package of a cases bucket
     # (temporary packages, slice 2; tests/unit/test_package_access.py holds those), and
     # the one that reads one package there (slice 3; tests/unit/test_package_grants.py).
-    # And the API's three for a draft package (tests/unit/test_package_records.py).
+    # And the API's three for a draft package (tests/unit/test_package_records.py), and the
+    # sweeper's two that remove what was made of one (tests/unit/test_record_retention.py).
     [
         a
         for a in StorageAccess
-        if a not in (*PACKAGE_ACCESS, *PACKAGE_RECORD_ACCESS, StorageAccess.CASE_READ)
+        if a
+        not in (
+            *PACKAGE_ACCESS,
+            *PACKAGE_RECORD_ACCESS,
+            *PACKAGE_RECORD_REMOVAL,
+            StorageAccess.CASE_READ,
+        )
     ],
     ids=lambda access: str(access.value),
 )

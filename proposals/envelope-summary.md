@@ -172,8 +172,8 @@ writes an audit row; deletion is proved as the upload path's plan has it.
 | Settings, "Retention": the field, its limits in words | **Built** |
 | Before a shorter period is saved, the page says how many summaries are older than it; the admin confirms | **Built** |
 | The audit row `retention_changed` (the rule, the days before and after, how many records were older) | **Built** |
-| The job that removes a summary older than the period, and the proof of each deletion | **Not built.** It comes with the cases bucket (the upload path's slices 1 and 4), where an object can be deleted for good and its deletion proved |
-| The periods for commentary on drafts and for photo IDs | **Not built.** They arrive with temporary packages, which are what they are for |
+| The job that removes a summary older than the period, and the proof of each deletion | **Built for a package's summary** (Head 49, 2026-12-28; migration `0044`): the sweeper deletes it when the period is over, looks for its key, and records the removal only when it is gone. A stored document's summary is kept nowhere, so there is nothing to remove |
+| The periods for commentary on drafts and for photo IDs | **Built** with temporary packages: the photo ID period (Head 36) and the commentary's (Head 49) |
 
 The page says so in its own words: "Nothing is removed yet. The words of a summary are not
 kept at all today, only its record of counts, and removing records by this period is not
@@ -209,7 +209,7 @@ and the same rule the owner chose for commentaries on 2026-12-26.
 - **A summary that could not be stored is not shown** (`record_not_stored`).
 - The row has the package and the key (IDs only); the database holds that a summary is of a
   document or of a package, and that its key is its own place.
-- **Removal at the tenant's period is Head 49's.**
+- **It is removed at the tenant's period** (Head 49).
 
 ## 6. The measurement of the tool and words
 

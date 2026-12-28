@@ -33,6 +33,7 @@ from assay_tss.client import TssClient, TssRequestError
 from assay_tss.models import (
     PACKAGE_ACCESS,
     PACKAGE_RECORD_ACCESS,
+    PACKAGE_RECORD_REMOVAL,
     StorageAccess,
     StorageContext,
     source_identity,
@@ -360,8 +361,8 @@ def test_a_packages_record_is_written_and_read_by_its_own_kind_of_session_only(
     others: str,
 ) -> None:
     """A commentary's session and a summary's each write and read back their own object, and
-    are refused the other's. The object holds fixed words and stays: no session of either
-    kind can remove it, which is one of the things shown."""
+    are refused the other's. The object holds fixed words: no session of either kind can
+    remove it, which is one of the things shown. The session that removes one does, below."""
     context = package(tenant_id, access, keys.RESERVED_DOCUMENT_ID)
     cases = context.cases_bucket
     api = s3(context)
@@ -438,3 +439,75 @@ def test_what_was_read_is_refused_for_a_package_that_is_not_ready(env: Env, tss:
         with pytest.raises(TssRequestError) as raised:
             tss.resolve(env.tenant_a, access, identity)
         assert (raised.value.status, raised.value.code) == (400, "package_mismatch")
+
+
+# --- The two sessions that remove such a record when its period is over --------------------------
+
+
+@pytest.mark.parametrize(
+    ("access", "writes", "key", "others"),
+    [
+        (
+            StorageAccess.CASE_COMMENTARY_REMOVE,
+            StorageAccess.CASE_COMMENTARY,
+            keys.isolation_fixture_commentary_key(),
+            keys.isolation_fixture_summary_key(),
+        ),
+        (
+            StorageAccess.CASE_SUMMARY_REMOVE,
+            StorageAccess.CASE_SUMMARY,
+            keys.isolation_fixture_summary_key(),
+            keys.isolation_fixture_commentary_key(),
+        ),
+    ],
+    ids=["case_commentary_remove", "case_summary_remove"],
+)
+def test_a_packages_record_is_removed_by_a_session_of_its_own_kind_and_seen_gone(
+    env: Env,
+    package: Package,
+    tenant_id: uuid.UUID,
+    access: StorageAccess,
+    writes: StorageAccess,
+    key: str,
+    others: str,
+) -> None:
+    """The object is written by the kind of session that writes it, then removed and looked
+    for by the one that removes: a delete and a listing under one prefix, and nothing else."""
+    reserved = keys.RESERVED_DOCUMENT_ID
+    context = package(tenant_id, access, reserved)
+    cases = context.cases_bucket
+    writer = s3(package(tenant_id, writes, reserved))
+    allowed(lambda: writer.put_object(Bucket=cases, Key=key, Body=FIXTURE_BODY), "the write")
+    api = s3(context)
+    assert allowed(lambda: listed(api, cases, key), "the listing of its record") == [key]
+
+    refused(lambda: api.get_object(Bucket=cases, Key=key), "reads the record")
+    refused(lambda: api.put_object(Bucket=cases, Key=key, Body=FIXTURE_BODY), "writes it")
+    for name, elsewhere in (
+        ("the other kind of record", others),
+        ("another package's record", key.replace(str(reserved), str(uuid.uuid4()), 1)),
+        ("what was read", keys.isolation_fixture_cases_text_key()),
+        ("an uploaded file", keys.isolation_fixture_cases_key()),
+    ):
+        refused(partial(api.delete_object, Bucket=cases, Key=elsewhere), f"removes {name}")
+        refused(
+            partial(api.list_objects_v2, Bucket=cases, Prefix=elsewhere, MaxKeys=1),
+            f"lists {name}",
+        )
+    refused(lambda: api.list_objects_v2(Bucket=cases, MaxKeys=1), "lists the bucket")
+    archived = keys.isolation_fixture_inbox_key()
+    refused(lambda: api.delete_object(Bucket=context.bucket, Key=archived), "the archive bucket")
+
+    allowed(lambda: api.delete_object(Bucket=cases, Key=key), "the removal")
+    assert allowed(lambda: listed(api, cases, key), "the listing after the removal") == []
+
+
+@pytest.mark.parametrize("access", PACKAGE_RECORD_REMOVAL, ids=lambda access: str(access.value))
+def test_a_removal_session_is_refused_the_other_tenants_cases_bucket(
+    env: Env, package: Package, tenant_id: uuid.UUID, access: StorageAccess
+) -> None:
+    api = s3(package(tenant_id, access, keys.RESERVED_DOCUMENT_ID))
+    theirs = naming.cases_bucket_name(env.name_prefix, other_of(env, tenant_id))
+    for key in (keys.isolation_fixture_commentary_key(), keys.isolation_fixture_summary_key()):
+        refused(partial(api.delete_object, Bucket=theirs, Key=key), "removes")
+        refused(partial(api.list_objects_v2, Bucket=theirs, Prefix=key, MaxKeys=1), "lists")

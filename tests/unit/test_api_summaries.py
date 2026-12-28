@@ -717,8 +717,9 @@ def test_no_master_view_and_no_other_role_has_the_summaries_table(w: World) -> N
 
 
 def test_nothing_delivers_a_summary(w: World) -> None:
-    """Three routes speak of a summary: make one, list the records, read one record. None
-    sends, shares or exports one."""
+    """Three routes speak of a summary: make one, list the records, read one record. A fourth
+    (Head 49) is a count for Settings: how many a shorter period would remove. None sends,
+    shares or exports one."""
     paths = w.client.app.openapi()["paths"]  # type: ignore[attr-defined]
     routes = {
         (method.upper(), path)
@@ -732,6 +733,7 @@ def test_nothing_delivers_a_summary(w: World) -> None:
         ("POST", "/api/summaries"),
         ("GET", "/api/summaries"),
         ("GET", "/api/summaries/{summary_id}"),
+        ("GET", "/api/settings/retention/kept-summaries/effect"),
     }
 
 

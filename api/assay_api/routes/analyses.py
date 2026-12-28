@@ -363,13 +363,16 @@ class AnalysisSummary(BaseModel):
     model: str | None = None
     # The draft package it read, in place of stored documents.
     package_id: uuid.UUID | None = None
+    # When its commentary was removed because the tenant's period for it was over.
+    removed_at: dt.datetime | None = None
 
     @model_serializer(mode="wrap")
     def _only_for_a_package(self, handler):  # type: ignore[no-untyped-def]
-        """The key is left out for stored documents, as every answer was before packages."""
+        """The keys are left out for stored documents, as every answer was before packages."""
         out = handler(self)
-        if out.get("package_id") is None:
-            out.pop("package_id", None)
+        for key in ("package_id", "removed_at"):
+            if out.get(key) is None:
+                out.pop(key, None)
         return out
 
 
@@ -773,6 +776,7 @@ def _out(row: Any, stored: dict[str, Any] | None, caller: Caller) -> AnalysisOut
         overview=overview,
         type_check=checked,
         package_id=row.package_id,
+        removed_at=row.removed_at,
     )
 
 
@@ -780,8 +784,10 @@ ONE = (
     "SELECT a.id, a.requested_at, a.status, a.error_code, a.documents, a.findings, "
     "a.findings_code, a.findings_model, a.dropped, a.checks_run, a.check_version, "
     "a.model_answered, a.result_key, a.package_id, u.email AS requested_email, "
-    "m.name AS model_name "
+    "m.name AS model_name, x.removed_at "
     "FROM assay.analyses a "
+    "LEFT JOIN assay.record_removals x ON x.tenant_id = a.tenant_id AND x.kind = 'commentary' "
+    "AND x.record_id = a.id "
     "LEFT JOIN assay.users u ON u.tenant_id = a.tenant_id AND u.id = a.requested_by "
     "LEFT JOIN assay.ai_models m ON m.id = a.model_id "
 )
@@ -810,6 +816,7 @@ def list_analyses(caller: TenantMember) -> list[AnalysisSummary]:
             requested_by=r.requested_email if admin else None,
             model=r.model_name if admin else None,
             package_id=r.package_id,
+            removed_at=r.removed_at,
         )
         for r in rows
     ]
@@ -858,7 +865,9 @@ def get_analysis(
     if row is None or (row.package_id is not None and caller.account.role != ADMIN):
         raise HTTPException(status_code=http.HTTP_404_NOT_FOUND, detail="analysis_not_found")
     stored = None
-    if row.result_key and row.package_id is not None:
+    if row.removed_at is not None:
+        pass  # past its period: its counts and codes are what is left
+    elif row.result_key and row.package_id is not None:
         stored = _stored_of_package(caller, package_store, analysing, row)
     elif row.result_key:
         ctx = _context(store, caller, StorageAccess.READ, "analysis_read")

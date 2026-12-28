@@ -1017,6 +1017,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/retention/commentary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Commentary Retention */
+        get: operations["commentary_retention_api_settings_retention_commentary_get"];
+        /** Set Commentary Retention */
+        put: operations["set_commentary_retention_api_settings_retention_commentary_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/retention/commentary/effect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Commentary Retention Effect */
+        get: operations["commentary_retention_effect_api_settings_retention_commentary_effect_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/retention/effect": {
         parameters: {
             query?: never;
@@ -1026,6 +1061,23 @@ export interface paths {
         };
         /** Retention Effect */
         get: operations["retention_effect_api_settings_retention_effect_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/retention/kept-summaries/effect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Kept Summaries Effect */
+        get: operations["kept_summaries_effect_api_settings_retention_kept_summaries_effect_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1346,6 +1398,8 @@ export interface components {
             overview?: components["schemas"]["Overview"] | null;
             /** Package Id */
             package_id?: string | null;
+            /** Removed At */
+            removed_at?: string | null;
             /**
              * Requested At
              * Format: date-time
@@ -1375,6 +1429,8 @@ export interface components {
             model?: string | null;
             /** Package Id */
             package_id?: string | null;
+            /** Removed At */
+            removed_at?: string | null;
             /**
              * Requested At
              * Format: date-time
@@ -3339,6 +3395,33 @@ export interface components {
             reasons: string[];
         };
         /**
+         * RecordRetention
+         * @description How many days the tenant keeps the commentary of a draft package, and the limits.
+         */
+        RecordRetention: {
+            /** Days */
+            days: number;
+            /** Days Least */
+            days_least: number;
+            /** Days Most */
+            days_most: number;
+        };
+        /**
+         * RecordRetentionEffect
+         * @description What a period would remove at the next sweep, as a count.
+         */
+        RecordRetentionEffect: {
+            /** Days */
+            days: number;
+            /** Records */
+            records: number;
+        };
+        /** RecordRetentionIn */
+        RecordRetentionIn: {
+            /** Days */
+            days: number;
+        };
+        /**
          * RecordedPlace
          * @description A place by numbers: the document's place in the analysis's own list of documents
          *     (`analysis_documents.seq`) and a page of it.
@@ -3796,6 +3879,8 @@ export interface components {
             pages: number;
             /** Places Corrected */
             places_corrected: number;
+            /** Removed At */
+            removed_at?: string | null;
             /**
              * Requested At
              * Format: date-time
@@ -3848,6 +3933,8 @@ export interface components {
             pages: number;
             /** Places Corrected */
             places_corrected: number;
+            /** Removed At */
+            removed_at?: string | null;
             /**
              * Requested At
              * Format: date-time
@@ -6387,6 +6474,90 @@ export interface operations {
             };
         };
     };
+    commentary_retention_api_settings_retention_commentary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordRetention"];
+                };
+            };
+        };
+    };
+    set_commentary_retention_api_settings_retention_commentary_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordRetentionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordRetention"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    commentary_retention_effect_api_settings_retention_commentary_effect_get: {
+        parameters: {
+            query: {
+                days: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordRetentionEffect"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     retention_effect_api_settings_retention_effect_get: {
         parameters: {
             query: {
@@ -6405,6 +6576,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RetentionEffect"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    kept_summaries_effect_api_settings_retention_kept_summaries_effect_get: {
+        parameters: {
+            query: {
+                days: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordRetentionEffect"];
                 };
             };
             /** @description Validation Error */

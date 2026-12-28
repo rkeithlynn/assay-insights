@@ -6,7 +6,7 @@
 - `PUT /settings/retention`: sets a period. The limits are the database's own (a check on
   the table, for every role), and this route refuses a value outside them first.
 
-Two rules so far.
+Three rules.
 
 - **The Envelope summary**: 396 days (13 months) unless the admin chooses fewer, never
   under 1 day.
@@ -17,16 +17,22 @@ Two rules so far.
   of today, so a longer period never keeps an existing package's files longer; a
   shorter one removes at the next sweep, and the effect route says how many files.
 
-The rule for commentary on drafts arrives with the slice that writes one.
+- **The commentary of a Contract Analysis of a draft package**: 396 days unless the admin
+  chooses fewer, never under 1 day. Its own three routes, under
+  `/settings/retention/commentary`. Its effect route says how many commentaries a period
+  would remove.
+- **What a period of N days would remove of the Envelope summaries that are kept** (a draft
+  package's) is `/settings/retention/kept-summaries/effect`. The older
+  `/settings/retention/effect` counts every summary's record, a stored document's too,
+  whose words were never kept.
 
 Every change writes an audit row (category `tenant`, action `retention_changed`) with the
 rule's name, its days before and after, and how many records were older than the new
 period. A request that changes nothing writes none.
 
-**Nothing is removed yet.** The job that removes what is older than a tenant's period is
-built with the cases bucket, where a summary can be deleted and its deletion proved; until
-then a summary's words are kept nowhere at all (`assay_api.routes.summaries`), and its
-record of counts stays.
+**No route removes anything.** The sweeper removes a commentary or a kept summary past the
+tenant's period of today, within about five minutes, sees it gone and records it
+(`assay_workers.record_retention`). The rows with their counts and codes stay.
 """
 
 from __future__ import annotations
@@ -40,7 +46,7 @@ from sqlalchemy import text
 
 from assay_api.requestinfo import request_info
 from assay_api.security import TenantAdmin
-from assay_db import audit, packages
+from assay_db import audit, packages, records
 from assay_db.models import PACKAGE_FILE_DAYS_MOST, SUMMARY_RETENTION_MOST
 
 router = APIRouter()
@@ -225,3 +231,91 @@ def set_file_retention(
             request=request_info(request),
         )
     return _file_out(body.days)
+
+
+# --- What is made from a draft package and kept (migration 0044) --------------------------
+
+COMMENTARY = "commentary"
+
+RecordDays = Annotated[int, Query(ge=records.LEAST_DAYS, le=records.MOST_DAYS)]
+
+
+class RecordRetention(BaseModel):
+    """How many days the tenant keeps the commentary of a draft package, and the limits."""
+
+    days: int
+    days_least: int
+    days_most: int
+
+
+class RecordRetentionEffect(BaseModel):
+    """What a period would remove at the next sweep, as a count."""
+
+    days: int
+    records: int
+
+
+class RecordRetentionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    days: Annotated[int, Field(ge=records.LEAST_DAYS, le=records.MOST_DAYS)]
+
+
+def _record_out(days: int) -> RecordRetention:
+    return RecordRetention(days=days, days_least=records.LEAST_DAYS, days_most=records.MOST_DAYS)
+
+
+@router.get("/settings/retention/commentary", response_model=RecordRetention)
+def commentary_retention(caller: TenantAdmin) -> RecordRetention:
+    return _record_out(records.period(caller.conn, caller.account.tenant_id, records.COMMENTARY))
+
+
+@router.get("/settings/retention/commentary/effect", response_model=RecordRetentionEffect)
+def commentary_retention_effect(caller: TenantAdmin, days: RecordDays) -> RecordRetentionEffect:
+    now = dt.datetime.now(dt.UTC)
+    count = records.older_than(caller.conn, records.COMMENTARY, days, now)
+    return RecordRetentionEffect(days=days, records=count)
+
+
+@router.get("/settings/retention/kept-summaries/effect", response_model=RecordRetentionEffect)
+def kept_summaries_effect(caller: TenantAdmin, days: RecordDays) -> RecordRetentionEffect:
+    now = dt.datetime.now(dt.UTC)
+    count = records.older_than(caller.conn, records.SUMMARY, days, now)
+    return RecordRetentionEffect(days=days, records=count)
+
+
+@router.put("/settings/retention/commentary", response_model=RecordRetention)
+def set_commentary_retention(
+    body: RecordRetentionIn, caller: TenantAdmin, request: Request
+) -> RecordRetention:
+    account = caller.account
+    before = records.period(caller.conn, account.tenant_id, records.COMMENTARY, lock=True)
+    if body.days != before:
+        now = dt.datetime.now(dt.UTC)
+        older = records.older_than(caller.conn, records.COMMENTARY, body.days, now)
+        changed = caller.conn.execute(
+            text("UPDATE assay.tenants SET commentary_retention_days = :days WHERE id = :id"),
+            {"days": body.days, "id": account.tenant_id},
+        )
+        if changed.rowcount != 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="retention_not_changed"
+            )
+        audit.write(
+            caller.conn,
+            tenant_id=account.tenant_id,
+            actor=audit.AuditActor(role=account.role, user_id=account.user_id, email=account.email),
+            category="tenant",
+            action=ACTION,
+            target_type="tenant",
+            target_id=str(account.tenant_id),
+            target_label=account.tenant_name,
+            detail={
+                "rule": COMMENTARY,
+                "before": before,
+                "after": body.days,
+                "records_older": older,
+            },
+            request=request_info(request),
+        )
+    return _record_out(body.days)

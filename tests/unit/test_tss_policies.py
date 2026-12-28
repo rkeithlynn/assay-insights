@@ -430,6 +430,9 @@ def test_requestable_access_is_every_access_but_the_workers() -> None:
         StorageAccess.CASE_TEXT_READ,
         StorageAccess.CASE_COMMENTARY,
         StorageAccess.CASE_SUMMARY,
+        # And the two that remove what was made of a package: each with its package.
+        StorageAccess.CASE_COMMENTARY_REMOVE,
+        StorageAccess.CASE_SUMMARY_REMOVE,
     }
     with pytest.raises(ValueError, match="worker_session_policy"):
         policies.session_policy(StorageAccess.WORKER, profile(TENANT_A), account_id=ACCOUNT)
