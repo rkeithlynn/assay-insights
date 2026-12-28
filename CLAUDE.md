@@ -33,6 +33,15 @@ change. Where this file and the spec differ, the spec wins.
   `git checkout -m --detach origin/<branch>`** (found 2026-12-22: asleep, the main folder's
   copy has its `sleep` line changed, and Git refuses the plain form over it; `-m` carries
   that line over).
+- **A sleep changes the sleep's own four resources, or it does not start** (owner,
+  2026-12-28; Head 55, after stack update 128: a sleep begun on a folder that held another
+  head began to deploy that head). `dev_sleep.py sleep` reads a preview of its own before
+  `pulumi up` asks anything, and refuses if anything but the API service's task count, the
+  two schedules' state and the `api-5xx` alarm's actions would change, or if the preview
+  cannot be read. It names what else would change and the commit the folder is at, and puts
+  the config back. **So a sleep must be started from the folder and the commit that are
+  deployed.** `wake` is not guarded: a wake deploys. Held by
+  `tests/unit/test_dev_sleep_guard.py`.
 - **Never run `pulumi up` or `pulumi destroy`** (or `pulumi refresh`, `pulumi state ...`,
   or anything else that changes stack state or AWS resources). Run `pulumi preview`, show
   the owner the result, and wait for the owner to run `pulumi up`.
