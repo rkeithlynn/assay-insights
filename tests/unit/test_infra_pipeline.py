@@ -362,6 +362,7 @@ def test_only_the_named_senders_may_queue_ingest_jobs() -> Any:
         assert sorted(senders) == sorted(
             [
                 f"{ROLE}/pl4-api-task-role-a1b2c3d",
+                f"{ROLE}/pl4-pipeline-cases-role-a1b2c3d",
                 f"{ROLE}/pl4-pipeline-scan-role-a1b2c3d",
                 f"{ROLE}/pl4-pipeline-sweeper-role-a1b2c3d",
             ]

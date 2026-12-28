@@ -1,8 +1,9 @@
 """Starting the read of a ready package (temporary packages, slice 3, part 2d).
 
-Run by the sweeper, every five minutes, after its other work. **The sweeper is the only
-thing that starts a read**: the function that records scan verdicts sends nothing, so up
-to five minutes pass between a package becoming ready and its read being started.
+Run by the sweeper, every five minutes, after its other work. **It is the net** (owner,
+2026-12-28): the function that records scan verdicts queues a package's read the moment the
+last one is clean (`cases.queue_read`), and this queues whatever is still due: a job that
+could not be sent, a read whose task died, a tenant that was suspended and is active again.
 
 For each tenant that has a ready package (`pipeline.tenants_with_ready_packages`), in that
 tenant only, and only while the tenant is active:

@@ -771,7 +771,9 @@ def function_role_policy(
         dict(VPC_NETWORK_INTERFACE_STATEMENT),
         _db(db_user),
     ]
-    if function in ("scan", "sweeper"):
+    # The cases function since 2026-12-28 (owner): the read of a package it has just made
+    # ready. Its job is two IDs, checked against the database by the starter and the claim.
+    if function in ("scan", "sweeper", "cases"):
         statements.append(
             {
                 "Sid": "QueueIngestJobs",
@@ -1547,7 +1549,7 @@ class Pipeline(pulumi.ComponentResource):
             message_retention_seconds=DLQ_RETENTION_SECONDS,
             opts=child,
         )
-        self.ingest_senders = [api_task_role, roles.scan, roles.sweeper]
+        self.ingest_senders = [api_task_role, roles.scan, roles.sweeper, roles.cases]
         self.ingest_policy = aws.sqs.QueuePolicy(
             f"{name}-ingest-policy",
             queue_url=self.ingest_queue.url,

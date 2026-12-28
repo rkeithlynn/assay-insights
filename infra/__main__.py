@@ -513,14 +513,19 @@ aws.ec2.VpcEndpointPolicy(
     ),
 )
 # Every queue a workload in the VPC sends to (build step 6): the auth-event trigger's, and
-# the ingest queue, for its three senders. The starter reads it through its event source
+# the ingest queue, for its four senders. The starter reads it through its event source
 # mapping, which the Lambda service polls outside the VPC.
 auth_events.sqs_endpoint_access(
     [
         (
             "PipelineQueuesIngestJobs",
             pipeline.ingest_queue.arn,
-            [api_role.arn, pipeline_role.scan.arn, pipeline_role.sweeper.arn],
+            [
+                api_role.arn,
+                pipeline_role.scan.arn,
+                pipeline_role.sweeper.arn,
+                pipeline_role.cases.arn,
+            ],
         )
     ]
 )
@@ -564,6 +569,7 @@ if config.tenancy.isolation_tests:
         embedding_model_arn=embedding_arn,
         embedding_model_id=embedding_model_id,
         vector_dimensions=config.tenancy.vector_dimensions,
+        ingest_queue_url=pipeline.ingest_queue.url,
         aws_profile=aws_profile,
     )
     pulumi.export("isolation_function_name", isolation.function.name)

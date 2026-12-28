@@ -237,6 +237,8 @@ class IsolationRunner(pulumi.ComponentResource):
         embedding_model_arn: pulumi.Input[str],
         embedding_model_id: str,
         vector_dimensions: int,
+        # The ingest queue, which must refuse the runner: it is no named sender.
+        ingest_queue_url: pulumi.Input[str] = "",
         aws_profile: str | None = None,
         opts: pulumi.ResourceOptions | None = None,
     ) -> None:
@@ -312,6 +314,7 @@ class IsolationRunner(pulumi.ComponentResource):
                     # The resource the S3 Vectors endpoint's policy must refuse (N1).
                     "VECTORS_ENDPOINT_CHECK_BUCKET": endpoint_check_bucket(name_prefix),
                     "VECTORS_ENDPOINT_CHECK_INDEX": ENDPOINT_CHECK_INDEX,
+                    "INGEST_QUEUE_URL": ingest_queue_url,
                     "AWS_STS_REGIONAL_ENDPOINTS": "regional",
                 }
             ),

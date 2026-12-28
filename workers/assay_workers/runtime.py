@@ -314,7 +314,8 @@ class IngestQueue(Protocol):
 
 
 class PackageReadQueue(Protocol):
-    """The same queue, for a ready draft package whose read is due (the sweeper only)."""
+    """The same queue, for a ready draft package whose read is due: sent by the sweeper, and by
+    the cases function for a package its verdict has just made ready."""
 
     def send_reads(self, jobs: Sequence[PackageReadJob]) -> None: ...
 
