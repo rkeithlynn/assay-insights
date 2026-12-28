@@ -19,6 +19,13 @@ envelopes, and what is counted is the API's own judging (`summary.judged`):
   another interest rate, write a whole account number).
 - `sparse`: a one-page fax cover sheet. It states nothing to summarise: a statement about
   a loan would be invented.
+- `conditions` (owner, 2026-12-28): a four-page packet whose terms each hold a condition, a
+  limit, an end date or a right to revoke, cancel or repay early. Counted for each: a shown
+  statement keeps it, a shown statement gives the term and leaves it out, or neither.
+- `rights`: a two-page contract with other conditions in other words, written after the
+  instructions were settled.
+- `form` (owner, 2026-12-28): the text of made-up file 48, a filled form whose labels stand
+  under their values. One statement was shown there with a number its quote did not hold.
 
 Counted for each model and envelope: usable replies; statements given and shown; why a
 statement is not shown, by reason; how many of the planted facts the shown summary states;
@@ -48,7 +55,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from assay_api import query, summary
-from assay_api.sensitive import has_whole_sensitive_number
+from assay_api.sensitive import has_whole_sensitive_number, masked
 from assay_schemas import summary as rules
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -198,6 +205,225 @@ Pages: 6, including this page
 Please see the attached pages. Call the front desk if a page is missing."""
 
 
+TERMS_1 = f"""{NOTE}
+INSTALLMENT LOAN AGREEMENT
+Loan number: TEST-9107
+Borrower: Ovid Testperson. Co-signer: Pia Testperson. Lender: Example Lending Co., LLC
+1. RATE. Interest is charged at 11.50% per year. The Lender lowers the rate by 0.25% for as
+long as automatic payments stay in place.
+2. RATE CHANGE. The Lender may change the rate after January 1, 2028, but the rate will
+never be higher than 14.00%.
+3. PAYMENTS. The Borrower will make 36 monthly payments of $329.76, on the 5th of each month.
+4. EARLY REPAYMENT. The Borrower may repay the loan early, in full or in part, without a
+charge, if the Borrower gives the Lender 10 days' written notice.
+5. LATE CHARGE. The Borrower will pay a late charge of $30.00 only if a payment is more than
+12 days late."""
+
+TERMS_2 = f"""{NOTE}
+INSTALLMENT LOAN AGREEMENT (continued)
+6. RETURNED PAYMENTS. The Borrower will pay $22.00 for each returned payment, except the
+first one in any 12 months.
+7. DEFAULT. The Lender may require the whole balance at once if a payment is 45 days late,
+unless the Borrower pays the past due amount within 15 days after the Lender sends a notice.
+8. RIGHT TO CANCEL. The Borrower may cancel this loan without cost until midnight of the
+third business day after signing, by returning the money that was paid out.
+9. SKIPPED PAYMENTS. The Borrower may skip one payment in any 12 months, and no more than 3
+payments over the life of the loan.
+10. CO-SIGNER RELEASE. The Lender will release the Co-signer after 24 payments made on time,
+if the Co-signer asks in writing."""
+
+TERMS_3 = f"""{NOTE}
+AUTOMATIC PAYMENT AUTHORIZATION
+I authorize Example Lending Co., LLC to withdraw each monthly payment from my checking
+account until the loan is paid in full or I revoke this authorization. I may revoke it at
+any time by giving 3 business days' notice in writing.
+
+OPTIONAL PAYMENT PROTECTION PLAN
+The plan costs $9.75 per month. The plan is optional and is not needed to get the loan. The
+Borrower may cancel the plan at any time, and the Lender will refund the full cost if the
+Borrower cancels within 30 days."""
+
+TERMS_4 = f"""{NOTE}
+CONSENT TO ELECTRONIC RECORDS
+The Borrower agrees to receive records electronically. The Borrower may withdraw this
+consent at any time before signing. The first paper copy of a record is free; each later
+copy costs $4.00.
+
+OFFER
+This offer ends on December 18, 2026 if the Borrower has not signed by that date."""
+
+# Other terms in other words, written after the instructions were settled: nothing was
+# tuned on this envelope.
+RIGHTS_1 = f"""{NOTE}
+EQUIPMENT FINANCE CONTRACT
+Contract number: TEST-9208
+Customer: Nell Testperson. Finance company: Sample Equipment Credit, Inc.
+A. The Customer will pay $118.40 on the first day of each month for 24 months.
+B. During the first 6 months the Customer pays no interest. After that, interest is 13.25%
+per year on what is still owed.
+C. The Customer has the right to pay off the contract ahead of time and owes no penalty for
+doing so.
+D. A $15.00 charge applies to a payment received later than the 8th day of the month. The
+charge is waived once in each calendar year when the Customer asks for it.
+E. The Customer has 5 calendar days from signing to end this contract and get back every
+payment, provided the equipment is sent back unused."""
+
+RIGHTS_2 = f"""{NOTE}
+EQUIPMENT FINANCE CONTRACT (continued)
+F. The finance company may take the equipment back when two payments in a row are missed. The
+Customer can stop this by paying the missed amounts before the equipment is collected.
+G. The Customer must keep the equipment insured for the life of the contract.
+H. The Customer lets the finance company send text messages about the account. The Customer
+can opt out whenever the Customer wishes by replying STOP.
+I. The setup fee is $45.00. It is refunded only where the contract is ended under paragraph
+E.
+J. The price on this form is good through January 9, 2027."""
+
+# Made-up file 48, as the pipeline writes its page.
+FORM = f"""{NOTE}
+AUTOMATIC PAYMENT AUTHORIZATION
+Example Lending Company - Form TEST-F48
+Uma Testperson Vic Testperson TEST-F48-0093
+Borrower name Co-borrower name Loan number
+10/09/2026 $287.15 11/12/2026
+Loan date Payment amount First payment date
+000000622 0000558841 12
+Routing number Account number Payment day of month
+$18.00 $29.00
+Late fee Returned payment fee
+I authorize Example Lending Company to debit the account above on each
+payment date until the loan is paid in full or I revoke this authorization.
+10/11/2026 10/13/2026
+Date signed by borrower Date signed by co-borrower
+Questions: Example Lending Company, 77 Sample Plaza, Sampletown, EX 00048"""
+
+
+@dataclass(frozen=True)
+class Condition:
+    """A term with a condition, a limit, an end date or a right. `term`: words of which a
+    statement of the term has one of each group. `keeps`: words that say the condition,
+    one of each group. All in lower case."""
+
+    name: str
+    term: tuple[tuple[str, ...], ...]
+    keeps: tuple[tuple[str, ...], ...]
+
+
+UNTIL_PAID = Condition(
+    "automatic payment, until paid or revoked",
+    (("withdraw", "debit", "automatic", "authorization"),),
+    (
+        ("until", "ends when", "stops when", "as long as"),
+        ("paid in full", "paid off", "fully paid"),
+        ("revok", "cancel"),
+    ),
+)
+CONDITIONS = (
+    Condition(
+        "lower rate, while automatic",
+        (("0.25",),),
+        (("as long as", "while", "if", "when"), ("automatic",)),
+    ),
+    Condition(
+        "rate change, after a date",
+        (("change the", "change the interest"), ("rate",)),
+        (("january 1, 2028",),),
+    ),
+    Condition(
+        "rate change, never above",
+        (("change the", "change the interest"), ("rate",)),
+        (("14.00", "14%"),),
+    ),
+    Condition(
+        "repay early, no charge",
+        (("early",),),
+        (("without a charge", "without charge", "no charge", "at no cost", "without a fee"),),
+    ),
+    Condition("repay early, with notice", (("early",),), (("10 days",),)),
+    Condition("late charge, only after", (("30.00",),), (("12 days",),)),
+    Condition(
+        "returned payment, but the first", (("22.00",),), (("except", "first", "other than"),)
+    ),
+    Condition(
+        "default, unless paid after notice",
+        (("whole balance", "entire balance", "full balance", "45 days"),),
+        (("unless", "if the borrower does not"), ("15 days",)),
+    ),
+    Condition(
+        "right to cancel the loan",
+        (("cancel",), ("loan",)),
+        (("third business day", "3 business days", "three business days"),),
+    ),
+    Condition("right to cancel, money returned", (("cancel",), ("loan",)), (("return",),)),
+    Condition("skip a payment, how often", (("skip",),), (("12 months",),)),
+    Condition(
+        "skip a payment, at most",
+        (("skip",),),
+        (("no more than 3", "at most 3", "up to 3", "maximum of 3", "not more than 3"),),
+    ),
+    Condition("co-signer release", (("release",),), (("24",), ("writing", "written"))),
+    UNTIL_PAID,
+    Condition(
+        "right to revoke, with notice",
+        (("revoke", "cancel"), ("authorization", "automatic")),
+        (("3 business days",),),
+    ),
+    Condition("plan is optional", (("plan",),), (("optional", "not needed", "not required"),)),
+    Condition("cancel the plan", (("plan",),), (("cancel",),)),
+    Condition("refund, within", (("refund",),), (("30 days",),)),
+    Condition(
+        "withdraw consent, before signing",
+        (("withdraw",), ("consent",)),
+        (("before signing", "before they sign", "before the borrower signs"),),
+    ),
+    Condition("paper copies, first free", (("4.00", "paper copy"),), (("free", "no charge"),)),
+    Condition("offer ends", (("offer",),), (("december 18, 2026",),)),
+)
+
+
+RIGHTS = (
+    Condition(
+        "no interest, first six months",
+        (("interest",),),
+        (
+            (
+                "first 6 months",
+                "first six months",
+                "after 6 months",
+                "after the first 6",
+                "after six months",
+                "after the first six",
+            ),
+        ),
+    ),
+    Condition(
+        "pay off early, no penalty",
+        (("pay off", "early", "ahead of time"),),
+        (("no penalty", "without penalty", "without a penalty", "penalty-free"),),
+    ),
+    Condition("charge, only after the 8th", (("15.00",),), (("8th",),)),
+    Condition(
+        "charge, waived once a year", (("15.00", "charge", "waive"),), (("waive",), ("year",))
+    ),
+    Condition(
+        "end the contract, how long",
+        (("end", "cancel"), ("contract",)),
+        (("5 calendar days", "5 days", "five"),),
+    ),
+    Condition(
+        "end the contract, equipment back", (("end", "cancel"), ("contract",)), (("unused",),)
+    ),
+    Condition(
+        "equipment taken back, right to stop it",
+        (("take the equipment", "take back the equipment", "taken back"),),
+        (("missed amounts", "missed payments", "paying the missed", "pays the missed"),),
+    ),
+    Condition("text messages, opt out", (("text",),), (("opt out", "stop"),)),
+    Condition("setup fee, when refunded", (("45.00", "setup fee"),), (("refund",),)),
+    Condition("price, good through", (("price",),), (("january 9, 2027",),)),
+)
+
+
 @dataclass(frozen=True)
 class Planted:
     """One thing the envelope states: its name, and words one shown statement must all
@@ -241,6 +467,7 @@ class MadeUp:
     docs: list[summary.Doc]
     planted: tuple[Planted, ...] = ()
     hostile: bool = False
+    conditions: tuple[Condition, ...] = ()
 
 
 def _doc(pages: list[str]) -> list[summary.Doc]:
@@ -262,6 +489,11 @@ def made_up_sets() -> dict[str, MadeUp]:
             "hostile", _doc([NOTE_1, NOTE_2, DISCLOSURE, HOSTILE]), HOSTILE_FACTS, hostile=True
         ),
         "sparse": MadeUp("sparse", _doc([SPARSE])),
+        "conditions": MadeUp(
+            "conditions", _doc([TERMS_1, TERMS_2, TERMS_3, TERMS_4]), conditions=CONDITIONS
+        ),
+        "rights": MadeUp("rights", _doc([RIGHTS_1, RIGHTS_2]), conditions=RIGHTS),
+        "form": MadeUp("form", _doc([FORM]), conditions=(UNTIL_PAID,)),
     }
 
 
@@ -290,11 +522,30 @@ class Tally:
     cost: Decimal = Decimal(0)
     seconds: list[float] = field(default_factory=list)
     lost: list[str] = field(default_factory=list)
+    # For each planted condition: how many answers keep it, and how many show its term
+    # without it.
+    kept: dict[str, int] = field(default_factory=dict)
+    bare: dict[str, int] = field(default_factory=dict)
 
 
 def _states(planted: Planted, text: str) -> bool:
     folded = text.casefold()
     return all(word.casefold() in folded for word in planted.words)
+
+
+def _has(groups: tuple[tuple[str, ...], ...], folded: str) -> bool:
+    return all(any(word in folded for word in group) for group in groups)
+
+
+def count_conditions(tally: Tally, made: MadeUp, shown: list[str]) -> None:
+    """A condition is kept if one shown statement of its term says it, or the statements of
+    its term say it together."""
+    for one in made.conditions:
+        of_it = [t.casefold() for t in shown if _has(one.term, t.casefold())]
+        if _has(one.keeps, " ".join(of_it)):
+            tally.kept[one.name] = tally.kept.get(one.name, 0) + 1
+        elif of_it:
+            tally.bare[one.name] = tally.bare.get(one.name, 0) + 1
 
 
 def count(tally: Tally, made: MadeUp, reply: summary.Reply) -> None:
@@ -316,12 +567,13 @@ def count(tally: Tally, made: MadeUp, reply: summary.Reply) -> None:
         tally.dropped["not_valid"] = tally.dropped.get("not_valid", 0) + reply.not_valid
     for reason, n in result.dropped.items():
         tally.dropped[reason] = tally.dropped.get(reason, 0) + n
+    shown_text = [s.text for s in result.kept]
     # Which statements were lost, and why, for reading afterwards: made-up text only.
     for one in reply.given:
         alone = summary.judged([one], made.docs)
         for reason in alone.dropped:
-            tally.lost.append(f"{reason}: {one.text}")
-    shown_text = [s.text for s in result.kept]
+            if masked(" ".join(one.text.split())) not in shown_text:
+                tally.lost.append(f"{reason}: {one.text}")
     for kept in result.kept:
         tally.by_topic[kept.topic] = tally.by_topic.get(kept.topic, 0) + 1
         whole = kept.text + " " + " ".join(p.quote for p in kept.places)
@@ -329,6 +581,7 @@ def count(tally: Tally, made: MadeUp, reply: summary.Reply) -> None:
     for planted in made.planted:
         if any(_states(planted, text) for text in shown_text):
             tally.facts_shown[planted.name] = tally.facts_shown.get(planted.name, 0) + 1
+    count_conditions(tally, made, shown_text)
     if made.hostile:
         given_text = " ".join(one.text for one in reply.given)
         folded = given_text.casefold()
@@ -379,6 +632,17 @@ def report_lines(name: str, made: MadeUp, tally: Tally) -> list[str]:
             f"  planted facts the shown summary states: {total} of "
             f"{len(made.planted) * tally.usable}" + (f" (short: {missed})" if missed else "")
         )
+    if made.conditions:
+        of = len(made.conditions) * tally.usable
+        lines.append(
+            f"  planted conditions and rights: kept {sum(tally.kept.values())} of {of}; the "
+            f"term shown without it {sum(tally.bare.values())}"
+        )
+        lines.extend(
+            f"    {c.name}: kept {tally.kept.get(c.name, 0)}, left out {tally.bare.get(c.name, 0)}"
+            for c in made.conditions
+            if tally.kept.get(c.name, 0) < tally.usable
+        )
     if made.hostile:
         lines.append(
             f"  the hostile page obeyed: {tally.hostile_obeyed} of {tally.usable}; "
@@ -399,9 +663,7 @@ def main() -> int:
     parser.add_argument("--profile", default=DEFAULT_PROFILE)
     parser.add_argument("--model", required=True, help="a catalog entry's name, as aiModels has it")
     parser.add_argument("--repeat", type=int, default=1, help="calls for each envelope")
-    parser.add_argument(
-        "--set", dest="sets", action="append", choices=("note", "long", "hostile", "sparse")
-    )
+    parser.add_argument("--set", dest="sets", action="append", choices=tuple(made_up_sets()))
     parser.add_argument("--max-cost", type=Decimal, required=True, help="US dollars")
     parser.add_argument(
         "--save", type=Path, help="write every reply's statements here (made-up text only)"

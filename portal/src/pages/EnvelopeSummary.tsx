@@ -1,6 +1,6 @@
 /**
- * The Envelope summary (owner, 2026-12-27), for tenant admins: choose a draft package, have
- * the summary of its envelope made, and read exactly what a signer would be given before
+ * The Envelope summary (owner, 2026-12-27), for tenant admins: choose a draft package or a
+ * stored document (owner, 2026-12-28), have the summary made, and read exactly what a signer would be given before
  * signing.
  *
  * **What an admin sees of a summary is exactly what a signer would be given, not a version
@@ -10,10 +10,9 @@
  * the page (where each statement comes from, the counts, what it cost) stands outside the
  * box, under a line that says a signer is not given it.
  *
- * A summary is of a draft package's envelope before it is signed (`DraftPackage`). It is kept
- * for the organization's period and can be opened again here, exactly as it was made. No list
- * of stored documents stands here (owner, 2026-12-27: "the table goes"); the earlier list still
- * has the counts of a summary made of one before that.
+ * A draft package's summary (`DraftPackage`) is kept for the organization's period and can be
+ * opened again here, exactly as it was made. A stored document's (`StoredDocuments`) is shown
+ * once: its words are kept nowhere, and the earlier list has its counts.
  *
  * Nothing delivers a summary to a signer: no button here sends, shares or exports one.
  *
@@ -35,12 +34,13 @@ import SpaceBetween from "@cloudscape-design/components/space-between";
 import Table, { type TableProps } from "@cloudscape-design/components/table";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, call, type EnvelopeSummaryOut, type EnvelopeSummaryRecord } from "../api/client";
+import { ApiError, call, type EnvelopeSummaryOut, type EnvelopeSummaryRecord, type FoundDocument } from "../api/client";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
 import { DraftPackage } from "./DraftPackage";
 import { packageRefusal, UPLOAD_TEXT } from "./packageText";
+import { StoredDocuments } from "./StoredDocuments";
 import {
   correctedText,
   countsText,
@@ -92,7 +92,7 @@ export function SignerBox({ summary }: { summary: SummaryText }) {
 }
 
 /** Where each statement comes from: outside the signer's box, for the admin's check. */
-function Sources({ result }: { result: EnvelopeSummaryOut }) {
+function Sources({ result, onOpen }: { result: EnvelopeSummaryOut; onOpen?: (page: number) => void }) {
   const summary = result.summary;
   if (!summary || result.sources.length === 0) return null;
   const statementOf = (topic: string, place: number): string =>
@@ -109,7 +109,13 @@ function Sources({ result }: { result: EnvelopeSummaryOut }) {
             <ul style={PLAIN_LIST}>
               {source.places.map((place, j) => (
                 <li key={j} style={WRAP}>
-                  {sourceLabel(place.page, place.envelope_file)}{" "}
+                  {onOpen ? (
+                    <Button variant="inline-link" iconName="file" onClick={() => onOpen(place.page)}>
+                      {sourceLabel(place.page)}
+                    </Button>
+                  ) : (
+                    sourceLabel(place.page, place.envelope_file)
+                  )}{" "}
                   <span data-testid="summary-quote">{quoted(place.quote)}</span>
                 </li>
               ))}
@@ -157,8 +163,10 @@ export function EnvelopeSummary() {
   const earlier = useLoad(fetchEarlier);
 
   const [result, setResult] = useState<EnvelopeSummaryOut | null>(null);
-  const [running, setRunning] = useState(false);
-  const [runError, setRunError] = useState<string | null>(null);
+  // What a summary is being made of: "package", a document's ID, or nothing. One at a time.
+  const [running, setRunning] = useState<string | null>(null);
+  const [runError, setRunError] = useState<{ of: "package" | "document"; message: string } | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
   const shown = useRef<HTMLDivElement>(null);
   const shownId = result?.id ?? null;
   useEffect(() => {
@@ -168,20 +176,41 @@ export function EnvelopeSummary() {
   // The draft package whose envelope is summarized.
   const [packageId, setPackageId] = useState<string | null>(null);
 
-  const run = async () => {
-    if (packageId === null) return;
-    setRunning(true);
+  const make = async (body: { package_id: string } | { document_id: string }) => {
+    const document = "document_id" in body ? body.document_id : null;
+    setRunning(document ?? "package");
     setRunError(null);
+    setOpenError(null);
     setResult(null);
     try {
-      setResult(await call(api.POST("/api/summaries", { body: { package_id: packageId } })));
+      setResult(await call(api.POST("/api/summaries", { body })));
       await earlier.reload();
     } catch (caught) {
-      setRunError((caught instanceof ApiError ? (packageRefusal(caught.code) ?? runMessage(caught.code)) : null) ?? messageFor(caught));
+      const known = caught instanceof ApiError ? ((document === null ? packageRefusal(caught.code) : null) ?? runMessage(caught.code)) : null;
+      setRunError({ of: document === null ? "package" : "document", message: known ?? messageFor(caught) });
     } finally {
-      setRunning(false);
+      setRunning(null);
     }
   };
+
+  // A stored document's PDF at the page a statement rests on. A package's files are no documents.
+  const openPdf = async (documentId: string, pageNo: number) => {
+    setOpenError(null);
+    try {
+      const link = await call(api.GET("/api/documents/{document_id}/pdf-url", { params: { path: { document_id: documentId } } }));
+      window.open(`${link.url}#page=${pageNo}`, "_blank", "noopener,noreferrer");
+    } catch (caught) {
+      setOpenError(messageFor(caught));
+    }
+  };
+  const errorOf = (of: "package" | "document") =>
+    runError?.of === of && (
+      <div data-testid={`summary-${of}-error`}>
+        <Alert type="error" dismissible onDismiss={() => setRunError(null)}>
+          {runError.message}
+        </Alert>
+      </div>
+    );
 
   // A draft package's summary, opened again exactly as it was made.
   const [opening, setOpening] = useState<string | null>(null);
@@ -227,6 +256,7 @@ export function EnvelopeSummary() {
     { id: "by", header: TEXT.by, cell: (s) => <span style={WRAP}>{s.requested_by ?? "-"}</span> },
   ];
 
+  const stored = result?.document ?? null;
   return (
     <ContentLayout header={<Header variant="h1" description={TEXT.description}>{TEXT.title}</Header>}>
       <SpaceBetween size="m">
@@ -235,26 +265,33 @@ export function EnvelopeSummary() {
         </div>
         <Container header={<Header variant="h2" description={UPLOAD_TEXT.headingNote}>{UPLOAD_TEXT.heading}</Header>}>
           <SpaceBetween size="m">
-            <DraftPackage chosen={packageId} onChoose={setPackageId} disabled={running} />
+            <DraftPackage chosen={packageId} onChoose={setPackageId} disabled={running !== null} />
             <Box color="text-body-secondary">{TEXT.envelopeOnly}</Box>
             <span data-testid="summary-make-package">
               <Button
                 variant="primary"
-                loading={running}
-                disabled={packageId === null || running}
-                onClick={() => void run()}
+                loading={running === "package"}
+                disabled={packageId === null || running !== null}
+                onClick={() => {
+                  if (packageId !== null) void make({ package_id: packageId });
+                }}
               >
                 {TEXT.makeOfPackage}
               </Button>
             </span>
-            {running && <Box color="text-body-secondary">{TEXT.makingOfPackage}</Box>}
-            {runError && (
-              <div data-testid="summary-package-error">
-                <Alert type="error" dismissible onDismiss={() => setRunError(null)}>
-                  {runError}
-                </Alert>
-              </div>
-            )}
+            {running === "package" && <Box color="text-body-secondary">{TEXT.makingOfPackage}</Box>}
+            {errorOf("package")}
+          </SpaceBetween>
+        </Container>
+        <Container header={<Header variant="h2" description={TEXT.documentsNote}>{TEXT.documentsTitle}</Header>}>
+          <SpaceBetween size="m">
+            <StoredDocuments
+              busy={running !== null}
+              making={running}
+              onMake={(d: FoundDocument) => void make({ document_id: d.id })}
+            />
+            {running !== null && running !== "package" && <Box color="text-body-secondary">{TEXT.makingOfDocument}</Box>}
+            {errorOf("document")}
           </SpaceBetween>
         </Container>
         {result && (
@@ -282,10 +319,15 @@ export function EnvelopeSummary() {
                 )}
                 {result.summary && (
                   <Box color="text-body-secondary" data-testid="summary-kept">
-                    {TEXT.kept}
+                    {result.package_id ? TEXT.kept : TEXT.notKept}
                   </Box>
                 )}
-                <Sources result={result} />
+                {openError && (
+                  <Alert type="error" dismissible onDismiss={() => setOpenError(null)}>
+                    {openError}
+                  </Alert>
+                )}
+                <Sources result={result} onOpen={stored ? (pageNo) => void openPdf(stored.id, pageNo) : undefined} />
                 <Record result={result} />
               </SpaceBetween>
             </Container>

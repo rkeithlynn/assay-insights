@@ -129,6 +129,40 @@ test("the Envelope summary: a read package is summarised, in the signer's box as
   await page.screenshot({ path: shot(info, "tenant-admin-summary-package-whole.png"), fullPage: true, animations: "disabled" });
 });
 
+test("the Envelope summary: stored documents, empty until a filter is applied, one summary at a time", async ({ page, context }, info) => {
+  await signIn(context, "tenant-admin");
+  const asked: string[] = [];
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  page.on("request", (request) => {
+    if (request.url().includes("/documents")) asked.push(`${request.method()} ${new URL(request.url()).pathname}${new URL(request.url()).search}`);
+  });
+  await page.route("**/api/summaries", async (route) => {
+    if (route.request().method() === "POST") await held;
+    return route.fallback();
+  });
+  await open(page, "tenant-admin", "/summary");
+  const list = page.getByTestId("summary-documents");
+  await expect(list).toContainText("then select Apply");
+  expect(asked).toEqual([]);
+  await page.getByLabel("File name contains").fill("package");
+  await page.getByTestId("filter-apply").getByRole("button").click();
+  const actions = list.getByRole("button", { name: /^Make the summary/ });
+  await expect(actions).toHaveCount(2);
+  // The words are in the request's body, never in its address.
+  expect(asked).toEqual(["POST /api/documents/search"]);
+  expect(await sideways(page), "the page does not scroll sideways").toBeLessThanOrEqual(1);
+  await page.screenshot({ path: shot(info, "tenant-admin-summary-documents.png"), fullPage: true, animations: "disabled" });
+  await actions.first().click();
+  await expect(actions.nth(1)).toBeDisabled();
+  await page.screenshot({ path: shot(info, "tenant-admin-summary-documents-making.png"), fullPage: true, animations: "disabled" });
+  release();
+  await expect(page.getByTestId("summary-signer-box").getByTestId("summary-disclaimer")).toHaveText(SUMMARY_TEXT.disclaimer);
+  await expect(actions.nth(1)).toBeEnabled();
+  await expect(page.getByTestId("summary-kept")).toContainText("are not kept");
+  await page.screenshot({ path: shot(info, "tenant-admin-summary-documents-made.png"), fullPage: true, animations: "disabled" });
+});
+
 test("Settings: the commentary's period, and what a shorter one removes before it is saved", async ({ page, context }, info) => {
   await signIn(context, "tenant-admin");
   await open(page, "tenant-admin", "/settings");

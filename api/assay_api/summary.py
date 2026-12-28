@@ -21,11 +21,16 @@ How a summary is made:
      2026-12-04); on none, or on several, the statement is not shown;
    - it uses no word a summary may not use (advice, an opinion of the terms, a report on
      the documents: `assay_schemas.summary.FORBIDDEN_WORDS`) and names no label or page;
-   - every number it writes is in the sentence a quote of its own is taken from (`around`:
-     a model often stops a quote at the end of a printed line, in the middle of the
-     sentence that states the figure);
+   - every number and date it writes is in its own quoted words (`numbers_shown`; owner,
+     2026-12-28). Never only near them: on a form, what stands near a label is another
+     field's value;
+   - it leaves out no condition, limit, end date or right that its quoted words hold
+     (`left_out`; owner, 2026-12-28); for a statement that only names a party, another
+     shown statement that rests on the same words may say it. A quote that stops in the
+     middle of a sentence is read on to its end for this. By fixed words: it is a second
+     line behind the instructions, not a proof;
    - every name it writes (a capitalised word that does not begin a sentence) is a word
-     of a page it cites.
+     of a page it cites; a party's role word may stand on another page of the document.
    Anything else is counted by its reason and not shown. A statement is never corrected.
 3. **A whole sensitive number is never shown**: it is cut to its last four.
 4. **Code composes the summary** (`composed`): the statements that passed, under the
@@ -114,16 +119,30 @@ SYSTEM = (
     "and other charges, the dates the documents give, what the documents ask of the person "
     "signing and what they say happens if a payment is late or missed, and how the "
     "documents are signed. "
-    "Name each party by the role word the documents use for it (the borrower, the lender), "
-    "not as you or we. "
+    "A statement keeps every condition, limit, exception, end date and right that belongs to "
+    "what it says: until when, only if, unless, except, after how long, at most how much, "
+    "with what notice, and that something can be cancelled, revoked, withdrawn or repaid "
+    "early and what that costs. Never state a term and leave its condition out: a person who "
+    "read only your sentence would be misled. Where the page says 'until A or B', the "
+    "statement says both. A statement that needs its condition may be a longer sentence. "
+    "Say a term once, with its conditions, and never a second time without them. Always "
+    "include the rights the documents give the person signing. "
+    "Name each party by the role word the documents use for it, in small letters (the "
+    "borrower, the lender), not as you or we; where a page says I, that is the person "
+    "signing. "
     "Give no advice and no opinion. Never say whether a term is good, bad, fair, usual or "
     "unusual, never say what the person should do or think about, and never explain the "
     "law. Do not compare the documents with each other, and do not point out anything that "
     "differs, is blank or seems to be missing: say only what is written. "
     "Every statement gives the places it is taken from: the document's label, the page "
-    "number, and a short quote copied exactly from that page, character for character, "
-    "long enough to show what the statement says, with every number, date and name the "
-    "statement writes. A quote may run on across a line break: copy its words as one run. "
+    "number, and a quote copied exactly from that page, character for character. The quote "
+    "is the whole sentence the statement rests on, from its first word to its full stop, "
+    "also where the page breaks it over several lines: copy its words as one run, and never "
+    "stop at the end of a printed line. It holds every number, date and name the statement "
+    "writes. On a form that prints labels in one row and values in the row above or below, "
+    "quote both rows as one run in the order the page has them, or give the row of values "
+    "and the row of labels as two places, so that a quote shows the value; if you cannot "
+    "tell which value belongs to a label, do not write that statement. "
     "A place's document is the label on its DOCUMENT line (D1), never a page number, and "
     "its page is the number on the PAGE line the words stand under, whatever page number "
     "the page itself prints. Give a statement only if you can quote "
@@ -283,68 +302,193 @@ def parse_reply(response: Mapping[str, Any]) -> Reply:
 
 _LABEL = re.compile(r"^D([1-9][0-9]{0,3})$")
 _NAMED_PLACE = re.compile(r"\b(?:D[1-9][0-9]{0,3}|pages?\s+\d+)\b", re.IGNORECASE)
-_DIGITS_JOINED = re.compile(r"(?<=\d),(?=\d)")
-_DIGIT_RUN = re.compile(r"\d+")
+# A number as a text writes it: its digits, commas between them, and a point with digits.
+_NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
 # A sentence's end inside a statement: what follows it begins a sentence.
 _SENTENCE_START = re.compile(r"(?:^|[.!?:;]\s+)[\"'(\[]*([A-Za-z][A-Za-z'\u2019-]*)")
 _CAPITALISED = re.compile(r"(?<![A-Za-z'\u2019-])[A-Z][A-Za-z'\u2019]*")
 
 
-def _digit_runs(text: str) -> set[str]:
-    """The runs of digits of a text, with a comma between two digits taken out."""
-    return set(_DIGIT_RUN.findall(_DIGITS_JOINED.sub("", text)))
+_WORDS_FOR = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+    "nineteen",
+]  # fmt: skip
+_TENS = {
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+    "eighty": 80, "ninety": 90,
+}  # fmt: skip
+_ORDINALS = {
+    "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7,
+    "eighth": 8, "ninth": 9, "tenth": 10,
+}  # fmt: skip
+_NUMBER_WORDS: dict[str, int] = {word: n for n, word in enumerate(_WORDS_FOR)} | _TENS
+_NUMBER_WORD = re.compile(
+    r"\b(?:(" + "|".join(_TENS) + r")(?:[- ](" + "|".join(_WORDS_FOR[1:10]) + r"))?|("
+    + "|".join(_WORDS_FOR) + r"))\b",
+    re.IGNORECASE,
+)  # fmt: skip
+_ORDINAL = re.compile(r"\b(" + "|".join(_ORDINALS) + r")\b", re.IGNORECASE)
+_MONTHS = "January February March April May June July August September October November December"
+_MONTH = re.compile(r"\b(" + "|".join(_MONTHS.split()) + r")\b(?=\.?,?\s+\d)")
+_MONTH_SHORT = re.compile(r"\b(" + "|".join(m[:3] for m in _MONTHS.split()) + r")[a-z]*\b", re.I)
+
+
+def _plain(number: str) -> str:
+    """A number for comparing: no commas, and no cents that are nothing."""
+    plain = number.replace(",", "")
+    whole, point, rest = plain.partition(".")
+    return whole if point and not rest.strip("0") else plain
+
+
+def _written(text: str) -> set[str]:
+    return {_plain(n) for n in _NUMBER.findall(text)}
+
+
+def _in_words(text: str) -> set[int]:
+    """The numbers a text writes as words, but for "one", which is mostly no number."""
+    out: set[int] = set()
+    for tens, unit, small in _NUMBER_WORD.findall(text):
+        if tens:
+            out.add(_TENS[tens.lower()] + (_NUMBER_WORDS[unit.lower()] if unit else 0))
+        elif small.lower() != "one":
+            out.add(_NUMBER_WORDS[small.lower()])
+    return out
 
 
 def numbers_shown(text: str, quotes: Sequence[str]) -> bool:
-    """Every number of a statement is one these quoted words show: the same run of digits,
-    or the last four or more digits of a longer run (a sensitive number is written by its
-    last four)."""
-    quoted = set().union(*(_digit_runs(q) for q in quotes)) if quotes else set()
-    return all(
-        run in quoted or (len(run) >= MASK_KEPT and any(q.endswith(run) for q in quoted))
-        for run in _digit_runs(text)
+    """**Every number and every date of a statement is one its own quoted words show**
+    (owner, 2026-12-28), and never one that merely stands near them on the page.
+
+    A number is compared whole ("462.71", not "462" and "71"); commas and empty cents aside.
+    One written by its last four or more digits may be the end of a longer one (a sensitive
+    number is). A number in words is the same as in digits. A month that is part of a date
+    must be a month the quotes name."""
+    quoted: set[str] = set()
+    for quote in quotes:
+        quoted |= _written(quote) | {str(n) for n in _in_words(quote)}
+        quoted |= {str(_ORDINALS[w.lower()]) for w in _ORDINAL.findall(quote)}
+        if re.search(r"\bone\b", quote, re.IGNORECASE):
+            quoted.add("1")
+    for number in _written(text) | {str(n) for n in _in_words(text)}:
+        if number in quoted:
+            continue
+        if len(number) < MASK_KEPT or not number.isdigit():
+            return False
+        if not any(q.isdigit() and q.endswith(number) for q in quoted):
+            return False
+    months = {m.lower()[:3] for quote in quotes for m in _MONTH_SHORT.findall(quote)}
+    return all(m.lower()[:3] in months for m in _MONTH.findall(text))
+
+
+# --- A condition the quoted words hold and the statement does not ---------------------------
+
+# What the quoted words say, and the words of which a statement that keeps it has one. Each
+# pattern has bounded repeats only: a quote is words of a document.
+_FREE = (
+    r"\b(?:without (?:any |a |an )?(?:\w+ )?(?:charge|cost|penalty|fee)"
+    r"|at no (?:charge|cost)|free)\b"
+)
+_RIGHT = r"\b(?:revoke|cancel|withdraw|terminate|rescind)\b"
+_CONDITIONS: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = tuple(
+    (re.compile(said, re.IGNORECASE), re.compile(kept, re.IGNORECASE))
+    for said, kept in (
+        (r"\buntil\b", r"\b(?:until|through|ends?|up to|by|before|as long as|while)\b"),
+        (r"\bunless\b", r"\b(?:unless|if|except|until|without)\b"),
+        (r"\b(?:except|other than)\b", r"\b(?:except|other than|but not|apart from|first)\b"),
+        (
+            r"\b(?:only if|only when|provided that|(?:as|so) long as)\b",
+            r"\b(?:only|if|when|provided|long as|while|after|more than)\b",
+        ),
+        (
+            r"\b(?:no|not) (?:more|later|less) than\b|\bat (?:most|least)\b"
+            r"|\bnever (?:be )?(?:higher|more|above)\b",
+            r"\b(?:no|not|never|at most|at least|up to|most|maximum|minimum|limit\w*|by)\b",
+        ),
+        (r"\bwithin \d", r"\b(?:within|in|after|before|by|days?|months?)\b"),
+        (r"\bbefore signing\b", r"\bbefore\b"),
+        (_FREE, r"\b(?:without|no|free|not|after the first)\b"),
+        (
+            r"\bmay (?:\w+ ){0,4}?" + _RIGHT[2:] + r"|\bi revoke\b",
+            r"\b(?:revok|cancel|withdr|terminat|rescind|end)",
+        ),
+        (r"\bmay (?:\w+ ){0,8}?early\b", r"\b(?:early|prepay|before)"),
+        (r"\b(?:optional|not (?:needed|required))\b", r"\b(?:optional|not|choose|may)\b"),
     )
+)
 
 
-_SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
-# How far from a quote its sentence is looked for, in characters, each way.
-MAX_AROUND = 300
+# How far the rest of a cut sentence is looked for, in characters.
+MAX_REST = 300
+_SENTENCE_END = re.compile(r"[.!?;](?=\s|$)")
 
 
-def around(quote: str, page_text: str) -> str:
-    """The sentence of the page that a quote is taken from: the quote, read back to the end
-    of the sentence before it and on to the end of its own, at most `MAX_AROUND` characters
-    each way and never from the middle of a word. A quote that is on the page only by its
-    words (not character for character) is returned as it is."""
+def to_its_end(quote: str, page_text: str) -> str:
+    """A quote that stops in the middle of a sentence, read on to the sentence's end: only
+    where the page goes on in small letters, so that a form's next label or value is never
+    taken for more of it. Any other quote is returned as it is."""
     page = " ".join(page_text.split())
     words = " ".join(quote.split())
-    at = page.lower().find(words.lower())
-    if at < 0 or not words:
+    at = page.lower().find(words.lower()) if words else -1
+    if at < 0 or words[-1] in ".!?;":
         return words
-    low = max(0, at - MAX_AROUND)
-    if low:
-        cut = page.find(" ", low, at)
-        low = at if cut < 0 else cut + 1
-    ends = [m.end() for m in _SENTENCE_END.finditer(page, low, at)]
-    start = ends[-1] if ends else low
     after = at + len(words)
-    high = min(len(page), after + MAX_AROUND)
-    if high < len(page):
-        cut = page.rfind(" ", after, high)
-        high = after if cut < 0 else cut
-    found = _SENTENCE_END.search(page, max(at, after - 1), high)
-    stop = found.end() if found else high
-    return page[start:stop].strip()
+    rest = page[after : after + MAX_REST]
+    if not re.match(r"\s*[a-z]", rest):
+        return words
+    end = _SENTENCE_END.search(rest)
+    return words if end is None else words + rest[: end.end()]
+
+
+# How much of the words after a condition's own must be in another statement's quote for it to
+# rest on the same condition.
+SAME_WORDS = 25
+
+
+# The topic whose statements say who somebody is, and no term.
+NAMES_A_PARTY = "parties"
+
+
+def left_out(
+    text: str, quotes: Sequence[str], others: Sequence[tuple[str, Sequence[str]]] = ()
+) -> bool:
+    """Whether the quoted words hold a condition, a limit, an end date or a right that
+    neither the statement says nor any of `others` (each with its own quotes) that rests on
+    the same words. By fixed words only: a condition worded another way is not seen, and
+    whether it is said rightly is not judged."""
+    for quote in quotes:
+        for found, kept in _CONDITIONS:
+            for match in found.finditer(quote):
+                words = quote[match.start() : match.end() + SAME_WORDS].lower()
+                beside = (t for t, qs in others if any(words in q.lower() for q in qs))
+                if not kept.search(text) and not any(kept.search(t) for t in beside):
+                    return True
+    return False
 
 
 def _page_words(text: str) -> set[str]:
     return {str(w) for w in _WORD.findall(normalise(text))}
 
 
-def names_on_pages(text: str, pages: Sequence[str]) -> bool:
+# The words a document uses for a party's role. Written with a capital they are still no
+# name: "the Borrower" is the person whose page says "I" (owner, 2026-12-28).
+ROLE_WORDS = frozenset(
+    {
+        "borrower", "coborrower", "lender", "cosigner", "guarantor", "signer", "applicant",
+        "customer", "creditor", "buyer", "seller",
+    }
+)  # fmt: skip
+
+
+def names_on_pages(text: str, pages: Sequence[str], document: Sequence[str] = ()) -> bool:
     """Every name a statement writes is a word of a page it cites. A name: a word that
     begins with a capital letter and does not begin a sentence. Each of its parts (split at
-    an apostrophe or a hyphen) must be a word of one of the pages, whatever its case."""
+    an apostrophe or a hyphen) must be a word of one of the pages, whatever its case.
+    A role word (`ROLE_WORDS`) is no name: it may stand on any page of the cited documents
+    (`document`)."""
+    elsewhere: set[str] = set()
+    for page in document:
+        elsewhere |= _page_words(page) & ROLE_WORDS
     starts = {m.start(1) for m in _SENTENCE_START.finditer(text)}
     known: set[str] = set()
     for page in pages:
@@ -353,7 +497,9 @@ def names_on_pages(text: str, pages: Sequence[str]) -> bool:
         if found.start() in starts:
             continue
         parts = [str(w) for w in _WORD.findall(normalise(found[0]))]
-        if any(part not in known for part in parts):
+        # What an apostrophe leaves of a possessive ("Borrower's") is no part of a role word.
+        rest = [p for p in parts if p != "s"] if set(parts) & elsewhere else parts
+        if any(part not in known and part not in elsewhere for part in rest):
             return False
     return True
 
@@ -370,10 +516,9 @@ class Judged:
 def judged(given: Sequence[rules.StatementIn], docs: Sequence[Doc]) -> Judged:
     """The statements that may be shown, and why each other one may not."""
     by_seq = {doc.seq: doc for doc in docs}
-    kept: list[Statement] = []
+    passed: list[tuple[Statement, str, list[str], int]] = []
     dropped: dict[str, int] = {}
     said: set[str] = set()
-    corrected = 0
 
     def drop(reason: str) -> None:
         dropped[reason] = dropped.get(reason, 0) + 1
@@ -381,7 +526,7 @@ def judged(given: Sequence[rules.StatementIn], docs: Sequence[Doc]) -> Judged:
     for one in given:
         places: list[Place] = []
         cited: list[str] = []
-        sentences: list[str] = []
+        quotes: list[str] = []
         grounded = True
         moved = 0
         for place in one.places:
@@ -400,7 +545,7 @@ def judged(given: Sequence[rules.StatementIn], docs: Sequence[Doc]) -> Judged:
                 page_no, page_text = elsewhere[0], doc.pages[elsewhere[0]]
                 moved += 1
             cited.append(page_text)
-            sentences.append(around(place.quote, page_text))
+            quotes.append(to_its_end(place.quote, page_text))
             shown = Place(doc.seq, page_no, masked(" ".join(place.quote.split())))
             if shown not in places:
                 places.append(shown)
@@ -411,10 +556,11 @@ def judged(given: Sequence[rules.StatementIn], docs: Sequence[Doc]) -> Judged:
         if rules.forbidden_word(text) is not None or _NAMED_PLACE.search(text):
             drop("wording")
             continue
-        if not numbers_shown(text, sentences):
+        if not numbers_shown(text, [place.quote for place in one.places]):
             drop("number_not_in_quotes")
             continue
-        if not names_on_pages(text, cited):
+        whole = [p for seq in {place.seq for place in places} for p in by_seq[seq].pages.values()]
+        if not names_on_pages(text, cited, whole):
             drop("name_not_on_page")
             continue
         key = normalise(text)
@@ -422,9 +568,27 @@ def judged(given: Sequence[rules.StatementIn], docs: Sequence[Doc]) -> Judged:
             drop("duplicate")
             continue
         said.add(key)
-        corrected += moved
-        kept.append(Statement(one.topic, masked(text), tuple(places)))
-    return Judged(kept, dropped, corrected)
+        passed.append((Statement(one.topic, masked(text), tuple(places)), text, quotes, moved))
+    # A statement that leaves out a condition its words hold, unless another that is shown
+    # says it. Looked at again after each is taken out: the one taken out may have been the
+    # one that said another's.
+    looking = True
+    while looking:
+        looking = False
+        for at, (statement, text, quotes, _moved) in enumerate(passed):
+            # A statement that only names a party may rest on words whose condition another
+            # shown statement gives. Any other must say it itself.
+            others = [(t, q) for i, (_s, t, q, _m) in enumerate(passed) if i != at]
+            if left_out(text, quotes, others if statement.topic == NAMES_A_PARTY else ()):
+                drop("condition_left_out")
+                del passed[at]
+                looking = True
+                break
+    return Judged(
+        [statement for statement, _t, _q, _m in passed],
+        dropped,
+        sum(moved for _s, _t, _q, moved in passed),
+    )
 
 
 # --- The summary, as a signer would be given it ---------------------------------------------

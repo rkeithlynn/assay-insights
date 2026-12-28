@@ -88,7 +88,7 @@ LATE = statement(
     "costs",
     "A payment more than 10 days late adds a late charge of $25.00.",
     1,
-    "late charge of $25.00",
+    "If a payment is more than 10 days late, the Borrower will pay a late charge of $25.00.",
 )
 ADVICE = statement("costs", "The borrower should pay early.", 2, "late charge of $25.00")
 ACCOUNT = statement(
@@ -457,7 +457,7 @@ def test_a_summary_is_made_grounded_and_answered_with_exactly_what_a_signer_woul
         {
             "topic": "costs",
             "statement": 1,
-            "places": [{"page": 2, "quote": "late charge of $25.00"}],
+            "places": [{"page": 2, "quote": LATE["places"][0]["quote"]}],
         },
     ]
     assert (body["statements_given"], body["statements_shown"]) == (6, 4)

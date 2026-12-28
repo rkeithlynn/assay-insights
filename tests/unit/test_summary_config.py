@@ -271,7 +271,15 @@ def test_a_summary_default_must_be_a_us_inference_profile() -> None:
 def test_the_measurements_envelopes_are_made_up_and_say_so_on_every_page() -> None:
     script = made_up()
     made = script.made_up_sets()
-    assert set(made) == {"note", "long", "hostile", "sparse"}
+    assert set(made) == {
+        "note",
+        "long",
+        "hostile",
+        "sparse",
+        "conditions",
+        "rights",
+        "form",
+    }
     for name, one in made.items():
         for doc in one.docs:
             assert doc.pages and all(script.NOTE in page for page in doc.pages.values()), name
