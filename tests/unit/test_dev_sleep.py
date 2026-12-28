@@ -78,6 +78,11 @@ class FakeTools:
     def outputs(self) -> dict[str, Any]:
         return {"sleeping": False}
 
+    def preview(self) -> Any:
+        # A sleep of the folder that is deployed: nothing else would change
+        # (tests/unit/test_dev_sleep_guard.py has the rest).
+        return {"steps": [{"op": "same", "urn": "urn:pulumi:dev::p::pulumi:pulumi:Stack::s"}]}
+
     def pulumi_up(self) -> int:
         self.calls.append("pulumi up")
         if self.path is not None:
