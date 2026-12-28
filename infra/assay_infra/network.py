@@ -408,6 +408,7 @@ def states_endpoint_policy(
     callers: list[str],
     pipeline_state_machine: str | None = None,
     pipeline_callers: Sequence[str] = (),
+    package_state_machine: str | None = None,
 ) -> str:
     """Through the VPC's Step Functions endpoint: start named state machines, named callers
     only. Tenant provisioning (the API and the seed Lambda), and from build step 6 the
@@ -430,6 +431,19 @@ def states_endpoint_policy(
                 "Principal": "*",
                 "Action": "states:StartExecution",
                 "Resource": pipeline_state_machine,
+                "Condition": {"ArnEquals": {"aws:PrincipalArn": _principal(pipeline_callers)}},
+            }
+        )
+    if package_state_machine is not None and pipeline_callers:
+        # Temporary packages, slice 3: the same callers (the starter) start the read of a
+        # ready draft package, an execution of a state machine of its own.
+        statements.append(
+            {
+                "Sid": "StartPackageReads",
+                "Effect": "Allow",
+                "Principal": "*",
+                "Action": "states:StartExecution",
+                "Resource": package_state_machine,
                 "Condition": {"ArnEquals": {"aws:PrincipalArn": _principal(pipeline_callers)}},
             }
         )

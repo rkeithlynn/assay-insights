@@ -387,6 +387,196 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-27, night, after Head 43: Head 44 (what starts a ready package's read: the sweeper, a second state machine, the claim; migration `0040`) on `head-44`
+
+Where the sections below say nothing starts the task for a package, that nothing makes a
+grant, or that the pipeline's wiring is the next part, this is the present state once this
+head is deployed. **Committed on `head-44` (cut from `head-43`) and not deployed.** From
+this head's deploy a ready package is read in AWS: its pictures go to Textract and the text
+of its forms to the tenant's ingest model (the widenings of Heads 42 and 43 take effect).
+
+**CI on Head 43** (pull request #51, commit `671a387`): `portal` and `portal-render` passed. `python`: 7,589 passed and 1 failed, the no-listing test left failing on purpose; so the job's dependency audit step did not run.
+
+**0. What it is.** The last part of slice 3's plumbing. A package whose every file scanned
+clean is `ready`; within five minutes the sweeper asks for its read, the starter starts one
+execution of a state machine of its own, a Lambda step takes a worker slot and makes the
+package's grant, and the worker task of Heads 42 and 43 reads the package.
+
+**1. As built.**
+
+| Where | What |
+| --- | --- |
+| `db/assay_db/migrations/versions/0040_tenants_with_ready_packages.py` | One lookup function, `pipeline.tenants_with_ready_packages()`. Its docstring is the authority |
+| `db/assay_db/packages.py` | Which of a tenant's packages are due (`to_read`), how often a read was started (`read_tries`), whether one was recorded (`read_recorded`), giving one up (`give_up_read`), and what the task is told of a file (`files_to_read`: never its key) |
+| `workers/assay_workers/package_reads.py` (new) | The sweeper's part: one job for each due package; a read started three times and never recorded is given up |
+| `workers/assay_workers/sweeper.py` | Runs it last, after the package sweep that ends and removes packages. Its failure never stops the rest |
+| `schemas/assay_schemas/pipeline.py` | `PackageReadJob` (kind `package`, a tenant's ID, a package's ID) and `package_execution_name` (`pkg-{package}-{n}`) |
+| `workers/assay_workers/starter.py` | A job of kind `package` starts one execution of the packages state machine |
+| `workers/assay_workers/steps.py` | Two steps: `package_claim` and `package_release` |
+| `infra/assay_infra/pipeline.py` | `package_state_machine_definition`; the state machine `<prefix>-pipeline-packages`, its log group and two alarms; the starter's permission and variable |
+| `infra/assay_infra/network.py`, `infra/__main__.py` | The Step Functions endpoint admits the starter for the new state machine; one new stack output |
+| `scripts/dev_sleep.py` | Sleep refuses while a package's read is running |
+
+- **What starts a read: the sweeper, and nothing else.** Every five minutes, for each
+  tenant that has a ready package, in that tenant's own session and only while the tenant
+  is active: a ready package with **no record of a read and no live grant** gets one job
+  on the ingest queue. The job holds the tenant's ID and the package's ID and nothing
+  else.
+- **A read that was started three times and never recorded is given up**
+  (`packages.MAX_READ_TRIES`): its `package_reads` row says `failed`, `read_failed`, every
+  count 0, one ERROR line raises the sweeper's alarm, and nothing starts it again. A start
+  counts when it got a worker slot (a grant was made).
+- **The starter** checks again in the tenant's session (ready, no record, tries left, the
+  tenant active) and starts the execution `pkg-{package}-{n}`, n being the package's
+  grants so far and one. The same job twice starts it once. **The number comes from the
+  package's own rows, never from the job.** A document's job never starts the packages
+  state machine, nor a package's the documents'.
+- **The state machine of a package's read** (`<prefix>-pipeline-packages`): `Claim`, the
+  worker task, `Release`. **The state machine that ingests a document is not changed**: a
+  test pins its definition's digest as it was before this head.
+  - `Claim` (`package_claim`): the package must be `ready` with no record of a read, and
+    every file clean. It takes one of the tenant's worker slots (a document's attempt and
+    a package's read share them) and makes the package's grant. It answers with the
+    grant's token and **the list of the package's files: each one's ID, kind, media type,
+    size and SHA-256. No key and no file name.** With no slot free it answers `wait`, and
+    the execution asks again after 30 seconds.
+  - The task is started with `WORKER_COMMAND=package`, `PACKAGE_ID`, `WORKER_TOKEN` and
+    `PACKAGE_FILES`, and nothing else about the package. Its result is discarded.
+  - `Release` (`package_release`) ends the grant, however the task ended.
+  - A task that failed or never started fails the execution after its grant is released.
+    Nothing is waited out there: the sweeper starts the read again.
+  - It never logs execution data (the token is in it), and logs errors only.
+- **It has the document state machine's role.** That role's policy names no state machine
+  (the steps function, the worker's task definition and cluster, the worker's two roles),
+  and nothing was added to it.
+- **Two alarms**, to the alarm topic: `<prefix>-pipeline-packages-executionsfailed` and
+  `-executionstimedout`.
+- **Migration `0040`**: `pipeline.tenants_with_ready_packages()`, owned by
+  `pipeline_lookup`: the tenants with a `ready` package, as tenant IDs. It reads
+  `packages (tenant_id, status)` and no other table. No table, column or policy changes.
+- **Nothing here reads a file or asks for a storage session** (a source test): the sweep,
+  the starter and the two steps work from database rows. A file is read by the task alone.
+
+**2. Decisions I made** (no dialog was open: the narrower and safer way each time).
+
+1. **The sweeper alone starts a read.** The function that records scan verdicts handles
+   outside events and gains nothing. The cost: up to five minutes between a package
+   becoming ready and its read starting. **Not built, for the owner's decision:** that
+   function sending the job itself at the verdict that makes a package ready (its role's
+   `sqs:SendMessage` on the ingest queue, the queue's policy and the SQS endpoint's
+   policy).
+2. **A state machine of its own**, not a branch of the documents'. No preview can be made
+   now, so the deployed document pipeline is left exactly as it is.
+3. **The lookup reads nothing of `package_reads` or `package_grants`.** Whether a ready
+   package was read is decided in the tenant's own session. So the lookup's owner gains no
+   column, and a tenant with a ready package is looked at on every sweep until the package
+   ends, read or not.
+4. **Three tries, then `read_failed`**, written by the sweeper as the tenant's own role
+   (the grant of `0039`: "for a read whose task died before it could").
+5. **A task that never started counts as a try.** A document's execution waits for
+   Fargate capacity without limit; a package has no record of whether its task started, so
+   three failed starts end as `read_failed`. A known limit, below.
+6. **The try's number is in the execution's name**, so a job delivered twice, or queued
+   again while the execution waits for a slot, starts nothing new.
+7. **A suspended tenant's packages wait**: the sweep sends nothing and gives nothing up,
+   and the starter holds a job that was already queued.
+8. **The claim checks the list as the task will** (`package_job.files_from`), so a list
+   the task would refuse fails the claim and not the task.
+9. **A ready package with a file that is not clean is not read** (it cannot happen through
+   the code): the claim stops and logs an ERROR.
+10. **The ingest queue carries both kinds of job.** A second queue would be one more
+    resource, policy and endpoint statement for the same sender and reader.
+11. **The sweeper's existing queue type was not changed** (existing test stand-ins are
+    typed by it): a package's job is sent by a method of its own, `send_reads`.
+12. **No fixture package and no probe positive control in this head.** Next.
+
+**3. Widenings, each for the owner's decision.** Nothing is merged or deployed until
+answered.
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | `states:StartExecution` on the packages state machine (statement `StartPackageReads`) | The starter function's role |
+| 2 | The Step Functions endpoint's policy admits the starter's role for that state machine (statement `StartPackageReads`). The endpoint's other two statements are as they were | The VPC's `states` endpoint |
+| 3 | A second state machine with the document state machine's role: it may invoke the steps function and run the worker task, as that role always could. No change to the role's policy | The state machine role |
+| 4 | EXECUTE on `pipeline.tenants_with_ready_packages()` (migration `0040`): tenant IDs only | `app_tenant` (the pipeline's Lambdas) |
+| 5 | A new use of the ingest queue: the sweeper sends a package's job (two IDs) with the permission it holds | The sweeper |
+| 6 | The steps function makes and ends a package's grant, and hands the task the token and the list of files by ID. The token is visible where a document's is (the execution's history, the task's description, CloudTrail) and is dead once the grant ends | The steps function; whoever can read those |
+| 7 | The sweeper writes a `package_reads` row (`failed`, `read_failed`) for a read given up, under the grant of `0039` | The sweeper, as `app_tenant` |
+| 8 | **From this head's deploy the widenings of Heads 42 and 43 take effect**: a ready package's pictures and drawn pages go to Textract, and the text of its application, pay stub and ID front to the tenant's ingest model | The worker task |
+| 9 | One new stack output, `pipeline_packages_state_machine_arn`; one new variable of the starter, `PACKAGE_STATE_MACHINE_ARN` | - |
+
+No change to the tenant role, any bucket, key or queue policy, the worker task's role, the
+steps or sweeper function's role, or any tenant stack.
+
+**4. The existing assertions it changed** (lists that grow; none loosened).
+
+| # | Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- | --- |
+| M1 | `pgtest.py` | `HEAD_REVISION = "0039"` | `"0040"` |
+| M2 | `test_db_step6.py`, `FUNCTIONS` (the lookup functions and who may execute each) | ends `"bound_package": "app_worker"` | and `"tenants_with_ready_packages": APP_TENANT` |
+| M3 | `test_pipeline_log_tenant.py`, `test_no_pipeline_function_names_a_tenant_in_a_log_line_by_hand`, the modules that use `tenant_fields(` | `cases.py`, `companion_data.py`, `scan.py`, `stale_vectors.py`, `starter.py`, `steps.py`, `sweeper.py` | and `package_reads.py` |
+
+- The same test's count of places that write a tenant's ID by hand is unchanged
+  (`runtime.py` 2, `starter.py` 1): the new execution's input is made from the job itself.
+- No list of the lookup owner's columns grew: it gained none.
+
+**5. Known limits.**
+
+- **Up to five minutes pass before a ready package's read starts**, and about another
+  minute for the task. Not yet a real-time path.
+- **A read fails for good after three starts with no record**, lack of Fargate capacity
+  included. Each failed start also fails its execution, which raises the new alarm.
+- **An execution that fails before its claim** (the steps function throttled past its
+  retries) used no try; the next sweep queues the same try again, and Step Functions does
+  not start a closed execution's name a second time. Such a package stays ready and
+  unread, with the alarm raised. Never seen; the way out is a new package.
+- **A release ends every live grant of the package.** Two executions for one package can
+  overlap only if one waited for a slot while another was started for a later try; the
+  later claim ends the earlier grant, and the earlier task then writes nothing.
+- **The token's visibility** is as recorded for a document's grant (70 minutes at most).
+- **`check_deployment.py` will report the new state machine's log as not proven** until an
+  execution of it has logged an error: it logs errors only.
+- **Nothing shows a package's read to a person yet**: no route serves the record of a read
+  or the text object. Until the pages take a package, a read is seen in the worker's log
+  ("package read finished"), in `ai_usage` totals on Billing (under Ingest) and in the bucket.
+- **No fixture package and no probe positive control**: nothing of the read is exercised
+  by the isolation run. The first read in AWS is the first real package.
+
+**Tested, Head 44** (2026-12-27, in the scratch worktree; `head-44` holds Heads 32 to 44). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **7,650 passed and 1 failed**, the no-listing test left failing on purpose. No source or test changed after that run. Ruff, the format check, mypy (567 files) and line endings (627 files) pass. New tests: `tests/unit/test_package_read_start.py` and `test_infra_package_reads.py` (61 cases with the lists that grew). The portal is not touched. **No billed call.** No AWS call.
+
+**The preview is owed: the AWS sign-in expired** (2026-12-27, about 20:45 UTC). **Worked
+out from the triggers, not previewed.** On top of Head 43 deployed, from asleep:
+
+| Operation | Resources |
+| --- | --- |
+| Create (4) | `assay-dev-pipeline-packages-sfn` (the state machine), `assay-dev-pipeline-packages-sfn-logs`, and the two alarms `assay-dev-pipeline-packages-executionsfailed-alarm` and `-executionstimedout-alarm` |
+| Replace | The eight image builds whose tag hashes `db/assay_db` (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`); the API, worker and provisioning task definitions |
+| Update | The functions on those images; the starter's role policy (`assay-dev-pipeline-starter-policy`: one statement more) and its variables; **`assay-dev-states-endpoint-policy`, in place**: one statement more; the two existing state machines (each names a replaced task definition); the API service; the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+- Migration `0039` to `0040`. One new output: `pipeline_packages_state_machine_arn`.
+- **Stop on any of these:** `replace` or `delete` on an endpoint policy; the state machine
+  role or its policy on any line; any role policy but the starter's; the worker task's
+  role; a queue, topic, bucket or key; a fifth thing created; anything deleted; a second
+  migration.
+- **Checks to expect: 181, 50, 210, 94 and 16** (181 by collection and 210 from the
+  probe's constant, read from the code; this head adds no isolation check).
+- **The checkout** (the branch holds Head 35's and Head 36's changes to the stack's
+  config): `git fetch origin`, then `git checkout -m --detach origin/head-44`.
+- **Until `0040` is in, the sweeper's last part fails once a sweep** ("the package reads
+  sweep failed", an ERROR line: the sweeper's alarm). Its other work is not affected. Wake
+  runs the migration straight after the update.
+- **After the wake:**
+  1. The new state machine exists and has run nothing (PowerShell, one line; not tried):
+     `aws stepfunctions list-executions --state-machine-arn (pulumi stack output pipeline_packages_state_machine_arn --cwd infra --stack pilartech/assay-platform/dev) --max-results 5 --profile pilar-dev --region us-east-1 --query "executions[].[name,status]" --output text`
+  2. The sweeper's new line, once a sweep has run: "package reads sweep finished", with
+     `tenants` 0 while no tenant has a ready package:
+     `aws logs filter-log-events --log-group-name /aws/lambda/assay-dev-pipeline-sweeper --filter-pattern '"package reads sweep"' --start-time ([DateTimeOffset]::UtcNow.AddMinutes(-15).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+  3. A document uploaded as before is processed as before: the documents' state machine
+     and its steps are untouched.
+  4. A package made through the API (no page makes one yet) would be read within about six
+     minutes of its last clean verdict: an execution `pkg-<package>-1` that succeeds, and
+     the worker's log line "package read finished".
+
 ### 2026-12-27, night, after Head 42: Head 43 (values from a draft package's files that are forms) on `head-43`
 
 Where the sections below say a package's read asks no model, or that extraction by kind is

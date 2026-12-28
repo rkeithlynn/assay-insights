@@ -83,6 +83,7 @@ def test_no_pipeline_function_names_a_tenant_in_a_log_line_by_hand() -> None:
     assert using == {
         "cases.py",  # since temporary packages (2026-12-27): verdicts for cases buckets
         "companion_data.py",
+        "package_reads.py",  # since 2026-12-27: the sweeper's start of a ready package's read
         "scan.py",
         "stale_vectors.py",
         "starter.py",

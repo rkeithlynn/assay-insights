@@ -59,6 +59,9 @@ FUNCTIONS = {
     "bind_package_worker": "app_worker",
     "bound_package_tenant": "app_worker",
     "bound_package": "app_worker",
+    # Migration 0040 (owner, 2026-12-27): which tenants have a ready package. Tenant IDs
+    # only, for the sweeper.
+    "tenants_with_ready_packages": APP_TENANT,
 }
 
 

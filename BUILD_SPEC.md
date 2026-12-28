@@ -2982,6 +2982,25 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**Temporary packages, slice 3, part 2d: what starts a ready package's read (Head 44,
+2026-12-27)**
+
+- **The sweeper starts a read, and nothing else does.** Every five minutes, for each
+  active tenant with a ready package: a ready package with no record of a read and no live
+  grant gets one job on the ingest queue (the tenant's ID and the package's ID). A read
+  started three times and never recorded is given up (`failed`, `read_failed`).
+- The starter starts one execution of **a state machine of its own**
+  (`<prefix>-pipeline-packages`), named after the package and the try. **The state machine
+  that ingests a document is not changed.**
+- Its claim step makes the package's grant and hands the task the grant's token and the
+  list of the package's files: IDs, kinds, media types, sizes and SHA-256. **No key and no
+  file name.** Its release step ends the grant, however the task ended.
+- A document's attempt and a package's read share the tenant's worker slots.
+- A suspended tenant's packages wait.
+- Nothing that starts a read reads a file or asks for a storage session.
+- `pipeline.tenants_with_ready_packages()` (migration `0040`) answers tenant IDs and reads
+  `packages (tenant_id, status)` only.
+
 **Temporary packages, slice 3, part 2c: values from the files that are forms (Head 43,
 2026-12-27)**
 

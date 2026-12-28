@@ -39,6 +39,17 @@ Every step gets the attempt its execution was started for and does nothing unles
 still the document's current attempt ("Process again" starts a new one): a superseded
 attempt writes nothing.
 
+Two steps are the packages state machine's, for a ready draft package (temporary packages,
+slice 3; owner, 2026-12-27). They read no file and ask for no storage session:
+
+- `package_claim`: the package must be `ready`, with no record of a read; else `stopped`.
+  It takes one of the tenant's worker slots and makes the package's grant
+  (`assay_db.package_grants`), and answers with the grant's token and **the list of the
+  package's files: each one's ID, kind, media type, size and SHA-256**. No key and no file
+  name: the task builds a key from an ID, through its storage context. With no slot free
+  it answers `wait`.
+- `package_release`: ends the package's grant, however the task ended.
+
 The reserved isolation-test document ID is refused by all of them: no row read or written,
 no object touched.
 """
@@ -57,10 +68,11 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine, text
 
-from assay_db import batches, grants
+from assay_db import batches, grants, package_grants, packages
 from assay_tss import keys
 from assay_workers import companion_data, progress
 from assay_workers.runtime import Settings, StorageSource, tenant_fields, tenant_tx
+from assay_workers.worker import package_job
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -371,6 +383,82 @@ def release(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
     return {"worker_started": started}
 
 
+# --- A ready draft package's grant ------------------------------------------------------------
+
+
+def _package_ids(event: dict[str, Any]) -> tuple[uuid.UUID, uuid.UUID]:
+    tenant_id = uuid.UUID(str(event["tenant_id"]))
+    package_id = uuid.UUID(str(event["package_id"]))
+    if keys.is_reserved(package_id):
+        raise Refused("the reserved isolation-test ID is never read as a package")
+    return tenant_id, package_id
+
+
+def package_claim(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
+    """`claimed` with the grant's token and the list of the package's files, `wait` when the
+    tenant's worker slots are all taken, or `stopped` when the package is not to be read.
+
+    The token goes into the execution's state, from which Step Functions passes it to the
+    task. It is never logged here, and neither is the list."""
+    tenant_id, package_id = _package_ids(event)
+    fields = tenant_fields(tenant_id, package_id=str(package_id))
+    with tenant_tx(deps.engine, tenant_id) as conn:
+        package = packages.lock(conn, package_id)
+        if (
+            package is None
+            or package.status != packages.READY
+            or packages.read_recorded(conn, package_id)
+        ):
+            log.info("package is not to be read; no worker", extra=fields)
+            return {"outcome": STOPPED}
+        rows = packages.files_to_read(conn, package_id)
+        if not rows or any(row.status != "clean" for row in rows):
+            # A ready package's files all scanned clean: anything else is not read.
+            log.error("a ready package has a file that is not clean; not read", extra=fields)
+            return {"outcome": STOPPED}
+        # Checked as the task will check it, and in the order the task reads them.
+        files = package_job.files_from(
+            package_job.listed(
+                [
+                    package_job.FileSpec(
+                        file_id=row.id,
+                        kind=row.kind,
+                        media_type=row.media_type,
+                        size_bytes=int(row.size_bytes),
+                        sha256=row.sha256,
+                    )
+                    for row in rows
+                ]
+            )
+        )
+        token = package_grants.claim(
+            conn,
+            tenant_id=tenant_id,
+            package_id=package_id,
+            max_per_tenant=deps.max_workers,
+            ttl=deps.grant_ttl,
+        )
+    if token is None:
+        log.info("no worker slot free for the tenant; waiting", extra=fields)
+        return {"outcome": WAIT}
+    log.info("worker slot claimed for a package", extra=fields | {"files": len(files)})
+    return {"outcome": CLAIMED, "token": token, "files": package_job.listed(files)}
+
+
+def package_release(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
+    """End the package's grant, however its task ended."""
+    tenant_id, package_id = _package_ids(event)
+    with tenant_tx(deps.engine, tenant_id) as conn:
+        ended = package_grants.end(conn, package_id=package_id)
+        recorded = packages.read_recorded(conn, package_id)
+    log.info(
+        "package grant released",
+        extra=tenant_fields(tenant_id, package_id=str(package_id))
+        | {"ended": ended, "read_recorded": recorded},
+    )
+    return {"read_recorded": recorded}
+
+
 # --- Failure ----------------------------------------------------------------------------------
 
 
@@ -504,6 +592,8 @@ STEPS = {
     "release": release,
     "companion": companion,
     "failed": failed,
+    "package_claim": package_claim,
+    "package_release": package_release,
 }
 
 

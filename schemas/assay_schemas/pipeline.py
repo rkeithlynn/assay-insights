@@ -9,7 +9,7 @@ from __future__ import annotations
 import base64
 import uuid
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
@@ -70,3 +70,24 @@ def execution_name(document_id: uuid.UUID, attempt: int) -> str:
     Standard execution's name out again for 90 days, so "Process again" needs a new one.
     """
     return str(document_id) if attempt == 1 else f"{document_id}-{attempt}"
+
+
+PACKAGE: Literal["package"] = "package"
+
+
+class PackageReadJob(BaseModel):
+    """One ready draft package whose read is due, sent to the ingest queue by the sweeper;
+    the starter turns it into one execution of the packages state machine. IDs only: no
+    key, no file name, nothing of a file."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: Literal["package"] = PACKAGE
+    tenant_id: uuid.UUID
+    package_id: uuid.UUID
+
+
+def package_execution_name(package_id: uuid.UUID, try_no: int) -> str:
+    """One execution for each try of a package's read: a second start of the same try is a
+    no-op. Never a document's execution name: those begin with a UUID."""
+    return f"pkg-{package_id}-{try_no}"

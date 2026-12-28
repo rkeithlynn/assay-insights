@@ -30,7 +30,7 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 from sqlalchemy import Connection, Engine, text
 
-from assay_schemas.pipeline import IngestJob
+from assay_schemas.pipeline import IngestJob, PackageReadJob
 from assay_tss.client import TssClient
 from assay_tss.models import StorageAccess, StorageContext, source_identity
 
@@ -313,12 +313,24 @@ class IngestQueue(Protocol):
     def send(self, jobs: Sequence[IngestJob]) -> None: ...
 
 
+class PackageReadQueue(Protocol):
+    """The same queue, for a ready draft package whose read is due (the sweeper only)."""
+
+    def send_reads(self, jobs: Sequence[PackageReadJob]) -> None: ...
+
+
 class SqsIngestQueue:
     def __init__(self, queue_url: str, *, region: str) -> None:
         self._url = queue_url
         self._client: SQSClient = boto3.client("sqs", region_name=region, config=AWS_CONFIG)
 
     def send(self, jobs: Sequence[IngestJob]) -> None:
+        self._send(jobs)
+
+    def send_reads(self, jobs: Sequence[PackageReadJob]) -> None:
+        self._send(jobs)
+
+    def _send(self, jobs: Sequence[IngestJob | PackageReadJob]) -> None:
         for start in range(0, len(jobs), SQS_BATCH):
             chunk = jobs[start : start + SQS_BATCH]
             response = self._client.send_message_batch(
@@ -365,6 +377,8 @@ class Settings:
     ingest_queue_url: str
     state_machine_arn: str | None = None
     security_topic_arn: str | None = None
+    # The state machine that reads a ready draft package (the starter only).
+    package_state_machine_arn: str | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -376,6 +390,7 @@ class Settings:
             ingest_queue_url=env.get("INGEST_QUEUE_URL", ""),
             state_machine_arn=env.get("STATE_MACHINE_ARN") or None,
             security_topic_arn=env.get("SECURITY_TOPIC_ARN") or None,
+            package_state_machine_arn=env.get("PACKAGE_STATE_MACHINE_ARN") or None,
         )
 
 
