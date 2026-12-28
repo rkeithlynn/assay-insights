@@ -249,6 +249,10 @@ record is CLAUDE.md, "Head 39". In short:
   policy. A ready package's prefix holds clean files only.
 - **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
 
+**The table goes, as built (Head 51, 2026-12-28).** Neither page lists stored documents. One
+stored document can be analysed from its pane. Several together, and a package against an
+envelope type, have no way in the portal. The record is CLAUDE.md, "Head 51".
+
 **The portal, as built (Head 50, 2026-12-28; no migration).** One block for both pages adds a
 package's files, says what each is, and chooses a package that has been read. Settings has
 the commentary's period. The record is CLAUDE.md, "Head 50".

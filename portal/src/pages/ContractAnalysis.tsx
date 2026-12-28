@@ -1,8 +1,12 @@
 /**
- * Contract Analysis (owner, 2026-12-25), for tenant admins and tenant users: choose 1 to 12
- * of the tenant's ready documents and a model, run an analysis, and read its findings:
- * what the documents state, where they disagree and what raises a concern, each with the
- * page and the quoted words it rests on.
+ * Contract Analysis (owner, 2026-12-25), for tenant admins and tenant users: run an analysis
+ * and read its findings: what the documents state, where they disagree and what raises a
+ * concern, each with the page and the quoted words it rests on.
+ *
+ * What is analysed (owner, 2026-12-27: "Both pages take a package in place of stored
+ * documents, and the table goes"): a tenant admin's draft package; or the one stored
+ * document whose pane the page was opened from (`/analysis?document=<id>`). There is no list
+ * of stored documents here.
  *
  * The page lists findings and nothing else. Every sentence of its own is a constant of
  * `analysisText.ts`, which a test reads. A finding's statement and a quote are a
@@ -14,8 +18,8 @@
  * documents hold and, for each thing compared across them, which gave a value and one of
  * three words: agree, differ, not compared.
  *
- * A tenant admin can also analyse a draft package, before it is signed (owner, 2026-12-27):
- * its files are uploaded on this page and are never kept as documents (`DraftPackage`). A
+ * A draft package is analysed before it is signed (owner, 2026-12-27; tenant admins): its
+ * files are uploaded on this page and are never kept as documents (`DraftPackage`). A
  * package's files have no name here but what the person said each one is, and none can be
  * opened: no route returns an uploaded file.
  */
@@ -23,21 +27,17 @@
 import Alert from "@cloudscape-design/components/alert";
 import Box from "@cloudscape-design/components/box";
 import Button from "@cloudscape-design/components/button";
-import Checkbox from "@cloudscape-design/components/checkbox";
 import Container from "@cloudscape-design/components/container";
 import ContentLayout from "@cloudscape-design/components/content-layout";
-import type { DateRangePickerProps } from "@cloudscape-design/components/date-range-picker";
 import FormField from "@cloudscape-design/components/form-field";
 import Header from "@cloudscape-design/components/header";
-import Pagination from "@cloudscape-design/components/pagination";
 import Select, { type SelectProps } from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Table, { type TableProps } from "@cloudscape-design/components/table";
-import TokenGroup from "@cloudscape-design/components/token-group";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 
-import { type AnalysisFinding, type AnalysisOut, type AnalysisSummary, ApiError, call, type DocumentRow } from "../api/client";
+import { type AnalysisFinding, type AnalysisOut, type AnalysisSummary, ApiError, call } from "../api/client";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
@@ -56,10 +56,8 @@ import {
   GROUPS,
   heldText,
   isDocumentId,
-  MAX_DOCUMENTS,
   notShown,
   openLabel,
-  packageModelText,
   placeLabel,
   quoted,
   receivedTime,
@@ -76,7 +74,6 @@ import {
   usageText,
 } from "./analysisText";
 import { DraftPackage } from "./DraftPackage";
-import { LAST_12_MONTHS, PAGE_SIZE, RangeField, RELATIVE_OPTIONS, receivedRangeOf } from "./Ingestion";
 import { packageRefusal, UPLOAD_TEXT } from "./packageText";
 
 const WRAP = { overflowWrap: "anywhere" } as const;
@@ -84,22 +81,6 @@ const ONE_LINE = { whiteSpace: "nowrap" } as const;
 const PLAIN_LIST = { margin: 0, paddingInlineStart: "1.4em" } as const;
 const OVERVIEW_TABLE = { borderCollapse: "collapse", width: "100%", tableLayout: "fixed" } as const;
 const OVERVIEW_CELL = { textAlign: "left", verticalAlign: "top", padding: "4px 12px 4px 0" } as const;
-
-/** A chosen document: what the picker shows of it, and its ID for the run. */
-export interface Chosen {
-  id: string;
-  file_name: string;
-  received_at: string | null;
-}
-
-/** What the document picker opens with, and the ranges it offers: the histories' own and
- * the last 12 months. */
-export const PICKER_RANGE = LAST_12_MONTHS;
-export const PICKER_OPTIONS: DateRangePickerProps.RelativeOption[] = [...RELATIVE_OPTIONS, LAST_12_MONTHS];
-
-function chosenOf(document: { id: string; file_name: string; received_at?: string | null }): Chosen {
-  return { id: document.id, file_name: document.file_name, received_at: document.received_at ?? null };
-}
 
 /** One finding: its statement, each place it rests on with the quoted words, and who made it. */
 function Finding({
@@ -360,54 +341,18 @@ export function ContractAnalysis() {
   const { api, me } = useSession();
   const isAdmin = me.role === "tenant-admin";
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const wanted = params.get("document");
+  const documentId = isDocumentId(wanted) ? wanted : null;
 
-  // The picker: ready documents by when they were received, the newest first, 50 a page. It
-  // opens on the last 12 months (owner, 2026-12-27: seven days showed none of the documents a
-  // person came to analyse); a shorter range narrows it.
-  const [draft, setDraft] = useState<DateRangePickerProps.Value | null>(PICKER_RANGE);
-  const [range, setRange] = useState<DateRangePickerProps.Value>(PICKER_RANGE);
-  const [rangeError, setRangeError] = useState(false);
-  const [page, setPage] = useState(1);
-  const [chosen, setChosen] = useState<Chosen[]>([]);
-  const [pickError, setPickError] = useState<string | null>(null);
-  const fetchDocuments = useCallback(async () => {
-    const { from, to } = receivedRangeOf(range);
-    const found = await call(
-      api.GET("/api/documents", {
-        params: { query: { from, to, status: ["ready"], sort: "-received", page, page_size: PAGE_SIZE } },
-      }),
-    );
-    if (typeof found === "string") throw new Error("expected JSON");
-    return found;
-  }, [api, range, page]);
-  const documents = useLoad(fetchDocuments);
-  // Only ready documents are offered, whatever the list answered.
-  const ready = useMemo(() => (documents.data?.documents ?? []).filter((d) => d.status === "ready"), [documents.data]);
-
-  // `/analysis?document=<id>` (the button in a document's pane): that document is chosen to
-  // begin with. It is taken from the list when it is there, and asked for by its ID when not.
-  const preChosen = useRef(false);
-  const listSettled = documents.data !== null || documents.error !== null;
-  useEffect(() => {
-    if (preChosen.current || !isDocumentId(wanted) || !listSettled) return;
-    preChosen.current = true;
-    const listed = documents.data?.documents.find((d) => d.id === wanted);
-    const found = listed
-      ? Promise.resolve(chosenOf(listed))
-      : call(api.GET("/api/documents/{document_id}", { params: { path: { document_id: wanted } } })).then(chosenOf);
-    found.then(
-      (document) => setChosen((now) => (now.some((c) => c.id === document.id) ? now : [...now, document].slice(0, MAX_DOCUMENTS))),
-      (caught: unknown) => setPickError(messageFor(caught)),
-    );
-  }, [api, wanted, listSettled, documents.data]);
-
-  const full = chosen.length >= MAX_DOCUMENTS;
-  const toggle = (document: DocumentRow, on: boolean) =>
-    setChosen((now) => {
-      const without = now.filter((c) => c.id !== document.id);
-      return on && without.length < MAX_DOCUMENTS ? [...without, chosenOf(document)] : without;
-    });
+  // The stored document the page was opened from, asked for by its ID.
+  const fetchDocument = useCallback(
+    async () =>
+      documentId === null ? null : call(api.GET("/api/documents/{document_id}", { params: { path: { document_id: documentId } } })),
+    [api, documentId],
+  );
+  const loaded = useLoad(fetchDocument);
+  const stored = loaded.data?.id === documentId ? loaded.data : null;
 
   // The model: one of those the tenant allows, the default chosen to begin with.
   const fetchModels = useCallback(async () => call(api.GET("/api/analysis/models")), [api]);
@@ -446,12 +391,12 @@ export function ContractAnalysis() {
     if (shownId !== null) shown.current?.focus();
   }, [shownId]);
 
-  // A draft package to analyse, in place of documents (tenant admins).
+  // A draft package to analyse (tenant admins).
   const [packageId, setPackageId] = useState<string | null>(null);
   const [ranPackage, setRanPackage] = useState(false);
 
   const run = async (packaged: string | null) => {
-    if ((packaged === null && chosen.length === 0) || !modelOption?.value) return;
+    if ((packaged === null && stored === null) || !modelOption?.value) return;
     setRunning(true);
     setRanPackage(packaged !== null);
     setRunError(null);
@@ -462,7 +407,7 @@ export function ContractAnalysis() {
             packaged !== null
               ? { package_id: packaged, model_id: modelOption.value }
               : {
-                  document_ids: chosen.map((c) => c.id),
+                  document_ids: stored ? [stored.id] : [],
                   model_id: modelOption.value,
                   ...(typeOption.value ? { envelope_type_id: typeOption.value } : {}),
                 },
@@ -499,28 +444,6 @@ export function ContractAnalysis() {
     }
   };
 
-  const pickerColumns: TableProps.ColumnDefinition<DocumentRow>[] = [
-    {
-      id: "choose",
-      header: TEXT.columnChoose,
-      width: 90,
-      cell: (d) => {
-        const isChosen = chosen.some((c) => c.id === d.id);
-        return (
-          <Checkbox
-            checked={isChosen}
-            disabled={!isChosen && full}
-            ariaLabel={`${TEXT.columnChoose} ${d.file_name}, ${receivedTime(d.received_at)}`}
-            onChange={({ detail }) => toggle(d, detail.checked)}
-          />
-        );
-      },
-    },
-    { id: "file_name", header: TEXT.columnFileName, cell: (d) => <span style={WRAP}>{d.file_name}</span> },
-    { id: "received", header: TEXT.columnReceived, cell: (d) => <span style={ONE_LINE}>{receivedTime(d.received_at)}</span> },
-    { id: "pages", header: TEXT.columnPages, cell: (d) => d.page_count ?? "-" },
-  ];
-
   const earlierColumns: TableProps.ColumnDefinition<AnalysisSummary>[] = [
     {
       id: "requested",
@@ -548,7 +471,27 @@ export function ContractAnalysis() {
       : []),
   ];
 
-  const pages = documents.data ? Math.max(1, Math.ceil(documents.data.total / PAGE_SIZE)) : 1;
+  // The model, in whichever of the two blocks is shown: only one of them is, at a time.
+  const modelField = models.error ? (
+    <Alert type="error" action={<Button onClick={() => void models.reload()}>{TEXT.retry}</Button>}>
+      {models.error}
+    </Alert>
+  ) : noModel ? (
+    <Alert type="warning" data-testid="analysis-no-model">
+      {TEXT.noModel}
+    </Alert>
+  ) : (
+    <FormField label={TEXT.model}>
+      <Select
+        selectedOption={modelOption}
+        options={modelOptions}
+        placeholder={TEXT.modelPlaceholder}
+        loadingText={TEXT.loading}
+        statusType={models.data === null ? "loading" : "finished"}
+        onChange={({ detail }) => setModelChoice(detail.selectedOption.value ?? null)}
+      />
+    </FormField>
+  );
 
   return (
     <ContentLayout header={<Header variant="h1" description={TEXT.description}>{TEXT.title}</Header>}>
@@ -556,12 +499,12 @@ export function ContractAnalysis() {
         <div data-testid="analysis-disclaimer">
           <Alert type="info">{result && result.disclaimer !== "" ? result.disclaimer : DISCLAIMER}</Alert>
         </div>
-        {isAdmin && (
+        {isAdmin && documentId === null && (
           <div data-testid="analysis-package">
           <Container header={<Header variant="h2" description={UPLOAD_TEXT.headingNote}>{UPLOAD_TEXT.heading}</Header>}>
             <SpaceBetween size="m">
               <DraftPackage chosen={packageId} onChoose={setPackageId} disabled={running} />
-              <Box color="text-body-secondary">{packageModelText(modelOption?.label ?? null)}</Box>
+              {modelField}
               <SpaceBetween direction="horizontal" size="s" alignItems="center">
                 <span data-testid="analysis-run-package">
                   <Button
@@ -584,102 +527,42 @@ export function ContractAnalysis() {
           </Container>
           </div>
         )}
-        <Container header={<Header variant="h2">{TEXT.newAnalysis}</Header>}>
-          <SpaceBetween size="m">
-            <FormField label={TEXT.documents} description={TEXT.documentsHelp}>
-              <div data-testid="analysis-chosen">
-                {chosen.length === 0 ? (
-                  <Box color="text-body-secondary">{TEXT.chosenNone}</Box>
-                ) : (
-                  <TokenGroup
-                    items={chosen.map((c) => ({
-                      label: c.file_name,
-                      description: `${TEXT.columnReceived} ${receivedTime(c.received_at)}`,
-                      dismissLabel: `${TEXT.remove} ${c.file_name}, ${receivedTime(c.received_at)}`,
-                    }))}
-                    onDismiss={({ detail }) => setChosen((now) => now.filter((_, i) => i !== detail.itemIndex))}
-                  />
-                )}
-                {full && <Box color="text-body-secondary">{TEXT.chosenFull}</Box>}
-              </div>
-            </FormField>
-            {pickError && (
-              <Alert type="error" dismissible onDismiss={() => setPickError(null)}>
-                {pickError}
-              </Alert>
-            )}
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!draft) {
-                  setRangeError(true);
-                  return;
-                }
-                setRangeError(false);
-                setPage(1);
-                // A new object each time, so that Apply asks again for a range that counts back from now.
-                setRange({ ...draft });
-              }}
-            >
-              <SpaceBetween direction="horizontal" size="s" alignItems="end">
-                <RangeField
-                  value={draft}
-                  onChange={setDraft}
-                  errorText={rangeError ? TEXT.rangeNeeded : undefined}
-                  options={PICKER_OPTIONS}
-                />
-                <span data-testid="analysis-range-apply">
-                  <Button formAction="submit">{TEXT.apply}</Button>
-                </span>
-              </SpaceBetween>
-            </form>
-            {documents.error ? (
-              <Alert type="error" action={<Button onClick={() => void documents.reload()}>{TEXT.retry}</Button>}>
-                {documents.error}
-              </Alert>
-            ) : (
-              <div data-testid="analysis-picker">
-                <Table
-                  variant="embedded"
-                  header={<Header variant="h3">{TEXT.readyDocuments}</Header>}
-                  columnDefinitions={pickerColumns}
-                  items={ready}
-                  trackBy="id"
-                  wrapLines
-                  loading={documents.data === null}
-                  loadingText={TEXT.loading}
-                  empty={TEXT.noneInRange}
-                  pagination={
-                    pages > 1 ? (
-                      <Pagination currentPageIndex={page} pagesCount={pages} onChange={({ detail }) => setPage(detail.currentPageIndex)} />
-                    ) : undefined
-                  }
-                />
-              </div>
-            )}
-            <Box color="text-body-secondary" data-testid="analysis-only-history">
-              {TEXT.onlyHistory}
+        {!isAdmin && documentId === null && (
+          <Container header={<Header variant="h2">{TEXT.storedDocument}</Header>}>
+            <Box color="text-body-secondary" data-testid="analysis-from-history">
+              {TEXT.fromHistory}
             </Box>
-            {models.error ? (
-              <Alert type="error" action={<Button onClick={() => void models.reload()}>{TEXT.retry}</Button>}>
-                {models.error}
-              </Alert>
-            ) : noModel ? (
-              <Alert type="warning" data-testid="analysis-no-model">
-                {TEXT.noModel}
+          </Container>
+        )}
+        {documentId !== null && (
+        <Container
+          header={
+            <Header
+              variant="h2"
+              actions={isAdmin ? <Button onClick={() => void navigate("/analysis")}>{TEXT.packageInstead}</Button> : undefined}
+            >
+              {TEXT.storedDocument}
+            </Header>
+          }
+        >
+          <SpaceBetween size="m">
+            {loaded.error ? (
+              <Alert type="error" action={<Button onClick={() => void loaded.reload()}>{TEXT.retry}</Button>}>
+                {loaded.error}
               </Alert>
             ) : (
-              <FormField label={TEXT.model}>
-                <Select
-                  selectedOption={modelOption}
-                  options={modelOptions}
-                  placeholder={TEXT.modelPlaceholder}
-                  loadingText={TEXT.loading}
-                  statusType={models.data === null ? "loading" : "finished"}
-                  onChange={({ detail }) => setModelChoice(detail.selectedOption.value ?? null)}
-                />
-              </FormField>
+              <div data-testid="analysis-chosen">
+                {stored === null ? (
+                  <Box color="text-body-secondary">{TEXT.loading}</Box>
+                ) : (
+                  <>
+                    <div style={WRAP}>{stored.file_name}</div>
+                    <Box variant="small" color="text-body-secondary">{`${TEXT.received} ${receivedTime(stored.received_at)}`}</Box>
+                  </>
+                )}
+              </div>
             )}
+            {modelField}
             {typeOptions.length > 1 && (
               <FormField label={TEXT.typeField} description={TEXT.typeFieldHelp}>
                 <Select
@@ -694,7 +577,7 @@ export function ContractAnalysis() {
               <Button
                 variant="primary"
                 loading={running && !ranPackage}
-                disabled={chosen.length === 0 || modelOption === null || (running && ranPackage)}
+                disabled={stored === null || modelOption === null || (running && ranPackage)}
                 onClick={() => void run(null)}
               >
                 {TEXT.run}
@@ -708,6 +591,7 @@ export function ContractAnalysis() {
             )}
           </SpaceBetween>
         </Container>
+        )}
         {openError && (
           <Alert type="error" dismissible onDismiss={() => setOpenError(null)}>
             {openError}

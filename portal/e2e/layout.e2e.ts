@@ -14,7 +14,7 @@
 
 import { expect, type Locator, type Page, test, type TestInfo } from "@playwright/test";
 
-import { open, type Persona, signIn, SUMMARY_TEXT } from "./fixtures";
+import { ANALYSIS_DOCUMENT, open, type Persona, signIn, SUMMARY_TEXT } from "./fixtures";
 
 interface Screen {
   id: string;
@@ -534,11 +534,11 @@ const SCREENS: Screen[] = [
     },
   },
   {
-    // Contract Analysis (owner, 2026-12-25) as a tenant admin: a document chosen, an analysis
+    // Contract Analysis (owner, 2026-12-25) as a tenant admin: opened from a document, an analysis
     // run, and its result: two conflicts and a concern, and what it cost.
     id: "tenant-admin-analysis",
     persona: "tenant-admin",
-    path: "/analysis",
+    path: `/analysis?document=${ANALYSIS_DOCUMENT}`,
     ready: "application-package-8.pdf",
     setup: async (page) => {
       await runAnalysis(page);
@@ -549,7 +549,7 @@ const SCREENS: Screen[] = [
     // The same as a tenant user: the findings, and nothing of what it cost.
     id: "tenant-user-analysis",
     persona: "tenant-user",
-    path: "/analysis",
+    path: `/analysis?document=${ANALYSIS_DOCUMENT}`,
     ready: "application-package-8.pdf",
     setup: async (page) => {
       await runAnalysis(page);
@@ -557,11 +557,11 @@ const SCREENS: Screen[] = [
     },
   },
   {
-    // The page as it opens: the fixed sentence, the picker and the earlier analyses.
-    id: "tenant-admin-analysis-picker",
+    // The page as it opens: the fixed sentence, the draft package and the earlier analyses.
+    id: "tenant-admin-analysis-opened",
     persona: "tenant-admin",
     path: "/analysis",
-    ready: "application-package-8.pdf",
+    ready: "Draft package",
     setup: async (page) => {
       await page.getByTestId("analysis-earlier").getByText("Not stored", { exact: true }).waitFor();
       await expect(page.getByTestId("analysis-disclaimer")).toBeVisible();
@@ -585,17 +585,18 @@ const SCREENS: Screen[] = [
     },
   },
   {
-    // The Envelope summary (owner, 2026-12-27) as a tenant admin: a document chosen, its
-    // summary made. The signer's box holds the API's sections and disclaimer and nothing
+    // The Envelope summary (owner, 2026-12-27) as a tenant admin: a draft package chosen,
+    // its summary made. The signer's box holds the API's sections and disclaimer and nothing
     // else; where each statement comes from, the counts and the cost stand outside it.
     id: "tenant-admin-summary",
     persona: "tenant-admin",
     path: "/summary",
-    ready: "application-package-8.pdf",
+    ready: "Draft package",
     setup: async (page) => {
       await expect(page.getByTestId("summary-not-delivered")).toContainText("Nothing is sent to a signer.");
-      await page.getByRole("radio", { name: /^Choose application-package-8\.pdf/ }).first().check();
-      await page.getByRole("button", { name: "Make the summary" }).click();
+      await page.getByTestId("package-choice").getByRole("button").click();
+      await page.getByRole("option").click();
+      await page.getByRole("button", { name: "Summarize the package" }).click();
       const box = page.getByTestId("summary-signer-box");
       await box.waitFor();
       const sent = SUMMARY_TEXT.sections.map((s) => s.heading + s.statements.join("")).join("") + SUMMARY_TEXT.disclaimer;
@@ -612,15 +613,15 @@ const SCREENS: Screen[] = [
     },
   },
   {
-    // The page as it opens: the line that nothing is sent, the picker, the earlier summaries.
-    id: "tenant-admin-summary-picker",
+    // The page as it opens: the line that nothing is sent, the draft package, the earlier summaries.
+    id: "tenant-admin-summary-opened",
     persona: "tenant-admin",
     path: "/summary",
-    ready: "application-package-8.pdf",
+    ready: "Draft package",
     setup: async (page) => {
       await page.getByTestId("summary-earlier").getByText("Not made", { exact: true }).waitFor();
       await expect(page.getByTestId("summary-signer-box")).toHaveCount(0);
-      await expect(page.getByTestId("summary-make").getByRole("button")).toBeDisabled();
+      await expect(page.getByTestId("summary-make-package").getByRole("button")).toBeDisabled();
     },
   },
   {
@@ -663,7 +664,6 @@ const SCREENS: Screen[] = [
 /** Choose a ready document on the Contract Analysis page, run an analysis and wait for its
  * result: two conflicts and one concern. */
 async function runAnalysis(page: Page): Promise<void> {
-  await page.getByRole("checkbox", { name: /^Choose application-package-8\.pdf/ }).check();
   await page.getByRole("button", { name: "Run analysis" }).click();
   const result = page.getByTestId("analysis-result");
   await result.getByTestId("analysis-counts").waitFor();

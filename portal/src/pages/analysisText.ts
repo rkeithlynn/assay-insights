@@ -19,38 +19,24 @@ import { messageFor } from "../errors";
 export const DISCLAIMER =
   "This commentary lists what the documents state and where they disagree or raise a concern. It makes no decision and no recommendation about the loan, and it does not judge the applicant or any document's origin.";
 
-/** How many documents one analysis takes (the API's own limit). */
-export const MAX_DOCUMENTS = 12;
 
 export const TEXT = {
   title: "Contract Analysis",
   description: "What a set of documents states, and where the documents disagree or raise a concern.",
-  // The picker.
-  newAnalysis: "New analysis",
-  documents: "Documents",
-  documentsHelp: "Choose 1 to 12 ready documents.",
-  chosenNone: "No document is chosen yet.",
-  remove: "Remove",
-  chosenFull: "12 documents are chosen: that is the most one analysis takes.",
-  readyDocuments: "Ready documents",
-  columnChoose: "Choose",
-  columnFileName: "File name",
-  columnReceived: "Received",
-  columnPages: "Pages",
-  apply: "Apply",
-  rangeNeeded: "Choose a time range.",
+  // The one stored document the page was opened from (owner, 2026-12-27: no list of stored
+  // documents stands here), and what a tenant user is told in its place.
+  storedDocument: "Stored document",
+  fromHistory: "To analyse a stored document, open it in Ingestion history and choose Contract analysis.",
+  packageInstead: "Analyse a draft package instead",
+  received: "Received",
   loading: "Loading…",
-  noneInRange: "No ready document was received in this time range. Choose a longer range to reach older documents.",
-  // Files are not added on this page (owner, 2026-12-27): a file added through the ordinary
-  // upload is kept as a document. Temporary packages will replace the table.
-  onlyHistory: "This page analyses ready documents from Ingestion history.",
   retry: "Retry",
   // The model and the run.
   model: "Model",
   modelPlaceholder: "Choose a model",
   noModel: "No model is available for Contract Analysis. A tenant admin can choose the models on Settings.",
   run: "Run analysis",
-  running: "Analysing the documents. This can take up to a minute.",
+  running: "Analysing the document. This can take up to a minute.",
   tookTooLong: "The analysis took too long to answer. It may still finish: look under Earlier analyses in a minute.",
   documentNotFound: "One of the documents was not found.",
   // A result.
@@ -128,11 +114,6 @@ export const TEXT = {
   settingsSaved: "Contract Analysis models saved.",
   settingsNoCatalog: "No model can be allowed for Contract Analysis yet. Contact Assay Insights.",
 } as const;
-
-/** Which model the package is analysed with: the one chosen below. */
-export function packageModelText(model: string | null): string {
-  return model === null ? TEXT.noModel : `Model: ${model}. It can be changed below, under New analysis.`;
-}
 
 /** In place of a commentary whose period is over. */
 export function removedText(at: string): string {

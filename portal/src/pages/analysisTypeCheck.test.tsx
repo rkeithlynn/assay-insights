@@ -91,9 +91,8 @@ function type(id: string, code: string, title: string, status = "active") {
 
 function renderPage(types: unknown[] | null, role = "tenant-user") {
   const get = vi.fn<(path: string) => Reply>((path) => {
-    if (path === "/api/documents") {
-      const rows = [1, 2].map((n) => ({ id: DOC(n), file_name: `made-up-${n}.pdf`, received_at: "2026-12-01T12:00:00Z", status: "ready", page_count: 2 }));
-      return ok({ documents: rows, total: 2, page: 1, page_size: 50, start: "", end: "" });
+    if (path === "/api/documents/{document_id}") {
+      return ok({ id: DOC(1), file_name: "made-up-1.pdf", received_at: "2026-12-01T12:00:00Z", status: "ready", page_count: 2 });
     }
     if (path === "/api/analysis/models") return ok({ models: [{ id: MODEL, name: "Made-up Small" }], default: MODEL });
     if (path === "/api/analyses") return ok([]);
@@ -108,7 +107,7 @@ function renderPage(types: unknown[] | null, role = "tenant-user") {
   const session = { api: { GET: get, POST: post }, me: { role } } as unknown as Session;
   const { unmount } = render(
     <SessionContext.Provider value={session}>
-      <MemoryRouter initialEntries={["/analysis"]}>
+      <MemoryRouter initialEntries={[`/analysis?document=${DOC(1)}`]}>
         <ContractAnalysis />
       </MemoryRouter>
     </SessionContext.Provider>,
@@ -118,7 +117,7 @@ function renderPage(types: unknown[] | null, role = "tenant-user") {
 
 const chooseFirst = async () => {
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("checkbox", { name: /^Choose made-up-1\.pdf,/ }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Run analysis" })).toBeEnabled());
   return user;
 };
 

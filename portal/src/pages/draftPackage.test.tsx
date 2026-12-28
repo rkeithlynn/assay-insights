@@ -273,7 +273,6 @@ describe("Contract Analysis of a package", () => {
   function page(answer: () => Reply, packages = [made()], role = "tenant-admin") {
     const made = session({ packages }, {
       get: (path) => {
-        if (path === "/api/documents") return ok({ documents: [], total: 0, page: 1, page_size: 50, start: "", end: "" });
         if (path === "/api/analysis/models") return ok({ models: [{ id: "m1", name: "Made-up Small" }], default: "m1" });
         if (path === "/api/analyses") return ok([]);
         if (path === "/api/envelope-types") return ok({ envelope_types: [] });
@@ -299,7 +298,7 @@ describe("Contract Analysis of a package", () => {
 
   it("asks for the package alone, and shows its files with nothing to open", async () => {
     const { post } = page(() => ok(ANALYSIS));
-    await screen.findByText(/Model: Made-up Small\./);
+    await screen.findByText("Made-up Small");
     expect(runPackage()).toBeDisabled();
     await pick();
     await userEvent.click(runPackage());
@@ -322,7 +321,7 @@ describe("Contract Analysis of a package", () => {
 
   it("is not offered to a tenant user, who is asked for no package either", async () => {
     const { get } = page(() => ok(ANALYSIS), [made()], "tenant-user");
-    await screen.findByText("No document is chosen yet.");
+    await screen.findByTestId("analysis-from-history");
     expect(screen.queryByTestId("analysis-package")).toBeNull();
     expect(document.querySelector('input[type="file"]')).toBeNull();
     expect(get.mock.calls.map(([path]) => path)).not.toContain("/api/packages");
@@ -370,7 +369,6 @@ describe("the Envelope summary of a package", () => {
   function page(stored: () => Reply, earlier: unknown[] = []) {
     const made_ = session({ packages: [made()] }, {
       get: (path) => {
-        if (path === "/api/documents") return ok({ documents: [], total: 0 });
         if (path === "/api/summaries") return ok(earlier);
         if (path === "/api/summaries/{summary_id}") return stored();
         return null;

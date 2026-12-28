@@ -387,6 +387,85 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-28, later: Head 51 (the portal: the table of stored documents goes from both pages) on `head-51`
+
+Where the sections below say either page lists the tenant's ready documents, opens on the
+last 12 months, or runs an analysis of several stored documents chosen there, this is the
+present state once this head is deployed. **Committed on `head-51` (cut from `head-50`) and
+not deployed.** The portal only: no API change, no migration, no grant, no permission.
+
+**CI on Head 50** (pull request #58, commit `2e5a834`): `portal` and `portal-render` passed; `python` was still running when this was written, and its result is in the next head's record. **CI on Head 49** (pull request #57): `portal` and `portal-render` passed; `python` 7,878 passed and 1 failed, the no-listing test left failing on purpose.
+
+**0. What it is.** The owner's item 6: "Both pages take a package in place of stored
+documents, **and the table goes**."
+
+**1. As built.**
+
+- **Envelope summary**: the draft package, the signer's box, the earlier summaries. Nothing
+  else can be summarized there.
+- **Contract Analysis, as a tenant admin**: the draft package, with the model beside it.
+- **Contract Analysis, opened from a stored document's pane** ("Contract analysis" in
+  Ingestion history; admins and users): that one document, the model, an envelope type if
+  wanted, and Run. An admin can turn to a draft package from there.
+- **Contract Analysis, as a tenant user, from the navigation**: one sentence that says where a
+  stored document is analysed from, and the earlier analyses.
+- One block stands at a time, so there is one model choice on the page.
+- Neither page asks for a list of documents any more.
+- The earlier lists are as they were: what was made of stored documents still shows there.
+
+**2. Decisions I made** (the narrower and safer way each time).
+
+1. **The button in a document's pane stays**, and opens the page with that one document. You
+   said the table goes, and nothing of the button. It is the only way a tenant user can run
+   an analysis.
+2. **The API still takes 1 to 12 stored documents, and a stored document for a summary.** The
+   portal no longer asks for either, except the one from the pane.
+3. The range "Last 12 months" went with the table: nothing else used it.
+
+**3. To look at, before you answer: two things the table was the only way to.**
+
+- **Several stored documents compared together** can no longer be run in the portal. A draft
+  package compares its own files.
+- **The check against an envelope type (Head 34) now works for one stored document only.** A
+  package is refused a type, because the forms inside a draft envelope are not told apart
+  (Head 47, decision 1). To check a package against a type, its envelope would have to be
+  split into forms first. Not built.
+
+**4. Widenings: none.**
+
+**5. The existing assertions it changed or removed.** **F: all of this table is the table
+going. Where a test was about the list itself it is removed with the list; every other one
+now begins from the pane's document or from a package and asserts what it did.**
+
+| Where (`portal/src/pages/`, and as named) | Was | Is |
+| --- | --- | --- |
+| `ContractAnalysis.test.tsx`, the page as it opens | The ready documents listed; the request for them; "No document is chosen yet." | No document asked for or listed; the draft package for an admin; the sentence for a user |
+| The same file, running | Two documents ticked; `document_ids` of two; "Analysing the documents." | The pane's document; `document_ids` of one; "Analysing the document." Every refusal's words, the model choice, the cost for an admin only and the late answer are asserted as before |
+| The same file, the address | The document taken from the list when it is there | **Removed**: it is always asked for by its ID, which the next test holds |
+| The same file, "takes at most 12 documents, and a chosen one can be taken out again" | 12 of 13 ticked | **Removed**: there is nothing to tick. The API's own limit and its test are unchanged |
+| `analysisPicker.test.tsx` | Three tests of the list's range (Head 31), one of the no-finding sentence | **The three are removed.** The fourth is `analysisNothingFound.test.ts`, word for word |
+| `analysisTypeCheck.test.tsx` | A document ticked | The pane's document. Nothing else |
+| `analysisText.test.ts` | `MAX_DOCUMENTS` is 12; "This page analyses ready documents from Ingestion history."; "Analysing the documents." | The first removed; "To analyse a stored document, open it in Ingestion history and choose Contract analysis."; "Analysing the document." |
+| `EnvelopeSummary.test.tsx` | A document chosen; `document_id`; "The words of a summary are not kept." | A package chosen; `package_id`; "This summary is kept for your organization's period ...". What stands in the signer's box, and what stands outside it, is asserted as before |
+| The same file, "opens the PDF at a source's page" | A source opens the stored PDF | A source names its page, with nothing to open: a package's files are no documents |
+| `portal/e2e/contractAnalysis.e2e.ts`, `layout.e2e.ts` | The list, its range and its two ready documents; a tick; a radio button | No list; the pane's document; a package. The two screens "as it opens" are renamed `...-opened` |
+
+**6. Known limits.** The two of part 3. And a document that is not ready is refused when the
+analysis is run, not before: the pane offers the button for a ready one only.
+
+**Tested, Head 51** (2026-12-28, in the scratch worktree; `head-51` holds Heads 32 to 51). Portal: the type check, lint and **660 of 660** unit tests pass; the rendered check **248 passed, 4 skipped**, and the screenshot of the page opened from a document's pane was looked at. **The whole Python suite was not run on this head by itself: it was run on Head 52's tree, which holds this one** (7,892 passed and 1 failed, the no-listing test left failing on purpose); no Python file changed here. Line endings pass. **No billed call.** No AWS call.
+
+**The preview is owed: the AWS sign-in expired.** **Worked out from the triggers, not
+previewed:** on top of Head 50 deployed: the portal build alone. **Checks to expect: 202, 50,
+210, 94 and 16.**
+
+- **Stop on any of these:** anything but the portal build and the lines every wake changes.
+- **The checkout:** `git fetch origin`, then `git checkout -m --detach origin/head-51`. It
+  holds Heads 32 to 51.
+- **After the wake:** as an admin, both pages begin with "Draft package" and list no
+  documents. From a ready document's pane, "Contract analysis" opens the page with that
+  document. As a tenant user, the navigation's page has the one sentence.
+
 ### 2026-12-28, later: Head 50 (the portal: both pages take a draft package, and Settings has the commentary's period) on `head-50`
 
 Where the sections below say no page uses a draft package, that Settings has no field for the

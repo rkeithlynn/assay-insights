@@ -28,24 +28,23 @@ for (const persona of ["tenant-admin", "tenant-user"] as const) {
   test(`${persona}: running an analysis shows its findings, and what it cost only to an admin`, async ({ page, context }, info) => {
     await signIn(context, persona);
     await open(page, persona, "/analysis");
+    await expect(page.getByTestId("analysis-earlier").getByText("Not stored", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Contract Analysis" })).toBeVisible();
     await expect(page.getByTestId("analysis-disclaimer")).toHaveText(DISCLAIMER);
-    // The picker opens on the last 12 months (owner, 2026-12-27), not on the histories' 7 days.
-    await expect(page.getByText("Last 12 months", { exact: true })).toBeVisible();
-    await expect(page.getByText("Last 7 days", { exact: true })).toHaveCount(0);
+    // No list of stored documents stands here (owner, 2026-12-27): an admin has the draft
+    // package, and a user is told where a stored document is analysed from.
+    await expect(page.locator("main").getByRole("checkbox")).toHaveCount(0);
+    await expect(page.getByText("application-package-8.pdf")).toHaveCount(0);
+    await expect(page.getByTestId("analysis-from-history")).toHaveCount(persona === "tenant-admin" ? 0 : 1);
     // No document is added on this page (owner, 2026-12-27), by an admin or a user. An
     // admin's one file input is the draft package's, whose files are never documents.
-    await expect(page.getByTestId("analysis-only-history")).toHaveText("This page analyses ready documents from Ingestion history.");
     await expect(page.locator('input[type="file"]')).toHaveCount(persona === "tenant-admin" ? 1 : 0);
     await expect(page.getByTestId("analysis-package").locator('input[type="file"]')).toHaveCount(persona === "tenant-admin" ? 1 : 0);
     await expect(page.getByText(/add files/i)).toHaveCount(0);
 
-    // Only ready documents are offered: two of the ten the list answered.
-    const picker = page.getByTestId("analysis-picker");
-    await expect(picker.getByRole("checkbox")).toHaveCount(2);
+    // Opened from a stored document, the page is about that one.
+    await open(page, persona, `/analysis?document=${ANALYSIS_DOCUMENT}`);
     const run = page.getByRole("button", { name: "Run analysis" });
-    await expect(run).toBeDisabled();
-    await picker.getByRole("checkbox", { name: /^Choose application-package-8\.pdf/ }).check();
     await expect(page.getByTestId("analysis-chosen")).toContainText("application-package-8.pdf");
     await expect(page.getByRole("button", { name: /Model/ })).toContainText("Claude Haiku");
     await expect(run).toBeEnabled();
@@ -179,7 +178,6 @@ for (const persona of ["tenant-admin", "tenant-user"] as const) {
     await button.click();
     await expect(page).toHaveURL(new RegExp(`/analysis\\?document=${ANALYSIS_DOCUMENT}$`));
     await expect(page.getByTestId("analysis-chosen")).toContainText("application-package-8.pdf");
-    await expect(page.getByRole("checkbox", { name: /^Choose application-package-8\.pdf/ })).toBeChecked();
     await expect(page.getByRole("button", { name: "Run analysis" })).toBeEnabled();
     await expect(page.getByTestId("analysis-result")).toHaveCount(0);
   });

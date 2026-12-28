@@ -18,7 +18,6 @@ import {
   forbiddenIn,
   GROUPS,
   isDocumentId,
-  MAX_DOCUMENTS,
   NOT_SHOWN_OTHER,
   NOT_SHOWN_REASONS,
   notChosenText,
@@ -262,9 +261,8 @@ describe("a result's lines", () => {
   });
 });
 
-describe("the picker and the Settings block", () => {
-  it("takes 1 to 12 documents, and only an ID from the address bar", () => {
-    expect(MAX_DOCUMENTS).toBe(12);
+describe("the address bar and the Settings block", () => {
+  it("takes only an ID from the address bar", () => {
     expect(isDocumentId("3f2d2180-2e99-4991-8cee-0000000000c1")).toBe(true);
     for (const value of [null, undefined, "", "abc", "3f2d2180-2e99-4991-8cee-0000000000c1/../x", "' OR 1=1", "3f2d2180"]) {
       expect(isDocumentId(value)).toBe(false);
@@ -305,10 +303,10 @@ describe("the navigation", () => {
     expect(navigationWidth(screensFor("tenant-user"))).toBe(218);
   });
 
-  it("says the fixed line under the picker and the words for no model", () => {
-    expect(TEXT.onlyHistory).toBe("This page analyses ready documents from Ingestion history.");
+  it("says where a stored document is analysed from, and the words for no model", () => {
+    expect(TEXT.fromHistory).toBe("To analyse a stored document, open it in Ingestion history and choose Contract analysis.");
     expect(TEXT.noModel).toBe("No model is available for Contract Analysis. A tenant admin can choose the models on Settings.");
-    expect(TEXT.running).toBe("Analysing the documents. This can take up to a minute.");
+    expect(TEXT.running).toBe("Analysing the document. This can take up to a minute.");
     expect(TEXT.modelDidNotAnswer).toBe("The model's part could not be produced. The findings below are from the checks in code only.");
     expect(TEXT.notStored).toBe("The analysis ran but its commentary could not be stored. Run it again.");
     expect(TEXT.nothingFound).toBe(

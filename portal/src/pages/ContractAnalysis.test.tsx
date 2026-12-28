@@ -130,7 +130,7 @@ const refused = (status: number, detail: string): Reply => Promise.resolve({ err
 
 function renderPage({
   role = "tenant-admin",
-  entry = "/analysis",
+  entry = `/analysis?document=${DOC(1)}`,
   rows = ROWS,
   models = MODELS,
   earlier = [] as AnalysisSummary[],
@@ -148,11 +148,11 @@ function renderPage({
   packages?: PackageSummary[];
 } = {}) {
   const get = vi.fn<(path: string, options?: Options) => Reply>((path, options) => {
-    if (path === "/api/documents") return ok({ documents: rows, total: rows.length, page: 1, page_size: 50, start: "", end: "" });
     if (path === "/api/documents/{document_id}") {
       const id = options?.params?.path?.document_id;
       if (id === DOC(40)) return ok({ ...row(40, "made-up-older.pdf"), received_at: "2026-10-05T12:00:00Z" });
-      return refused(404, "document_not_found");
+      const found = rows.find((r) => r.id === id);
+      return found ? ok(found) : refused(404, "document_not_found");
     }
     if (path === "/api/documents/{document_id}/pdf-url") return ok({ url: "https://files.example.test/made-up.pdf", expires_in: 300 });
     if (path === "/api/analysis/models") return ok(models);
@@ -176,7 +176,6 @@ function renderPage({
   return { get, post };
 }
 
-const chooser = (name: string) => screen.findByRole("checkbox", { name: new RegExp(`^Choose ${name.replace(".", "\\.")},`) });
 const runButton = () => screen.getByRole("button", { name: "Run analysis" });
 const chosenNames = () => within(screen.getByTestId("analysis-chosen")).queryAllByText(/\.pdf$/).map((el) => el.textContent);
 
@@ -301,42 +300,55 @@ describe("a result", () => {
 });
 
 describe("the page", () => {
-  it("opens with the fixed sentence and the picker of ready documents, and no way to add a document", async () => {
-    const { get } = renderPage();
+  it("opens with the fixed sentence and, for an admin, the draft package: no list of stored documents", async () => {
+    const { get } = renderPage({ entry: "/analysis" });
     expect(screen.getByTestId("analysis-disclaimer")).toHaveTextContent(DISCLAIMER);
     expect(screen.getByRole("heading", { name: "Contract Analysis", level: 1 })).toBeInTheDocument();
-    expect(await screen.findByText("made-up-note.pdf")).toBeInTheDocument();
-    expect(screen.getByText("made-up-paystub.pdf")).toBeInTheDocument();
-    // A document that is not ready is not offered, whatever the list answered.
-    expect(screen.queryByText("made-up-waiting.pdf")).toBeNull();
-    const asked = get.mock.calls.find(([path]) => path === "/api/documents")?.[1]?.params?.query;
-    expect(asked).toMatchObject({ status: ["ready"], sort: "-received", page: 1, page_size: 50 });
-    expect(typeof asked?.from).toBe("string");
-    expect(typeof asked?.to).toBe("string");
+    expect(await screen.findByText("No analysis has been run yet.")).toBeInTheDocument();
+    // The table is gone (owner, 2026-12-27): no stored document is asked for or listed.
+    expect(get.mock.calls.filter(([path]) => path.startsWith("/api/documents"))).toHaveLength(0);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText("made-up-note.pdf")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Run analysis" })).toBeNull();
     // No document is added here (owner, 2026-12-27): a file sent through the ordinary upload
     // is kept as one. The one file input there is belongs to the draft package, whose files
     // never are (`draftPackage.test.tsx`).
-    expect(screen.getByTestId("analysis-only-history")).toHaveTextContent("This page analyses ready documents from Ingestion history.");
     const inputs = document.querySelectorAll('input[type="file"]');
     expect(inputs).toHaveLength(1);
     expect(screen.getByTestId("analysis-package").contains(inputs[0] ?? null)).toBe(true);
     expect(screen.queryByText(/add files/i)).toBeNull();
-    expect(screen.getByText("No document is chosen yet.")).toBeInTheDocument();
-    expect(runButton()).toBeDisabled();
-    expect(await screen.findByText("No analysis has been run yet.")).toBeInTheDocument();
   });
 
-  it("runs an analysis of the chosen documents with the default model, and shows it", async () => {
+  it("tells a tenant user where a stored document is analysed from, and offers nothing to add", async () => {
+    const { get } = renderPage({ entry: "/analysis", role: "tenant-user" });
+    expect(await screen.findByTestId("analysis-from-history")).toHaveTextContent(
+      "To analyse a stored document, open it in Ingestion history and choose Contract analysis.",
+    );
+    await screen.findByText("No analysis has been run yet.");
+    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(0);
+    expect(screen.queryByTestId("analysis-package")).toBeNull();
+    expect(get.mock.calls.filter(([path]) => path.startsWith("/api/documents") || path === "/api/packages")).toHaveLength(0);
+  });
+
+  it("shows one block at a time: opened from a document, an admin can turn to a package", async () => {
+    renderPage();
+    await waitFor(() => expect(chosenNames()).toEqual(["made-up-note.pdf"]));
+    expect(screen.queryByTestId("analysis-package")).toBeNull();
+    expect(screen.getAllByRole("button", { name: /Model/ })).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Analyse a draft package instead" }));
+    expect(await screen.findByTestId("analysis-package")).toBeInTheDocument();
+    expect(screen.queryByTestId("analysis-chosen")).toBeNull();
+    expect(screen.getAllByRole("button", { name: /Model/ })).toHaveLength(1);
+  });
+
+  it("runs an analysis of the document with the default model, and shows it", async () => {
     let finish: (reply: Awaited<Reply>) => void = () => undefined;
     const { post, get } = renderPage({ answer: () => new Promise((resolve) => (finish = resolve)) });
-    await userEvent.click(await chooser("made-up-paystub.pdf"));
-    await userEvent.click(await chooser("made-up-note.pdf"));
-    expect(chosenNames()).toEqual(["made-up-paystub.pdf", "made-up-note.pdf"]);
     await waitFor(() => expect(runButton()).toBeEnabled());
     const listed = get.mock.calls.filter(([path]) => path === "/api/analyses").length;
     await userEvent.click(runButton());
-    expect(await screen.findByTestId("analysis-running")).toHaveTextContent("Analysing the documents. This can take up to a minute.");
-    expect(post).toHaveBeenCalledWith("/api/analyses", { body: { document_ids: [DOC(2), DOC(1)], model_id: HAIKU } });
+    expect(await screen.findByTestId("analysis-running")).toHaveTextContent("Analysing the document. This can take up to a minute.");
+    expect(post).toHaveBeenCalledWith("/api/analyses", { body: { document_ids: [DOC(1)], model_id: HAIKU } });
     finish({ data: result({ usage: USAGE }), response: { ok: true, status: 200 } });
     const shown = await screen.findByTestId("analysis-result");
     expect(within(shown).getByRole("heading", { name: /^Analysis of / })).toBeInTheDocument();
@@ -351,7 +363,7 @@ describe("the page", () => {
 
   it("runs with the model that was chosen", async () => {
     const { post } = renderPage();
-    await userEvent.click(await chooser("made-up-note.pdf"));
+    await waitFor(() => expect(runButton()).toBeEnabled());
     await userEvent.click(screen.getByRole("button", { name: /Model/ }));
     await userEvent.click(await screen.findByRole("option", { name: "Made-up Large" }));
     await userEvent.click(runButton());
@@ -361,7 +373,7 @@ describe("the page", () => {
 
   it("shows a tenant user no cost and no requester", async () => {
     renderPage({ role: "tenant-user", earlier: [SUMMARY] });
-    await userEvent.click(await chooser("made-up-note.pdf"));
+    await waitFor(() => expect(runButton()).toBeEnabled());
     await userEvent.click(runButton());
     const shown = await screen.findByTestId("analysis-result");
     expect(within(shown).getByTestId("analysis-counts")).toBeInTheDocument();
@@ -375,7 +387,7 @@ describe("the page", () => {
     expect(await screen.findByTestId("analysis-no-model")).toHaveTextContent(
       "No model is available for Contract Analysis. A tenant admin can choose the models on Settings.",
     );
-    await userEvent.click(await chooser("made-up-note.pdf"));
+    await waitFor(() => expect(chosenNames()).toEqual(["made-up-note.pdf"]));
     expect(runButton()).toBeDisabled();
   });
 
@@ -395,7 +407,7 @@ describe("the page", () => {
     [503, "analysis_not_available", "Contract Analysis is not available on this system."],
   ])("says the refusal %i %s in words", async (status, code, words) => {
     renderPage({ answer: () => refused(status, code) });
-    await userEvent.click(await chooser("made-up-note.pdf"));
+    await waitFor(() => expect(runButton()).toBeEnabled());
     await userEvent.click(runButton());
     expect(await screen.findByTestId("analysis-run-error")).toHaveTextContent(words);
     expect(screen.queryByText(new RegExp(code))).toBeNull();
@@ -410,56 +422,33 @@ describe("the page", () => {
     ["a gateway's own answer", () => Promise.resolve({ error: "<html>504</html>", response: { ok: false, status: 504 } })],
   ])("says an analysis that took too long may still finish: %s", async (_name, answer) => {
     renderPage({ answer });
-    await userEvent.click(await chooser("made-up-note.pdf"));
+    await waitFor(() => expect(runButton()).toBeEnabled());
     await userEvent.click(runButton());
     expect(await screen.findByTestId("analysis-run-error")).toHaveTextContent(
       "The analysis took too long to answer. It may still finish: look under Earlier analyses in a minute.",
     );
   });
 
-  it("opens with the document of the address chosen: from the list when it is there", async () => {
-    const { get } = renderPage({ entry: `/analysis?document=${DOC(2)}` });
-    await waitFor(() => expect(chosenNames()).toEqual(["made-up-paystub.pdf"]));
-    expect(await chooser("made-up-paystub.pdf")).toBeChecked();
-    expect(get.mock.calls.filter(([path]) => path === "/api/documents/{document_id}")).toHaveLength(0);
-    expect(runButton()).toBeEnabled();
-  });
-
-  it("asks for the document by its ID when the list does not have it", async () => {
+  it("opens with the document of the address, asked for by its ID", async () => {
     const { get } = renderPage({ entry: `/analysis?document=${DOC(40)}` });
     await waitFor(() => expect(chosenNames()).toEqual(["made-up-older.pdf"]));
     expect(get).toHaveBeenCalledWith("/api/documents/{document_id}", { params: { path: { document_id: DOC(40) } } });
     expect(within(screen.getByTestId("analysis-chosen")).getByText(/^Received .*2026/)).toBeInTheDocument();
+    await waitFor(() => expect(runButton()).toBeEnabled());
   });
 
   it("says so when that document is not found, and sends on nothing that is not an ID", async () => {
     const first = renderPage({ entry: `/analysis?document=${DOC(41)}` });
     expect(await screen.findByText("That document was not found.")).toBeInTheDocument();
-    expect(chosenNames()).toEqual([]);
+    expect(runButton()).toBeDisabled();
     expect(first.get.mock.calls.filter(([path]) => path === "/api/documents/{document_id}")).toHaveLength(1);
   });
 
   it("ignores a value in the address that is not an ID", async () => {
     const { get } = renderPage({ entry: "/analysis?document=..%2F..%2Fadmin" });
-    await screen.findByText("made-up-note.pdf");
     await screen.findByText("No analysis has been run yet.");
     expect(get.mock.calls.filter(([path]) => path === "/api/documents/{document_id}")).toHaveLength(0);
-    expect(chosenNames()).toEqual([]);
-  });
-
-  it("takes at most 12 documents, and a chosen one can be taken out again", async () => {
-    const rows = Array.from({ length: 13 }, (_, i) => row(i + 1, `made-up-${String(i + 1).padStart(2, "0")}.pdf`));
-    renderPage({ rows });
-    for (let i = 1; i <= 12; i++) await userEvent.click(await chooser(`made-up-${String(i).padStart(2, "0")}.pdf`));
-    expect(chosenNames()).toHaveLength(12);
-    expect(screen.getByText("12 documents are chosen: that is the most one analysis takes.")).toBeInTheDocument();
-    expect(await chooser("made-up-13.pdf")).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: /^Remove made-up-03\.pdf,/ }));
-    expect(chosenNames()).toHaveLength(11);
-    expect(chosenNames()).not.toContain("made-up-03.pdf");
-    expect(await chooser("made-up-13.pdf")).toBeEnabled();
-    await userEvent.click(await chooser("made-up-01.pdf"));
-    expect(chosenNames()).not.toContain("made-up-01.pdf");
+    expect(screen.queryByTestId("analysis-chosen")).toBeNull();
   });
 
   it("lists earlier analyses, with who asked for a tenant admin, and opens one", async () => {
