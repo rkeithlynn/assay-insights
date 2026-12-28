@@ -63,13 +63,22 @@ def test_the_cases_functions_role_has_exactly_these_statements() -> None:
         "PublishSecurityNotices",
         "NoticeKeyThroughSnsOnly",
     ]
-    # Before those three: its log group, a network interface in the VPC, and the database.
-    assert len(policy["Statement"]) == 6
+    # Before those three: its log group, a network interface in the VPC, the database, and
+    # since 2026-12-28 the ingest queue, for the read of a package that is ready.
+    assert len(policy["Statement"]) == 7
     by_sid = {s["Sid"]: s for s in policy["Statement"]}
     # Its own dead-letter queue, and no other queue: not the scan function's, not ingest.
     assert by_sid["FailedEventsToTheDeadLetterQueue"]["Resource"] == "arn:cases-dlq"
     text = json.dumps(policy)
-    assert "arn:scan-dlq" not in text and "arn:ingest" not in text and "arn:sm" not in text
+    assert "arn:scan-dlq" not in text and "arn:sm" not in text
+    assert by_sid["QueueIngestJobs"] == {
+        "Sid": "QueueIngestJobs",
+        "Effect": "Allow",
+        "Action": ["sqs:SendMessage"],
+        "Resource": "arn:ingest",
+    }
+    others = [s for s in policy["Statement"] if s["Sid"] != "QueueIngestJobs"]
+    assert "arn:ingest" not in json.dumps(others)
     assert by_sid["PublishSecurityNotices"] == {
         "Sid": "PublishSecurityNotices",
         "Effect": "Allow",

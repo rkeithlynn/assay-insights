@@ -17,7 +17,10 @@ else; the function that records verdicts for archive buckets never sees one. For
    - `NO_THREATS_FOUND`: the file is clean; when every file of the package is, the package
      is ready. **The stored object is not looked at**: this function's sessions read
      nothing, and the upload link's signature already admits only the registered size,
-     type and SHA-256.
+     type and SHA-256. **The verdict that makes a package ready also queues its read**
+     (owner, 2026-12-28), once it is committed: one job with two IDs on the ingest queue,
+     the same job the sweeper sends. If it cannot be sent, the verdict stands and the
+     sweeper queues the read at its next run.
    - `THREATS_FOUND`: the package is refused, an audit row (category `security`,
      `package_threat_found`) is written in the same transaction, **every file of the
      package is removed at once**, and a security notice is sent. There is no quarantine
@@ -55,9 +58,17 @@ from typing import Any
 from sqlalchemy import Connection, Engine, text
 
 from assay_db import audit, packages
+from assay_schemas.pipeline import PackageReadJob
 from assay_tss import keys, naming
 from assay_workers.package_store import PackageRemoverSource
-from assay_workers.runtime import Notices, Settings, lookup_tx, tenant_fields, tenant_tx
+from assay_workers.runtime import (
+    Notices,
+    PackageReadQueue,
+    Settings,
+    lookup_tx,
+    tenant_fields,
+    tenant_tx,
+)
 from assay_workers.scan import CLEAN, HELD, SUPERSEDED, THREATS, UNNAMED_THREAT, parse
 
 log = logging.getLogger()
@@ -76,6 +87,9 @@ class Deps:
     name_prefix: str
     # The security-notice topic. None: no notice is sent (the audit row is still written).
     notices: Notices | None = None
+    # The ingest queue, for the read of a package that has just become ready. None: the
+    # sweeper alone starts it.
+    reads: PackageReadQueue | None = None
 
 
 def _now() -> dt.datetime:
@@ -243,6 +257,24 @@ def notify(deps: Deps, t: Threat, fields: dict[str, Any]) -> None:
     log.info("security notice sent", extra=fields)
 
 
+def queue_read(
+    deps: Deps, tenant_id: uuid.UUID, package_id: uuid.UUID, fields: dict[str, Any]
+) -> None:
+    """Ask for the package's read now. Never a failure of the verdict: it is recorded, and
+    the package stays due, so the sweeper asks again within five minutes."""
+    if deps.reads is None:
+        return
+    try:
+        deps.reads.send_reads([PackageReadJob(tenant_id=tenant_id, package_id=package_id)])
+    except Exception as exc:  # by its name only
+        log.warning(
+            "a ready package's read was not queued; the sweeper will",
+            extra=fields | {"error": type(exc).__name__},
+        )
+        return
+    log.info("package read queued", extra=fields)
+
+
 # --- One verdict -------------------------------------------------------------------------
 
 
@@ -319,6 +351,9 @@ def handle(event: dict[str, Any], deps: Deps) -> str:
             "package verdict recorded",
             extra=fields | {"file_status": verdict.file_status, "package": verdict.package_status},
         )
+    if not verdict.repeat and verdict.package_status == packages.READY:
+        # After the commit: the starter and the claim look at the package's own rows.
+        queue_read(deps, tenant_id, package_id, fields)
     if pending:
         # The package is over: whatever is under its prefix goes now, also a file that
         # arrived after the package had ended.
@@ -377,7 +412,7 @@ def _state() -> Deps:
     global _deps
     if _deps is None:
         from assay_workers.package_store import TssPackageRemoverSource
-        from assay_workers.runtime import SnsNotices, app_tenant_engine
+        from assay_workers.runtime import SnsNotices, SqsIngestQueue, app_tenant_engine
 
         settings = Settings.from_env()
         _deps = Deps(
@@ -387,6 +422,11 @@ def _state() -> Deps:
             notices=(
                 SnsNotices(settings.security_topic_arn, region=settings.region)
                 if settings.security_topic_arn
+                else None
+            ),
+            reads=(
+                SqsIngestQueue(settings.ingest_queue_url, region=settings.region)
+                if settings.ingest_queue_url
                 else None
             ),
         )

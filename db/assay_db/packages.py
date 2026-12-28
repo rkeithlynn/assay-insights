@@ -557,6 +557,19 @@ def read_tries(conn: Connection, package_id: uuid.UUID) -> int:
     )
 
 
+def read_under_way(conn: Connection, package_id: uuid.UUID) -> bool:
+    """Whether a task holds a live grant to read the package now."""
+    return bool(
+        conn.execute(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM assay.package_grants WHERE package_id = :id "
+                "AND ended_at IS NULL AND expires_at > now())"
+            ),
+            {"id": package_id},
+        ).scalar_one()
+    )
+
+
 def to_read(conn: Connection) -> list[Row[Any]]:
     """The tenant's ready packages with no record of a read and no live grant, oldest
     first: each with `tries`, how often its read was started."""

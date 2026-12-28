@@ -20,11 +20,13 @@ removes it, or until the bucket's own one-day rule does.
 
 from __future__ import annotations
 
+import os
 import uuid
 from collections.abc import Callable
 from functools import partial
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
+import boto3
 import pytest
 from botocore.exceptions import ClientError
 
@@ -38,7 +40,7 @@ from assay_tss.models import (
     StorageContext,
     source_identity,
 )
-from tests.isolation.conftest import DENIED_CODES, Env, client
+from tests.isolation.conftest import CLIENT_CONFIG, DENIED_CODES, Env, assert_denied, client
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -511,3 +513,20 @@ def test_a_removal_session_is_refused_the_other_tenants_cases_bucket(
     for key in (keys.isolation_fixture_commentary_key(), keys.isolation_fixture_summary_key()):
         refused(partial(api.delete_object, Bucket=theirs, Key=key), "removes")
         refused(partial(api.list_objects_v2, Bucket=theirs, Prefix=key, MaxKeys=1), "lists")
+
+
+# --- Who may queue a package's read ---------------------------------------------------------------
+
+
+def test_a_role_that_is_no_named_sender_cannot_queue_a_job(env: Env) -> None:
+    """Four roles may send to the ingest queue: the API, the scan function, the sweeper and,
+    since 2026-12-28 (owner), the function that records a package's scan verdicts. This
+    Lambda's role is none of them, on the same network path. One send must be refused.
+
+    That the queue's policy and the endpoint's name exactly those four is held by their own
+    unit tests. What would be sent, if the refusal ever failed, is a body the starter drops as
+    malformed: it starts nothing."""
+    queue = os.environ["INGEST_QUEUE_URL"]
+    assert queue, "the stack gave the runner no ingest queue to try"
+    sqs: Any = boto3.client("sqs", region_name=env.region, config=CLIENT_CONFIG)
+    assert_denied(lambda: sqs.send_message(QueueUrl=queue, MessageBody="isolation-probe: no job"))

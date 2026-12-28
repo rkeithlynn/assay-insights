@@ -21,8 +21,10 @@ draft package whose read is due. In the job's tenant only: the package must be `
 with no record of a read and fewer than three tries; the tenant must be active. Then one
 execution of **the packages state machine** is started, named after the package and the
 try (`pkg-{package}-{n}`), so a job delivered twice starts it once. The try's number comes
-from the package's own grants, never from the job. The document pipeline's state machine
-is never started for a package, nor the packages one for a document.
+from the package's own grants, never from the job. **A job for a package whose read is under
+way (a live grant) is dropped**: two senders may each have queued it. The document
+pipeline's state machine is never started for a package, nor the packages one for a
+document.
 """
 
 from __future__ import annotations
@@ -173,6 +175,10 @@ def start_package(job: PackageReadJob, deps: Deps) -> str:
         ):
             log.warning("job for a package that is not to be read; dropped", extra=fields)
             return "not_eligible"
+        if packages.read_under_way(conn, job.package_id):
+            # Queued twice (by the last verdict and by a sweep): the first started it.
+            log.info("package read already under way; dropped", extra=fields)
+            return "under_way"
         tries = packages.read_tries(conn, job.package_id)
         if tries >= packages.MAX_READ_TRIES:
             log.warning("job for a package whose tries are used up; dropped", extra=fields)
