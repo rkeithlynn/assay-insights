@@ -12,7 +12,9 @@
 `summary` object of the answer (its sections, each with its fixed heading and its
 statements, and the fixed sentences under them) is made in one place
 (`assay_api.summary.composed`) and nothing is added to it or taken from it on the way.
-Where a statement comes from (`sources`) and the counts are the admin's record, beside it.
+Where a statement comes from (`sources`), which statements are not shown, why and of which
+pages (`dropped_statements`; owner, 2026-12-28), and the counts are the admin's record,
+beside it.
 
 **Nothing delivers a summary to a signer** (owner, 2026-12-27): no route sends one
 anywhere, and none is for anyone but the tenant's own admins.
@@ -182,6 +184,20 @@ class SourceOut(BaseModel):
     places: list[SourcePlaceOut]
 
 
+class DroppedPageOut(BaseModel):
+    page: int
+    # Which of a package's envelope files, from 1, where it has more than one.
+    envelope_file: int | None = None
+
+
+class DroppedOut(BaseModel):
+    """A statement the model gave that is not shown: why, by a fixed reason, and the pages
+    it was about (none where that is not known). Nothing of what it said."""
+
+    reason: rules.Dropped
+    pages: list[DroppedPageOut]
+
+
 class SummaryUsage(BaseModel):
     model: str | None
     tokens_in: int
@@ -218,7 +234,7 @@ class SummaryRecordOut(BaseModel):
     def _only_for_a_package(self, handler):  # type: ignore[no-untyped-def]
         """The keys are left out for a stored document's, as every answer was before."""
         out = handler(self)
-        for key in ("package_id", "removed_at"):
+        for key in ("package_id", "removed_at", "dropped_statements"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out
@@ -230,6 +246,10 @@ class SummaryOut(SummaryRecordOut):
     # it is read again. None when none could be made, or a kept one could not be read.
     summary: SummaryTextOut | None = None
     sources: list[SourceOut] = []
+    # Each statement that is not shown, by its reason and its pages (owner, 2026-12-28). For
+    # the admin, beside the summary and never part of it. Left out where it is not known: a
+    # stored document's record read again, and a summary kept from before.
+    dropped_statements: list[DroppedOut] | None = None
 
 
 # --- Reading ----------------------------------------------------------------------------------
@@ -319,18 +339,23 @@ def get_summary(
     row = caller.conn.execute(text(ONE + "WHERE s.id = :id"), {"id": summary_id}).one_or_none()
     if row is None:
         raise HTTPException(status_code=http.HTTP_404_NOT_FOUND, detail="summary_not_found")
-    kept, sources = _kept(caller, package_store, summarising, row)
-    return SummaryOut(**_record(row, caller, usage=True), summary=kept, sources=sources)
+    kept, sources, dropped = _kept(caller, package_store, summarising, row)
+    return SummaryOut(
+        **_record(row, caller, usage=True),
+        summary=kept,
+        sources=sources,
+        dropped_statements=dropped,
+    )
 
 
 def _kept(
     caller: Caller, store: PackageStorage, summarising: Summarising, row: Any
-) -> tuple[SummaryTextOut | None, list[SourceOut]]:
+) -> tuple[SummaryTextOut | None, list[SourceOut], list[DroppedOut] | None]:
     """A draft package's summary as it was made, from the cases bucket: whole or not at all.
     The storage service answers for a package that has ended too: a summary's period is
     its own."""
     if row.package_id is None or not row.result_key or row.removed_at is not None:
-        return None, []
+        return None, [], None
     try:
         ctx = store.package(
             caller.account.tenant_id, StorageAccess.CASE_SUMMARY, "summary_read", row.package_id
@@ -341,10 +366,13 @@ def _kept(
         return (
             SummaryTextOut.model_validate(value["summary"]),
             [SourceOut.model_validate(source) for source in value["sources"]],
+            None
+            if value.get("dropped_statements") is None
+            else [DroppedOut.model_validate(one) for one in value["dropped_statements"]],
         )
     except Exception as exc:  # by its name only: a key or a message could hold an ID
         log.error("a summary's record could not be read", extra={"error": type(exc).__name__})
-        return None, []
+        return None, [], None
 
 
 # --- Making one -----------------------------------------------------------------------------
@@ -440,6 +468,24 @@ def _sources(kept: list[summary.Statement], *, several: bool) -> list[SourceOut]
             )
         )
     return sources
+
+
+def _dropped(result: summary.Judged, not_valid: int, *, several: bool) -> list[DroppedOut]:
+    """Each statement that is not shown, by its reason and its pages. One the tool's class
+    refused was never read, so its page is not known."""
+    lost = [*result.lost, *[summary.Lost("not_valid")] * not_valid]
+    return [
+        DroppedOut.model_validate(
+            {
+                "reason": one.reason,
+                "pages": [
+                    {"page": page, "envelope_file": seq if several else None}
+                    for seq, page in one.pages
+                ],
+            }
+        )
+        for one in lost
+    ]
 
 
 def _package_docs(
@@ -542,6 +588,7 @@ def make_summary(
     requested_at = dt.datetime.now(dt.UTC)
     composed = summary.composed(kept)
     sources = _sources(kept, several=len(docs) > 1)
+    dropped = _dropped(result, not_valid, several=len(docs) > 1)
     result_key: str | None = None
     if package_id is not None and composed is not None:
         # Exactly what is answered, so that reading it again gives the same summary.
@@ -554,6 +601,7 @@ def make_summary(
             "wording_version": rules.WORDING_VERSION,
             "summary": composed,
             "sources": [source.model_dump() for source in sources],
+            "dropped_statements": [one.model_dump() for one in dropped],
         }
         key = keys.cases_summary_key(package_id, summary_id)
         try:
@@ -667,4 +715,5 @@ def make_summary(
         **_record(row, caller, usage=True),
         summary=None if composed is None else SummaryTextOut.model_validate(composed),
         sources=sources,
+        dropped_statements=dropped,
     )

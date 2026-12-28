@@ -3013,6 +3013,61 @@
         "title": "DrewOn",
         "type": "object"
       },
+      "DroppedOut": {
+        "description": "A statement the model gave that is not shown: why, by a fixed reason, and the pages\nit was about (none where that is not known). Nothing of what it said.",
+        "properties": {
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/DroppedPageOut"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "reason": {
+            "enum": [
+              "not_valid",
+              "not_grounded",
+              "wording",
+              "number_not_in_quotes",
+              "name_not_on_page",
+              "condition_left_out",
+              "duplicate"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "pages"
+        ],
+        "title": "DroppedOut",
+        "type": "object"
+      },
+      "DroppedPageOut": {
+        "properties": {
+          "envelope_file": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Envelope File"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "title": "DroppedPageOut",
+        "type": "object"
+      },
       "EnvelopeChange": {
         "additionalProperties": false,
         "properties": {
@@ -7865,6 +7920,20 @@
                 "type": "null"
               }
             ]
+          },
+          "dropped_statements": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DroppedOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dropped Statements"
           },
           "error": {
             "anyOf": [

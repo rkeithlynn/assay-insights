@@ -42,6 +42,8 @@ export const TEXT = {
   openEarlier: "Open the summary of",
   sourcesTitle: "Where each statement comes from",
   sourcesNote: "For checking. A signer is not given this part.",
+  droppedNote:
+    "Something the documents say may be missing from the summary because of this. Check the pages named here. A signer is not given this part.",
   recordTitle: "About this summary",
   recordNote: "A signer is not given this part.",
   earlierTitle: "Earlier summaries",
@@ -131,6 +133,17 @@ export function notShownLines(counts: Record<string, number>): string[] {
     .filter(([, count]) => count > 0)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([code, count]) => `${count}: ${NOT_SHOWN[code] ?? "another reason"}`);
+}
+
+/** The heading of the notice that names the statements left out. */
+export function droppedTitle(count: number): string {
+  return count === 1 ? "1 statement was left out" : `${count} statements were left out`;
+}
+
+/** One statement left out: the pages it was about, and why. Never what it said. */
+export function droppedLine(one: { reason: string; pages: { page: number; envelope_file?: number | null }[] }): string {
+  const where = one.pages.length === 0 ? "Page not known" : one.pages.map((p) => sourceLabel(p.page, p.envelope_file)).join("; ");
+  return `${where}: ${NOT_SHOWN[one.reason] ?? "another reason"}.`;
 }
 
 export function countsText(given: number, shown: number): string {

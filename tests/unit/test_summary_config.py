@@ -279,6 +279,8 @@ def test_the_measurements_envelopes_are_made_up_and_say_so_on_every_page() -> No
         "conditions",
         "rights",
         "form",
+        "apart",
+        "heldout",
     }
     for name, one in made.items():
         for doc in one.docs:

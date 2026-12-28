@@ -617,6 +617,17 @@ def test_when_nothing_the_model_gave_is_in_the_document_there_is_no_summary(w: W
     assert (body["statements_given"], body["statements_shown"]) == (2, 0)
 
 
+def test_the_answer_names_each_statement_left_out_and_a_record_read_again_does_not(
+    w: World,
+) -> None:
+    unreadable = {"topic": "verdict", "text": "Sign it.", "places": []}
+    w.bedrock.reply = lambda a: tool_reply([BORROWER, unreadable])
+    body = w.make("note").json()
+    assert body["dropped_statements"] == [{"reason": "not_valid", "pages": []}]
+    again = w.req("GET", f"/api/summaries/{body['id']}").json()
+    assert "dropped_statements" not in again and again["not_shown"] == {"not_valid": 1}
+
+
 def test_a_statement_the_tool_cannot_read_is_left_out_by_itself(w: World) -> None:
     unreadable = {"topic": "verdict", "text": "Sign it.", "places": []}
     w.bedrock.reply = lambda a: tool_reply([BORROWER, unreadable])

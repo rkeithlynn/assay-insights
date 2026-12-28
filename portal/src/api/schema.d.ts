@@ -2291,6 +2291,27 @@ export interface components {
             /** Ready Documents */
             ready_documents: number;
         };
+        /**
+         * DroppedOut
+         * @description A statement the model gave that is not shown: why, by a fixed reason, and the pages
+         *     it was about (none where that is not known). Nothing of what it said.
+         */
+        DroppedOut: {
+            /** Pages */
+            pages: components["schemas"]["DroppedPageOut"][];
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "not_valid" | "not_grounded" | "wording" | "number_not_in_quotes" | "name_not_on_page" | "condition_left_out" | "duplicate";
+        };
+        /** DroppedPageOut */
+        DroppedPageOut: {
+            /** Envelope File */
+            envelope_file?: number | null;
+            /** Page */
+            page: number;
+        };
         /** EnvelopeChange */
         EnvelopeChange: {
             /** Forms */
@@ -3944,6 +3965,8 @@ export interface components {
                 [key: string]: number;
             };
             document?: components["schemas"]["SummaryDocumentOut"] | null;
+            /** Dropped Statements */
+            dropped_statements?: components["schemas"]["DroppedOut"][] | null;
             /** Error */
             error?: string | null;
             /**
