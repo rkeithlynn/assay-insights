@@ -973,6 +973,23 @@
             "minItems": 1,
             "title": "Query",
             "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
           }
         },
         "required": [
@@ -5772,6 +5789,65 @@
         "title": "Reprocessed",
         "type": "object"
       },
+      "Retention": {
+        "description": "The tenant's periods, in days, and the limits of each.",
+        "properties": {
+          "summary_days": {
+            "title": "Summary Days",
+            "type": "integer"
+          },
+          "summary_days_least": {
+            "title": "Summary Days Least",
+            "type": "integer"
+          },
+          "summary_days_most": {
+            "title": "Summary Days Most",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "summary_days",
+          "summary_days_least",
+          "summary_days_most"
+        ],
+        "title": "Retention",
+        "type": "object"
+      },
+      "RetentionEffect": {
+        "description": "What a period would remove, as counts.",
+        "properties": {
+          "summaries": {
+            "title": "Summaries",
+            "type": "integer"
+          },
+          "summary_days": {
+            "title": "Summary Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "summary_days",
+          "summaries"
+        ],
+        "title": "RetentionEffect",
+        "type": "object"
+      },
+      "RetentionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "summary_days": {
+            "maximum": 396.0,
+            "minimum": 1.0,
+            "title": "Summary Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "summary_days"
+        ],
+        "title": "RetentionIn",
+        "type": "object"
+      },
       "ReviewManyIn": {
         "properties": {
           "documents": {
@@ -5915,6 +5991,32 @@
         "title": "RowEnvelopeType",
         "type": "object"
       },
+      "SectionOut": {
+        "properties": {
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "statements": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Statements",
+            "type": "array"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "heading",
+          "statements"
+        ],
+        "title": "SectionOut",
+        "type": "object"
+      },
       "SelectionIn": {
         "additionalProperties": false,
         "properties": {
@@ -5927,6 +6029,18 @@
             "format": "uuid",
             "title": "Query Model",
             "type": "string"
+          },
+          "summary_model": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Model"
           }
         },
         "required": [
@@ -6251,6 +6365,51 @@
           "envelope_pages"
         ],
         "title": "SigningSources",
+        "type": "object"
+      },
+      "SourceOut": {
+        "description": "Where one statement of the summary comes from: the statement by its topic and its\nplace among that topic's statements (from 1), and the pages and quoted words.",
+        "properties": {
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/SourcePlaceOut"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "integer"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "statement",
+          "places"
+        ],
+        "title": "SourceOut",
+        "type": "object"
+      },
+      "SourcePlaceOut": {
+        "properties": {
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "quote"
+        ],
+        "title": "SourcePlaceOut",
         "type": "object"
       },
       "StampOut": {
@@ -6643,6 +6802,373 @@
           "score"
         ],
         "title": "SuggestionOut",
+        "type": "object"
+      },
+      "SummaryDocumentOut": {
+        "properties": {
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          }
+        },
+        "required": [
+          "id",
+          "file_name",
+          "received_at"
+        ],
+        "title": "SummaryDocumentOut",
+        "type": "object"
+      },
+      "SummaryIn": {
+        "additionalProperties": false,
+        "properties": {
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "title": "SummaryIn",
+        "type": "object"
+      },
+      "SummaryOut": {
+        "properties": {
+          "by_topic": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Topic",
+            "type": "object"
+          },
+          "document": {
+            "$ref": "#/components/schemas/SummaryDocumentOut"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "not_shown": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Not Shown",
+            "type": "object"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "places_corrected": {
+            "title": "Places Corrected",
+            "type": "integer"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "sources": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "statements_given": {
+            "title": "Statements Given",
+            "type": "integer"
+          },
+          "statements_shown": {
+            "title": "Statements Shown",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryTextOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wording_version": {
+            "title": "Wording Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "requested_at",
+          "status",
+          "document",
+          "pages",
+          "statements_given",
+          "statements_shown",
+          "not_shown",
+          "by_topic",
+          "places_corrected",
+          "wording_version"
+        ],
+        "title": "SummaryOut",
+        "type": "object"
+      },
+      "SummaryRecordOut": {
+        "description": "A summary's record: counts, codes and IDs. Nothing of its words.",
+        "properties": {
+          "by_topic": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Topic",
+            "type": "object"
+          },
+          "document": {
+            "$ref": "#/components/schemas/SummaryDocumentOut"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "not_shown": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Not Shown",
+            "type": "object"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "places_corrected": {
+            "title": "Places Corrected",
+            "type": "integer"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "statements_given": {
+            "title": "Statements Given",
+            "type": "integer"
+          },
+          "statements_shown": {
+            "title": "Statements Shown",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wording_version": {
+            "title": "Wording Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "requested_at",
+          "status",
+          "document",
+          "pages",
+          "statements_given",
+          "statements_shown",
+          "not_shown",
+          "by_topic",
+          "places_corrected",
+          "wording_version"
+        ],
+        "title": "SummaryRecordOut",
+        "type": "object"
+      },
+      "SummaryTextOut": {
+        "description": "The summary itself: exactly what a signer would be given.",
+        "properties": {
+          "disclaimer": {
+            "title": "Disclaimer",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/SectionOut"
+            },
+            "title": "Sections",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sections",
+          "disclaimer"
+        ],
+        "title": "SummaryTextOut",
+        "type": "object"
+      },
+      "SummaryUsage": {
+        "properties": {
+          "cost": {
+            "title": "Cost",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "tokens_in": {
+            "title": "Tokens In",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "title": "Tokens Out",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "tokens_in",
+          "tokens_out",
+          "cost"
+        ],
+        "title": "SummaryUsage",
         "type": "object"
       },
       "TenantChange": {
@@ -10677,6 +11203,229 @@
           }
         ],
         "summary": "Set Profile"
+      }
+    },
+    "/api/settings/retention": {
+      "get": {
+        "operationId": "retention_api_settings_retention_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Retention"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retention"
+      },
+      "put": {
+        "operationId": "set_retention_api_settings_retention_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetentionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Retention"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Retention"
+      }
+    },
+    "/api/settings/retention/effect": {
+      "get": {
+        "operationId": "retention_effect_api_settings_retention_effect_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "summary_days",
+            "required": true,
+            "schema": {
+              "maximum": 396,
+              "minimum": 1,
+              "title": "Summary Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionEffect"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retention Effect"
+      }
+    },
+    "/api/summaries": {
+      "get": {
+        "operationId": "list_summaries_api_summaries_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SummaryRecordOut"
+                  },
+                  "title": "Response List Summaries Api Summaries Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Summaries"
+      },
+      "post": {
+        "operationId": "make_summary_api_summaries_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummaryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Make Summary"
+      }
+    },
+    "/api/summaries/{summary_id}": {
+      "get": {
+        "operationId": "get_summary_api_summaries__summary_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "summary_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Summary Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Summary"
       }
     },
     "/api/users": {

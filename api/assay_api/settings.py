@@ -109,6 +109,9 @@ class Settings:
     # cost in US dollars (`analysisCostCap`). Both from the task's environment.
     analysis_default_profile: str | None = None
     analysis_cost_cap: Decimal | None = None
+    # The Envelope summary (owner, 2026-12-27): the most one summary may cost in US
+    # dollars (stack config `summaryCostCap`). From the task's environment.
+    summary_cost_cap: Decimal | None = None
     # The longest a tenant session may last from its sign-in, in seconds (owner,
     # 2026-12-13): the app clients' refresh token lifetime, from the program's one
     # setting for both. A tenant token with an older `auth_time` is refused.
@@ -154,6 +157,9 @@ class Settings:
             analysis_default_profile=env.get("ANALYSIS_DEFAULT_PROFILE") or None,
             analysis_cost_cap=(
                 _dollars(env, "ANALYSIS_COST_CAP") if env.get("ANALYSIS_COST_CAP") else None
+            ),
+            summary_cost_cap=(
+                _dollars(env, "SUMMARY_COST_CAP") if env.get("SUMMARY_COST_CAP") else None
             ),
             session_max_age_seconds=_whole_number(env, "SESSION_MAX_AGE_SECONDS"),
         )

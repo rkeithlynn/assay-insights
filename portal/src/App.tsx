@@ -7,6 +7,7 @@ import { canSee, landingFor } from "./navigation";
 import { AdminIngestion } from "./pages/AdminIngestion";
 import { Ask } from "./pages/Ask";
 import { ContractAnalysis } from "./pages/ContractAnalysis";
+import { EnvelopeSummary } from "./pages/EnvelopeSummary";
 import { Audit } from "./pages/Audit";
 import { Billing } from "./pages/Billing";
 import { Home } from "./pages/Home";
@@ -44,6 +45,7 @@ export function App() {
           )}
           {canSee(role, "/ask") && <Route path="/ask" element={<Ask />} />}
           {canSee(role, "/analysis") && <Route path="/analysis" element={<ContractAnalysis />} />}
+          {canSee(role, "/summary") && <Route path="/summary" element={<EnvelopeSummary />} />}
           {canSee(role, "/upload") && <Route path="/upload" element={<Upload />} />}
           {canSee(role, "/ingestion") && (
             <Route path="/ingestion" element={pool.kind === "platform" ? <AdminIngestion /> : <Ingestion />} />

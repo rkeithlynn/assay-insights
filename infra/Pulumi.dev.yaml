@@ -135,7 +135,7 @@ config:
       strictTools: true
     - name: Claude Haiku 5.5
       profileId: us.anthropic.claude-haiku-5-5
-      jobs: [ingest, query]
+      jobs: [ingest, query, summary]
       priceIn: "0.11"
       priceOut: "0.55"
       strictTools: false
@@ -144,7 +144,7 @@ config:
       longPromptPriceOut: "2.75"
     - name: Claude Sonnet 5.5
       profileId: us.anthropic.claude-sonnet-5-5
-      jobs: [ingest, query]
+      jobs: [ingest, query, summary]
       priceIn: "2.20"
       priceOut: "11.00"
       strictTools: false
@@ -178,6 +178,11 @@ config:
   # The most one Contract Analysis may cost, in US dollars: an analysis whose one call
   # could cost more is refused before any model is called. Default 1.00.
   assay-platform:analysisCostCap: "1.00"
+  # The Envelope summary (owner, 2026-12-27). The summary model a tenant is given when it
+  # has none (a catalog profile with the summary job; scripts/seed.py gives it to existing
+  # tenants), and the most one summary may cost in US dollars.
+  assay-platform:defaultSummaryModel: us.anthropic.claude-haiku-5-5
+  assay-platform:summaryCostCap: "1.00"
   # The Bedrock spend guard (owner, 2026-11-28): an alarm, sent to the alarms topic, when the
   # account's calls to the models above cost more than this many US dollars in 24 hours, at
   # the prices above (every caller, the isolation probe included). An alert only: it stops

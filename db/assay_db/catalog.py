@@ -18,7 +18,10 @@
 - `ensure_default_models` gives a business tenant the default ingest and query models when
   it has none: one row each in `tenant_models` and the two selections on `tenants`. It runs
   as `platform_writer`, when provisioning activates a tenant and when `seed.py` backfills
-  existing tenants. The defaults are profile IDs from stack config.
+  existing tenants. The defaults are profile IDs from stack config. **And the default
+  summary model** (the Envelope summary's; migration 0036), where the stack names one and
+  the tenant has no summary model: by itself, so a tenant that has had its two other
+  models for months gets it at the next `seed.py`.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
-from assay_db.models import CATALOG_JOBS, EMBED_JOB, JOBS
+from assay_db.models import CATALOG_JOBS, EMBED_JOB, SUMMARY_JOB, TENANT_JOBS
 
 STATUS_ACTIVE = "active"
 # An embedding model that another one replaced, or a chat model whose entry says
@@ -41,7 +44,12 @@ STATUS_ACTIVE = "active"
 STATUS_RETIRED = "retired"
 # The two foreign keys of migration 0028: a tenant's selection names an active model.
 SELECTION_CONSTRAINTS = frozenset(
-    {"fk_tenants_extraction_model_selectable", "fk_tenants_answer_model_selectable"}
+    {
+        "fk_tenants_extraction_model_selectable",
+        "fk_tenants_answer_model_selectable",
+        # The third selection (migration 0036).
+        "fk_tenants_summary_model_selectable",
+    }
 )
 # Bedrock rule (section 2): call models only through `us.` inference profiles.
 _PROFILE_ID = re.compile(r"^us\.[a-z0-9][a-z0-9.:-]{2,200}$")
@@ -300,10 +308,12 @@ class DefaultModels:
 
     ingest: str
     query: str
+    # The Envelope summary's. None: the stack names none, and a tenant is given none.
+    summary: str | None = None
 
     def __post_init__(self) -> None:
-        for profile in (self.ingest, self.query):
-            if not _PROFILE_ID.match(profile):
+        for profile in (self.ingest, self.query, self.summary):
+            if profile is not None and not _PROFILE_ID.match(profile):
                 raise CatalogError("default models must be us. inference profile IDs")
 
 
@@ -326,24 +336,34 @@ def ensure_default_models(
     """Give the tenant the default models if it has no selection. True when it changed.
 
     Runs as platform_writer. Writes a `models_available_changed` audit row (actor: system)
-    when it adds anything. A tenant that already has a selection is left alone.
+    when it adds anything. A tenant that already has a selection is left alone: its ingest
+    and query models as a pair, and its summary model by itself.
     """
     current = conn.execute(
         text(
-            "SELECT name, extraction_model, answer_model FROM assay.tenants "
+            "SELECT name, extraction_model, answer_model, summary_model FROM assay.tenants "
             "WHERE id = :id AND kind = 'business' FOR UPDATE"
         ),
         {"id": tenant_id},
     ).one_or_none()
     if current is None:
         raise CatalogError("no such business tenant")
-    name, extraction, answer = current
-    if extraction is not None and answer is not None:
+    name, extraction, answer, summarising = current
+    needs_pair = extraction is None or answer is None
+    needs_summary = defaults.summary is not None and summarising is None
+    if not needs_pair and not needs_summary:
         return False
-    ingest = _model_for(conn, defaults.ingest, "ingest")
-    query = _model_for(conn, defaults.query, "query")
+    given: list[tuple[uuid.UUID, str]] = []
+    ingest = query = summary = None
+    if needs_pair:
+        ingest = _model_for(conn, defaults.ingest, "ingest")
+        query = _model_for(conn, defaults.query, "query")
+        given += [(ingest, "ingest"), (query, "query")]
+    if needs_summary and defaults.summary is not None:
+        summary = _model_for(conn, defaults.summary, SUMMARY_JOB)
+        given.append((summary, SUMMARY_JOB))
     before = _available(conn, tenant_id)
-    for model_id, job in ((ingest, "ingest"), (query, "query")):
+    for model_id, job in given:
         conn.execute(
             text(
                 "INSERT INTO assay.tenant_models (tenant_id, model_id, job) "
@@ -354,10 +374,12 @@ def ensure_default_models(
         )
     conn.execute(
         text(
-            "UPDATE assay.tenants SET extraction_model = COALESCE(extraction_model, :ingest), "
-            "answer_model = COALESCE(answer_model, :query) WHERE id = :id"
+            "UPDATE assay.tenants SET "
+            "extraction_model = COALESCE(extraction_model, CAST(:ingest AS uuid)), "
+            "answer_model = COALESCE(answer_model, CAST(:query AS uuid)), "
+            "summary_model = COALESCE(summary_model, CAST(:summary AS uuid)) WHERE id = :id"
         ),
-        {"id": tenant_id, "ingest": ingest, "query": query},
+        {"id": tenant_id, "ingest": ingest, "query": query, "summary": summary},
     )
     conn.execute(
         text(
@@ -390,9 +412,10 @@ def models_in_use(conn: Connection, profile_ids: list[str]) -> list[dict[str, st
     rows = conn.execute(
         text(
             "SELECT t.id, t.name, m.profile_id, j.job FROM assay.tenants t "
-            "CROSS JOIN (VALUES ('ingest'), ('query')) AS j(job) "
+            "CROSS JOIN (VALUES ('ingest'), ('query'), ('summary')) AS j(job) "
             "JOIN assay.ai_models m ON m.id = CASE j.job WHEN 'ingest' "
-            "THEN t.extraction_model ELSE t.answer_model END "
+            "THEN t.extraction_model WHEN 'query' THEN t.answer_model "
+            "ELSE t.summary_model END "
             "WHERE m.profile_id = ANY(:profiles) ORDER BY m.profile_id, t.name, t.id, j.job"
         ),
         {"profiles": list(profile_ids)},
@@ -417,7 +440,7 @@ def _available(conn: Connection, tenant_id: uuid.UUID) -> dict[str, list[str]]:
         ),
         {"tenant": tenant_id},
     ).all()
-    available: dict[str, list[str]] = {job: [] for job in JOBS}
+    available: dict[str, list[str]] = {job: [] for job in TENANT_JOBS}
     for job, profile in rows:
         available[str(job)].append(str(profile))
     return available

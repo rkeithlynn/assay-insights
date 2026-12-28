@@ -200,6 +200,9 @@ class ApiConfig:
     # `DEFAULT_ANALYSIS_COST_CAP`). `load_config` fills both.
     analysis_default_profile: str = ""
     analysis_cost_cap: str = "1.00"
+    # The Envelope summary (owner, 2026-12-27): the most one summary may cost in US
+    # dollars (`summaryCostCap`; a stack that does not say has `DEFAULT_SUMMARY_COST_CAP`).
+    summary_cost_cap: str = "1.00"
 
 
 @dataclass(frozen=True)
@@ -294,6 +297,10 @@ class ModelsConfig:
     bedrock_daily_spend_alarm: str = ""
     # The embedding model (stage 4a). `load_config` requires it.
     embedding: EmbeddingModel | None = None
+    # The Envelope summary's (`defaultSummaryModel`; owner, 2026-12-27): the summary model
+    # a tenant is given when it has none. Empty: the stack names none, and a tenant has no
+    # summary model until a master admin enables one and its admin selects it.
+    default_summary_model: str = ""
 
     @property
     def ingest_profiles(self) -> tuple[str, ...]:
@@ -637,6 +644,23 @@ def analysis_cost_cap_setting(raw: str | None) -> str:
     return text
 
 
+# The cap per Envelope summary (`summaryCostCap`; owner, 2026-12-27), in US dollars.
+DEFAULT_SUMMARY_COST_CAP = "1.00"
+
+
+def summary_cost_cap_setting(raw: str | None) -> str:
+    """`summaryCostCap` as text: the stack's own, or the default when it does not say."""
+    text = (raw or "").strip() or DEFAULT_SUMMARY_COST_CAP
+    try:
+        dollars = Decimal(text)
+    except InvalidOperation:
+        raise ValueError("summaryCostCap must be a number of US dollars") from None
+    low, high = QUESTION_COST_CAP_RANGE
+    if not dollars.is_finite() or not low <= dollars <= high:
+        raise ValueError(f"summaryCostCap must be between {low} and {high}")
+    return text
+
+
 def analysis_default_setting(raw: str | None, models: ModelsConfig) -> str:
     """`defaultAnalysisModel`: the one profile allowed for Contract Analysis until a
     tenant's admin chooses. The stack's own, or its `defaultQueryModel` when it does not
@@ -659,6 +683,7 @@ def validate_api(cfg: ApiConfig) -> ApiConfig:
         raise ValueError(f"reviewManyMax must be between {low} and {high}")
     question_cost_cap_setting(cfg.question_cost_cap)
     analysis_cost_cap_setting(cfg.analysis_cost_cap)
+    summary_cost_cap_setting(cfg.summary_cost_cap)
     return cfg
 
 
@@ -702,7 +727,9 @@ def validate_edge(cfg: EdgeConfig) -> EdgeConfig:
 
 
 INGEST_JOB = "ingest"
-MODEL_JOBS = (INGEST_JOB, "query")  # assay_db.models.JOBS
+# The Envelope summary's job (owner, 2026-12-27): a tenant's third designation.
+SUMMARY_JOB = "summary"
+MODEL_JOBS = (INGEST_JOB, "query", SUMMARY_JOB)  # assay_db.models.TENANT_JOBS
 # The least a long-prompt threshold may be (`longPromptTokens`): a small number would leave
 # a request no room for its own instructions. assay_db.catalog.MIN_LONG_PROMPT_TOKENS.
 MIN_LONG_PROMPT_TOKENS = 10_000
@@ -806,6 +833,7 @@ def build_models(
     default_query: str,
     daily_spend_alarm: str | None = None,
     raw_embedding: object | None = None,
+    default_summary: str | None = None,
 ) -> ModelsConfig:
     """Only `us.` inference profiles (section 2), and the defaults must be in the catalog.
 
@@ -837,6 +865,14 @@ def build_models(
         ):
             raise ValueError(
                 f"aiModels jobs of {profile!r} must be a list of {' and '.join(MODEL_JOBS)}"
+            )
+        if SUMMARY_JOB in jobs and QUERY_JOB not in jobs:
+            # The API makes a summary's call with its own role, which may call the
+            # catalog's query models and no other. A summary-only model needs that
+            # permission widened first: the owner's decision, not a config entry's.
+            raise ValueError(
+                f"aiModels jobs of {profile!r}: a model with the {SUMMARY_JOB} job must also "
+                f"have the {QUERY_JOB} job (the models the API may call)"
             )
         name = " ".join(str(entry.get("name") or "").split())
         if not name or len(name) > MAX_MODEL_NAME or not model_slug(name):
@@ -882,6 +918,15 @@ def build_models(
         # A new tenant is never started on a model no tenant may select.
         if by_profile[value].retired:
             raise ValueError(f"{name} must not be an aiModels entry that says retired")
+    summary_default = (default_summary or "").strip()
+    if summary_default:
+        entry = by_profile.get(summary_default)
+        if entry is None:
+            raise ValueError("defaultSummaryModel must be one of the aiModels profile IDs")
+        if SUMMARY_JOB not in entry.jobs:
+            raise ValueError("defaultSummaryModel must be an aiModels entry with the summary job")
+        if entry.retired:
+            raise ValueError("defaultSummaryModel must not be an aiModels entry that says retired")
     alarm = ""
     if daily_spend_alarm is not None:
         alarm = daily_spend_alarm.strip()
@@ -911,6 +956,7 @@ def build_models(
     return ModelsConfig(
         default_ingest_model=default_ingest,
         default_query_model=default_query,
+        default_summary_model=summary_default,
         catalog_profiles=tuple(profiles),
         catalog=tuple(catalog),
         bedrock_daily_spend_alarm=alarm,
@@ -954,6 +1000,7 @@ def load_config() -> PlatformConfig:
         conf.require("defaultQueryModel"),
         conf.require("bedrockDailySpendAlarm"),
         conf.require_object("embeddingModel"),
+        conf.get("defaultSummaryModel"),
     )
     dns = build_dns(
         hosted_zone=conf.require("hostedZone"),
@@ -1049,6 +1096,7 @@ def load_config() -> PlatformConfig:
                     conf.get("defaultAnalysisModel"), models
                 ),
                 analysis_cost_cap=analysis_cost_cap_setting(conf.get("analysisCostCap")),
+                summary_cost_cap=summary_cost_cap_setting(conf.get("summaryCostCap")),
             )
         ),
         edge=validate_edge(

@@ -93,7 +93,7 @@ def test_the_lists_of_codes_are_exactly_these_and_the_database_has_the_same() ->
     assert (
         rules.kind_of("name_differs") == "conflict" and rules.kind_of("other_concern") == "concern"
     )
-    assert models.USAGE_JOBS == ("ingest", "query", "embed", "analysis")
+    assert models.USAGE_JOBS == ("ingest", "query", "summary", "embed", "analysis")
     # No catalog job: a model is offered for it by its query job.
     assert "analysis" not in models.CATALOG_JOBS and "analysis" not in models.JOBS
 

@@ -95,7 +95,14 @@ for (const persona of ["tenant-admin", "tenant-user"] as const) {
     const compared = overview.getByTestId("analysis-overview-compared").locator("tbody tr");
     await expect(compared.locator("td:last-child")).toHaveText(["agree", "differ", "not compared", "agree", "not compared"]);
     await expect(compared.nth(1).locator("td").first()).toHaveText("The employer");
-    await expect(page.locator("main").getByText(/summar/i)).toHaveCount(0);
+    // The one thing on the screen that says "summary" is the navigation's link to the
+    // Envelope summary's own page (owner, 2026-12-27). Contract Analysis calls nothing a summary.
+    // A tenant admin has that link; a tenant user has none.
+    await expect(page.locator("main").getByText(/summar/i)).toHaveText(persona === "tenant-admin" ? ["Envelope summary"] : []);
+    if (persona === "tenant-admin") {
+      await expect(page.locator("main").getByRole("link", { name: "Envelope summary" })).toHaveAttribute("href", "/summary");
+    }
+    await expect(result.getByText(/summar/i)).toHaveCount(0);
 
     // What it cost: for a tenant admin only.
     const usage = page.getByTestId("analysis-usage");

@@ -8,7 +8,7 @@
 export type Role = "tenant-admin" | "tenant-user" | "master-admin" | "master-user";
 
 export interface Screen {
-  id: "home" | "ask" | "analysis" | "upload" | "ingestion" | "tenants" | "users" | "settings" | "audit" | "billing";
+  id: "home" | "ask" | "analysis" | "summary" | "upload" | "ingestion" | "tenants" | "users" | "settings" | "audit" | "billing";
   title: string;
   path: string;
 }
@@ -19,6 +19,8 @@ export const SCREENS: Record<Screen["id"], Screen> = {
   ask: { id: "ask", title: "Ask", path: "/ask" },
   // Contract Analysis (owner, 2026-12-25): findings across chosen documents.
   analysis: { id: "analysis", title: "Contract Analysis", path: "/analysis" },
+  // The Envelope summary (owner, 2026-12-27): what a signer would be given. Tenant admins.
+  summary: { id: "summary", title: "Envelope summary", path: "/summary" },
   upload: { id: "upload", title: "Upload", path: "/upload" },
   // The tenant view and the master view (all tenants) share the path; the pool decides.
   ingestion: { id: "ingestion", title: "Ingestion history", path: "/ingestion" },
@@ -32,7 +34,7 @@ export const SCREENS: Record<Screen["id"], Screen> = {
 
 const BY_ROLE: Record<Role, Screen["id"][]> = {
   // Ask since 2026-12-07 (the demo slice); Fraud review arrives in step 10.
-  "tenant-admin": ["home", "ask", "analysis", "upload", "ingestion", "users", "settings"],
+  "tenant-admin": ["home", "ask", "analysis", "summary", "upload", "ingestion", "users", "settings"],
   "tenant-user": ["home", "ask", "analysis", "ingestion"],
   "master-admin": ["tenants", "ingestion", "audit", "billing"],
   "master-user": ["tenants", "ingestion", "audit", "billing"],

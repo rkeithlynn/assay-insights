@@ -65,8 +65,15 @@ JOBS = ("ingest", "query")
 # model embeds for every tenant, because a tenant's vector index has that model's dimensions
 # for good. It is in no tenant's list and no tenant selects it.
 EMBED_JOB = "embed"
+# The Envelope summary's job (owner, 2026-12-27; migration 0036): a tenant's third
+# designation, under the rules of the other two. A master admin enables models for it, the
+# tenant's admin selects one (`tenants.summary_model`), and only a catalog model that has
+# the job is offered. A tenant may have none: it can then make no summary.
+SUMMARY_JOB = "summary"
+# Every job a tenant's list of models may hold (`tenant_models.job`).
+TENANT_JOBS = (*JOBS, SUMMARY_JOB)
 # Every job a catalog model may have, and every job an AI call may be recorded under.
-CATALOG_JOBS = (*JOBS, EMBED_JOB)
+CATALOG_JOBS = (*TENANT_JOBS, EMBED_JOB)
 # Contract Analysis (owner, 2026-12-25; migration 0033): a job an AI call may be recorded
 # under, and a purpose of its own on Billing. It is no catalog job: a model a tenant may
 # allow for it is an active catalog model that has the `query` job, which are the models
@@ -74,6 +81,10 @@ CATALOG_JOBS = (*JOBS, EMBED_JOB)
 ANALYSIS_JOB = "analysis"
 USAGE_JOBS = (*CATALOG_JOBS, ANALYSIS_JOB)
 ANALYSIS_STATUSES = ("complete", "failed")
+SUMMARY_STATUSES = ("complete", "failed")
+# Thirteen months in days: the longest a tenant may keep an Envelope summary, and what it
+# keeps one unless its admin chooses fewer (migration 0036).
+SUMMARY_RETENTION_MOST = 396
 # As assay_schemas.analysis has them (a test holds the two alike): the database package
 # does not import the schemas.
 ANALYSIS_FINDING_CODES = (
@@ -255,7 +266,8 @@ class AiModel(Base):
     __tablename__ = "ai_models"
     __table_args__ = (
         CheckConstraint(
-            "cardinality(jobs) > 0 AND jobs <@ ARRAY['ingest', 'query', 'embed']::text[]",
+            "cardinality(jobs) > 0 AND "
+            "jobs <@ ARRAY['ingest', 'query', 'embed', 'summary']::text[]",
             name="jobs",
         ),
         # An embedding model is that and nothing else: it answers no question and reads no form.
@@ -332,6 +344,16 @@ class Tenant(Base):
             [f"{SCHEMA}.ai_models.selectable_id"],
             name="fk_tenants_answer_model_selectable",
         ),
+        # Migration 0036: the third selection, under the same rule.
+        ForeignKeyConstraint(
+            ["summary_model"],
+            [f"{SCHEMA}.ai_models.selectable_id"],
+            name="fk_tenants_summary_model_selectable",
+        ),
+        CheckConstraint(
+            f"summary_retention_days BETWEEN 1 AND {SUMMARY_RETENTION_MOST}",
+            name="summary_retention_days",
+        ),
     )
 
     # Here `id` is the tenant ID.
@@ -347,6 +369,13 @@ class Tenant(Base):
     # most the tenant may choose (the master admin's, per tenant). Migration 0013.
     max_pages: Mapped[int] = mapped_column(server_default=text("100"))
     max_pages_ceiling: Mapped[int] = mapped_column(server_default=text("250"))
+    # The model the tenant's Envelope summaries are asked of: its admin's selection among
+    # the models a master admin enabled for the job `summary`. Empty: none yet.
+    summary_model: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.ai_models.id"))
+    # How many days the tenant keeps an Envelope summary (its admin's choice, 1 to 396).
+    summary_retention_days: Mapped[int] = mapped_column(
+        server_default=text(str(SUMMARY_RETENTION_MOST))
+    )
 
 
 class TenantModel(Base):
@@ -354,7 +383,7 @@ class TenantModel(Base):
 
     __tablename__ = "tenant_models"
     __table_args__ = (
-        one_of("job", JOBS),
+        one_of("job", TENANT_JOBS),
         UniqueConstraint("tenant_id", "model_id", "job"),
     )
 
@@ -1219,6 +1248,12 @@ class AiUsage(Base):
             "(document_id IS NULL AND chat_audit_id IS NULL))",
             name="analysis",
         ),
+        # An Envelope summary's call names its summary and nothing else (migration 0036).
+        CheckConstraint(
+            "(job = 'summary') = (summary_id IS NOT NULL) AND (summary_id IS NULL OR "
+            "(document_id IS NULL AND chat_audit_id IS NULL AND analysis_id IS NULL))",
+            name="summary",
+        ),
         CheckConstraint(
             "(service = 'bedrock' AND model_id IS NOT NULL) OR "
             "(service = 'textract' AND model_id IS NULL AND operation IS NOT NULL "
@@ -1271,6 +1306,8 @@ class AiUsage(Base):
     # the analysis API spec has it for a case (8b.10): a usage row is a cost record and
     # stays whatever becomes of the analysis.
     analysis_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    # The Envelope summary the call was made for (migration 0036). No foreign key, as above.
+    summary_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
 
 # --- Contract Analysis (owner, 2026-12-25; migration 0033) ------------------------------------
@@ -1416,6 +1453,54 @@ class AnalysisFinding(Base):
     source: Mapped[str]
     evidence: Mapped[json_doc]
     check_version: Mapped[int]
+
+
+# --- The Envelope summary (owner, 2026-12-27; migration 0036) ---------------------------------
+
+
+class EnvelopeSummary(Base):
+    """One Envelope summary that was asked for: who asked, when, of which document at which
+    attempt, with which model, how it ended, and the summary by numbers and fixed codes
+    (`record`: `assay_schemas.summary.SummaryRecord`). **No word of a summary and no word
+    of a document.** It shares nothing with Contract Analysis's tables."""
+
+    __tablename__ = "envelope_summaries"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        child_of("documents", "document_id"),
+        child_of("users", "requested_by"),
+        one_of("status", SUMMARY_STATUSES),
+        CheckConstraint(
+            "attempt >= 1 AND pages >= 0 AND statements_given >= 0 AND statements_shown >= 0 "
+            "AND statements_shown <= statements_given AND wording_version >= 1 "
+            "AND (duration_ms IS NULL OR duration_ms >= 0)",
+            name="counts",
+        ),
+        CheckConstraint("jsonb_typeof(record) = 'object'", name="record"),
+        CheckConstraint(
+            "(status = 'complete' AND error_code IS NULL AND statements_shown >= 1) OR "
+            "(status = 'failed' AND error_code IS NOT NULL AND error_code ~ '^[a-z_]{1,40}$' "
+            "AND statements_shown = 0)",
+            name="outcome",
+        ),
+        Index("ix_envelope_summaries_tenant_id_requested_at", "tenant_id", "requested_at"),
+    )
+
+    id: Mapped[uuid_pk]
+    tenant_id: Mapped[uuid.UUID] = tenant_fk()
+    document_id: Mapped[uuid_col]
+    attempt: Mapped[int]
+    requested_by: Mapped[uuid_col]
+    requested_at: Mapped[tstz_now]
+    status: Mapped[str]
+    model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{SCHEMA}.ai_models.id"))
+    pages: Mapped[int]
+    statements_given: Mapped[int] = mapped_column(server_default=text("0"))
+    statements_shown: Mapped[int] = mapped_column(server_default=text("0"))
+    record: Mapped[Any] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    wording_version: Mapped[int]
+    error_code: Mapped[str | None]
+    duration_ms: Mapped[int | None]
 
 
 # --- Audit trail (section 7a) ----------------------------------------------------------

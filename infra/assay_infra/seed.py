@@ -79,6 +79,8 @@ class SeedFunction(pulumi.ComponentResource):
         cognito_admin_function: aws.lambda_.Function,
         state_machine: aws.sfn.StateMachine,
         default_models: tuple[str, str],
+        # The Envelope summary's default (`defaultSummaryModel`). Empty: none.
+        default_summary_model: str = "",
         opts: pulumi.ResourceOptions | None = None,
     ) -> None:
         super().__init__("assay:data:SeedFunction", name, None, opts)
@@ -136,6 +138,11 @@ class SeedFunction(pulumi.ComponentResource):
                     "PROVISIONING_STATE_MACHINE_ARN": state_machine.arn,
                     "DEFAULT_INGEST_MODEL": default_models[0],
                     "DEFAULT_QUERY_MODEL": default_models[1],
+                    **(
+                        {"DEFAULT_SUMMARY_MODEL": default_summary_model}
+                        if default_summary_model
+                        else {}
+                    ),
                 }
             ),
             logging_config=aws.lambda_.FunctionLoggingConfigArgs(

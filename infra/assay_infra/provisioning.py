@@ -816,6 +816,8 @@ class Provisioning(pulumi.ComponentResource):
         default_tags: Mapping[str, str],
         # Profile IDs of the models a tenant starts with (stack config), set at activation.
         default_models: tuple[str, str],
+        # The Envelope summary's default (`defaultSummaryModel`). Empty: none.
+        default_summary_model: str = "",
         # Origins that may use presigned links in a tenant's bucket (build step 6).
         upload_origins: Sequence[str],
         # The scan role reads and tags objects under inbox/ only (malwareScanInboxOnly).
@@ -1094,6 +1096,11 @@ class Provisioning(pulumi.ComponentResource):
                 "DEFAULT_TAGS": json.dumps(dict(sorted(default_tags.items()))),
                 "DEFAULT_INGEST_MODEL": default_models[0],
                 "DEFAULT_QUERY_MODEL": default_models[1],
+                **(
+                    {"DEFAULT_SUMMARY_MODEL": default_summary_model}
+                    if default_summary_model
+                    else {}
+                ),
                 # Bucket CORS (build step 6): the tenant portal, which uploads and views.
                 "UPLOAD_ORIGINS": json.dumps(sorted(upload_origins)),
                 "DB_NAME": database_name,

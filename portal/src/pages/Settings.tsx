@@ -3,8 +3,10 @@
  * and the AI query model, listing only the models available to the tenant, each with its
  * price per million tokens. The API rejects any other model. Above them, the organization's
  * profile (`OrganizationProfile`; owner, 2026-12-13); below them, the models a Contract
- * Analysis may use (`AnalysisModelsPanel`; owner, 2026-12-25) and its page limit
- * (`PageLimit`).
+ * Analysis may use (`AnalysisModelsPanel`; owner, 2026-12-25), how long what is made from
+ * drafts is kept (`RetentionPanel`; owner, 2026-12-27) and its page limit (`PageLimit`).
+ * Since 2026-12-27 a third dropdown: the Envelope summary's model, where the organization
+ * has one available.
  */
 
 import Alert from "@cloudscape-design/components/alert";
@@ -29,11 +31,21 @@ import { EnvelopeSettings } from "./EnvelopeSettings";
 import { parsePages } from "./limits";
 import { pricePerMillion } from "./price";
 import { OrganizationProfile } from "./ProfilePanel";
+import { RetentionPanel } from "./RetentionPanel";
+import { TEXT as SUMMARY_TEXT } from "./summaryText";
 
-type Job = "ingest" | "query";
-const LABELS: Record<Job, { label: string; description: string }> = {
-  ingest: { label: "Ingest model", description: "Reads and extracts each new document. Applies to documents ingested after the change." },
-  query: { label: "AI query model", description: "Writes the answers to questions." },
+type Job = "ingest" | "query" | "summary";
+// The third designation (owner, 2026-12-27): the Envelope summary's model. A tenant may have
+// none available; it then has none selected, and the other two are saved as before.
+const JOBS = ["ingest", "query", "summary"] as const;
+const LABELS: Record<Job, { label: string; description: string; empty: string }> = {
+  ingest: {
+    label: "Ingest model",
+    description: "Reads and extracts each new document. Applies to documents ingested after the change.",
+    empty: "No models are available. Contact Assay Insights.",
+  },
+  query: { label: "AI query model", description: "Writes the answers to questions.", empty: "No models are available. Contact Assay Insights." },
+  summary: { label: SUMMARY_TEXT.settingsLabel, description: SUMMARY_TEXT.settingsDescription, empty: SUMMARY_TEXT.settingsNone },
 };
 
 /** Two decimal places, or as many as the price needs (`price.ts`): never "$1.100000". */
@@ -54,15 +66,21 @@ export function Settings() {
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const selected = (job: Job): string | null => choice[job] ?? data?.selected[job] ?? null;
-  const changed = data !== null && (["ingest", "query"] as const).some((job) => selected(job) !== data.selected[job]);
+  const changed = data !== null && JOBS.some((job) => selected(job) !== (data.selected[job] ?? null));
 
   const save = async () => {
     const ingest = selected("ingest");
     const query = selected("query");
     if (!ingest || !query) return;
+    // The summary model is sent only when one is selected: left out, it stays as it is.
+    const summary = selected("summary");
     setBusy(true);
     try {
-      await call(api.PUT("/api/settings/models", { body: { ingest_model: ingest, query_model: query } }));
+      await call(
+        api.PUT("/api/settings/models", {
+          body: { ingest_model: ingest, query_model: query, ...(summary ? { summary_model: summary } : {}) },
+        }),
+      );
       setChoice({});
       setNotice({ type: "success", text: "Model selection saved." });
       await reload();
@@ -102,13 +120,15 @@ export function Settings() {
             ) : (
               <Form
                 actions={
-                  <Button variant="primary" loading={busy} disabled={!changed} onClick={() => void save()}>
-                    Save
-                  </Button>
+                  <span data-testid="settings-models-save">
+                    <Button variant="primary" loading={busy} disabled={!changed} onClick={() => void save()}>
+                      Save
+                    </Button>
+                  </span>
                 }
               >
                 <SpaceBetween size="l">
-                  {(["ingest", "query"] as const).map((job) => {
+                  {JOBS.map((job) => {
                     const opts = options(data.available[job] ?? []);
                     return (
                       <FormField key={job} label={LABELS[job].label} description={LABELS[job].description}>
@@ -116,7 +136,8 @@ export function Settings() {
                           selectedOption={opts.find((o) => o.value === selected(job)) ?? null}
                           options={opts}
                           placeholder="Choose a model"
-                          empty="No models are available. Contact Assay Insights."
+                          empty={LABELS[job].empty}
+                          ariaLabel={LABELS[job].label}
                           onChange={({ detail }) => setChoice({ ...choice, [job]: detail.selectedOption.value })}
                         />
                       </FormField>
@@ -128,6 +149,7 @@ export function Settings() {
           </Container>
         )}
         <AnalysisModelsPanel />
+        <RetentionPanel />
         <PageLimit />
         <EnvelopeSettings />
       </SpaceBetween>

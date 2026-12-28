@@ -210,6 +210,7 @@ provisioning = Provisioning(
     vector_dimensions=config.tenancy.vector_dimensions,
     default_tags=config.tenancy.default_tags,
     default_models=default_models,
+    default_summary_model=config.models.default_summary_model,
     upload_origins=[f"https://{config.dns.tenant_host}"],
     scan_inbox_only=config.tenancy.scan_inbox_only,
     # Every KMS key this program creates outside the provisioning component. Add a new
@@ -401,6 +402,7 @@ api = ApiService(
     question_cost_cap=config.api.question_cost_cap,
     analysis_default_profile=config.api.analysis_default_profile,
     analysis_cost_cap=config.api.analysis_cost_cap,
+    summary_cost_cap=config.api.summary_cost_cap,
     query_policy=(
         pulumi.Output.all(
             profiles=query_profiles, embedding=embedding_arn, endpoint=bedrock_endpoint_id
@@ -422,6 +424,7 @@ seed = SeedFunction(
     cognito_admin_function=cognito_admin_api.function,
     state_machine=provisioning.state_machine,
     default_models=default_models,
+    default_summary_model=config.models.default_summary_model,
 )
 
 # What may be called through the VPC's endpoints, by whom.

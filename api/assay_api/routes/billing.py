@@ -38,6 +38,9 @@ JOB_NAMES = {
     "query": "AI query",
     # Contract Analysis (owner, 2026-12-25): a purpose of its own.
     "analysis": "Contract Analysis",
+    # The Envelope summary (owner, 2026-12-27): a purpose of its own, and nothing of
+    # Contract Analysis's.
+    "summary": "Envelope summary",
 }
 TEXTRACT = "Amazon Textract (pages)"
 EXPORT_TARGET = ("billing", "Billing CSV")

@@ -88,7 +88,9 @@ class ProvisionSettings:
             default_tags={str(k): str(v) for k, v in tags.items()},
             work_dir=Path(env["WORK_DIR"]),
             default_models=DefaultModels(
-                ingest=env["DEFAULT_INGEST_MODEL"], query=env["DEFAULT_QUERY_MODEL"]
+                ingest=env["DEFAULT_INGEST_MODEL"],
+                query=env["DEFAULT_QUERY_MODEL"],
+                summary=env.get("DEFAULT_SUMMARY_MODEL") or None,
             ),
             upload_origins=tuple(origins),
         )

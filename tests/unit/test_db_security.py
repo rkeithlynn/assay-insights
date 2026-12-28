@@ -87,6 +87,8 @@ APP_TENANT_READ_WRITE = frozenset(TENANT_TABLES) - {
     "analyses",
     "analysis_documents",
     "analysis_findings",
+    # The Envelope summary (migration 0036): a summary's record is written once.
+    "envelope_summaries",
 }
 
 SEL, INS, UPD, DEL = "SELECT", "INSERT", "UPDATE", "DELETE"
@@ -125,6 +127,9 @@ EXPECTED_PRIVILEGES: dict[str, dict[str, set[str]]] = {
         "analyses": {SEL, INS},
         "analysis_documents": {SEL, INS},
         "analysis_findings": {SEL, INS},
+        # Migration 0036 (owner, 2026-12-27): a summary's record of counts. No UPDATE, no
+        # DELETE.
+        "envelope_summaries": {SEL, INS},
     },
     # The pipeline's worker task (migration 0010): otherwise column-level only, and bound to
     # one document by its policies (tests/unit/test_db_worker.py).
@@ -193,7 +198,7 @@ def test_every_table_except_ai_models_has_tenant_id_and_forced_rls(db: TestDb) -
     assert set(tables) == {*TENANT_TABLES, "ai_models"}
     # 33 since migration 0031 (`vector_removals`; owner, 2026-12-21). 32 since 0029
     # (`tenant_profile`; owner, 2026-12-13). 31 since 0026.
-    assert len(TENANT_TABLES) == 44
+    assert len(TENANT_TABLES) == 45
     for name, (rls, forced, has_tenant_id, policies) in tables.items():
         if name == "ai_models":
             assert not has_tenant_id
@@ -266,6 +271,12 @@ def test_tenant_admin_may_update_only_model_selection_columns(db: TestDb) -> Non
         "extraction_model",
         "answer_model",
         "max_pages",
+        # Migration 0036 (owner, 2026-12-27): the Envelope summary's model, and how long a
+        # summary is kept. The database holds the model to the tenant's available ones by
+        # the API's check and to an active one by a foreign key, and the period to its
+        # limits by a check.
+        "summary_model",
+        "summary_retention_days",
     }
 
 

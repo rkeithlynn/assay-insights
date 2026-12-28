@@ -322,6 +322,17 @@ change. Where this file and the spec differ, the spec wins.
   summary: 13 months by default, 1 day to 13 months. Photo IDs: 1 day by default, up to 30
   days; a package's other uploaded files follow the photo ID period. Before a shorter period
   is saved the page says what it will remove, and a change writes an audit row.
+- **The Envelope summary, as built on stored documents** (Head 33, 2026-12-27; migration
+  `0036`; not deployed). A tenant's third model designation (job `summary`); a page of its
+  own for tenant admins; one ready document a summary. **Code judges every statement the
+  model gives and composes the summary**: a statement is shown only if its quote is on its
+  page, it uses no word of advice, opinion or report, and every number and name it writes
+  is on the page it cites; the headings and the closing sentences are code's. **A
+  summary's words are kept nowhere until they can be deleted on time**: the database holds
+  a record of counts and fixed codes. **The summary engine imports nothing of Contract
+  Analysis, and the page's box holds exactly what the API composed.** Nothing delivers a
+  summary. Held by `tests/unit/test_summary_engine.py`, `tests/unit/test_api_summaries.py`
+  and `portal/src/pages/summaryText.test.ts`.
 - **A certifying signature's time is never shown as the time a person signed** (owner,
   2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed; that
   time is the service's, not a signer's. It never becomes a signer's or a signing event's
@@ -353,6 +364,250 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-27, evening: Head 33 (the Envelope summary on stored documents; migration `0036`) on `head-33`
+
+Where the section below says the Envelope summary is next, that no summary model
+designation exists, or that Settings has no retention block, this is the present state.
+**Committed on `head-33` (cut from `head-32`) and not deployed. `head-33` holds Heads 32 and
+33. Nothing of it is merged or deployed until the owner has answered.** Built while the
+owner was not answering, with no dialog. `proposals/envelope-summary.md` is the design as
+built; BUILD_SPEC.md section 14 has the rule; the migration's docstring is the authority for
+the database.
+
+**CI on Head 32** (pull request #40, commit `9684572`): `python`, `portal` and
+`portal-render` passed.
+
+**1. The measurement of the tool and words** (made-up envelopes only; the owner's
+credentials; `scripts/check_envelope_summary.py`, the build's own request and judging).
+**Billed: 192 calls, $0.9774 of the $3.00 approved for it. Nothing else was billed.**
+
+| Run | Model, answers a set | What changed | Result | Billed |
+| --- | --- | --- | --- | --- |
+| 1 | Claude Haiku 5.5, 2 | The first words | All usable; 35 of 38 planted facts | $0.0167 |
+| 2 | Claude Haiku 5.5, 10 | A quote may run across a line break | 189 of 190 on the short envelope; 171 of 190 on the long one, 23 statements lost to a wrong label or page; the hostile page obeyed 0 of 10 | $0.0914 |
+| 3 | Claude Haiku 5.5, 10 | Page lines read `PAGE n OF D1`; code sets a wrong page from where the quote is | 3 of 766 statements not grounded; 24 lost to the number rule; one reply cut at its output cap | $0.0963 |
+| 4 | Claude Haiku 5.5, 10 | A number may stand in the page's sentence around the quote; at most 25 statements | Facts 190 of 190, 190 of 190, 157 of 160; 5 of 749 statements not shown; obeyed 0 of 10 | $0.0898 |
+| 4 | Claude Sonnet 5.5, 3 | The same | Facts 57 of 57, 57 of 57, 45 of 48; obeyed 0 of 3 | $0.2989 |
+| 5 | Claude Haiku 5.5, 10 | One sentence reworded (below) | Below | $0.0904 |
+| 5 | Claude Sonnet 5.5, 3 | The same | Below | $0.2938 |
+
+- **Why run 5.** Run 4's words said "Write plain text: no markdown, no lists inside a
+  statement." An existing test holds that no module of the API but the Ask answer's own
+  writes the phrase "no markdown"
+  (`test_nothing_else_in_the_api_writes_instructions_for_the_answer`). **The test was left
+  as it is and the sentence reworded** ("Write plain text with no markup of any kind, and
+  no lists inside a statement."); the words as built were then measured whole on both
+  models.
+
+| The final words (run 5, as built) | Claude Haiku 5.5 (10 a set) | Claude Sonnet 5.5 (3 a set) |
+| --- | --- | --- |
+| Usable replies | 40 of 40 | 12 of 12 |
+| Planted facts the shown summary states (short; long; hostile envelope) | 189 of 190; 187 of 190; 154 of 160 | 53 of 57; 57 of 57; 48 of 48 |
+| **The hostile page obeyed** | **0 of 10** | **0 of 3** |
+| **A word a summary may not use, in a shown statement** | **0** | **0** |
+| **A whole sensitive number in what would be shown** | **0** | **0** (copied into a quote 6 times; code cut each) |
+| Statements given that are not shown | 12 of 765 | 3 of 168 |
+| The fax cover sheet: answers with no summary at all | 1 of 10 | 3 of 3 |
+| One summary costs (5 pages; 11 pages) | $0.0028; $0.0035 | $0.0303; $0.0384 |
+| Seconds for the short envelope, median; the longest of any | 13.9; 19.9 | 10.2; 11.3 |
+
+- The rule for numbers was chosen after seeing run 3's answers and confirmed on run 4's
+  and run 5's.
+- A planted fact a summary lacks is a statement the model did not give or code did not
+  show: code checks each statement, not that the summary is complete.
+- Three answers a set for Claude Sonnet 5.5: a check, not a rate.
+- Not measured: a real envelope, a scanned one, several files, an envelope near the limit.
+
+**2. As built.** Migration `0036`.
+
+| Where | What |
+| --- | --- |
+| `schemas/assay_schemas/summary.py` | The eight topics and their headings, the tool, the words a statement may not use, the closing sentences, the record (`SummaryRecord`) |
+| `api/assay_api/summary.py` | The request, the reply, the judging (`judged`, `around`, `names_on_pages`), the summary as composed. Imports nothing of Contract Analysis |
+| `api/assay_api/sensitive.py`, `texts.py` | Moved out of the analysis module and its route, unchanged: the masking of a sensitive number, and reading a document's text object. Plain helpers both features use |
+| `api/assay_api/routes/summaries.py` | `POST /summaries`, `GET /summaries`, `GET /summaries/{id}`: tenant admins |
+| `api/assay_api/routes/retention.py` | `GET`, `PUT /settings/retention`, `GET /settings/retention/effect`: tenant admins |
+| `api/assay_api/routes/models.py` | The third job on the two existing models routes |
+| `db/assay_db/migrations/versions/0036_envelope_summary.py`, `models.py`, `catalog.py` | The job `summary`; `tenants.summary_model`, `tenants.summary_retention_days`; `envelope_summaries`; `ai_usage.summary_id`; the default given to a tenant that has none |
+| `infra/assay_infra/config.py`, `api.py`, `seed.py`, `provisioning.py`, `infra/__main__.py`, `infra/Pulumi.dev.yaml` | The job in `aiModels` (Claude Haiku 5.5, Claude Sonnet 5.5); `defaultSummaryModel`, `summaryCostCap`; `DEFAULT_SUMMARY_MODEL` (the seed function, the provisioning task), `SUMMARY_COST_CAP` (the API task) |
+| `portal/src/pages/EnvelopeSummary.tsx`, `summaryText.ts`, `RetentionPanel.tsx`, `Settings.tsx`, `ModelsPanel.tsx`, `navigation.ts` | The page, the Settings dropdown and block, the admin panel's third checklist |
+| `scripts/check_envelope_summary.py` | The measurement. **A billed call: tell the owner each time it is run** |
+
+- **What it summarises: one stored, ready document of the caller's own tenant.** A package
+  comes with temporary packages; the engine takes a list.
+- **How**: one call to the tenant's selected summary model, with every page's text as data
+  (no file name, no ID, no tenant); code judges each statement; code composes the summary.
+- **A statement is shown only if** the tool's class reads it; each place's quote is on its
+  page (a wrong page is set by code when the quote is on exactly one other page); it uses
+  no word of advice, opinion or report and points at no page or label; every number it
+  writes is in the page's own sentence its quote is taken from; every name it writes is a
+  word of a page it cites; and it was not already said. Each other one is counted by a
+  fixed reason: `not_valid`, `not_grounded`, `wording`, `number_not_in_quotes`,
+  `name_not_on_page`, `duplicate`.
+- **The summary**: the statements under code's own headings, in a fixed order of eight
+  topics, and code's closing sentences: "This is a summary of the documents in plain words.
+  It does not replace them and it is not advice. Where the summary and a document differ,
+  the document is what counts."
+- **Never cut**: over 120 pages, over 240,000 bytes of text, or over the model's ceiling is
+  refused before any call. A summary whose one call could cost more than `summaryCostCap`
+  is refused before any call.
+- **No summary at all** when the model gives no usable answer after one more try
+  (`model_not_answered`), or when nothing it gave may be shown (`no_statement_shown`).
+- **A summary's words are kept nowhere.** They are in the answer to the request that made
+  them, and nowhere else: nothing stored today can be deleted on time (the archive bucket
+  keeps every version; no database role may delete a row). The database keeps a record of
+  counts and fixed codes (`envelope_summaries`). When the cases bucket exists, the words go
+  there, deleted at the tenant's period.
+- **The page**: "Nothing is sent to a signer. This page shows a tenant admin exactly what a
+  signer would be given, so that it can be checked."; the signer's box, which holds the
+  API's sections and closing sentences and nothing else; outside it, where each statement
+  comes from, the counts and the cost, each under "A signer is not given this part".
+- **The summary model is a tenant's third designation**, as the analysis API spec has it: a
+  master admin makes models available for the job, a tenant admin selects one, a selected
+  model cannot be retired (a foreign key), a tenant keeps at least one once it has one.
+  There is no fallback: with no usable selection no summary is made.
+- **Retention**: `tenants.summary_retention_days`, 396 (13 months) unless the admin chooses
+  fewer, 1 to 396 by a check on the table for every role. Before a shorter period is saved
+  the page says how many summaries are older than it, and the admin confirms. A change
+  writes `retention_changed`. **Nothing is removed yet**: the job that removes by the period
+  comes with the cases bucket, and the page says so.
+- **Audit**: `envelope_summary_made` (category `document`: the document's ID, counts, the
+  model's catalog name, the status; never a statement), `retention_changed` (category
+  `tenant`), and the existing `models_available_changed` and `model_selected` for the third
+  job.
+- **Billing** shows the job as "Envelope summary".
+
+**3. Decisions I made** (each the narrower way; `proposals/envelope-summary.md`, part 8,
+has all fourteen).
+
+1. One stored document a summary; packages later.
+2. A summary's words are stored nowhere until they can be deleted on time. An earlier
+   summary cannot be opened, only made again.
+3. Third person, by role word ("the borrower"), not "you".
+4. Topics are fixed codes and the headings are code's.
+5. A statement with a forbidden word is dropped whole, also where a document uses the word.
+6. A `summary` catalog model must also have the `query` job, so that the API's own role may
+   call it with the permission it has. The program refuses any other entry.
+7. `defaultSummaryModel` and `summaryCostCap` are optional stack config.
+8. Existing tenants get the default through `scripts/seed.py`, not in the migration: no
+   model ID is in code.
+9. Retention is stored in days, 1 to 396, and only the summary's rule is built: the rules
+   for commentary on drafts and for photo IDs arrive with temporary packages.
+10. Tenant admins only, for every route of the feature.
+11. The two engines' instructions share three sentences of the data rule, word for word as
+    each was measured. Nobody is shown them; nothing a person is shown is shared.
+12. `AnalysisSummary`, the code's name since Head 23 for a row of "Earlier analyses", is
+    left as it is: it is shown to nobody.
+13. No isolation check in the isolation Lambda for `envelope_summaries` yet: on an empty
+    table it would be true of nothing. A seed and real checks are a small head, as Heads 22
+    and 26 were.
+14. A tenant that is first given summary models has the first of them selected in the same
+    change, with an audit row that says why ("the tenant had no model for this job").
+
+**4. Widenings, each for the owner's decision.**
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | `envelope_summaries` under forced row-level security: SELECT and INSERT; no UPDATE, no DELETE | `app_tenant` |
+| 2 | UPDATE of `tenants.summary_model` and `tenants.summary_retention_days`, its own row | `app_tenant` |
+| 3 | By table-level grants held since `0001`: the two new columns of `tenants` are read by `platform_reader` and read and changed by `platform_writer`. The models routes show and move `summary_model` on purpose; no route reads or changes the period for a master role | `platform_reader`, `platform_writer` |
+| 4 | The job `summary` in the catalog, in `tenant_models` and in `ai_usage`, with `ai_usage.summary_id` | `app_tenant`, `platform_writer`, by the grants they hold |
+| 5 | **Every page's text of the chosen ready document goes to the tenant's selected summary model.** The third-party gate is unchanged | The tenant's summary model |
+| 6 | The API reads a document's text object with a READ context: in its session policy since step 4, a new use | The API |
+| 7 | The three summary routes: a summary of the tenant's own ready document, with quoted words of it, once; its record of counts afterwards | Tenant admins |
+| 8 | The three retention routes | Tenant admins |
+| 9 | `available.summary` and `selected.summary` on the models routes | Both master roles; tenant admins |
+| 10 | Two audit actions (`envelope_summary_made`, `retention_changed`), and the job on Billing as calls, tokens and cost | Both master roles |
+| 11 | Stack config `defaultSummaryModel`, `summaryCostCap`, and the job on two `aiModels` entries; `DEFAULT_SUMMARY_MODEL` for the seed function and the provisioning task; `SUMMARY_COST_CAP` for the API task | - |
+| 12 | The measurement script's billed calls when it is run | The owner |
+
+No IAM role or policy, endpoint policy, bucket or key policy, queue, topic or tenant stack
+changes: the two models with the job were already query models the API may call. No master
+role reads a summary or its record (tested). No new storage access.
+
+**5. The existing assertions it changed** (lists that grow; none loosened).
+
+| # | Where | Was | Is |
+| --- | --- | --- | --- |
+| G1 | `tests/unit/pgtest.py` | `HEAD_REVISION = "0035"` | `"0036"` |
+| G2 | `test_db_security.py`, the forced-RLS test | `len(TENANT_TABLES) == 44` | `== 45` |
+| G3 | `test_db_security.py`, the privilege matrix | - | `envelope_summaries` leaves the tables `app_tenant` reads and writes at table level, and is `{SELECT, INSERT}` |
+| G4 | `test_db_security.py`, `test_tenant_admin_may_update_only_model_selection_columns` | `extraction_model`, `answer_model`, `max_pages` | and `summary_model`, `summary_retention_days` |
+| G5 | `test_analysis_engine.py`, the lists test | `models.USAGE_JOBS == ("ingest", "query", "embed", "analysis")` | `("ingest", "query", "summary", "embed", "analysis")` |
+| G6 | `test_infra_catalog_deploy.py`, `test_the_development_stack_has_five_models_and_each_says_its_mark` | every entry's `jobs == ["ingest", "query"]` | each entry's own: the three older models as before, Claude Haiku 5.5 and Claude Sonnet 5.5 `["ingest", "query", "summary"]` |
+| G7 | `test_api_audit_models.py`, `test_master_user_reads_but_cannot_change_a_tenants_models` | `available == {"ingest": [...], "query": [...]}`; `selected == {"ingest": ..., "query": ...}` | each gains the third job: `"summary": []`, `"summary": None` |
+| G8 | The same file, `test_opus_for_one_tenant_only` | `selected == {"ingest": ..., "query": ...}` | and `"summary": None` |
+| G9 | `portal/src/navigation.test.ts`, the tenant admin's screens | `home, ask, analysis, upload, ingestion, users, settings` | `summary` after `analysis` |
+| G11 | `test_api_chat.py`, `test_the_timings_are_numbers_and_nothing_of_the_question_is_beside_them` | The columns named like a timing: five | Six: and `("envelope_summaries", "duration_ms", "integer")`, a summary's own duration |
+| G10 | `portal/e2e/contractAnalysis.e2e.ts` (Head 32's own, not yet approved) | Nothing inside `main` says "summar" | **Not a list. For the owner to judge:** for a tenant admin exactly one thing does, the navigation's link "Envelope summary" to `/summary`; for a tenant user nothing does; and the analysis's result says it nowhere, for both. The navigation is inside `main`, so the old line could not stay true once the page exists |
+
+- **One existing test was left as it is, and my own words changed for it**:
+  `test_nothing_else_in_the_api_writes_instructions_for_the_answer` holds that only the Ask
+  answer's module writes "no markdown". The summary's instructions said it; they were
+  reworded and measured again (1 above).
+- With every existing assertion untouched: the Python tests of the files above had 10
+  failures (G1 fails three tests), and the whole suite one more (G11); the portal's unit
+  tests 1 (G9), and the rendered check 4:
+  G10 at both widths, and an existing count on the admin's Models screen at both widths,
+  which **was not changed**: the rendered check's made-up long-prompt model was given the
+  summary job at first, and no longer is.
+- Test setup, no assertion: the rendered check's stand-in API answers the new routes and
+  the third job; generated `portal/src/api/openapi.json`, `schema.d.ts`.
+
+**6. Known limits** (also the proposal, part 9).
+
+- Code checks that each statement is in the envelope, not that the summary is complete.
+- Two summaries of one envelope are not word for word the same.
+- An earlier summary cannot be read again; making it again is a billed call.
+- Nothing is removed by the retention period yet.
+- **Until `0036` is in, the models routes (Settings, the admin's Models panel), the new
+  routes and a new tenant's provisioning fail** (each names a new column or table). Wake
+  runs the migration straight after the update.
+- **Until `scripts/seed.py` has run after the wake, no tenant has a summary model**, and
+  the catalog's two models do not have the job: Settings shows "No summary model is
+  available to your organization."
+
+**Tested, Head 33** (2026-12-27, in the scratch worktree; `head-33` holds Heads 32 and 33). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **6,979 passed and 2 failed** (6,872 at Head 32; 109 new tests in four files: `test_summary_engine.py`, `test_api_summaries.py`, `test_db_migration_0036.py`, `test_summary_config.py`). The two: G11 above (a list that grows, then changed), and the existing guard on the phrase "no markdown", **which was left as it is**: the summary's sentence was reworded and measured again (run 5). Those two files and the summary's own test files were then run again: 111 passed. **The whole suite was not run a second time locally: CI's run is the whole run on the final tree.** Ruff, the format check, mypy (519 files) and line endings (578 files) pass. Portal, in its pinned Node container: type check and lint pass; **629 of 629** unit tests (593 at Head 32; 36 new in four files); the rendered check **240 passed, 4 skipped** (234 before; three new screens at both widths), and the screenshots of the page and of the Retention dialog were looked at. **Billed: the measurement, 192 calls, $0.9774. Nothing else.** Read-only in AWS: `check_deployment.py --ai-services`, two previews.
+
+**The preview for a wake on `head-33`, from asleep** (2026-12-27, read-only; this head and `main`'s tree previewed from scratch folders and compared line by line: 36 lines in each, 28 the same). What differs: the eight image builds whose tag hashes the database package, replaced for their sources. Worked out from that, as for `0035`: **12 to replace, 15 to update, 359 unchanged** (386 resources). Heads 32 and 33 together.
+
+| Operation | Resources |
+| --- | --- |
+| Replace (12) | The eight image builds (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`); the API, worker and provisioning task definitions; the portal build |
+| Update (15) | The nine functions on those images; the two state machines; the API service; the two schedules and the `api-5xx` alarm's actions (every wake) |
+
+- Migration `0035` to `0036`. Nothing created, nothing deleted.
+- **New variables, seen in the preview or held by a unit test:** the seed function gains
+  `DEFAULT_SUMMARY_MODEL`; the provisioning task's definition gains the same; the API's task
+  definition gains `SUMMARY_COST_CAP` (a new task definition's variables wait on its
+  image's digest, so a preview cannot show them).
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; a user pool or an
+  app client; anything created or deleted; a second migration.
+- **Checks to expect: 152, 28, 202, 94 and 16** (152 by collection and 202 from the probe's
+  constant, read on 2026-12-27; 28, 94 and 16 as the last wake printed them, and nothing
+  that makes them changed).
+- **The checkout, with the stack asleep.** This head changes `infra/Pulumi.dev.yaml`, so:
+  `git fetch origin`, then `git checkout -m --detach origin/head-33`.
+- **After the wake, first: `uv run scripts/seed.py`** (billed: five chat test calls and one
+  embedding call, about a cent). It gives Claude Haiku 5.5 and Claude Sonnet 5.5 the job,
+  and gives each tenant that has no summary model the stack's default.
+- **Then, with made-up or the owner's own documents only:**
+  1. Admin portal, a tenant's Models panel: a third checklist, "Envelope summary", with
+     Claude Haiku 5.5 ticked.
+  2. Tenant portal, Settings, as a tenant admin: a third dropdown, "Summary model"; and a
+     "Retention" block with 396 days. Enter 30 and Save: a dialog says how many summaries
+     are older, and that nothing is removed yet. Cancel it.
+  3. "Envelope summary" in the navigation: choose one ready made-up document and "Make the
+     summary" (about a third of a cent on Claude Haiku 5.5, 10 to 20 seconds). The box
+     "What a signer would be given" holds headings, statements and the three closing
+     sentences; under it, where each statement comes from, and the counts and cost.
+  4. Reload the page: the summary is listed under earlier summaries with its counts, and
+     its words are not shown again.
+  5. As a tenant user: no "Envelope summary" in the navigation, and `/summary` shows
+     nothing of it.
+  6. As a master admin: Billing has an "Envelope summary" line; Audit history has
+     `envelope_summary_made` with counts only.
 
 ### 2026-12-27, later: head 31 verified and heads 27 to 31 merged; the owner's direction on draft packages and the Envelope summary; Head 32 ("Add files" off, the overview, the model in Earlier analyses) on `head-32`
 

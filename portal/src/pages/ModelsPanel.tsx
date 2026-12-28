@@ -1,6 +1,6 @@
 /**
- * The Models panel on a tenant's page (BUILD_SPEC.md sections 7b and 11): two checklists,
- * Ingest and AI query, of catalog models. The master admin changes them; the master user
+ * The Models panel on a tenant's page (BUILD_SPEC.md sections 7b and 11): three checklists,
+ * Ingest, AI query and (since 2026-12-27) Envelope summary, of catalog models. The master admin changes them; the master user
  * sees them read-only. Each job keeps at least one model (the API enforces it too).
  *
  * Each model also shows its two request settings (owner, 2026-12-04): whether its tool is
@@ -25,11 +25,15 @@ import { useSession } from "../session";
 import { useLoad } from "../useLoad";
 import { modelSettings } from "./modelSettings";
 import { price } from "./Settings";
+import { TEXT as SUMMARY_TEXT } from "./summaryText";
 
-type Job = "ingest" | "query";
+type Job = "ingest" | "query" | "summary";
+// The third job (owner, 2026-12-27): the Envelope summary. A tenant may have no model for it;
+// once it has one it keeps at least one, as for the other two.
 const JOBS: { job: Job; label: string }[] = [
   { job: "ingest", label: "Ingest" },
   { job: "query", label: "AI query" },
+  { job: "summary", label: SUMMARY_TEXT.adminLabel },
 ];
 
 export function ModelsPanel({ tenant, canEdit }: { tenant: TenantOut; canEdit: boolean }) {
@@ -50,7 +54,9 @@ export function ModelsPanel({ tenant, canEdit }: { tenant: TenantOut; canEdit: b
     setDraft({ ...draft, [job]: on ? [...current, id] : current.filter((m) => m !== id) });
   };
   const changed = data !== null && JOBS.some(({ job }) => draft[job] !== undefined);
-  const complete = JOBS.every(({ job }) => chosen(job).length > 0);
+  // A job may not be left with no model once it has one. The summary job may still have none.
+  const emptied = (job: Job): boolean => chosen(job).length === 0 && (job !== "summary" || (data?.available.summary ?? []).length > 0);
+  const complete = JOBS.every(({ job }) => !emptied(job));
 
   const save = async () => {
     setBusy(true);
@@ -58,7 +64,12 @@ export function ModelsPanel({ tenant, canEdit }: { tenant: TenantOut; canEdit: b
       await call(
         api.PUT("/api/admin/tenants/{tenant_id}/models", {
           params: { path: { tenant_id: tenant.id } },
-          body: { ingest: chosen("ingest"), query: chosen("query") },
+          body: {
+            ingest: chosen("ingest"),
+            query: chosen("query"),
+            // Sent only when it holds a model: left out, the tenant's summary models stay as they are.
+            ...(chosen("summary").length > 0 ? { summary: chosen("summary") } : {}),
+          },
         }),
       );
       setDraft({});
@@ -100,12 +111,12 @@ export function ModelsPanel({ tenant, canEdit }: { tenant: TenantOut; canEdit: b
           <Box>Loading…</Box>
         ) : (
           data && (
-            <ColumnLayout columns={2}>
+            <ColumnLayout columns={3}>
               {JOBS.map(({ job, label }) => (
                 <FormField
                   key={job}
                   label={label}
-                  errorText={chosen(job).length === 0 ? "Keep at least one model." : undefined}
+                  errorText={emptied(job) ? "Keep at least one model." : undefined}
                 >
                   <SpaceBetween size="xs">
                     {data.catalog

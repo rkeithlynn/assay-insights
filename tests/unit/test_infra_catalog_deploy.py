@@ -203,7 +203,14 @@ def test_the_development_stack_has_five_models_and_each_says_its_mark() -> None:
         "Claude Haiku 5.5": ("0.11", "0.55"),
         "Claude Sonnet 5.5": ("2.20", "11.00"),
     }
-    assert all(m["jobs"] == ["ingest", "query"] for m in models.values())
+    # The Envelope summary's job (owner, 2026-12-27): the two newer models have it too.
+    assert {name: m["jobs"] for name, m in models.items()} == {
+        "Claude Haiku 4.5": ["ingest", "query"],
+        "Claude Sonnet 4.6": ["ingest", "query"],
+        "Claude Opus 4.6": ["ingest", "query"],
+        "Claude Haiku 5.5": ["ingest", "query", "summary"],
+        "Claude Sonnet 5.5": ["ingest", "query", "summary"],
+    }
     assert all(str(m["profileId"]).startswith("us.") for m in models.values())
 
 
