@@ -145,7 +145,7 @@ describe("retention's words", () => {
   });
 
   it("says what a shorter period will remove", () => {
-    expect(retentionEffect(30, 0)).toBe("No summary is older than 30 days today, so the shorter period removes nothing now.");
+    expect(retentionEffect(30, 0)).toBe("No kept summary is older than 30 days today, so the shorter period removes nothing now.");
     expect(retentionEffect(30, 1)).toBe("1 summary is older than 30 days. Under the shorter period it is to be removed.");
     expect(retentionEffect(1, 12)).toBe("12 summaries are older than 1 day. Under the shorter period they are to be removed.");
   });

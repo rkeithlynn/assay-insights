@@ -11,7 +11,8 @@ search; and they are removed when the package ends or the tenant's file period i
   (PDF, JPEG or PNG), its size and its SHA-256. **It sends no file name**: the browser keeps
   the names. A link is signed for that file's exact size, type and SHA-256, so the bucket
   accepts only that content, for 15 minutes at most.
-- `GET /packages`: the tenant's latest packages, by state and counts.
+- `GET /packages`: the tenant's latest packages, by state and counts, and whether each
+  one's files have been read: a page can use a package once they have.
 - `GET /packages/{id}`: one package: its state and each file's kind, size, verdict and
   removal times.
 - `POST /packages/{id}/withdraw`: takes a package back. Its files are removed by the next
@@ -35,7 +36,7 @@ import datetime as dt
 import logging
 import uuid
 from collections import Counter
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi import status as http
@@ -54,6 +55,8 @@ log = logging.getLogger(__name__)
 FileKind = Literal["envelope", "application", "paystub", "id_front", "id_back", "other"]
 MediaType = Literal["application/pdf", "image/jpeg", "image/png"]
 PackageStatus = Literal["uploading", "ready", "refused", "withdrawn", "expired"]
+# How the read of a ready package's files ended; nothing while none has.
+ReadOutcome = Literal["read", "failed"]
 FileStatus = Literal["registered", "clean", "infected", "unscanned", "no_verdict"]
 
 
@@ -122,6 +125,7 @@ class PackageOut(BaseModel):
     id: uuid.UUID
     status: PackageStatus
     reason: str | None
+    read: ReadOutcome | None
     created_at: dt.datetime
     file_days: int
     links_expire_at: dt.datetime
@@ -134,6 +138,7 @@ class PackageSummary(BaseModel):
     id: uuid.UUID
     status: PackageStatus
     reason: str | None
+    read: ReadOutcome | None
     created_at: dt.datetime
     ended_at: dt.datetime | None
     emptied_at: dt.datetime | None
@@ -175,6 +180,7 @@ def _out(caller: Caller, package_id: uuid.UUID) -> PackageOut:
         id=row.id,
         status=row.status,
         reason=row.reason,
+        read=cast("ReadOutcome | None", packages.read_outcome(caller.conn, package_id)),
         created_at=row.created_at,
         file_days=row.file_days,
         links_expire_at=row.links_expire_at,
@@ -279,6 +285,7 @@ def list_packages(caller: TenantAdmin) -> PackageList:
                 id=r.id,
                 status=r.status,
                 reason=r.reason,
+                read=r.read,
                 created_at=r.created_at,
                 ended_at=r.ended_at,
                 emptied_at=r.emptied_at,

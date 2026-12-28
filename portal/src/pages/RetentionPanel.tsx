@@ -5,8 +5,9 @@
  * own; the field says them.
  *
  * **Before a shorter period is saved, the page says what it will remove**: the API counts
- * the summaries older than the new period, and the admin confirms. A longer period removes
- * nothing and is saved at once. Every change writes an audit row (the API's).
+ * the kept summaries older than the new period (a draft package's: a stored document's are
+ * not kept), and the admin confirms. They are then removed for good, within a few minutes. A
+ * longer period removes nothing and is saved at once. Every change writes an audit row (the API's).
  */
 
 import Alert from "@cloudscape-design/components/alert";
@@ -67,8 +68,8 @@ export function RetentionPanel() {
     }
     setBusy(true);
     try {
-      const effect = await call(api.GET("/api/settings/retention/effect", { params: { query: { summary_days: wanted } } }));
-      setAsking({ days: effect.summary_days, summaries: effect.summaries });
+      const effect = await call(api.GET("/api/settings/retention/kept-summaries/effect", { params: { query: { days: wanted } } }));
+      setAsking({ days: effect.days, summaries: effect.records });
     } catch (caught) {
       setNotice({ type: "error", text: messageFor(caught) });
     } finally {
@@ -116,8 +117,8 @@ export function RetentionPanel() {
                       onChange={({ detail }) => setDraft(detail.value)}
                     />
                   </FormField>
-                  <Box color="text-body-secondary" data-testid="retention-not-yet">
-                    {TEXT.retentionNothingRemovedYet}
+                  <Box color="text-body-secondary" data-testid="retention-note">
+                    {TEXT.retentionNote}
                   </Box>
                 </SpaceBetween>
               </Form>
@@ -143,10 +144,7 @@ export function RetentionPanel() {
             </Box>
           }
         >
-          <SpaceBetween size="s">
-            <div data-testid="retention-effect">{retentionEffect(asking.days, asking.summaries)}</div>
-            <Box color="text-body-secondary">{TEXT.retentionNothingRemovedYet}</Box>
-          </SpaceBetween>
+          <div data-testid="retention-effect">{retentionEffect(asking.days, asking.summaries)}</div>
         </Modal>
       )}
     </SpaceBetween>

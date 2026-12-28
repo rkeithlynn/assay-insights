@@ -13,9 +13,9 @@ const ok = (data: unknown): Reply => Promise.resolve({ data, response: { ok: tru
 
 function renderPanel(days = 396, older = 3) {
   let stored = days;
-  const get = vi.fn((path: string, options?: { params?: { query?: { summary_days?: number } } }) => {
+  const get = vi.fn((path: string, options?: { params?: { query?: { days?: number } } }) => {
     if (path === "/api/settings/retention") return ok({ summary_days: stored, summary_days_least: 1, summary_days_most: 396 });
-    if (path === "/api/settings/retention/effect") return ok({ summary_days: options?.params?.query?.summary_days, summaries: older });
+    if (path === "/api/settings/retention/kept-summaries/effect") return ok({ days: options?.params?.query?.days, records: older });
     throw new Error(`unexpected request: ${path}`);
   });
   const put = vi.fn((path: string, options: { body: { summary_days: number } }) => {
@@ -45,12 +45,14 @@ afterEach(() => {
 });
 
 describe("the Retention block of Settings", () => {
-  it("shows the period, its limits, and that nothing is removed yet", async () => {
+  it("shows the period, its limits, and which summaries it is for", async () => {
     renderPanel();
     expect(await field()).toHaveValue(396);
     expect(screen.getByRole("heading", { name: "Retention" })).toBeInTheDocument();
     expect(screen.getByText("From 1 day to 396 days (13 months). A summary older than this is removed.")).toBeInTheDocument();
-    expect(screen.getByTestId("retention-not-yet")).toHaveTextContent("Nothing is removed yet.");
+    expect(screen.getByTestId("retention-note")).toHaveTextContent(
+      "This is for summaries of draft packages, which are kept and then removed for good. The words of a stored document's summary are never kept.",
+    );
     expect(save()).toBeDisabled();
   });
 
@@ -61,7 +63,7 @@ describe("the Retention block of Settings", () => {
     expect(await screen.findByTestId("retention-effect")).toHaveTextContent(
       "3 summaries are older than 30 days. Under the shorter period they are to be removed.",
     );
-    expect(get).toHaveBeenCalledWith("/api/settings/retention/effect", { params: { query: { summary_days: 30 } } });
+    expect(get).toHaveBeenCalledWith("/api/settings/retention/kept-summaries/effect", { params: { query: { days: 30 } } });
     expect(put).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Save the shorter period" }));
     await waitFor(() => expect(put).toHaveBeenCalledWith("/api/settings/retention", { body: { summary_days: 30 } }));
@@ -83,7 +85,7 @@ describe("the Retention block of Settings", () => {
     await type("90");
     await userEvent.click(save());
     await waitFor(() => expect(put).toHaveBeenCalledWith("/api/settings/retention", { body: { summary_days: 90 } }));
-    expect(get).not.toHaveBeenCalledWith("/api/settings/retention/effect", expect.anything());
+    expect(get).not.toHaveBeenCalledWith("/api/settings/retention/kept-summaries/effect", expect.anything());
   });
 
   it("cannot save a number outside the limits", async () => {

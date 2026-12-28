@@ -3117,6 +3117,8 @@ export interface components {
              * Format: date-time
              */
             links_expire_at: string;
+            /** Read */
+            read: ("read" | "failed") | null;
             /** Reason */
             reason: string | null;
             /**
@@ -3143,6 +3145,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Read */
+            read: ("read" | "failed") | null;
             /** Reason */
             reason: string | null;
             /**

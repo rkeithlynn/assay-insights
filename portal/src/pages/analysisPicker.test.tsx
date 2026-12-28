@@ -26,6 +26,7 @@ function renderPage(role = "tenant-admin") {
     if (path === "/api/documents") return ok({ documents: [], total: 0, page: 1, page_size: 50, start: "", end: "" });
     if (path === "/api/analysis/models") return ok({ models: [{ id: "00000000-0000-4000-8000-00000000c001", name: "Made-up Small" }], default: "00000000-0000-4000-8000-00000000c001" });
     if (path === "/api/analyses") return ok([]);
+    if (path === "/api/packages") return ok({ packages: [] });
     throw new Error(`unexpected request: ${path}`);
   });
   const session = { api: { GET: get, POST: vi.fn() }, me: { role } } as unknown as Session;

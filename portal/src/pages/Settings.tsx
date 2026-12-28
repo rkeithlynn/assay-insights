@@ -33,6 +33,7 @@ import { parsePages } from "./limits";
 import { pricePerMillion } from "./price";
 import { PackageFilesPanel } from "./PackageFilesPanel";
 import { OrganizationProfile } from "./ProfilePanel";
+import { CommentaryPanel } from "./CommentaryPanel";
 import { RetentionPanel } from "./RetentionPanel";
 import { TEXT as SUMMARY_TEXT } from "./summaryText";
 
@@ -152,6 +153,7 @@ export function Settings() {
         )}
         <AnalysisModelsPanel />
         <RetentionPanel />
+        <CommentaryPanel />
         <PackageFilesPanel />
         <PageLimit />
         <EnvelopeSettings />

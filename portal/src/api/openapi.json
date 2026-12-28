@@ -5355,6 +5355,21 @@
             "title": "Links Expire At",
             "type": "string"
           },
+          "read": {
+            "anyOf": [
+              {
+                "enum": [
+                  "read",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read"
+          },
           "reason": {
             "anyOf": [
               {
@@ -5382,6 +5397,7 @@
           "id",
           "status",
           "reason",
+          "read",
           "created_at",
           "file_days",
           "links_expire_at",
@@ -5432,6 +5448,21 @@
             "title": "Id",
             "type": "string"
           },
+          "read": {
+            "anyOf": [
+              {
+                "enum": [
+                  "read",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read"
+          },
           "reason": {
             "anyOf": [
               {
@@ -5459,6 +5490,7 @@
           "id",
           "status",
           "reason",
+          "read",
           "created_at",
           "ended_at",
           "emptied_at",

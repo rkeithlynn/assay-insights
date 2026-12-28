@@ -2982,6 +2982,16 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**Both pages take a draft package (Head 50, 2026-12-28; no migration)**
+
+- Contract Analysis and Envelope summary each begin with a "Draft package" block, for tenant
+  admins: files are added, each is said to be something, and a package whose files have been
+  read is chosen. No file name is sent.
+- The block says that nothing added there is kept as a document.
+- Settings has the commentary's period beside the summary's and the files', and each says how
+  many a shorter period removes before it is saved.
+- A package's state says whether its files were read (`read`, `failed` or nothing).
+
 **How long a draft's commentary and Envelope summary are kept (Head 49, 2026-12-28; migration
 `0044`)**
 

@@ -31,12 +31,21 @@ export const TEXT = {
   boxTitle: "What a signer would be given",
   boxNote: "Everything inside this box, and nothing else.",
   notKept: "The words of a summary are not kept. To read this one again, make it again.",
+  // A draft package in place of a stored document (owner, 2026-12-27).
+  makeOfPackage: "Summarize the package",
+  makingOfPackage: "Reading the package's envelope. This can take up to a minute.",
+  envelopeOnly: "Only the envelope to be signed is read for a summary. The package's other files are not.",
+  kept: "This summary is kept for your organization's period (Settings, Retention) and can be opened again below.",
+  keptGone: "The words of this summary could not be opened. Try again.",
+  ofPackage: "Draft package",
+  openEarlier: "Open the summary of",
   sourcesTitle: "Where each statement comes from",
   sourcesNote: "For checking. A signer is not given this part.",
   recordTitle: "About this summary",
   recordNote: "A signer is not given this part.",
   earlierTitle: "Earlier summaries",
-  earlierNote: "Counts only. The words of an earlier summary are not kept.",
+  earlierNote:
+    "A draft package's summary can be opened again until its period is over. Of a stored document's only the counts are kept.",
   earlierEmpty: "No summary has been made yet.",
   when: "Made",
   document: "Document",
@@ -60,8 +69,8 @@ export const TEXT = {
   retentionConfirmTitle: "Keep Envelope summaries for a shorter time?",
   retentionConfirm: "Save the shorter period",
   retentionCancel: "Cancel",
-  retentionNothingRemovedYet:
-    "Nothing is removed yet. The words of a summary are not kept at all today, only its record of counts, and removing records by this period is not built.",
+  retentionNote:
+    "This is for summaries of draft packages, which are kept and then removed for good. The words of a stored document's summary are never kept.",
   // The admin portal's Models panel.
   adminLabel: "Envelope summary",
 } as const;
@@ -82,7 +91,7 @@ export function retentionProblem(text: string, least: number, most: number): str
 /** What a shorter period will remove, said before it is saved. */
 export function retentionEffect(days: number, summaries: number): string {
   const period = days === 1 ? "1 day" : `${days} days`;
-  if (summaries === 0) return `No summary is older than ${period} today, so the shorter period removes nothing now.`;
+  if (summaries === 0) return `No kept summary is older than ${period} today, so the shorter period removes nothing now.`;
   const records = summaries === 1 ? "1 summary is" : `${summaries} summaries are`;
   const them = summaries === 1 ? "it is" : "they are";
   return `${records} older than ${period}. Under the shorter period ${them} to be removed.`;
@@ -96,6 +105,7 @@ export function statusText(status: string): string {
 
 /** Why no summary could be shown, by the record's fixed code. */
 const FAILED: Record<string, string> = {
+  record_not_stored: "The summary was made but could not be stored, so it is not shown. Try again.",
   model_not_answered: "The model gave no usable answer, so there is no summary. Nothing was shown. Try again.",
   no_statement_shown:
     "There is no summary: no statement the model gave could be found in the document on the page it named. Nothing is shown in its place.",
@@ -152,8 +162,13 @@ export function usageText(usage: { model?: string | null; tokens_in: number; tok
   return parts.join(" · ");
 }
 
-export function sourceLabel(page: number): string {
-  return `Page ${page}`;
+export function sourceLabel(page: number, envelopeFile?: number | null): string {
+  return envelopeFile ? `Envelope file ${envelopeFile}, page ${page}` : `Page ${page}`;
+}
+
+/** In place of a summary whose period is over. */
+export function removedText(at: string): string {
+  return `This summary was removed on ${timeText(at) || "an unknown day"}, when its period was over. Its counts are kept.`;
 }
 
 /** A quote as the page writes it, in quotation marks. Put in as text, never as HTML. */

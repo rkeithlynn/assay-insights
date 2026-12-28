@@ -101,6 +101,7 @@ function renderPage(types: unknown[] | null, role = "tenant-user") {
       if (types === null) return Promise.resolve({ error: { detail: "nope" }, response: { ok: false, status: 500 } });
       return ok({ envelope_types: types, built_in_forms: [], ignorable: [], never_ignored: [] });
     }
+    if (path === "/api/packages") return ok({ packages: [] });
     throw new Error(`unexpected request: ${path}`);
   });
   const post = vi.fn<(path: string, options?: Options) => Reply>(() => ok(result()));

@@ -12,8 +12,12 @@
  *
  * Above the findings stands an overview that code writes (owner, 2026-12-27): what the
  * documents hold and, for each thing compared across them, which gave a value and one of
- * three words: agree, differ, not compared. No file is added on this page: a file sent
- * through the ordinary upload is kept as a document.
+ * three words: agree, differ, not compared.
+ *
+ * A tenant admin can also analyse a draft package, before it is signed (owner, 2026-12-27):
+ * its files are uploaded on this page and are never kept as documents (`DraftPackage`). A
+ * package's files have no name here but what the person said each one is, and none can be
+ * opened: no route returns an uploaded file.
  */
 
 import Alert from "@cloudscape-design/components/alert";
@@ -33,7 +37,7 @@ import TokenGroup from "@cloudscape-design/components/token-group";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { type AnalysisFinding, type AnalysisOut, type AnalysisSummary, call, type DocumentRow } from "../api/client";
+import { type AnalysisFinding, type AnalysisOut, type AnalysisSummary, ApiError, call, type DocumentRow } from "../api/client";
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
@@ -55,9 +59,11 @@ import {
   MAX_DOCUMENTS,
   notShown,
   openLabel,
+  packageModelText,
   placeLabel,
   quoted,
   receivedTime,
+  removedText,
   requestedText,
   resultHeading,
   runMessage,
@@ -69,7 +75,9 @@ import {
   typeHeading,
   usageText,
 } from "./analysisText";
+import { DraftPackage } from "./DraftPackage";
 import { LAST_12_MONTHS, PAGE_SIZE, RangeField, RELATIVE_OPTIONS, receivedRangeOf } from "./Ingestion";
+import { packageRefusal, UPLOAD_TEXT } from "./packageText";
 
 const WRAP = { overflowWrap: "anywhere" } as const;
 const ONE_LINE = { whiteSpace: "nowrap" } as const;
@@ -125,6 +133,7 @@ function Finding({
                 where
               )}{" "}
               <span data-testid="analysis-quote">{quoted(place.quote)}</span>
+              {place.barcode && <span data-testid="analysis-barcode"> {TEXT.fromBarcode}</span>}
             </li>
           );
         })}
@@ -265,7 +274,12 @@ export function AnalysisResult({
   onOpen: (documentId: string, page?: number) => void;
 }) {
   const labels = useMemo(() => documentLabels(result.document_list), [result.document_list]);
-  const documentIds = useMemo(() => new Map(result.document_list.map((d) => [d.seq, d.document_id])), [result.document_list]);
+  // A draft package's files are no documents: there is nothing to open.
+  const ofPackage = Boolean(result.package_id);
+  const documentIds = useMemo(
+    () => new Map(ofPackage ? [] : result.document_list.map((d) => [d.seq, d.document_id])),
+    [ofPackage, result.document_list],
+  );
   const hidden = notShown(result.not_shown);
   const failed = result.status === "failed";
   return (
@@ -275,23 +289,34 @@ export function AnalysisResult({
           {TEXT.notStored}
         </Alert>
       )}
-      {!result.model_answered && (
+      {ofPackage && (
+        <Box color="text-body-secondary" data-testid="analysis-of-package">
+          {result.removed_at ? removedText(result.removed_at) : TEXT.ofPackage}
+        </Box>
+      )}
+      {!result.model_answered && !result.removed_at && (
         <Alert type="info" data-testid="analysis-model-did-not-answer">
           {TEXT.modelDidNotAnswer}
         </Alert>
       )}
+      {!result.removed_at && (
       <div data-testid="analysis-documents">
-        <Box variant="h3">{TEXT.resultDocuments}</Box>
+        <Box variant="h3">{ofPackage ? TEXT.resultFiles : TEXT.resultDocuments}</Box>
         <ol style={PLAIN_LIST}>
           {result.document_list.map((document) => (
             <li key={document.seq} value={document.seq} style={WRAP}>
-              <Button variant="inline-link" iconName="file" onClick={() => onOpen(document.document_id)}>
-                {labels.get(document.seq) ?? document.file_name}
-              </Button>
+              {ofPackage ? (
+                (labels.get(document.seq) ?? document.file_name)
+              ) : (
+                <Button variant="inline-link" iconName="file" onClick={() => onOpen(document.document_id)}>
+                  {labels.get(document.seq) ?? document.file_name}
+                </Button>
+              )}
             </li>
           ))}
         </ol>
       </div>
+      )}
       {result.overview && <Overview overview={result.overview} labels={labels} />}
       {result.type_check && <TypeCheck check={result.type_check} labels={labels} />}
       {GROUPS.map((group) => {
@@ -308,7 +333,7 @@ export function AnalysisResult({
           </div>
         );
       })}
-      {result.finding_list.length === 0 && !failed && (
+      {result.finding_list.length === 0 && !failed && !result.removed_at && (
         <Box data-testid="analysis-nothing-found">{result.model_answered ? TEXT.nothingFound : TEXT.nothingFoundByChecks}</Box>
       )}
       <Box data-testid="analysis-counts">{countsText(result)}</Box>
@@ -421,24 +446,32 @@ export function ContractAnalysis() {
     if (shownId !== null) shown.current?.focus();
   }, [shownId]);
 
-  const run = async () => {
-    if (chosen.length === 0 || !modelOption?.value) return;
+  // A draft package to analyse, in place of documents (tenant admins).
+  const [packageId, setPackageId] = useState<string | null>(null);
+  const [ranPackage, setRanPackage] = useState(false);
+
+  const run = async (packaged: string | null) => {
+    if ((packaged === null && chosen.length === 0) || !modelOption?.value) return;
     setRunning(true);
+    setRanPackage(packaged !== null);
     setRunError(null);
     try {
       const out = await call(
         api.POST("/api/analyses", {
-          body: {
-            document_ids: chosen.map((c) => c.id),
-            model_id: modelOption.value,
-            ...(typeOption.value ? { envelope_type_id: typeOption.value } : {}),
-          },
+          body:
+            packaged !== null
+              ? { package_id: packaged, model_id: modelOption.value }
+              : {
+                  document_ids: chosen.map((c) => c.id),
+                  model_id: modelOption.value,
+                  ...(typeOption.value ? { envelope_type_id: typeOption.value } : {}),
+                },
         }),
       );
       setResult(out);
       await earlier.reload();
     } catch (caught) {
-      setRunError(runMessage(caught));
+      setRunError((caught instanceof ApiError ? packageRefusal(caught.code) : null) ?? runMessage(caught));
     } finally {
       setRunning(false);
     }
@@ -523,6 +556,34 @@ export function ContractAnalysis() {
         <div data-testid="analysis-disclaimer">
           <Alert type="info">{result && result.disclaimer !== "" ? result.disclaimer : DISCLAIMER}</Alert>
         </div>
+        {isAdmin && (
+          <div data-testid="analysis-package">
+          <Container header={<Header variant="h2" description={UPLOAD_TEXT.headingNote}>{UPLOAD_TEXT.heading}</Header>}>
+            <SpaceBetween size="m">
+              <DraftPackage chosen={packageId} onChoose={setPackageId} disabled={running} />
+              <Box color="text-body-secondary">{packageModelText(modelOption?.label ?? null)}</Box>
+              <SpaceBetween direction="horizontal" size="s" alignItems="center">
+                <span data-testid="analysis-run-package">
+                  <Button
+                    variant="primary"
+                    loading={running && ranPackage}
+                    disabled={packageId === null || modelOption === null || running}
+                    onClick={() => void run(packageId)}
+                  >
+                    {TEXT.runPackage}
+                  </Button>
+                </span>
+                {running && ranPackage && <Box>{TEXT.runningPackage}</Box>}
+              </SpaceBetween>
+              {runError && ranPackage && (
+                <Alert type="error" dismissible onDismiss={() => setRunError(null)}>
+                  <span data-testid="analysis-package-error">{runError}</span>
+                </Alert>
+              )}
+            </SpaceBetween>
+          </Container>
+          </div>
+        )}
         <Container header={<Header variant="h2">{TEXT.newAnalysis}</Header>}>
           <SpaceBetween size="m">
             <FormField label={TEXT.documents} description={TEXT.documentsHelp}>
@@ -632,15 +693,15 @@ export function ContractAnalysis() {
             <SpaceBetween direction="horizontal" size="s" alignItems="center">
               <Button
                 variant="primary"
-                loading={running}
-                disabled={chosen.length === 0 || modelOption === null}
-                onClick={() => void run()}
+                loading={running && !ranPackage}
+                disabled={chosen.length === 0 || modelOption === null || (running && ranPackage)}
+                onClick={() => void run(null)}
               >
                 {TEXT.run}
               </Button>
-              {running && <Box data-testid="analysis-running">{TEXT.running}</Box>}
+              {running && !ranPackage && <Box data-testid="analysis-running">{TEXT.running}</Box>}
             </SpaceBetween>
-            {runError && (
+            {runError && !ranPackage && (
               <Alert type="error" dismissible onDismiss={() => setRunError(null)}>
                 <span data-testid="analysis-run-error">{runError}</span>
               </Alert>

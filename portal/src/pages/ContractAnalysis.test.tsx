@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { AnalysisModels, AnalysisOut, AnalysisSummary, DocumentRow } from "../api/client";
+import type { AnalysisModels, AnalysisOut, AnalysisSummary, DocumentRow, PackageSummary } from "../api/client";
 import { type Session, SessionContext } from "../session";
 import { AnalysisResult, ContractAnalysis } from "./ContractAnalysis";
 import { DISCLAIMER, heldText, ownWords, STATE_TEXT, TEXT } from "./analysisText";
@@ -136,6 +136,7 @@ function renderPage({
   earlier = [] as AnalysisSummary[],
   answer = () => ok(result({ usage: role === "tenant-admin" ? USAGE : null })),
   stored = result(),
+  packages = [],
 }: {
   role?: string;
   entry?: string;
@@ -144,6 +145,7 @@ function renderPage({
   earlier?: AnalysisSummary[];
   answer?: (options?: Options) => Reply;
   stored?: AnalysisOut;
+  packages?: PackageSummary[];
 } = {}) {
   const get = vi.fn<(path: string, options?: Options) => Reply>((path, options) => {
     if (path === "/api/documents") return ok({ documents: rows, total: rows.length, page: 1, page_size: 50, start: "", end: "" });
@@ -156,6 +158,7 @@ function renderPage({
     if (path === "/api/analysis/models") return ok(models);
     if (path === "/api/analyses") return ok(earlier);
     if (path === "/api/analyses/{analysis_id}") return ok(stored);
+    if (path === "/api/packages") return ok({ packages });
     throw new Error(`unexpected request: ${path}`);
   });
   const post = vi.fn<(path: string, options?: Options) => Reply>((path, options) => {
@@ -298,7 +301,7 @@ describe("a result", () => {
 });
 
 describe("the page", () => {
-  it("opens with the fixed sentence and the picker of ready documents, and no way to add a file", async () => {
+  it("opens with the fixed sentence and the picker of ready documents, and no way to add a document", async () => {
     const { get } = renderPage();
     expect(screen.getByTestId("analysis-disclaimer")).toHaveTextContent(DISCLAIMER);
     expect(screen.getByRole("heading", { name: "Contract Analysis", level: 1 })).toBeInTheDocument();
@@ -310,10 +313,13 @@ describe("the page", () => {
     expect(asked).toMatchObject({ status: ["ready"], sort: "-received", page: 1, page_size: 50 });
     expect(typeof asked?.from).toBe("string");
     expect(typeof asked?.to).toBe("string");
-    // No file is added here (owner, 2026-12-27): a file sent through the ordinary upload is
-    // kept as a document. A tenant admin has no file input either.
+    // No document is added here (owner, 2026-12-27): a file sent through the ordinary upload
+    // is kept as one. The one file input there is belongs to the draft package, whose files
+    // never are (`draftPackage.test.tsx`).
     expect(screen.getByTestId("analysis-only-history")).toHaveTextContent("This page analyses ready documents from Ingestion history.");
-    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(0);
+    const inputs = document.querySelectorAll('input[type="file"]');
+    expect(inputs).toHaveLength(1);
+    expect(screen.getByTestId("analysis-package").contains(inputs[0] ?? null)).toBe(true);
     expect(screen.queryByText(/add files/i)).toBeNull();
     expect(screen.getByText("No document is chosen yet.")).toBeInTheDocument();
     expect(runButton()).toBeDisabled();

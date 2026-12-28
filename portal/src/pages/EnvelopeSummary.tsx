@@ -10,6 +10,10 @@
  * the page (where each statement comes from, the counts, what it cost) stands outside the
  * box, under a line that says a signer is not given it.
  *
+ * A summary is of one stored document, or of a draft package's envelope before it is signed
+ * (owner, 2026-12-27; `DraftPackage`). A package's is kept for the organization's period and
+ * can be opened again here, exactly as it was made; a stored document's is not kept.
+ *
  * Nothing delivers a summary to a signer: no button here sends, shares or exports one.
  *
  * The Envelope summary is external and Contract Analysis is internal; the two never share
@@ -36,13 +40,16 @@ import { ApiError, call, type DocumentRow, type EnvelopeSummaryOut, type Envelop
 import { messageFor } from "../errors";
 import { useSession } from "../session";
 import { useLoad } from "../useLoad";
+import { DraftPackage } from "./DraftPackage";
 import { LAST_12_MONTHS, PAGE_SIZE, RangeField, RELATIVE_OPTIONS, receivedRangeOf } from "./Ingestion";
+import { packageRefusal, UPLOAD_TEXT } from "./packageText";
 import {
   correctedText,
   countsText,
   failedText,
   notShownLines,
   quoted,
+  removedText,
   runMessage,
   sourceLabel,
   statusText,
@@ -106,9 +113,13 @@ function Sources({ result, onOpen }: { result: EnvelopeSummaryOut; onOpen: (page
             <ul style={PLAIN_LIST}>
               {source.places.map((place, j) => (
                 <li key={j} style={WRAP}>
-                  <Button variant="inline-link" iconName="file" onClick={() => onOpen(place.page)}>
-                    {sourceLabel(place.page)}
-                  </Button>{" "}
+                  {result.document ? (
+                    <Button variant="inline-link" iconName="file" onClick={() => onOpen(place.page)}>
+                      {sourceLabel(place.page)}
+                    </Button>
+                  ) : (
+                    sourceLabel(place.page, place.envelope_file)
+                  )}{" "}
                   <span data-testid="summary-quote">{quoted(place.quote)}</span>
                 </li>
               ))}
@@ -185,18 +196,39 @@ export function EnvelopeSummary() {
     if (shownId !== null) shown.current?.focus();
   }, [shownId]);
 
-  const run = async () => {
-    if (!chosen) return;
+  // A draft package to summarise, in place of a document.
+  const [packageId, setPackageId] = useState<string | null>(null);
+  const [ranPackage, setRanPackage] = useState(false);
+
+  const run = async (packaged: string | null) => {
+    if (packaged === null && !chosen) return;
     setRunning(true);
+    setRanPackage(packaged !== null);
     setRunError(null);
     setResult(null);
     try {
-      setResult(await call(api.POST("/api/summaries", { body: { document_id: chosen.id } })));
+      const body = packaged !== null ? { package_id: packaged } : { document_id: chosen?.id };
+      setResult(await call(api.POST("/api/summaries", { body })));
       await earlier.reload();
     } catch (caught) {
-      setRunError((caught instanceof ApiError ? runMessage(caught.code) : null) ?? messageFor(caught));
+      setRunError((caught instanceof ApiError ? (packageRefusal(caught.code) ?? runMessage(caught.code)) : null) ?? messageFor(caught));
     } finally {
       setRunning(false);
+    }
+  };
+
+  // A draft package's summary, opened again exactly as it was made.
+  const [opening, setOpening] = useState<string | null>(null);
+  const [earlierError, setEarlierError] = useState<string | null>(null);
+  const openEarlier = async (record: EnvelopeSummaryRecord) => {
+    setOpening(record.id);
+    setEarlierError(null);
+    try {
+      setResult(await call(api.GET("/api/summaries/{summary_id}", { params: { path: { summary_id: record.id } } })));
+    } catch (caught) {
+      setEarlierError((caught instanceof ApiError ? runMessage(caught.code) : null) ?? messageFor(caught));
+    } finally {
+      setOpening(null);
     }
   };
 
@@ -216,8 +248,28 @@ export function EnvelopeSummary() {
     { id: "pages", header: TEXT.pages, cell: (d) => d.page_count ?? "-" },
   ];
   const earlierColumns: TableProps.ColumnDefinition<EnvelopeSummaryRecord>[] = [
-    { id: "when", header: TEXT.when, cell: (s) => <span style={ONE_LINE}>{timeText(s.requested_at)}</span> },
-    { id: "document", header: TEXT.document, cell: (s) => <span style={WRAP}>{s.document?.file_name ?? "-"}</span> },
+    {
+      id: "when",
+      header: TEXT.when,
+      cell: (s) =>
+        s.package_id && s.status === "complete" ? (
+          <Button
+            variant="inline-link"
+            ariaLabel={`${TEXT.openEarlier} ${timeText(s.requested_at)}`}
+            loading={opening === s.id}
+            onClick={() => void openEarlier(s)}
+          >
+            {timeText(s.requested_at)}
+          </Button>
+        ) : (
+          <span style={ONE_LINE}>{timeText(s.requested_at)}</span>
+        ),
+    },
+    {
+      id: "document",
+      header: TEXT.document,
+      cell: (s) => <span style={WRAP}>{s.document?.file_name ?? (s.package_id ? TEXT.ofPackage : "-")}</span>,
+    },
     { id: "statements", header: TEXT.statements, cell: (s) => s.statements_shown },
     { id: "status", header: TEXT.status, cell: (s) => <span style={ONE_LINE}>{statusText(s.status)}</span> },
     { id: "model", header: TEXT.model, cell: (s) => <span style={WRAP}>{s.model ?? "-"}</span> },
@@ -231,6 +283,30 @@ export function EnvelopeSummary() {
         <div data-testid="summary-not-delivered">
           <Alert type="info">{TEXT.notDelivered}</Alert>
         </div>
+        <Container header={<Header variant="h2" description={UPLOAD_TEXT.headingNote}>{UPLOAD_TEXT.heading}</Header>}>
+          <SpaceBetween size="m">
+            <DraftPackage chosen={packageId} onChoose={setPackageId} disabled={running} />
+            <Box color="text-body-secondary">{TEXT.envelopeOnly}</Box>
+            <span data-testid="summary-make-package">
+              <Button
+                variant="primary"
+                loading={running && ranPackage}
+                disabled={packageId === null || running}
+                onClick={() => void run(packageId)}
+              >
+                {TEXT.makeOfPackage}
+              </Button>
+            </span>
+            {running && ranPackage && <Box color="text-body-secondary">{TEXT.makingOfPackage}</Box>}
+            {runError && ranPackage && (
+              <div data-testid="summary-package-error">
+                <Alert type="error" dismissible onDismiss={() => setRunError(null)}>
+                  {runError}
+                </Alert>
+              </div>
+            )}
+          </SpaceBetween>
+        </Container>
         <Container header={<Header variant="h2" description={TEXT.pickDescription}>{TEXT.pickTitle}</Header>}>
           <SpaceBetween size="m">
             <form
@@ -283,12 +359,17 @@ export function EnvelopeSummary() {
               </div>
             )}
             <span data-testid="summary-make">
-              <Button variant="primary" loading={running} disabled={chosen === null} onClick={() => void run()}>
+              <Button
+                variant="primary"
+                loading={running && !ranPackage}
+                disabled={chosen === null || (running && ranPackage)}
+                onClick={() => void run(null)}
+              >
                 {TEXT.make}
               </Button>
             </span>
-            {running && <Box color="text-body-secondary">{TEXT.making}</Box>}
-            {runError && (
+            {running && !ranPackage && <Box color="text-body-secondary">{TEXT.making}</Box>}
+            {runError && !ranPackage && (
               <div data-testid="summary-run-error">
                 <Alert type="error" dismissible onDismiss={() => setRunError(null)}>
                   {runError}
@@ -311,10 +392,20 @@ export function EnvelopeSummary() {
                   <SignerBox summary={result.summary} />
                 ) : (
                   <div data-testid="summary-failed">
-                    <Alert type="warning">{failedText(result.error)}</Alert>
+                    <Alert type={result.removed_at ? "info" : "warning"}>
+                      {result.removed_at
+                        ? removedText(result.removed_at)
+                        : result.status === "complete"
+                          ? TEXT.keptGone
+                          : failedText(result.error)}
+                    </Alert>
                   </div>
                 )}
-                {result.summary && <Box color="text-body-secondary">{TEXT.notKept}</Box>}
+                {result.summary && (
+                  <Box color="text-body-secondary" data-testid="summary-kept">
+                    {result.package_id ? TEXT.kept : TEXT.notKept}
+                  </Box>
+                )}
                 {openError && (
                   <Alert type="error" dismissible onDismiss={() => setOpenError(null)}>
                     {openError}
@@ -333,6 +424,11 @@ export function EnvelopeSummary() {
             </Alert>
           ) : (
             <div data-testid="summary-earlier">
+              {earlierError && (
+                <Alert type="error" dismissible onDismiss={() => setEarlierError(null)}>
+                  {earlierError}
+                </Alert>
+              )}
               <Table
                 variant="embedded"
                 wrapLines
