@@ -536,6 +536,7 @@ const SUMMARY_MADE = {
     { topic: "payments", statement: 2, places: [{ page: 5, quote: "checking account ending in •••• 4321" }] },
     { topic: "costs", statement: 1, places: [{ page: 3, quote: "a late charge of $25.00 if a payment is more than 10 days late" }] },
   ],
+  dropped_statements: [{ reason: "wording", pages: [{ page: 4 }, { page: 5 }] }],
 };
 
 export const PACKAGE_ID = "7f3a9c10-5b2d-4e6f-8a90-b1c2d3e4f506";

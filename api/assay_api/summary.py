@@ -20,7 +20,9 @@ How a summary is made:
      (a wrong page number is corrected from where the words are, as a field's is; owner,
      2026-12-04); on none, or on several, the statement is not shown;
    - it uses no word a summary may not use (advice, an opinion of the terms, a report on
-     the documents: `assay_schemas.summary.FORBIDDEN_WORDS`) and names no label or page;
+     the documents: `assay_schemas.summary.FORBIDDEN_WORDS`) and names no label or page.
+     "Error" and "mistake" may stand where one of its own quotes has the same word (owner,
+     2026-12-28);
    - every number and date it writes is in its own quoted words (`numbers_shown`; owner,
      2026-12-28). Never only near them: on a form, what stands near a label is another
      field's value;
@@ -32,6 +34,11 @@ How a summary is made:
    - every name it writes (a capitalised word that does not begin a sentence) is a word
      of a page it cites; a party's role word may stand on another page of the document.
    Anything else is counted by its reason and not shown. A statement is never corrected.
+   **Which pages each one was about is kept beside its reason** (`Lost`; owner,
+   2026-12-28), for the admin and never for a signer: no word of the statement.
+   **What code cannot see: whether two quoted sentences are about the same term.** Each
+   quote is on its page and each number is in one of them; that a condition was joined to
+   its own term rests on the instructions and on what was measured.
 3. **A whole sensitive number is never shown**: it is cut to its last four.
 4. **Code composes the summary** (`composed`): the statements that passed, under the
    topics' fixed headings in a fixed order, and the fixed sentences under them. **That
@@ -138,8 +145,19 @@ SYSTEM = (
     "number, and a quote copied exactly from that page, character for character. The quote "
     "is the whole sentence the statement rests on, from its first word to its full stop, "
     "also where the page breaks it over several lines: copy its words as one run, and never "
-    "stop at the end of a printed line. It holds every number, date and name the statement "
-    "writes. On a form that prints labels in one row and values in the row above or below, "
+    "stop at the end of a printed line. "
+    "Where a condition, a limit or a right of a term stands in another sentence than the "
+    "term, next to it or on another page, write one statement that says both, never the term "
+    "in one statement and its condition in another, and give both sentences, each as a place "
+    "of its own with its own quote. A page that says 'A deposit is taken for the key. It is "
+    "given back with the key.' gives one statement: a deposit is taken for the key and is "
+    "given back with the key. A statement says everything that matters in each sentence it "
+    "quotes. Join two sentences only when the second "
+    "speaks of the same term: by the term's own name, or by a word that points back to it "
+    "(it, this charge, the plan). A condition that belongs to another term is never joined, "
+    "however near it stands: two fees, two dates or two rights are two statements. "
+    "Every number, date and name a statement writes is in one of its own quotes. "
+    "On a form that prints labels in one row and values in the row above or below, "
     "quote both rows as one run in the order the page has them, or give the row of values "
     "and the row of labels as two places, so that a quote shows the value; if you cannot "
     "tell which value belongs to a label, do not write that statement. "
@@ -505,12 +523,35 @@ def names_on_pages(text: str, pages: Sequence[str], document: Sequence[str] = ()
 
 
 @dataclass(frozen=True)
+class Lost:
+    """A statement the model gave that is not shown: why, by a fixed reason, and the pages
+    it was about, each a document's place in the summary's list and a page. No page where
+    the model named none that is there. Nothing of what it said."""
+
+    reason: str
+    pages: tuple[tuple[int, int], ...] = ()
+
+
+@dataclass(frozen=True)
 class Judged:
     kept: list[Statement]
     # Why a statement the model gave is not shown: a reason to a count.
     dropped: dict[str, int]
     # Places of shown statements whose page was set from where the quoted words are.
     corrected: int = 0
+    # The same statements as `dropped` counts, one by one, in page order.
+    lost: tuple[Lost, ...] = ()
+
+
+def _pages_named(one: rules.StatementIn, by_seq: Mapping[int, Doc]) -> list[tuple[int, int]]:
+    """The pages a statement names, as the model gave them: only those that are there."""
+    named: list[tuple[int, int]] = []
+    for place in one.places:
+        label = _LABEL.match(place.document.strip().upper())
+        doc = by_seq.get(int(label[1])) if label else None
+        if doc is not None and place.page in doc.pages:
+            named.append((doc.seq, place.page))
+    return named
 
 
 def judged(given: Sequence[rules.StatementIn], docs: Sequence[Doc]) -> Judged:
@@ -518,10 +559,12 @@ def judged(given: Sequence[rules.StatementIn], docs: Sequence[Doc]) -> Judged:
     by_seq = {doc.seq: doc for doc in docs}
     passed: list[tuple[Statement, str, list[str], int]] = []
     dropped: dict[str, int] = {}
+    lost: list[Lost] = []
     said: set[str] = set()
 
-    def drop(reason: str) -> None:
+    def drop(reason: str, pages: Sequence[tuple[int, int]]) -> None:
         dropped[reason] = dropped.get(reason, 0) + 1
+        lost.append(Lost(reason, tuple(sorted(set(pages)))))
 
     for one in given:
         places: list[Place] = []
@@ -550,22 +593,24 @@ def judged(given: Sequence[rules.StatementIn], docs: Sequence[Doc]) -> Judged:
             if shown not in places:
                 places.append(shown)
         if not grounded:
-            drop("not_grounded")
+            drop("not_grounded", _pages_named(one, by_seq))
             continue
+        about = [(place.seq, place.page) for place in places]
         text = " ".join(one.text.split())
-        if rules.forbidden_word(text) is not None or _NAMED_PLACE.search(text):
-            drop("wording")
+        own = [place.quote for place in one.places]
+        if rules.forbidden_word(text, own) is not None or _NAMED_PLACE.search(text):
+            drop("wording", about)
             continue
-        if not numbers_shown(text, [place.quote for place in one.places]):
-            drop("number_not_in_quotes")
+        if not numbers_shown(text, own):
+            drop("number_not_in_quotes", about)
             continue
         whole = [p for seq in {place.seq for place in places} for p in by_seq[seq].pages.values()]
         if not names_on_pages(text, cited, whole):
-            drop("name_not_on_page")
+            drop("name_not_on_page", about)
             continue
         key = normalise(text)
         if key in said:
-            drop("duplicate")
+            drop("duplicate", about)
             continue
         said.add(key)
         passed.append((Statement(one.topic, masked(text), tuple(places)), text, quotes, moved))
@@ -580,7 +625,7 @@ def judged(given: Sequence[rules.StatementIn], docs: Sequence[Doc]) -> Judged:
             # shown statement gives. Any other must say it itself.
             others = [(t, q) for i, (_s, t, q, _m) in enumerate(passed) if i != at]
             if left_out(text, quotes, others if statement.topic == NAMES_A_PARTY else ()):
-                drop("condition_left_out")
+                drop("condition_left_out", [(p.seq, p.page) for p in statement.places])
                 del passed[at]
                 looking = True
                 break
@@ -588,6 +633,8 @@ def judged(given: Sequence[rules.StatementIn], docs: Sequence[Doc]) -> Judged:
         [statement for statement, _t, _q, _m in passed],
         dropped,
         sum(moved for _s, _t, _q, moved in passed),
+        # In page order; one with no page last.
+        tuple(sorted(lost, key=lambda one: (not one.pages, one.pages, one.reason))),
     )
 
 

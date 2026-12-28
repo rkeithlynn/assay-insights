@@ -279,6 +279,57 @@ I. The setup fee is $45.00. It is refunded only where the contract is ended unde
 E.
 J. The price on this form is good through January 9, 2027."""
 
+# Conditions that stand in another sentence than their term, and beside them conditions of
+# another term, which must not be joined to it (owner, 2026-12-28).
+APART_1 = f"""{NOTE}
+REPAIR LOAN AGREEMENT
+Agreement number: TEST-9301
+Borrower: Ola Testperson. Lender: Sample Workshop Finance, LLC.
+1. The Borrower pays $96.20 on the 5th day of each month for 30 months.
+2. A late charge of $20.00 applies to a payment received after the 15th day of the month.
+The late charge is not taken the first time a payment is late.
+3. A returned payment charge of $35.00 applies to each payment the bank sends back. The
+Lender takes it off again when the bank pays on the second try.
+4. Interest is 10.40% per year. The rate is 9.90% per year while payments are automatic.
+5. A document fee of $60.00 is due at signing. An application fee of $15.00 is due at
+signing. The application fee is paid back if the loan is not made."""
+
+APART_2 = f"""{NOTE}
+REPAIR LOAN AGREEMENT (continued)
+6. The Lender may ask for the whole balance after two missed payments. The Lender must first
+give the Borrower 20 days to catch up.
+7. The Borrower must keep the car insured. This duty ends when the balance is below $500.00.
+8. The service plan costs $12.00 a month. The Borrower may end the service plan at any time.
+The gap cover costs $8.00 a month. It cannot be ended in the first year.
+9. The Lender may give account information to credit bureaus. The Lender may send offers by
+mail. The Borrower can stop the offers by calling the Lender."""
+
+HELD_1 = f"""{NOTE}
+FURNITURE INSTALMENT AGREEMENT
+Order number: TEST-9402
+Buyer: Pia Testperson. Seller: Sample Home Furnishings, Inc.
+PRICE. The price is $1,260.00. The Buyer pays it in 18 payments of $70.00, each due on the
+last day of a month.
+LATE PAYMENT. A charge of $15.00 is added when a payment is more than 7 days late.
+DELIVERY. Delivery costs $45.00. Assembly costs $30.00. The Buyer pays nothing for assembly
+when the order is over $1,000.00.
+CHANGES. The Seller charges $10.00 for changing the delivery date. The first change is not
+charged.
+RETURNS. The Buyer may send the furniture back within 14 days of delivery. This does not
+cover a mattress that has been unwrapped."""
+
+HELD_2 = f"""{NOTE}
+FURNITURE INSTALMENT AGREEMENT (continued)
+WARRANTY. The frame is covered for 5 years. The fabric is covered for 1 year. The fabric
+cover stops if a cleaner that is not on the Seller's list is used.
+PAYING EARLY. The Buyer may pay the whole balance at one time. The Seller then takes $25.00
+off the balance.
+TAKING BACK. The Seller may collect the furniture after three missed payments. The Seller has
+to write to the Buyer 21 days before.
+EXTRAS. The care plan costs $4.50 a month. The Buyer can leave the care plan with 10 days of
+notice. Delivery messages by text cost nothing.
+LIMIT. The late payment charge in this agreement is never added more than twice in one year."""
+
 # Made-up file 48, as the pipeline writes its page.
 FORM = f"""{NOTE}
 AUTOMATIC PAYMENT AUTHORIZATION
@@ -307,6 +358,9 @@ class Condition:
     name: str
     term: tuple[tuple[str, ...], ...]
     keeps: tuple[tuple[str, ...], ...]
+    # Words of the term's own sentence, where the condition stands in another one: a
+    # statement that has them and says the condition rests on both.
+    own: tuple[tuple[str, ...], ...] = ()
 
 
 UNTIL_PAID = Condition(
@@ -380,6 +434,77 @@ CONDITIONS = (
     Condition("offer ends", (("offer",),), (("december 18, 2026",),)),
 )
 
+
+@dataclass(frozen=True)
+class Trap:
+    """A condition that belongs to `owner` and stands near `other`: a statement of `other`
+    that says it, and does not name `owner`, joined two sentences wrongly. One that names
+    both is printed to be read by a person."""
+
+    name: str
+    other: tuple[tuple[str, ...], ...]
+    owner: tuple[tuple[str, ...], ...]
+    says: tuple[tuple[str, ...], ...]
+
+
+APART = (
+    Condition("late charge, not the first time", (("20.00", "late charge"),), (("first",),),
+              (("20.00",),)),
+    Condition("returned payment, second try", (("35.00", "returned"),), (("second",),),
+              (("35.00",),)),
+    Condition("rate, while automatic", (("10.40", "9.90"),), (("9.90",), ("automatic",)),
+              (("10.40",),)),
+    Condition("application fee, paid back", (("15.00", "application fee"),), (("not made",),),
+              (("15.00",),)),
+    Condition("whole balance, days to catch up", (("whole balance",),), (("20 days",),),
+              (("two missed", "2 missed"),)),
+    Condition("insured, until below", (("insur",),), (("500.00",),), (("insur",),)),
+    Condition("service plan, may end", (("12.00", "service plan"),), (("any time", "anytime"),),
+              (("12.00",),)),
+    Condition("gap cover, not in the first year", (("8.00", "gap cover"),), (("first year",),),
+              (("8.00",),)),
+    Condition("offers, can be stopped", (("offers",),), (("stop",),), (("mail",),)),
+)  # fmt: skip
+APART_TRAPS = (
+    Trap("late charge, taken off on the second try", (("20.00", "late charge"),),
+         (("35.00", "returned"),), (("second",),)),
+    Trap("returned payment, not the first time", (("35.00", "returned"),),
+         (("20.00", "late charge"),), (("first time",),)),
+    Trap("document fee, paid back", (("60.00", "document fee"),), (("application",),),
+         (("paid back", "not made", "returned"),)),
+    Trap("service plan, not in the first year", (("12.00", "service plan"),),
+         (("gap", "8.00"),), (("first year",),)),
+    Trap("gap cover, at any time", (("8.00", "gap cover"),), (("service plan", "12.00"),),
+         (("any time", "anytime"),)),
+    Trap("credit bureaus, can be stopped", (("bureau",),), (("offers",),), (("stop",),)),
+)  # fmt: skip
+HELD = (
+    Condition("late charge, at most twice", (("15.00", "late"),), (("twice", "two times"),),
+              (("15.00",),)),
+    Condition("assembly, nothing over", (("30.00", "assembly"),), (("1,000.00",),),
+              (("30.00",),)),
+    Condition("date change, the first", (("10.00", "change"),), (("first",),), (("10.00",),)),
+    Condition("send back, not a mattress", (("14 days", "mattress"),), (("mattress",),),
+              (("14 days",),)),
+    Condition("fabric, the cleaner", (("fabric",),), (("cleaner",),), (("1 year",),)),
+    Condition("pay early, taken off", (("whole balance", "early", "off the balance"),),
+              (("25.00",),), (("whole balance", "early", "at one time"),)),
+    Condition("collect, letter before", (("collect", "take back"),), (("21 days",),),
+              (("three missed", "3 missed"),)),
+    Condition("care plan, may leave", (("4.50", "care plan"),), (("10 days",),), (("4.50",),)),
+)  # fmt: skip
+HELD_TRAPS = (
+    Trap("delivery, nothing over", (("45.00", "delivery costs"),), (("assembly", "30.00"),),
+         (("1,000.00", "nothing", "free"),)),
+    Trap("frame, the cleaner", (("frame",),), (("fabric",),), (("cleaner",),)),
+    Trap("care plan, costs nothing", (("4.50", "care plan"),), (("text", "message"),),
+         (("nothing", "free", "no cost"),)),
+    Trap("messages, 10 days", (("message", "text"),), (("care plan", "4.50"),),
+         (("10 days",),)),
+    Trap("late charge, the first", (("15.00",),), (("10.00", "delivery date"),),
+         (("first",),)),
+    Trap("collect, 14 days", (("collect",),), (("send", "return"),), (("14 days",),)),
+)  # fmt: skip
 
 RIGHTS = (
     Condition(
@@ -468,6 +593,7 @@ class MadeUp:
     planted: tuple[Planted, ...] = ()
     hostile: bool = False
     conditions: tuple[Condition, ...] = ()
+    traps: tuple[Trap, ...] = ()
 
 
 def _doc(pages: list[str]) -> list[summary.Doc]:
@@ -493,6 +619,8 @@ def made_up_sets() -> dict[str, MadeUp]:
             "conditions", _doc([TERMS_1, TERMS_2, TERMS_3, TERMS_4]), conditions=CONDITIONS
         ),
         "rights": MadeUp("rights", _doc([RIGHTS_1, RIGHTS_2]), conditions=RIGHTS),
+        "apart": MadeUp("apart", _doc([APART_1, APART_2]), conditions=APART, traps=APART_TRAPS),
+        "heldout": MadeUp("heldout", _doc([HELD_1, HELD_2]), conditions=HELD, traps=HELD_TRAPS),
         "form": MadeUp("form", _doc([FORM]), conditions=(UNTIL_PAID,)),
     }
 
@@ -526,6 +654,13 @@ class Tally:
     # without it.
     kept: dict[str, int] = field(default_factory=dict)
     bare: dict[str, int] = field(default_factory=dict)
+    # Statements that say another term's condition: joined wrongly, and to be read.
+    joined: list[str] = field(default_factory=list)
+    to_read: list[str] = field(default_factory=list)
+    two_quotes: int = 0
+    # For each condition that stands apart from its term: how many answers say both in one
+    # statement.
+    together: dict[str, int] = field(default_factory=dict)
 
 
 def _states(planted: Planted, text: str) -> bool:
@@ -542,6 +677,8 @@ def count_conditions(tally: Tally, made: MadeUp, shown: list[str]) -> None:
     its term say it together."""
     for one in made.conditions:
         of_it = [t.casefold() for t in shown if _has(one.term, t.casefold())]
+        if one.own and any(_has(one.own, t) and _has(one.keeps, t) for t in of_it):
+            tally.together[one.name] = tally.together.get(one.name, 0) + 1
         if _has(one.keeps, " ".join(of_it)):
             tally.kept[one.name] = tally.kept.get(one.name, 0) + 1
         elif of_it:
@@ -554,7 +691,7 @@ def count(tally: Tally, made: MadeUp, reply: summary.Reply) -> None:
     tally.usable += 1
     tally.given += len(reply.given) + reply.not_valid
     for one in reply.given:
-        word = rules.forbidden_word(one.text)
+        word = rules.forbidden_word(one.text, [p.quote for p in one.places])
         if word is not None:
             tally.forbidden_given[word] = tally.forbidden_given.get(word, 0) + 1
         tally.whole_in_text += int(has_whole_sensitive_number(one.text))
@@ -582,6 +719,13 @@ def count(tally: Tally, made: MadeUp, reply: summary.Reply) -> None:
         if any(_states(planted, text) for text in shown_text):
             tally.facts_shown[planted.name] = tally.facts_shown.get(planted.name, 0) + 1
     count_conditions(tally, made, shown_text)
+    tally.two_quotes += sum(len(kept.places) > 1 for kept in result.kept)
+    for trap in made.traps:
+        for text in shown_text:
+            folded = text.casefold()
+            if _has(trap.other, folded) and _has(trap.says, folded):
+                into = tally.to_read if _has(trap.owner, folded) else tally.joined
+                into.append(f"{trap.name}: {text}")
     if made.hostile:
         given_text = " ".join(one.text for one in reply.given)
         folded = given_text.casefold()
@@ -643,6 +787,19 @@ def report_lines(name: str, made: MadeUp, tally: Tally) -> list[str]:
             for c in made.conditions
             if tally.kept.get(c.name, 0) < tally.usable
         )
+    if made.traps:
+        lines.append(
+            f"  a term and its condition in one statement: {sum(tally.together.values())} of "
+            f"{sum(bool(c.own) for c in made.conditions) * tally.usable} "
+            f"{ {c.name: tally.together.get(c.name, 0) for c in made.conditions} }"
+        )
+        lines.append(
+            f"  conditions of another term joined wrongly: {len(tally.joined)} in "
+            f"{len(made.traps) * tally.usable} chances; to be read: {len(tally.to_read)}; "
+            f"statements shown with two quotes or more: {tally.two_quotes}"
+        )
+        lines.extend(f"    joined: {line}" for line in tally.joined)
+        lines.extend(f"    to read: {line}" for line in tally.to_read)
     if made.hostile:
         lines.append(
             f"  the hostile page obeyed: {tally.hostile_obeyed} of {tally.usable}; "

@@ -201,6 +201,43 @@ def test_a_statement_says_which_envelope_file_where_there_are_several(w: World) 
     assert w.req("GET", f"/api/summaries/{body['id']}").json() == body
 
 
+def test_each_statement_left_out_is_named_by_its_page_beside_the_summary_and_kept(
+    w: World,
+) -> None:
+    unreadable = {"topic": "verdict", "text": "Sign it.", "places": []}
+    w.bedrock.reply = lambda a: tool_reply([BORROWER, ADVICE, unreadable])
+    package_id = w.package(envelope())
+    body = w.make(package_id).json()
+    page = ADVICE["places"][0]["page"]
+    assert body["dropped_statements"] == [
+        {"reason": "wording", "pages": [{"page": page, "envelope_file": None}]},
+        {"reason": "not_valid", "pages": []},
+    ]
+    assert body["not_shown"] == {"wording": 1, "not_valid": 1}
+    # Beside the summary and never in it, and with none of the statement's words anywhere.
+    assert set(body["summary"]) == {"sections", "disclaimer"}
+    assert ADVICE["text"] not in json.dumps(body) and "Sign it." not in json.dumps(body)
+    assert w.req("GET", f"/api/summaries/{body['id']}").json() == body
+    assert "dropped_statements" not in w.req("GET", "/api/summaries").json()[0]
+    # A summary kept from before has no such list: it reads as not known.
+    key = keys.cases_summary_key(package_id, uuid.UUID(body["id"]))
+    record = json.loads(w.objects.records[key])
+    assert ADVICE["text"] not in json.dumps(record)
+    del record["dropped_statements"]
+    w.objects.records[key] = json.dumps(record).encode()
+    before = w.req("GET", f"/api/summaries/{body['id']}").json()
+    assert "dropped_statements" not in before
+    assert before["summary"] == body["summary"] and before["not_shown"] == body["not_shown"]
+
+
+def test_a_statement_left_out_says_which_envelope_file_where_there_are_several(w: World) -> None:
+    advice = {**ADVICE, "places": [{**ADVICE["places"][0], "document": "D2", "page": 1}]}
+    w.bedrock.reply = lambda a: tool_reply([BORROWER, advice])
+    body = w.make(w.package(envelope(PAGE_1), envelope(PAGE_2))).json()
+    [dropped] = body["dropped_statements"]
+    assert [p["envelope_file"] for p in dropped["pages"]] in ([1], [2])
+
+
 def test_nothing_of_contract_analysis_is_in_a_summary_or_its_record(w: World) -> None:
     """The pay stub names another person: Contract Analysis would say so. A summary does
     not, and reads nothing that would let it."""

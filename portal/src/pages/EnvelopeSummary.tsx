@@ -7,7 +7,8 @@
  * of it.** The signer's box (`SignerBox`) draws the API's `summary` object and nothing
  * else: each section under the heading the API gave, each statement as the API gave it, and
  * the API's disclaimer. No word of this portal's own stands inside it. Everything else on
- * the page (where each statement comes from, the counts, what it cost) stands outside the
+ * the page (which statements were left out and why, where each statement comes from, the
+ * counts, what it cost) stands outside the
  * box, under a line that says a signer is not given it.
  *
  * A draft package's summary (`DraftPackage`) is kept for the organization's period and can be
@@ -44,6 +45,8 @@ import { StoredDocuments } from "./StoredDocuments";
 import {
   correctedText,
   countsText,
+  droppedLine,
+  droppedTitle,
   failedText,
   notShownLines,
   quoted,
@@ -127,9 +130,31 @@ function Sources({ result, onOpen }: { result: EnvelopeSummaryOut; onOpen?: (pag
   );
 }
 
+/** Each statement that was left out, with its pages and why (owner, 2026-12-28): under the
+ * signer's box and never in it. What the statement said is not shown. */
+function Dropped({ result }: { result: EnvelopeSummaryOut }) {
+  const dropped = result.dropped_statements ?? [];
+  if (dropped.length === 0) return null;
+  return (
+    <div data-testid="summary-dropped">
+      <Alert type="warning" header={droppedTitle(dropped.length)}>
+        {TEXT.droppedNote}
+        <ul style={PLAIN_LIST}>
+          {dropped.map((one, i) => (
+            <li key={i} style={WRAP} data-testid="summary-dropped-line">
+              {droppedLine(one)}
+            </li>
+          ))}
+        </ul>
+      </Alert>
+    </div>
+  );
+}
+
 /** The record of one summary: counts, codes and cost. Outside the signer's box. */
 function Record({ result }: { result: EnvelopeSummaryOut }) {
-  const lines = notShownLines(result.not_shown);
+  // By reason and count only where the statements left out are not named one by one above.
+  const lines = result.dropped_statements ? [] : notShownLines(result.not_shown);
   const corrected = correctedText(result.places_corrected);
   return (
     <div data-testid="summary-record">
@@ -327,6 +352,7 @@ export function EnvelopeSummary() {
                     {openError}
                   </Alert>
                 )}
+                <Dropped result={result} />
                 <Sources result={result} onOpen={stored ? (pageNo) => void openPdf(stored.id, pageNo) : undefined} />
                 <Record result={result} />
               </SpaceBetween>

@@ -22,6 +22,7 @@ underwriting; this one is text for a signer. Neither imports the other, and a te
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Annotated, Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
@@ -30,7 +31,7 @@ from assay_schemas.extraction import strict_schema
 
 # Raised with any change to the instructions, the tool, the topics, the words a statement
 # may not use, or a rule that decides whether a statement is shown.
-WORDING_VERSION = 2
+WORDING_VERSION = 3
 
 # --- Topics ---------------------------------------------------------------------------------
 
@@ -217,11 +218,25 @@ _LASTS = re.compile(
 )
 
 
-def forbidden_word(text: str) -> str | None:
+# Words a document itself uses to state a right or a duty: "an error on a statement", "a
+# mistake in the balance" (owner, 2026-12-28). Each may stand in a statement only when the
+# same word is in one of the statement's own quotes; otherwise it is a report on the
+# documents, and the statement is dropped.
+QUOTED_WORDS = frozenset({"error", "mistake"})
+
+
+def forbidden_word(text: str, quotes: Sequence[str] = ()) -> str | None:
     """The first word of `text` a statement may not use, in lower case; nothing if it has
-    none. Whole words only. A "good" that says how long something holds is not one."""
-    found = _FORBIDDEN.search(_LASTS.sub("", text))
-    return found[0].lower() if found else None
+    none. Whole words only. A "good" that says how long something holds is not one, and
+    neither is one of `QUOTED_WORDS` that one of `quotes` has as a word of its own."""
+    for found in _FORBIDDEN.finditer(_LASTS.sub("", text)):
+        word = found[0].lower()
+        if word in QUOTED_WORDS and any(
+            word == there[0].lower() for quote in quotes for there in _FORBIDDEN.finditer(quote)
+        ):
+            continue
+        return word
+    return None
 
 
 # --- The record ------------------------------------------------------------------------------

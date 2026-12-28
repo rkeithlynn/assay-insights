@@ -606,6 +606,8 @@ const SCREENS: Screen[] = [
       await expect(box.getByRole("button")).toHaveCount(0);
       await expect(box.getByTestId("summary-sources")).toHaveCount(0);
       await expect(box.getByTestId("summary-record")).toHaveCount(0);
+      await expect(box.getByTestId("summary-dropped")).toHaveCount(0);
+      await expect(page.getByTestId("summary-dropped-line")).toHaveText("Page 4; Page 5: it used a word a summary may not use.");
       await expect(page.getByTestId("summary-sources").getByTestId("summary-quote")).toHaveCount(5);
       await expect(page.getByTestId("summary-record")).toContainText("The model gave 5 statements. 4 are shown.");
       await expect(page.getByTestId("summary-usage")).toBeVisible();

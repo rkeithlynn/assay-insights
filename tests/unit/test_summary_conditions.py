@@ -245,7 +245,7 @@ def test_the_checks_take_time_in_proportion_to_hostile_words() -> None:
 
 
 def test_the_instructions_ask_for_conditions_and_whole_quotes() -> None:
-    assert rules.WORDING_VERSION == 2
+    assert rules.WORDING_VERSION == 3
     for words in (
         "A statement keeps every condition, limit, exception, end date and right",
         "Never state a term and leave its condition out",

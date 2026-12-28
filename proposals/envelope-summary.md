@@ -287,9 +287,20 @@ Sonnet 5.5 42 of 42 and 18 of 20. Of the seven lost, code dropped five (the amou
 sentence before the quoted one) and the model left out two. **The owner: not to be delivered to
 a signer at this rate, legal review or not.** The table is in CLAUDE.md, Head 60.
 
-**To look at next, nothing built:** a term and its condition in two sentences. The instructions
-could ask for both sentences as two places of one statement; that would keep the five that code
-dropped. It needs a measurement on a new set.
+A term and its condition in two sentences is what section 6b is about.
+
+## 6b. Both sentences quoted (Head 61, 2026-12-28; wording version 3)
+
+A condition in the sentence after its term was where section 6a's wording was weakest. The model
+now quotes both sentences, each as a place of its own. On a set written for it and never tuned
+on, Claude Haiku 5.5 kept **78 of 80** conditions (75 before) and said term and condition in one
+statement 71 times of 80 (43 before); **none was joined to another term, of 60 chances**. 99
+calls, $0.2982. The table is in CLAUDE.md, Head 61.
+
+- Code cannot catch a wrong join: a test holds that as a known limit.
+- What is still lost there is dropped by code, because the model did not quote the sentence that
+  has the number. `proposals/summary-second-ask.md` proposes asking once more.
+- The admin is told of each statement left out: its page and why, under the signer's box.
 
 ## 7. The separation from Contract Analysis, and the tests that hold it
 
@@ -321,7 +332,7 @@ both use (`assay_api.sensitive`, `assay_api.texts`).
 4. **Topics are fixed codes and the headings are code's**, so no heading is a model's
    wording.
 5. **A statement with a forbidden word is dropped whole**, also where a document itself
-   uses the word.
+   uses the word (since Head 61 not "error" or "mistake" where a quote has the same word).
 6. **A wrong page is corrected only when the quote is on exactly one other page.**
 7. **A `summary` model must also have the `query` job** in stack config, so the API's own
    role may call it with the permission it has. A summary-only model would need that
@@ -347,7 +358,8 @@ both use (`assay_api.sensitive`, `assay_api.texts`).
 - A model's answers differ from call to call: two summaries of one envelope are not word
   for word the same.
 - A scanned page's misreadings are in the text a summary is made from.
-- A true statement is dropped if its number stands in another sentence than its quote.
+- A true statement is dropped if its number stands in none of the sentences it quotes.
+- A condition joined to another term is not caught by code (section 6b).
 - The forbidden-word list is English and whole words.
 - One call inside the request: the edge waits 60 seconds, and the longest measured summary
   took 18.7.
