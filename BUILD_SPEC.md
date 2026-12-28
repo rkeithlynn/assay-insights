@@ -2989,6 +2989,21 @@ written as the work goes)**
 - In Contract Analysis's overview a name or a date of birth that could not be read from one
   of the documents that carry it is "not compared", never "agree".
 
+**The Envelope summary: a stored document again, numbers in the quote, and conditions (Head
+60, 2026-12-28).** Where an entry below says that the page has no list of stored documents, or
+that a number may stand in the sentence around a quote, this holds.
+
+- A tenant admin makes a summary of a draft package or of a stored, ready document. The list of
+  stored documents stands on that page only and is empty until a filter is applied.
+  `POST /documents/search` (tenant admins) takes a part of the file name and a range in the
+  request's body; no word of it and no file name goes to a log.
+- A statement is shown only if every number and date it writes is in its own quoted words, and
+  if it leaves out no condition, limit, end date or right that those words hold, as far as code
+  can see by a fixed list.
+- **A summary is not to be delivered to a signer at the measured rate, legal review or not**
+  (owner, 2026-12-28): on made-up documents the wording was not tuned on, 93 of 100 conditions
+  and rights were kept.
+
 **A package's files removed once they have been read (Head 59, 2026-12-28). Where an entry
 below says that a file period of 0 is a day, this holds.**
 

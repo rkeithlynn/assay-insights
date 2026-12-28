@@ -272,6 +272,25 @@ The two runs differ by what two runs of the same words differ by.
 - **Not measured:** a real envelope; a scanned one; an envelope of several files; an
   envelope near the size limit; Claude Haiku 4.5 or any model without the `summary` job.
 
+## 6a. Conditions and rights, and numbers in the quote (Head 60, 2026-12-28; wording version 2)
+
+The owner's own check of made-up file 48 found a payment day its quote did not show, and an
+authorization stated without "until the loan is paid in full or I revoke". The instructions now
+ask for every condition, limit, exception, end date and right, and for the whole sentence as the
+quote; code requires each number in the statement's own quotes and drops a statement that leaves
+out a condition it can see (`condition_left_out`). The rule of section 6, run 4, that a number
+may stand in the sentence around the quote, is gone.
+
+Measured on made-up documents: 133 calls, $0.4781. Claude Haiku 5.5 kept 209 of 210 planted
+conditions (195 before), and **93 of 100 on a set written after the wording was frozen**; Claude
+Sonnet 5.5 42 of 42 and 18 of 20. Of the seven lost, code dropped five (the amount stood in the
+sentence before the quoted one) and the model left out two. **The owner: not to be delivered to
+a signer at this rate, legal review or not.** The table is in CLAUDE.md, Head 60.
+
+**To look at next, nothing built:** a term and its condition in two sentences. The instructions
+could ask for both sentences as two places of one statement; that would keep the five that code
+dropped. It needs a measurement on a new set.
+
 ## 7. The separation from Contract Analysis, and the tests that hold it
 
 | What is kept apart | Held by |
@@ -328,7 +347,7 @@ both use (`assay_api.sensitive`, `assay_api.texts`).
 - A model's answers differ from call to call: two summaries of one envelope are not word
   for word the same.
 - A scanned page's misreadings are in the text a summary is made from.
-- A number written in words on the page and in digits in a statement is dropped.
+- A true statement is dropped if its number stands in another sentence than its quote.
 - The forbidden-word list is English and whole words.
 - One call inside the request: the edge waits 60 seconds, and the longest measured summary
   took 18.7.
