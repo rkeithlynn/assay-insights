@@ -4,7 +4,8 @@
  * concern, each with the page and the quoted words it rests on.
  *
  * What is analysed (owner, 2026-12-27: "Both pages take a package in place of stored
- * documents, and the table goes"): a tenant admin's draft package; or the one stored
+ * documents, and the table goes"): a draft package (tenant users too, their
+ * own packages only; owner, 2026-12-28); or the one stored
  * document whose pane the page was opened from (`/analysis?document=<id>`). There is no list
  * of stored documents here.
  *
@@ -18,7 +19,7 @@
  * documents hold and, for each thing compared across them, which gave a value and one of
  * three words: agree, differ, not compared.
  *
- * A draft package is analysed before it is signed (owner, 2026-12-27; tenant admins): its
+ * A draft package is analysed before it is signed (owner, 2026-12-27): its
  * files are uploaded on this page and are never kept as documents (`DraftPackage`). A
  * package's files have no name here but what the person said each one is, and none can be
  * opened: no route returns an uploaded file.
@@ -391,7 +392,7 @@ export function ContractAnalysis() {
     if (shownId !== null) shown.current?.focus();
   }, [shownId]);
 
-  // A draft package to analyse (tenant admins).
+  // A draft package to analyse.
   const [packageId, setPackageId] = useState<string | null>(null);
   const [ranPackage, setRanPackage] = useState(false);
 
@@ -516,7 +517,7 @@ export function ContractAnalysis() {
         <div data-testid="analysis-disclaimer">
           <Alert type="info">{result && result.disclaimer !== "" ? result.disclaimer : DISCLAIMER}</Alert>
         </div>
-        {isAdmin && documentId === null && (
+        {documentId === null && (
           <div data-testid="analysis-package">
           <Container header={<Header variant="h2" description={UPLOAD_TEXT.headingNote}>{UPLOAD_TEXT.heading}</Header>}>
             <SpaceBetween size="m">
@@ -557,7 +558,7 @@ export function ContractAnalysis() {
           header={
             <Header
               variant="h2"
-              actions={isAdmin ? <Button onClick={() => void navigate("/analysis")}>{TEXT.packageInstead}</Button> : undefined}
+              actions={<Button onClick={() => void navigate("/analysis")}>{TEXT.packageInstead}</Button>}
             >
               {TEXT.storedDocument}
             </Header>

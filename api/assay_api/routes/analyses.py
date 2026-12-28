@@ -3,8 +3,10 @@
 - `POST /analyses` (tenant admins and users): several ready documents of the caller's own
   tenant and one of the tenant's allowed models; code's checks, one model call, every
   finding judged in code (`assay_api.analysis`). The answer is the commentary.
-  **Or one draft package in place of documents** (owner, 2026-12-27; tenant admins, who
-  alone make packages): a ready package whose files were read, each file one document of
+  **Or one draft package in place of documents** (owner, 2026-12-27). **A tenant user
+  analyses only a package they made, and sees only the analyses of those; another user's
+  package, and an analysis of one, answer 404. A tenant admin sees all of the tenant's**
+  (owner, 2026-12-28). It is a ready package whose files were read, each file one document of
   the analysis, by the same engine under the same limits. A package's files have no name:
   the kind the person chose stands in its place. An envelope type is held against the
   forms inside the package's envelope, and against nothing added beside it.
@@ -67,6 +69,7 @@ from assay_api.requestinfo import request_info
 from assay_api.routes.batches import StorageDep
 from assay_api.routes.chat import ChatLog, S3ChatLog, _context
 from assay_api.routes.packages import StorageDep as PackageStorageDep
+from assay_api.routes.packages import made_by_another, only_own
 from assay_api.security import Caller, TenantAdmin, TenantMember
 from assay_api.storage import PackageStorage
 from assay_api.texts import S3TextStore, TextStore
@@ -293,7 +296,7 @@ def set_analysis_models(
 class AnalysisIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # Exactly one of the two: stored documents, or one draft package (tenant admins).
+    # Exactly one of the two: stored documents, or one draft package the caller may reach.
     document_ids: (
         Annotated[list[uuid.UUID], Field(min_length=1, max_length=rules.MAX_DOCUMENTS)] | None
     ) = None
@@ -612,11 +615,12 @@ def _package_docs(
     *,
     typed: bool,
 ) -> tuple[list[analysis.Doc], tuple[list[typecheck.DocForms], list[typecheck.StoredValue]]]:
-    """A draft package's files as the analysis's documents. The package is the caller's own
-    tenant's, ready, and read; anything else is refused before storage is asked. `typed`: an
-    envelope type was chosen, so the forms inside the envelope are wanted too; a package
-    with no envelope, or one whose forms were not told apart, is then refused by name (every
-    form of the type would otherwise read "not found")."""
+    """A draft package's files as the analysis's documents. The package is one the caller
+    may reach (their own, or for a tenant admin any of the tenant's), ready, and read;
+    anything else is refused before storage is asked. `typed`: an envelope type was chosen,
+    so the forms inside the envelope are wanted too; a package with no envelope, or one
+    whose forms were not told apart, is then refused by name (every form of the type would
+    otherwise read "not found")."""
     raw = read_package(
         caller.conn,
         store,
@@ -624,6 +628,7 @@ def _package_docs(
         tenant_id=caller.account.tenant_id,
         package_id=package_id,
         job="analysis_package",
+        made_by=only_own(caller),
     )
     try:
         return docs_of(raw, package_id), (envelope_forms(raw, package_id) if typed else ([], []))
@@ -801,26 +806,28 @@ ONE = (
     "SELECT a.id, a.requested_at, a.status, a.error_code, a.documents, a.findings, "
     "a.findings_code, a.findings_model, a.dropped, a.checks_run, a.check_version, "
     "a.model_answered, a.result_key, a.package_id, u.email AS requested_email, "
+    "p.created_by AS package_made_by, "
     "m.name AS model_name, x.removed_at "
     "FROM assay.analyses a "
     "LEFT JOIN assay.record_removals x ON x.tenant_id = a.tenant_id AND x.kind = 'commentary' "
     "AND x.record_id = a.id "
     "LEFT JOIN assay.users u ON u.tenant_id = a.tenant_id AND u.id = a.requested_by "
     "LEFT JOIN assay.ai_models m ON m.id = a.model_id "
+    "LEFT JOIN assay.packages p ON p.tenant_id = a.tenant_id AND p.id = a.package_id "
+)
+# With `:own` given: analyses of stored documents, and of that user's own packages.
+REACHED = (
+    "(a.package_id IS NULL OR CAST(:own AS uuid) IS NULL OR p.created_by = CAST(:own AS uuid)) "
 )
 
 
 @router.get("/analyses", response_model=list[AnalysisSummary])
 def list_analyses(caller: TenantMember) -> list[AnalysisSummary]:
     admin = caller.account.role == ADMIN
-    # A draft package is for tenant admins, and so is what was made of one.
+    # What was made of a draft package is for its maker and for tenant admins.
     rows = caller.conn.execute(
-        text(
-            ONE
-            + ("" if admin else "WHERE a.package_id IS NULL ")
-            + "ORDER BY a.requested_at DESC, a.id LIMIT :most"
-        ),
-        {"most": MAX_LISTED},
+        text(ONE + "WHERE " + REACHED + "ORDER BY a.requested_at DESC, a.id LIMIT :most"),
+        {"most": MAX_LISTED, "own": only_own(caller)},
     ).all()
     return [
         AnalysisSummary(
@@ -878,8 +885,10 @@ def get_analysis(
     package_store: PackageStorageDep,
     analysing: AnalysingDep,
 ) -> AnalysisOut:
-    row = caller.conn.execute(text(ONE + "WHERE a.id = :id"), {"id": analysis_id}).one_or_none()
-    if row is None or (row.package_id is not None and caller.account.role != ADMIN):
+    row = caller.conn.execute(
+        text(ONE + "WHERE a.id = :id AND " + REACHED), {"id": analysis_id, "own": only_own(caller)}
+    ).one_or_none()
+    if row is None:
         raise HTTPException(status_code=http.HTTP_404_NOT_FOUND, detail="analysis_not_found")
     stored = None
     if row.removed_at is not None:
@@ -905,8 +914,6 @@ def run_analysis(
     conn = caller.conn
     account = caller.account
     package_id = body.package_id
-    if package_id is not None and account.role != ADMIN:
-        raise HTTPException(status_code=http.HTTP_403_FORBIDDEN, detail="forbidden")
     model_row = _chosen_model(caller, analysing, body.model_id)
     model = _query_model(model_row)
     # Before any document is read or any call is made: a type that is not the tenant's own,
@@ -1125,6 +1132,7 @@ def run_analysis(
                 "duration": call_ms,
             },
         )
+    row = conn.execute(text(ONE + "WHERE a.id = :id"), {"id": analysis_id}).one()
     # Counts, IDs and the catalog's own name for the model: never a finding's code or words.
     audit.write(
         conn,
@@ -1143,7 +1151,11 @@ def run_analysis(
             "model_answered": report is not None,
             "status": "complete" if complete else "failed",
             "check_version": rules.CHECK_VERSION,
-            **({"package_id": str(package_id)} if package_id is not None else {}),
+            **(
+                {"package_id": str(package_id), **made_by_another(caller, row.package_made_by)}
+                if package_id is not None
+                else {}
+            ),
             # An ID, a version and two counts: never the type's code, a title or a name.
             **(
                 {
@@ -1181,5 +1193,4 @@ def run_analysis(
             "fields_missing": checked.fields_missing if checked is not None else None,
         },
     )
-    row = conn.execute(text(ONE + "WHERE a.id = :id"), {"id": analysis_id}).one()
     return _out(row, stored if complete else None, caller)

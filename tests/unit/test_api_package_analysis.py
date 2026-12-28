@@ -382,10 +382,10 @@ def test_a_package_that_ends_between_the_two_questions_is_not_ready(
 
 
 @requires_db
-def test_only_tenant_admins_analyse_a_package_and_see_what_was_made_of_one(w: World) -> None:
+def test_nobody_else_analyses_an_admins_package_or_sees_what_was_made_of_it(w: World) -> None:
     package_id = w.package(application(), stub())
     refused = w.run(package_id, "a-user")
-    assert (refused.status_code, refused.json()["detail"]) == (403, "forbidden")
+    assert (refused.status_code, refused.json()["detail"]) == (404, "package_not_found")
     for sub in ("m-admin", "m-user"):
         assert w.run(package_id, sub).status_code == 403
     assert w.run(package_id, "b-admin").json()["detail"] == "package_not_found"

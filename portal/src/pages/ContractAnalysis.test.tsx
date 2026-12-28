@@ -319,15 +319,17 @@ describe("the page", () => {
     expect(screen.queryByText(/add files/i)).toBeNull();
   });
 
-  it("tells a tenant user where a stored document is analysed from, and offers nothing to add", async () => {
+  it("tells a tenant user where a stored document is analysed from, and adds files to a draft package only", async () => {
     const { get } = renderPage({ entry: "/analysis", role: "tenant-user" });
     expect(await screen.findByTestId("analysis-from-history")).toHaveTextContent(
       "To analyse a stored document, open it in Ingestion history and choose Contract analysis.",
     );
     await screen.findByText("No analysis has been run yet.");
-    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(0);
-    expect(screen.queryByTestId("analysis-package")).toBeNull();
-    expect(get.mock.calls.filter(([path]) => path.startsWith("/api/documents") || path === "/api/packages")).toHaveLength(0);
+    // Their own packages (owner, 2026-12-28): the one file input is the package's.
+    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
+    expect(screen.getByTestId("analysis-package").querySelectorAll('input[type="file"]')).toHaveLength(1);
+    expect(get.mock.calls.filter(([path]) => path === "/api/packages")).not.toHaveLength(0);
+    expect(get.mock.calls.filter(([path]) => path.startsWith("/api/documents"))).toHaveLength(0);
   });
 
   it("shows one block at a time: opened from a document, an admin can turn to a package", async () => {

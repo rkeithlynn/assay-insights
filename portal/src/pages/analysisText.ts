@@ -50,7 +50,7 @@ export const TEXT = {
   nothingFoundByChecks:
     "The checks in code found no conflict or concern among these documents. That is what these checks found, not everything that could be found.",
   modelNotRecorded: "Model not recorded",
-  // A draft package in place of documents (owner, 2026-12-27; tenant admins).
+  // A draft package in place of documents (owner, 2026-12-27).
   runPackage: "Analyse the package",
   runningPackage: "Analysing the package. This can take up to a minute.",
   resultFiles: "Files analysed",

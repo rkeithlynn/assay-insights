@@ -91,12 +91,14 @@ def read_package(
     tenant_id: uuid.UUID,
     package_id: uuid.UUID,
     job: str,
+    made_by: uuid.UUID | None = None,
 ) -> bytes:
     """The text object of a package that is ready and was read. `conn` is the caller's own
-    transaction, so another tenant's package is not found. Refused by a fixed code before
+    transaction, so another tenant's package is not found; with `made_by`, neither is one
+    that user did not make. Refused by a fixed code before
     anything is asked of storage: not found, not ready, not read yet, or its read failed.
     The storage service asks the database again, for itself, whether it is ready."""
-    package = packages.get(conn, package_id)
+    package = packages.get(conn, package_id, made_by=made_by)
     if package is None:
         raise _refused(http.HTTP_404_NOT_FOUND, "package_not_found")
     if package.status != packages.READY:

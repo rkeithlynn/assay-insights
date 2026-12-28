@@ -17,13 +17,18 @@ How a package goes:
 3. **No verdict in 30 minutes** (`refuse_overdue`): each waiting file is `no_verdict` and the
    package is `refused` (`no_verdict`). Whether the file never arrived or was never scanned
    is not known: nothing may read a file that has no clean verdict.
-4. **Withdrawn** by a tenant admin (`withdraw`), or **its period over** (`expire_due`).
+4. **Withdrawn** by the person who made it or a tenant admin (`withdraw`), or **its period
+   over** (`expire_due`).
 5. **Removed, and the removal proved** (`mark_removed`, `mark_emptied`): for every ended
    package. A file's `removed_at` is when S3 accepted its object's removal; the package's
    `emptied_at` and its files' `seen_gone_at` are when a listing of its prefix was seen
    empty **after its upload links had ended**, so nothing can arrive afterwards.
 
 Every function runs in the caller's transaction, as `app_tenant` for one tenant.
+
+**A tenant user reaches only the packages they made** (owner, 2026-12-28): `get`, `lock` and
+`recent` take `made_by`, that user's ID, and then answer for no other package, exactly as if
+it were not there. The API gives it for every caller who is not a tenant admin.
 """
 
 from __future__ import annotations
@@ -231,19 +236,32 @@ FILE_COLUMNS = (
 )
 
 
-def get(conn: Connection, package_id: uuid.UUID) -> Row[Any] | None:
+# With `:made_by` given, that user's own packages and no other.
+MADE_BY = "(CAST(:made_by AS uuid) IS NULL OR created_by = CAST(:made_by AS uuid))"
+
+
+def get(
+    conn: Connection, package_id: uuid.UUID, *, made_by: uuid.UUID | None = None
+) -> Row[Any] | None:
     return conn.execute(
-        text(f"SELECT {PACKAGE_COLUMNS} FROM assay.packages WHERE id = :id"),  # noqa: S608  # nosec B608
-        {"id": package_id},
+        text(
+            f"SELECT {PACKAGE_COLUMNS} FROM assay.packages WHERE id = :id AND {MADE_BY}"  # noqa: S608  # nosec B608
+        ),
+        {"id": package_id, "made_by": made_by},
     ).one_or_none()
 
 
-def lock(conn: Connection, package_id: uuid.UUID) -> Row[Any] | None:
+def lock(
+    conn: Connection, package_id: uuid.UUID, *, made_by: uuid.UUID | None = None
+) -> Row[Any] | None:
     """The package, locked for this transaction: a verdict, a withdrawal and the sweeper
     never interleave on one package."""
     return conn.execute(
-        text(f"SELECT {PACKAGE_COLUMNS} FROM assay.packages WHERE id = :id FOR UPDATE"),  # noqa: S608  # nosec B608
-        {"id": package_id},
+        text(
+            f"SELECT {PACKAGE_COLUMNS} FROM assay.packages "  # noqa: S608  # nosec B608
+            f"WHERE id = :id AND {MADE_BY} FOR UPDATE"
+        ),
+        {"id": package_id, "made_by": made_by},
     ).one_or_none()
 
 
@@ -259,18 +277,24 @@ def files_of(conn: Connection, package_id: uuid.UUID) -> list[Row[Any]]:
     )
 
 
-def recent(conn: Connection, limit: int = 50) -> list[Row[Any]]:
-    """The tenant's latest packages, with how many files each has."""
+def recent(
+    conn: Connection, limit: int = 50, *, made_by: uuid.UUID | None = None
+) -> list[Row[Any]]:
+    """The tenant's latest packages, or one user's own, with how many files each has and
+    who made it."""
     return list(
         conn.execute(
             text(
                 f"SELECT {PACKAGE_COLUMNS}, "  # noqa: S608  # nosec B608
                 "(SELECT count(*) FROM assay.package_files f WHERE f.package_id = p.id) AS files, "
                 "(SELECT r.outcome FROM assay.package_reads r WHERE r.package_id = p.id "
-                "ORDER BY r.at DESC, r.id LIMIT 1) AS read "
-                "FROM assay.packages p ORDER BY created_at DESC, id LIMIT :limit"
+                "ORDER BY r.at DESC, r.id LIMIT 1) AS read, "
+                "(SELECT u.email FROM assay.users u WHERE u.tenant_id = p.tenant_id "
+                "AND u.id = p.created_by) AS made_by_email "
+                f"FROM assay.packages p WHERE {MADE_BY} "
+                "ORDER BY created_at DESC, id LIMIT :limit"
             ),
-            {"limit": limit},
+            {"limit": limit, "made_by": made_by},
         )
     )
 
@@ -290,7 +314,7 @@ def _end(
 
 
 def withdraw(conn: Connection, package_id: uuid.UUID, now: dt.datetime) -> bool:
-    """A tenant admin takes a package back. Its files are removed by the next sweep."""
+    """A person takes a package back. Its files are removed by the next sweep."""
     return _end(conn, package_id, WITHDRAWN, WITHDRAWN_REASON, now)
 
 

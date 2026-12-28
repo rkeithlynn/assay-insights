@@ -1,6 +1,6 @@
 /**
  * A draft package on the two pages that take one (owner, 2026-12-27), in the built portal,
- * for a tenant admin: files are added and each is said to be something; a package whose
+ * for a tenant admin and, where it is theirs, a tenant user: files are added and each is said to be something; a package whose
  * files were read is chosen, analysed and summarised; Settings has the commentary's period.
  * Made-up packages; nothing here reaches AWS and no file is sent anywhere.
  *
@@ -85,6 +85,24 @@ test("Contract Analysis: files are added to a package, and a read package is ana
   await expect(result.getByTestId("analysis-barcode")).toHaveText("(read from the barcode)");
   expect(await sideways(page), "the page does not scroll sideways").toBeLessThanOrEqual(1);
   await page.screenshot({ path: shot(info, "tenant-admin-analysis-package-whole.png"), fullPage: true, animations: "disabled" });
+});
+
+test("a tenant user analyses a package they made, and sees no cost, model or Settings", async ({ page, context }, info) => {
+  await signIn(context, "tenant-user");
+  await open(page, "tenant-user", "/analysis");
+  const block = page.getByTestId("analysis-package");
+  await expect(block.getByTestId("package-never-kept")).toContainText("Files added here are never kept as documents");
+  await expect(block.getByTestId("package-never-kept")).not.toContainText("Settings");
+  await expect(page.getByRole("link", { name: "Envelope summary" })).toHaveCount(0);
+  await addFiles(page);
+  await expect(block.getByTestId("package-files").getByText(LONG, { exact: true })).toBeVisible();
+  await choosePackage(page);
+  await block.getByTestId("analysis-run-package").getByRole("button").click();
+  const result = page.getByTestId("analysis-result");
+  await expect(result).toBeVisible();
+  await expect(page.getByTestId("analysis-usage")).toHaveCount(0);
+  expect(await sideways(page), "the page does not scroll sideways").toBeLessThanOrEqual(1);
+  await page.screenshot({ path: shot(info, "tenant-user-analysis-package-whole.png"), fullPage: true, animations: "disabled" });
 });
 
 test("the Envelope summary: a read package is summarised, in the signer's box as for a document", async ({ page, context }, info) => {

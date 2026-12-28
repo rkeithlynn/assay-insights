@@ -3145,6 +3145,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Made By */
+            made_by?: string | null;
             /** Read */
             read: ("read" | "failed") | null;
             /** Reason */
