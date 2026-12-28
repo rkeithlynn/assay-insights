@@ -656,6 +656,16 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
   if (method === "POST" && path === "/api/summaries") return SUMMARY_MADE;
   if (method === "PUT" && path === "/api/settings/retention") return { summary_days: 30, summary_days_least: 1, summary_days_most: 396 };
   if (method === "PUT" && path === "/api/settings/retention/package-files") return { days: 1, days_least: 0, days_most: 30 };
+  // The Envelope summary page's search (owner, 2026-12-28): ready documents by name and time.
+  if (method === "POST" && path === "/api/documents/search") {
+    return {
+      documents: [
+        { id: DOC(8), file_name: "application-package-8.pdf", received_at: "2026-11-24T15:42:00Z", page_count: 6 },
+        { id: DOC(0), file_name: "smith-package-final-signed-2026-10-28-with-cosigner.pdf", received_at: "2026-11-24T15:50:00Z", page_count: 12 },
+      ],
+      total: 2, page: 1, page_size: 50,
+    };
+  }
   if (method !== "GET") return null;
   if (path === "/api/users") return { users: USERS };
   // AI questions (the demo slice of 2026-12-07): one conversation with one cited answer.

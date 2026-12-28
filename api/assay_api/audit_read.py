@@ -99,7 +99,7 @@ class AuditFilters:
         }
 
 
-def _like(value: str) -> str:
+def contains(value: str) -> str:
     """A contains-match pattern with LIKE's wildcards escaped."""
     escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
@@ -116,7 +116,7 @@ def _where(filters: AuditFilters) -> tuple[str, dict[str, Any]]:
         params["category"] = filters.category
     if filters.actor_email:
         clauses.append("a.actor_email ILIKE :actor ESCAPE '\\'")
-        params["actor"] = _like(filters.actor_email)
+        params["actor"] = contains(filters.actor_email)
     return " AND ".join(clauses), params
 
 

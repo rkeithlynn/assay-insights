@@ -30,7 +30,7 @@ from assay_schemas.extraction import strict_schema
 
 # Raised with any change to the instructions, the tool, the topics, the words a statement
 # may not use, or a rule that decides whether a statement is shown.
-WORDING_VERSION = 1
+WORDING_VERSION = 2
 
 # --- Topics ---------------------------------------------------------------------------------
 
@@ -76,7 +76,8 @@ MAX_DOCUMENTS = 12
 MAX_STATEMENTS = 40
 MAX_PLACES = 3
 MAX_TEXT_CHARS = 300
-MAX_QUOTE_CHARS = 300
+# A quote is a whole sentence of a page, however it is broken over lines.
+MAX_QUOTE_CHARS = 600
 MAX_LABEL_CHARS = 8
 
 TOOL_NAME = "write_summary"
@@ -203,10 +204,23 @@ _FORBIDDEN = re.compile(
 )
 
 
+# "Good" that says how long something holds, and is no opinion of it (owner, 2026-12-28):
+# "good through" and "good until"; "good for" only before a number or a length of time.
+_COUNTED = (
+    r"\d|(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty"
+    r"|forty|fifty|sixty|seventy|eighty|ninety)\b"
+)
+_LASTS = re.compile(
+    r"(?<![A-Za-z'])good\s{1,4}(?:(?:through|until)\b"
+    rf"|for\s{{1,4}}(?:{_COUNTED}|(?:an?|one)\s{{1,4}}(?:hour|day|week|month|quarter|year)\b))",
+    re.IGNORECASE,
+)
+
+
 def forbidden_word(text: str) -> str | None:
     """The first word of `text` a statement may not use, in lower case; nothing if it has
-    none. Whole words only."""
-    found = _FORBIDDEN.search(text)
+    none. Whole words only. A "good" that says how long something holds is not one."""
+    found = _FORBIDDEN.search(_LASTS.sub("", text))
     return found[0].lower() if found else None
 
 
@@ -219,6 +233,7 @@ Dropped = Literal[
     "wording",
     "number_not_in_quotes",
     "name_not_on_page",
+    "condition_left_out",
     "duplicate",
 ]
 DROPPED: tuple[str, ...] = get_args(Dropped)

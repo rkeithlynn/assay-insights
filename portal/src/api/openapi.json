@@ -2948,6 +2948,52 @@
         "title": "DocumentRow",
         "type": "object"
       },
+      "DocumentSearch": {
+        "additionalProperties": false,
+        "description": "What to look for. It travels in the request's body: every request's address is logged\nat the edge, and a file name is tenant content.",
+        "properties": {
+          "file_name": {
+            "default": "",
+            "maxLength": 255,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "File Name",
+            "type": "string"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From"
+          },
+          "page": {
+            "default": 1,
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To"
+          }
+        },
+        "title": "DocumentSearch",
+        "type": "object"
+      },
       "DrewOn": {
         "description": "What an answer drew on (owner, 2026-12-20), for every user: how many of the tenant's\nready documents the answer model was sent anything of, and how many ready documents\nthere were when it was asked. Two numbers.",
         "properties": {
@@ -4385,6 +4431,75 @@
           "pages_max"
         ],
         "title": "FormUseOut",
+        "type": "object"
+      },
+      "FoundDocument": {
+        "description": "One ready document found: what the list needs to tell it from another.",
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "file_name",
+          "received_at",
+          "page_count"
+        ],
+        "title": "FoundDocument",
+        "type": "object"
+      },
+      "FoundDocuments": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/FoundDocument"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "documents",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "FoundDocuments",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -10891,6 +11006,50 @@
           }
         ],
         "summary": "Mark Many Reviewed"
+      }
+    },
+    "/api/documents/search": {
+      "post": {
+        "description": "The tenant's ready documents whose name contains these words, received in this range,\nthe newest first, 50 a page. The same rows and the same statement as the ingestion\nhistory, which this caller can already list, in the caller's own transaction. Nothing of\nthe words or of a name is logged, and the search changes nothing.",
+        "operationId": "search_documents_api_documents_search_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentSearch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundDocuments"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Search Documents"
       }
     },
     "/api/documents/{document_id}": {

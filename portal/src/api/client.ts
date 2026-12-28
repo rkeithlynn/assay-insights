@@ -54,6 +54,8 @@ export type AnalysisModels = Schemas["AnalysisModels"];
 export type AnalysisModelSettings = Schemas["AnalysisModelSettings"];
 /** The Envelope summary (owner, 2026-12-27): one summary as answered, and its record alone. */
 export type EnvelopeSummaryOut = Schemas["SummaryOut"];
+export type FoundDocument = Schemas["FoundDocument"];
+export type FoundDocuments = Schemas["FoundDocuments"];
 export type EnvelopeSummaryRecord = Schemas["SummaryRecordOut"];
 export type TenantRetention = Schemas["Retention"];
 /** Temporary packages (owner, 2026-12-27): how long a package's uploaded files are kept. */

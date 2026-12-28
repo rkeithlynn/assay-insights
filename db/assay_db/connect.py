@@ -111,13 +111,18 @@ def iam_engine(
 
     `pool_size=0` (the migration Lambda) opens a connection per use. A long-running service
     passes a pool size; pooled connections are checked before use and recycled.
+
+    `hide_parameters`: a statement's values are never written into an error message. Such a
+    message reaches a service's log, and a value can be a file name or the words of a search.
     """
 
     def creator() -> psycopg.Connection:
         return iam_connection(target, user, application_name)
 
     if pool_size == 0:
-        return create_engine("postgresql+psycopg://", creator=creator, poolclass=NullPool)
+        return create_engine(
+            "postgresql+psycopg://", creator=creator, poolclass=NullPool, hide_parameters=True
+        )
     return create_engine(
         "postgresql+psycopg://",
         creator=creator,
@@ -125,4 +130,5 @@ def iam_engine(
         max_overflow=pool_size,
         pool_recycle=POOL_RECYCLE_SECONDS,
         pool_pre_ping=True,
+        hide_parameters=True,
     )

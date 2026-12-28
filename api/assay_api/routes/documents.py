@@ -3,6 +3,8 @@ own tenant (BUILD_SPEC.md sections 10 and 11).
 
     GET /documents                  ingestion history: from, to, status, batch_id, sort, page,
                                     format=csv
+    POST /documents/search          tenant admins only: the tenant's ready documents by a
+                                    part of the file name and by when they were received
     GET /documents/{id}             detail: pipeline steps (each with its attempt), forms
                                     found, each form's extracted fields, signers and signing
                                     events, the signature stamps on its pages, the
@@ -37,7 +39,7 @@ from typing import Annotated, Any, Literal, get_args
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi import status as http
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection, text
 
 from assay_api import ingestion_read
@@ -668,6 +670,74 @@ def list_documents(
         page_size=page_size,
         start=start_at,
         end=end_at,
+    )
+
+
+# --- A search by file name (owner, 2026-12-28) ----------------------------------------------
+
+# A file name has no control character, and PostgreSQL takes none of them as text.
+SEARCH_NAME = r"^[^\x00-\x1f\x7f]*$"
+
+
+class DocumentSearch(BaseModel):
+    """What to look for. It travels in the request's body: every request's address is logged
+    at the edge, and a file name is tenant content."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # A part of the file name, case ignored. Empty: any name.
+    file_name: str = Field(default="", max_length=255, pattern=SEARCH_NAME)
+    start: dt.datetime | None = Field(default=None, alias="from")
+    end: dt.datetime | None = Field(default=None, alias="to")
+    page: int = Field(default=1, ge=1, le=10_000)
+
+
+class FoundDocument(BaseModel):
+    """One ready document found: what the list needs to tell it from another."""
+
+    id: uuid.UUID
+    file_name: str
+    received_at: dt.datetime
+    page_count: int | None
+
+
+class FoundDocuments(BaseModel):
+    documents: list[FoundDocument]
+    total: int
+    page: int
+    page_size: int
+
+
+@router.post("/documents/search", response_model=FoundDocuments)
+def search_documents(wanted: DocumentSearch, caller: TenantAdmin) -> FoundDocuments:
+    """The tenant's ready documents whose name contains these words, received in this range,
+    the newest first, 50 a page. The same rows and the same statement as the ingestion
+    history, which this caller can already list, in the caller's own transaction. Nothing of
+    the words or of a name is logged, and the search changes nothing."""
+    try:
+        start, end = ingestion_read.resolve_range(wanted.start, wanted.end, dt.datetime.now(dt.UTC))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    filters = ingestion_read.Filters(
+        start=start, end=end, statuses=("ready",), name_contains=wanted.file_name.strip() or None
+    )
+    total, rows = ingestion_read.tenant_page(
+        caller.conn,
+        filters,
+        sort=ingestion_read.DEFAULT_SORT,
+        number=wanted.page,
+        size=ingestion_read.PAGE_SIZE,
+    )
+    return FoundDocuments(
+        documents=[
+            FoundDocument(
+                id=r.id, file_name=r.file_name, received_at=r.received_at, page_count=r.page_count
+            )
+            for r in rows
+        ],
+        total=total,
+        page=wanted.page,
+        page_size=ingestion_read.PAGE_SIZE,
     )
 
 

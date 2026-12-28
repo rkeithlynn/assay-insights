@@ -25,7 +25,7 @@ from typing import Any
 from pydantic import BaseModel
 from sqlalchemy import Connection, Row, text
 
-from assay_api.audit_read import csv_cell
+from assay_api.audit_read import contains, csv_cell
 from assay_db import batches
 
 PAGE_SIZE = 50
@@ -316,6 +316,9 @@ class Filters:
     # none assigned.
     envelope_type_id: uuid.UUID | None = None
     no_envelope_type: bool = False
+    # `POST /documents/search` only (owner, 2026-12-28): documents whose file name contains
+    # these words, case ignored. Tenant content: in no log, no audit row and no export.
+    name_contains: str | None = None
 
     def as_detail(self) -> dict[str, Any]:
         """The filters, for an export's audit row: times, statuses and IDs only."""
@@ -366,6 +369,10 @@ def _where(filters: Filters, alias: str) -> tuple[str, dict[str, Any]]:
         params["envelope_type"] = filters.envelope_type_id
     elif filters.no_envelope_type:
         clauses.append("de.envelope_type_id IS NULL")
+    if filters.name_contains:
+        # The tenant view only: the master view has no file name.
+        clauses.append("d.file_name ILIKE :name ESCAPE '\\'")
+        params["name"] = contains(filters.name_contains)
     return " AND ".join(clauses), params
 
 

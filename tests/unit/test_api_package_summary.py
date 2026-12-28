@@ -191,7 +191,7 @@ def test_only_the_envelope_is_sent_and_nothing_else_of_the_package(w: World) -> 
 def test_a_statement_says_which_envelope_file_where_there_are_several(w: World) -> None:
     second = {
         **LATE,
-        "places": [{"document": "D2", "page": 1, "quote": "late charge of $25.00"}],
+        "places": [{"document": "D2", "page": 1, "quote": LATE["places"][0]["quote"]}],
     }
     w.bedrock.reply = lambda a: tool_reply([BORROWER, second])
     package_id = w.package(envelope(PAGE_1), envelope(PAGE_2))

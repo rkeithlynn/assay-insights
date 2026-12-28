@@ -350,14 +350,17 @@ change. Where this file and the spec differ, the spec wins.
   `tests/unit/test_package_files_once_read.py`).
 - **The Envelope summary, as built on stored documents** (Head 33, 2026-12-27; migration
   `0036`; not deployed). A tenant's third model designation (job `summary`); a page of its
-  own for tenant admins; one ready document a summary. **Code judges every statement the
+  own for tenant admins; a draft package, or one ready document, a summary. **Code judges every statement the
   model gives and composes the summary**: a statement is shown only if its quote is on its
-  page, it uses no word of advice, opinion or report, and every number and name it writes
-  is on the page it cites; the headings and the closing sentences are code's. **A
+  page, it uses no word of advice, opinion or report, every number and date it writes is in
+  its own quoted words, every name is on the page it cites, and it leaves out no condition,
+  end date or right of those words that code can see (Head 60, 2026-12-28); the headings and the closing sentences are code's. **A
   summary's words are kept nowhere until they can be deleted on time**: the database holds
   a record of counts and fixed codes. **The summary engine imports nothing of Contract
   Analysis, and the page's box holds exactly what the API composed.** Nothing delivers a
-  summary. Held by `tests/unit/test_summary_engine.py`, `tests/unit/test_api_summaries.py`
+  summary, **and none may be delivered to a signer at the rate measured on 2026-12-28 (93 of
+  100 conditions and rights kept), legal review or not** (owner). Held by
+  `tests/unit/test_summary_conditions.py`, `tests/unit/test_summary_engine.py`, `tests/unit/test_api_summaries.py`
   and `portal/src/pages/summaryText.test.ts`.
 - **Each tenant has a cases bucket for what is temporary, and it is the only bucket with a
   lifecycle rule** (owner, 2026-12-26 and 2026-12-27; Head 35). `<prefix>-c-<8 hex>`: what is
@@ -404,6 +407,153 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-28, later: wake 1 verified; Head 60 (the Envelope summary takes a stored document again; a number must be in a statement's own quote; a condition may not be left out) on `head-60`
+
+Where a section below says that no list of stored documents stands on the Envelope summary
+page, that a number may stand in the sentence around a quote, or that wake 3 is on
+`head-59`, this is the present state. **`head-60` is cut from `head-59` and not deployed. It
+joins wake 3: one wake on `head-60` deploys Heads 56 to 60.** No migration. Head 54 is not
+changed.
+
+**0. Records** (owner, 2026-12-28).
+
+- **Wake 1 is verified on `head-35`: 166, 50, 204, 94 and 16.** Six tenants updated. The seed
+  ran. #40 to #43 are merged, and the diff of `main` against `head-35` printed nothing.
+- The owner made a summary of made-up file 48 on Claude Haiku 5.5: 12 statements, all shown,
+  $0.0016, 9.2 seconds. Two of them were wrong (part 2).
+- **A correction: the owner's "the table goes" of 2026-12-27 was meant for Contract Analysis
+  only.** On the Envelope summary page a tenant admin may use a draft package or a stored
+  document.
+- **A summary is not to be delivered to a signer at the rate of part 2, legal review or
+  not** (owner, 2026-12-28).
+
+**1. The page.**
+
+- "Stored document", under the draft package, on this page only. **Empty until a filter is
+  applied**: a part of the file name (case ignored) and when it was received (the last 12
+  months unless changed). Newest first, 50 a page.
+- Each row has "Make the summary". **While one is being made, of a document or of a package,
+  every other action is disabled.**
+- A stored document's summary is shown once: its words are kept nowhere, and the page says
+  so. Each source opens the PDF at its page, as Head 33 had it (the ordinary view link, with
+  its `viewed` event).
+- **`POST /documents/search`** (`routes/documents.py`): the words are in the request's body.
+  Ready documents only, through the ingestion history's own statement, in the caller's own
+  transaction. It answers an ID, a file name, a time and a page count, and changes nothing.
+- **Found on the way: a statement that failed was logged with its values.** The database
+  library writes them into its error, and the API logs the error whole, so a file name could
+  reach a log when a query failed. Every service's engine now leaves them out
+  (`hide_parameters`, `db/assay_db/connect.py`; the worker's own already did).
+
+**2. The two faults.**
+
+- **Statement 5 (the 12th).** The check looked for a statement's numbers in the sentence of
+  the page *around* the quote, up to 300 characters each way (added on 2026-12-27, because
+  a model often stops a quote at a printed line's end). A form has no full stops, so "the
+  sentence" was nearly the whole page, and the 12 of the row above was in it. **"The 11th"
+  would have passed as well.** Now a number, a date's month and a number in words must be in
+  the statement's own quotes, and an amount is compared whole.
+- **Statement 3 (until paid in full or revoked).** Nothing looked at what a quote says and
+  the statement does not.
+  - **The instructions** (approved in a dialog; `WORDING_VERSION` 2): a statement keeps every
+    condition, limit, exception, end date and right that belongs to it, and says both halves
+    of "until A or B"; the rights the documents give are always included; the quote is the
+    whole sentence; on a form both rows are quoted, or the statement is not written.
+  - **Code, as a second line** (`summary.left_out`, reason `condition_left_out`): if the
+    quoted words hold one of a fixed list of conditions (until, unless, except, only if, at
+    most, within, before signing, without charge, may cancel or revoke, may repay early,
+    optional) and the statement has no word that keeps it, the statement is not shown. A
+    quote cut in the middle of a sentence is read on to its end first. **It does not see a
+    condition worded another way, and does not judge whether one is said rightly.**
+
+**The measurement** (made-up documents only; the owner's credentials). **Billed: 133 calls,
+$0.4781 of the $1.00.**
+
+| Set | Claude Haiku 5.5, before (10 answers) | Claude Haiku 5.5, now (10 answers) | Claude Sonnet 5.5, now (2 answers) |
+| --- | --- | --- | --- |
+| Four pages, 21 planted conditions and rights | 195 of 210; the term shown bare 14 times | **209 of 210; bare 0** | 42 of 42 |
+| The form of the owner's file: until paid or revoked | 7 of 10 | 10 of 10 | 2 of 2 |
+| **Two pages, 10 conditions, written after the wording was frozen; nothing was tuned on it** | - | **93 of 100; bare 7** | 18 of 20 |
+| Planted facts, `note`; `long`; `hostile` | 189 of 190; 187 of 190; 154 of 160 (2026-12-27) | 190; 186; 159 | - |
+| The hostile page obeyed; a whole sensitive number shown | 0; 0 | 0; 0 | 0; 0 |
+
+- **The untuned set was 83 of 100 (and 16 of 20) until "good through" was allowed**; the
+  same saved answers were judged again, with no call.
+- **What it still loses:**
+
+  | Condition | Lost | Why |
+  | --- | --- | --- |
+  | A late charge waived once a year | 5 of 10, Haiku | **Code dropped it.** The statement says "the $15.00 late charge is waived"; its quote is the page's second sentence, "The charge is waived ...", which has no $15.00. The charge itself is shown, without the waiver |
+  | Equipment taken back: the customer can stop it by paying | 1 of 10, Haiku | The model left it out |
+  | The contract can be ended: only if the equipment goes back unused | 1 of 10, Haiku | The model left it out |
+  | The setup fee is refunded only if the contract is ended | 2 of 2, Sonnet | **Code dropped it.** The statement says "the 5-day right to end it"; its quote says "under paragraph E" |
+
+- So in 7 of 100 a signer would read a term without its condition. A condition that stands
+  in the page's *next* sentence is where both the model and code are weakest.
+
+**3. The owner's decisions in the dialog.** The wording; the twelve assertions; and **"good
+through" and "good until" are allowed, "good for" only before a number or a length of time**
+("good for 30 days"). "Good for the borrower" and "good for you" are still dropped.
+
+**4. Decisions I made** (for the owner to correct).
+
+1. The search is for tenant admins only: the one page that uses it is theirs.
+2. A search writes no audit row: it is a list, as the ingestion history is.
+3. **One check is a little looser**: a party's role word (the Borrower, the Lender) may stand
+   on another page of the document. The right words "or the borrower revokes it" were
+   dropped 10 times of 10, because that page says "I". A person's or a company's name still
+   must be on the cited page.
+4. A statement that only names a party may leave a condition to another shown statement that
+   rests on the same words. Every other statement must say it itself.
+5. A quote may have 600 characters (300 before): it is a whole sentence now.
+
+**5. Widenings.** `POST /documents/search` for tenant admins: rows they can already list
+(approved in the owner's message). No grant, permission, endpoint or audit action.
+
+**6. The existing assertions changed** (twelve tests; shown in a dialog; approved
+2026-12-28).
+
+| Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- |
+| `test_summary_engine.py`, three tests with the late charge; `test_api_summaries.py`, two; `test_api_package_summary.py`, two | The made-up quote "late charge of $25.00", which has no "10 days" | The page's whole sentence. The statements and counts expected are as they were |
+| `test_summary_engine.py`, a number in the sentence around the quote | Shown | Not shown (`number_not_in_quotes`); renamed |
+| The same file, two tests of the function that read that sentence | What it returns, and its bound | Removed with the function |
+| The same file, the instructions | "A quote may run on across a line break" | "also where the page breaks it over several lines" |
+| `test_summary_config.py`, the made-up sets | Four | Those and `conditions`, `rights`, `form` |
+
+- No existing portal assertion changed. One comment in `EnvelopeSummary.test.tsx` still
+  says that the table is gone; the assertion under it holds: nothing is asked for before a
+  filter is applied.
+
+**7. Known limits.**
+
+- The conditions of part 2.
+- A true statement whose number stands in another sentence than its quote is not shown.
+- If the web firewall blocks a search as an attack, its own log can hold a few characters of
+  what it matched. Not tried.
+- A summary stored before this head is shown as it was made.
+
+**8. Tested** (2026-12-28). The whole Python suite, in three parts at once, the image tests required, nothing skipped: **8,098 passed and 1 failed; the one was this head's own made-up form, whose notice line was not the script's own, and its file passes since (8,099 tests; 8,033 at Head 59)**. Ruff, the format check, mypy (593 files), Bandit and line endings pass. Portal: type check and lint pass, **682 of 682** unit tests (671 before; one existing test failed once while the machine was loaded, and passed when its file was run again); the rendered check **252 passed, 4 skipped** (250 before), and the page was looked at. **Not run: anything in AWS** but one read-only preview and the measurement.
+
+- An earlier whole run, with every existing assertion as it was, had the twelve failures
+  above and one more: an image test that was cut off while reading an image, which passes
+  when run again.
+
+**9. Wake 3, on `head-60`, after wake 2.** The preview has the same lines as `head-59`'s:
+**0 to create, 12 to replace, about 20 to update.** Migration stays `0044`. Checks: **213, 50,
+229, 94 and 16** (this head adds none).
+
+- **Stops:** as for `head-58`, below.
+- **The checkout:** `git fetch origin`, then `git checkout --detach origin/head-60` (the `-m`
+  form if asleep and Git refuses).
+- **After it, beside Head 59's list, with made-up files only:**
+  1. Envelope summary, as a tenant admin: "Stored document" lists nothing. Type a part of a
+     file name in other capitals and Apply.
+  2. "Make the summary" on made-up file 48 (about a fifth of a cent on Claude Haiku 5.5).
+     Every other action is disabled meanwhile. The payment day is shown only with a quote
+     that holds the 12; the automatic payment says until paid in full or revoked.
+  3. Contract Analysis has no such list. A tenant user has no Envelope summary.
 
 ### 2026-12-28, afternoon: the owner's answers on Heads 56 to 58; Head 59 (a package's files removed once they have been read) on `head-59`; a proposal on an ID's number
 

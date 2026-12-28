@@ -544,6 +544,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/documents/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search Documents
+         * @description The tenant's ready documents whose name contains these words, received in this range,
+         *     the newest first, 50 a page. The same rows and the same statement as the ingestion
+         *     history, which this caller can already list, in the caller's own transaction. Nothing of
+         *     the words or of a name is logged, and the search changes nothing.
+         */
+        post: operations["search_documents_api_documents_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents/{document_id}": {
         parameters: {
             query?: never;
@@ -2236,6 +2259,27 @@ export interface components {
             uploaded_by: string;
         };
         /**
+         * DocumentSearch
+         * @description What to look for. It travels in the request's body: every request's address is logged
+         *     at the edge, and a file name is tenant content.
+         */
+        DocumentSearch: {
+            /**
+             * File Name
+             * @default
+             */
+            file_name: string;
+            /** From */
+            from?: string | null;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /** To */
+            to?: string | null;
+        };
+        /**
          * DrewOn
          * @description What an answer drew on (owner, 2026-12-20), for every user: how many of the tenant's
          *     ready documents the answer model was sent anything of, and how many ready documents
@@ -2727,6 +2771,37 @@ export interface components {
             retired: boolean;
             /** Title */
             title: string | null;
+        };
+        /**
+         * FoundDocument
+         * @description One ready document found: what the list needs to tell it from another.
+         */
+        FoundDocument: {
+            /** File Name */
+            file_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Page Count */
+            page_count: number | null;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+        };
+        /** FoundDocuments */
+        FoundDocuments: {
+            /** Documents */
+            documents: components["schemas"]["FoundDocument"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -5356,6 +5431,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReviewedMany"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_documents_api_documents_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentSearch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundDocuments"];
                 };
             };
             /** @description Validation Error */
