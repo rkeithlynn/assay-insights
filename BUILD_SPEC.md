@@ -2989,6 +2989,14 @@ written as the work goes)**
 - In Contract Analysis's overview a name or a date of birth that could not be read from one
   of the documents that carry it is "not compared", never "agree".
 
+**The Envelope summary: two sentences, two words, and what was left out (Head 61, 2026-12-28).**
+Where a condition, a limit or a right stands in another sentence than its term, one statement
+says both and quotes both; each quote is checked on its page and every number is in one of them.
+Code does not catch a condition joined to another term. "Error" and "mistake" may stand only
+where one of the statement's quotes has the same word. Each statement code leaves out is named to
+the tenant admin by its page and a fixed reason, outside the signer's box, with nothing of what
+it said. No summary is delivered to a signer (owner, restated 2026-12-28).
+
 **The Envelope summary: a stored document again, numbers in the quote, and conditions (Head
 60, 2026-12-28).** Where an entry below says that the page has no list of stored documents, or
 that a number may stand in the sentence around a quote, this holds.

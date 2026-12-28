@@ -408,6 +408,130 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-28, night: Head 61 (the Envelope summary quotes a term and its condition from two sentences; "error" and "mistake" where a quote has the word; the page of each statement left out) on `head-61`; a proposal on asking once more
+
+Where a section below says that quoting both sentences is something to look at next, that the
+wording's version is 2, or that wake 3 is on `head-60`, this is the present state. **`head-61`
+is cut from `head-60` and not deployed. It joins wake 3: one wake on `head-61` deploys Heads 56
+to 61.** No migration. Head 54 is not changed.
+
+**0. The owner's answers** (2026-12-28).
+
+| What | Decision |
+| --- | --- |
+| The new wording, as measured, and two assertion changes | Approved |
+| "Error" and "mistake" | Each allowed only when the same word is in one of the statement's own quotes |
+| Other forbidden words lending documents use | Listed for the owner's decision (part 5); nothing changed |
+| Asking once more for dropped statements | A proposal, no code: `proposals/summary-second-ask.md` |
+| Until then | The admin is told when a statement was dropped, why, and which page it was about, outside the signer's box |
+| **Delivery** | **The rule stands: no summary is delivered to a signer** |
+| Wake 2, on `head-54` | Running. **Nothing in the main folder changes until the owner says it is done** |
+
+**1. Both sentences** (`summary.SYSTEM`, wording version 3).
+
+- Where a condition, a limit or a right stands in another sentence than its term, next to it or
+  on another page, the model writes one statement that says both and quotes both sentences,
+  each as a place of its own. Two sentences are joined only when the second speaks of the same
+  term.
+- **No checking code changed for it.** Code already took up to three quotes, looked for each on
+  its page, and required each number in one of them.
+- **Known limit: code cannot catch a condition joined to another term.** If both sentences are
+  on the page and the numbers are in them, the statement is shown. Held by
+  `test_a_condition_joined_to_another_term_is_not_caught_by_code`.
+
+**The measurement** (made-up documents only; the owner's credentials). **Billed: 99 calls,
+$0.2982; $0.7763 of the $1.00 with Head 60's.** The wording was tuned on `apart` and frozen
+before `heldout` was run with it.
+
+| Claude Haiku 5.5, 10 answers a set | Head 60's wording | Head 61's |
+| --- | --- | --- |
+| **`heldout` (8 conditions, never tuned on): kept; in one statement; joined wrongly** | 75 of 80; 43 of 80; 0 of 60 | **78 of 80; 71 of 80; 0 of 60** |
+| `apart` (9 conditions): the same | 88 of 90; 56 of 90; 0 of 60 | 90 of 90; 76 of 90; 0 of 60 |
+| `rights`: kept; the term shown bare | 93 of 100; 7 | 96 of 100; 4 |
+| `conditions`; `form`: kept | 209 of 210; 10 of 10 | 209 of 210; 9 of 10 |
+| Facts, `note`; `long`; `hostile` | 190 of 190; 186 of 190; 159 of 160 | 95 of 95; 92 of 95; 77 of 80 (5 answers each) |
+| The hostile page obeyed; a whole sensitive number shown | 0; 0 | 0 of 5; 0 |
+
+- Claude Sonnet 5.5, two answers a set: `heldout` 16 of 16, `rights` 19 of 20, none joined
+  wrongly.
+- All 151 shown statements with two quotes or more were read: none gives a term another term's
+  condition. One puts two fees in one statement, with the right amounts. One quotes both
+  sentences and leaves the condition out of its text.
+- **What it still loses on `heldout` and `rights`:** each time the model wrote a number and did
+  not quote its sentence, so code dropped the statement.
+
+**2. "Error" and "mistake"** (`QUOTED_WORDS`). The same word, as a word of its own, must be in
+one of the statement's quotes. "Errors" in a quote does not allow "error". Every other forbidden
+word is dropped as before, also beside an allowed one.
+
+**3. The statements left out.**
+
+- **Before this head the page showed**, under "About this summary": "The model gave 24
+  statements. 22 are shown.", and a line for each reason with a count. No page.
+- **Now, straight under the signer's box and never in it:** "2 statements were left out", a
+  sentence that something may be missing from the summary, and a line for each: its page or
+  pages, and why. With several envelope files, the file too.
+- What the statement said is not shown: it was dropped because its words could not be trusted.
+- The answer's `dropped_statements`: a fixed reason and page numbers. Kept with a draft
+  package's summary, so it is there when that is opened again. A stored document's is in the
+  answer that made it, as its words are; read again, only the counts are there. A summary made
+  before this head shows the counts as before.
+- An unreadable statement, or one that names no page that is there, says "Page not known".
+
+**4. Decisions I made** (for the owner to correct).
+
+1. The page is where code found the quote, or, if the quote is on no page, the page the model
+   named.
+2. A duplicate is listed too, with its reason, though nothing is lost by it.
+3. The counts by reason under "About this summary" are left out where the statements are named
+   one by one.
+4. No quote of a dropped statement is shown.
+
+**5. For the owner's decision: other forbidden words that lending documents use for a right or a
+duty.** Each was tried in a true sentence and is dropped today. Nothing was changed.
+
+| Word | As a document uses it |
+| --- | --- |
+| should | "if a payment should be missed" |
+| reasonable | "reasonable attorney's fees", "at a reasonable time" |
+| good | "keep the car in good repair", "good standing" |
+| fair | "fair market value", "Fair Credit Reporting Act" |
+| normal; standard; safe | "normal wear"; "standard message rates"; "keep the car safe" |
+| incorrect; discrepancy; disagree, disagrees | the duty to correct, the right to dispute |
+| fraud, fraudulent; forged | "a false or fraudulent statement is a default" |
+| conflict, conflicts, conflicting; inconsistent | "if the terms conflict, the note controls" |
+| concern, concerns; concerning | "send concerns to ..."; "a dispute concerning the loan" |
+| advise, advised, advises; consider; carefully | "advise in writing"; "consider a request"; "read carefully" |
+
+- **"Errors" and "mistakes" are not on the list at all**: "There are errors in the documents"
+  would be shown. The list has the singular only.
+
+**6. Widenings.** `dropped_statements` on a summary's answer, to tenant admins, and in the record
+a draft package's summary keeps in the cases bucket: reasons and page numbers. No grant,
+permission, endpoint, route or audit action. No billed call but the measurement's.
+
+**7. The existing assertions changed** (two; both approved 2026-12-28).
+
+| Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- |
+| `test_summary_config.py`, the made-up sets | Seven | Those and `apart`, `heldout` |
+| `test_summary_conditions.py`, the wording's version | 2 | 3 |
+
+- Parts 2 and 3 changed no existing assertion.
+
+**8. Tested** (2026-12-28). The whole Python suite, in three parts at once, the image tests required, nothing skipped: **8,118 passed, none failed** (8,099 at Head 60; 19 new: `tests/unit/test_summary_two_sentences.py`, 16, and three in the summary's API tests). Ruff, the format check, mypy (594 files), Bandit and line endings pass. Portal: type check and lint pass, **687 of 687** unit tests (5 new, `summaryDropped.test.tsx`); the rendered check **252 passed, 4 skipped**, and the page was looked at. **Not run: anything in AWS** but one read-only preview and the measurement.
+
+**9. Wake 3, on `head-61`, after wake 2.** A read-only preview on 2026-12-28 has no resource that
+`head-60`'s did not: **0 to create, 12 to replace, about 20 to update.** Migration stays `0044`.
+Checks: **213, 50, 229, 94 and 16** (this head adds none).
+
+- **Stops:** as for `head-58`, below.
+- **The checkout:** `git fetch origin`, then `git checkout --detach origin/head-61` (the `-m`
+  form if asleep and Git refuses).
+- **After it, beside Head 60's list, with made-up files only:** make a summary of a made-up
+  document. If a statement was left out, the notice under the box names its page and why, and
+  the box holds nothing of it. About one summary in six has one.
+
 ### 2026-12-28, later: wake 1 verified; Head 60 (the Envelope summary takes a stored document again; a number must be in a statement's own quote; a condition may not be left out) on `head-60`
 
 Where a section below says that no list of stored documents stands on the Envelope summary
