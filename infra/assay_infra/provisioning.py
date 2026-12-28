@@ -38,7 +38,7 @@ from assay_infra.network import Network
 from assay_infra.propagation import iam_propagation
 from assay_infra.tss import TenantStorage, _service_trust
 from assay_tss import keys, policies
-from assay_tss.naming import tenant_pattern
+from assay_tss.naming import cases_pattern, tenant_pattern
 
 PLATFORM_WRITER_DB_USER = "platform_writer"  # assay_db.roles.PLATFORM_WRITER
 
@@ -86,6 +86,12 @@ BUCKET_SETTINGS_ACTIONS = (
     "s3:GetReplicationConfiguration",
     "s3:GetAccelerateConfiguration",
 )
+# A cases bucket's settings (owner, 2026-12-27): a tenant bucket's, and its lifecycle rules.
+# **The one lifecycle permission anywhere, and it names cases buckets only**: a rule that
+# expires objects could destroy a tenant's archive, so no statement gives it for a tenant
+# bucket (owner, 2026-11-24, and again 2026-12-26).
+LIFECYCLE_WRITE_ACTION = "s3:PutLifecycleConfiguration"
+CASES_SETTINGS_ACTIONS = (*BUCKET_SETTINGS_ACTIONS, LIFECYCLE_WRITE_ACTION)
 VECTOR_SETTINGS_ACTIONS = (
     "s3vectors:CreateVectorBucket",
     "s3vectors:GetVectorBucket",
@@ -226,6 +232,7 @@ def provisioning_role_policy(
         raise ValueError("platform_keys must name every KMS key the platform stack creates")
     pattern = tenant_pattern(name_prefix)
     bucket = f"arn:aws:s3:::{pattern}"
+    cases_bucket = f"arn:aws:s3:::{cases_pattern(name_prefix)}"
     vector_bucket = f"arn:aws:s3vectors:{region}:{account_id}:bucket/{pattern}"
     tenant_tag = f"aws:ResourceTag/{policies.TENANT_TAG}"
     tenant_request_tag = f"aws:RequestTag/{policies.TENANT_TAG}"
@@ -257,6 +264,14 @@ def provisioning_role_policy(
                     "Effect": "Allow",
                     "Action": list(BUCKET_SETTINGS_ACTIONS),
                     "Resource": bucket,
+                },
+                {
+                    # A tenant's cases bucket (owner, 2026-12-27): its settings, with its
+                    # lifecycle rules. Cases buckets only.
+                    "Sid": "CasesBucketSettings",
+                    "Effect": "Allow",
+                    "Action": list(CASES_SETTINGS_ACTIONS),
+                    "Resource": cases_bucket,
                 },
                 {
                     # Only keys created with a tenant_id tag.
@@ -369,6 +384,12 @@ def provisioning_role_policy(
                     "Resource": [bucket, f"{bucket}/*"],
                 },
                 {
+                    "Sid": "NeverCasesObjects",
+                    "Effect": "Deny",
+                    "Action": list(policies.OBJECT_DATA_ACTIONS),
+                    "Resource": [cases_bucket, f"{cases_bucket}/*"],
+                },
+                {
                     # Decrypt with a tenant key is denied unless S3 Vectors is making the call
                     # for this role, which creating a vector index requires. A direct call
                     # has no kms:ViaService, and a call through S3 names S3: both are denied.
@@ -411,6 +432,10 @@ def scan_role_policy(
     """
     bucket = f"arn:aws:s3:::{tenant_pattern(name_prefix)}"
     scanned = f"{bucket}/{keys.INBOX_PREFIX}*" if inbox_only else f"{bucket}/*"
+    # A tenant's cases bucket (owner, 2026-12-27): the same statements, each a statement of
+    # its own, and reading and tagging always under uploads/ only, whatever `inbox_only` says.
+    cases = f"arn:aws:s3:::{cases_pattern(name_prefix)}"
+    cases_scanned = f"{cases}/{keys.CASES_UPLOADS_PREFIX}*"
     rule = f"arn:aws:events:{region}:{account_id}:rule/{GUARDDUTY_RULE}"
     return _json(
         {
@@ -468,6 +493,41 @@ def scan_role_policy(
                     "Effect": "Allow",
                     "Action": ["s3:GetObject", "s3:GetObjectVersion"],
                     "Resource": scanned,
+                },
+                {
+                    "Sid": "AllowPostScanTagCases",
+                    "Effect": "Allow",
+                    "Action": [
+                        "s3:PutObjectTagging",
+                        "s3:GetObjectTagging",
+                        "s3:PutObjectVersionTagging",
+                        "s3:GetObjectVersionTagging",
+                    ],
+                    "Resource": cases_scanned,
+                },
+                {
+                    "Sid": "AllowEnableS3EventBridgeEventsCases",
+                    "Effect": "Allow",
+                    "Action": ["s3:PutBucketNotification", "s3:GetBucketNotification"],
+                    "Resource": cases,
+                },
+                {
+                    "Sid": "AllowPutValidationObjectCases",
+                    "Effect": "Allow",
+                    "Action": "s3:PutObject",
+                    "Resource": f"{cases}/malware-protection-resource-validation-object",
+                },
+                {
+                    "Sid": "AllowCheckBucketOwnershipCases",
+                    "Effect": "Allow",
+                    "Action": "s3:ListBucket",
+                    "Resource": cases,
+                },
+                {
+                    "Sid": "AllowMalwareScanCases",
+                    "Effect": "Allow",
+                    "Action": ["s3:GetObject", "s3:GetObjectVersion"],
+                    "Resource": cases_scanned,
                 },
                 {
                     "Sid": "AllowDecryptForMalwareScan",

@@ -339,6 +339,20 @@ change. Where this file and the spec differ, the spec wins.
   Analysis, and the page's box holds exactly what the API composed.** Nothing delivers a
   summary. Held by `tests/unit/test_summary_engine.py`, `tests/unit/test_api_summaries.py`
   and `portal/src/pages/summaryText.test.ts`.
+- **Each tenant has a cases bucket for what is temporary, and it is the only bucket with a
+  lifecycle rule** (owner, 2026-12-26 and 2026-12-27; Head 35). `<prefix>-c-<8 hex>`: what is
+  uploaded for a draft package and what is made from it, kept for the tenant's period and no
+  longer. No versioning and no Object Lock there, so a delete removes the object.
+  **`s3:PutLifecycleConfiguration` is in one statement of one role, for cases buckets only;
+  no role may set a lifecycle rule on a tenant's archive bucket** (refused by the owner on
+  2026-11-24, and that stands), and every isolation run tries it and requires the refusal.
+  A cases bucket's rules are the backstop at each rule's longest limit, never the proof
+  that a tenant's period was kept. Its policy admits the tenant role tagged for its tenant,
+  the scan role under `uploads/` and the provisioning role for settings: **never the
+  break-glass role**. **Until an access kind for it exists, no storage session may reach
+  it**, and the isolation run shows that for every kind. Held by
+  `tests/unit/test_cases_bucket.py`, `test_provision_probe_cases.py` and
+  `tests/isolation/test_cases.py`.
 - **A certifying signature's time is never shown as the time a person signed** (owner,
   2026-12-01). An e-signing service certifies a PDF when it is downloaded or sealed; that
   time is the service's, not a signer's. It never becomes a signer's or a signing event's
@@ -370,6 +384,282 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-27, night, later: Head 35 (temporary packages, slice 1: each tenant's cases bucket, with nothing using it) on `head-35`
+
+Where the sections below say the upload path is a design on file and nothing of it is
+built, or that no lifecycle permission exists anywhere, this is the present state.
+**Committed on `head-35` (cut from `head-34`) and not deployed. `head-35` holds Heads 32 to
+35. Nothing of it is merged or deployed until the owner has answered. The owner wakes on
+this head early** (owner, 2026-12-27: "the later slices depend on what AWS does").
+Built with no dialog. `proposals/contract-analysis-upload-path.md`, part 4, is the plan it
+follows; `proposals/draft-packages-and-contract-analysis.md`, part 5, has what the owner
+changed in that plan and this slice as built.
+
+**No migration, no database column, no route, no portal change, no billed call. A tenant's
+stack changes**: `update_tenants.py` for all six tenants, after the wake.
+
+**1. As built.**
+
+| Where | What |
+| --- | --- |
+| `tss/assay_tss/naming.py` | `cases_bucket_name`, `cases_bucket_of`, `cases_pattern`: a tenant's cases bucket is `<prefix>-c-<8 hex>`, the same 8 hex digits as its bucket |
+| `tss/assay_tss/keys.py` | The cases bucket's four prefixes (`uploads/`, `text/`, `commentary/`, `summary/`), each prefix's backstop in days, and `cases_upload_key(package_id, file_id)` |
+| `tss/assay_tss/policies.py` | The fourth session tag `cases_bucket`; the trust policy admits it; the role's template gains `CasesObjects` and `CasesBucket`; `cases_bucket_policy` |
+| `tss/assay_tss/service.py`, `handler.py` | Every session carries the fourth tag; the "storage context issued" line says how full STS reports the session's packed policy (`packed_policy_percent`, a number) |
+| `tss/assay_tss/provision/program.py` | Eight resources a tenant: the bucket, its ownership controls, public access block, encryption rule, policy, lifecycle rules, CORS rule, and a second malware protection plan |
+| `tss/assay_tss/provision/update.py` | A tenant update may create those eight, and nothing else of them |
+| `tss/assay_tss/provision/probe.py` | 11 more checks a tenant: the cases bucket's settings as deployed, what the role is refused there, and the lifecycle rule it may never set on an archive bucket |
+| `infra/assay_infra/provisioning.py` | The provisioning role's `CasesBucketSettings` and `NeverCasesObjects`; the scan role's five statements for cases buckets |
+| `infra/assay_infra/isolation.py` | The runner's `ProbeCasesBuckets` |
+| `tests/isolation/test_cases.py` (new) | 14 tests: no session of today reaches a cases bucket |
+| `workers/assay_workers/worker/probe.py` | 2 more checks: the worker's session reads and writes nothing in its tenant's cases bucket |
+| `scripts/update_tenants.py`, `scripts/run_isolation.py` | After an update, the cases bucket's plan must be `ACTIVE` on `uploads/` only; the isolation report says what to run when a cases bucket did not answer |
+
+- **The bucket.** Block Public Access; the tenant's own key with Bucket Keys; **no versioning
+  and no Object Lock**, so a delete removes the object for good; a policy of Deny statements
+  only.
+- **Who the bucket's policy admits**: the tenant role tagged for that tenant (read, write,
+  delete, list); the scan role (read and tag under `uploads/`, and its one test object); the
+  provisioning role (settings, never an object). **The break-glass role is not admitted.**
+- **Its lifecycle rules are the backstop at each rule's longest limit, never the proof**:
+  31 days for `uploads/` and `text/` (a tenant may keep them 30), 400 days for `commentary/`
+  and `summary/` (13 months). The jobs that delete on time, and prove it, are later slices.
+- **Its second malware protection plan** scans `uploads/` only, with the same scan role.
+- **CORS**: a PUT from the tenant portal's origin, and no other browser request.
+- **Nothing uses it.** No kind of storage session has a statement for it: every session
+  policy of today names the tenant's bucket by its exact name. The role's template gives
+  the cases bucket to the session's fourth tag, and each session's own policy narrows that
+  to nothing.
+- **Scan results for a cases bucket go nowhere yet**: the scan rule matches `<prefix>-t-`
+  buckets only, as before. Nothing is uploaded there in this slice.
+
+**2. The tenant role's trust policy** (the change the owner asked a way back for).
+
+- `aws:TagKeys` may now hold four keys: `tenant_id`, `bucket`, `vector_bucket`,
+  `cases_bucket`.
+- A new condition, `StringLikeIfExists`: **when the fourth tag is given it must match
+  `<prefix>-c-*`**. It is not required: a session with the three tags is still admitted.
+  So the storage service of before this head still works against the new policy.
+- **The reverse does not hold**: this head's storage service sends four tags, and the
+  policy as deployed today refuses a fourth. Both change in the one update.
+- Its three statements, their principal and the conditions on the three tags and the
+  source identity are as they were (`test_cases_bucket.py`, and the preview below).
+
+**3. The one lifecycle permission** (owner, 2026-11-24 and 2026-12-26).
+
+- `s3:PutLifecycleConfiguration` is in one statement of one role: the provisioning role's
+  `CasesBucketSettings`, whose resource is `arn:aws:s3:::<prefix>-c-*` and nothing else.
+- A unit test holds that no Allow statement of that role gives the action, by name or by
+  a wildcard, on a tenant's bucket, its objects, its vector bucket or the state bucket
+  (`test_the_one_lifecycle_permission_names_cases_buckets_and_nothing_else`).
+- **In AWS, every isolation run**: the provisioning role's probe asks for a lifecycle rule
+  on each test tenant's archive bucket and requires the refusal, then reads that the bucket
+  has no lifecycle rule. The rule it asks for is switched off and names a prefix nothing
+  uses, so it would remove nothing even if the refusal failed.
+
+**4. Decisions I made** (for the owner to correct).
+
+1. **Four lifecycle rules, at 31, 31, 400 and 400 days.** The plan of 2026-12-26 had three,
+   with one day on `uploads/`. The owner's changes of 2026-12-27 keep files for the tenant's
+   period (up to 30 days) and add the Envelope summary's words, so `summary/` is a fourth
+   prefix and each rule stands a little past its longest limit.
+2. **The fourth tag is optional in the trust policy** (`StringLikeIfExists`), so that the
+   order in which one update changes the policy and the service does not matter for the
+   service of before.
+3. **No fixture object in this slice.** The plan had one small object in each test tenant.
+   Nothing can write to a cases bucket until an access kind exists (slice 2), so nothing is
+   written, nothing is scanned and GuardDuty bills nothing.
+4. **The bucket's settings are read by the provisioning role's probe**, the only role that
+   can read them, as fixed words (`versioning:never_enabled`, `object_lock:none`, the four
+   rules, ...). **Those checks are also what shows a cases bucket exists**: every other
+   principal is refused there, and from inside the VPC a refusal cannot tell a bucket that
+   is there from one that is not.
+5. **`update_tenants.py` checks the second plan** (`ACTIVE`, `uploads/` only) for each
+   tenant it updates. No standing check in `check_deployment.py` yet: proposed with slice 2.
+6. **The storage service logs STS's `PackedPolicySize`**: a fourth tag counts toward a
+   session's packed size, and a session over the limit is refused.
+7. **One key builder now** (`cases_upload_key`), for the probes; the builders for `text/`,
+   `commentary/` and `summary/` come with the slices that write there.
+8. **Each rule also ends an upload begun in parts and never finished, after one day.**
+9. **GuardDuty's test object** (at the bucket's root, written when a plan is created) is
+   under no lifecycle rule. AWS's page does not say whether it stays.
+10. **The worker's probe got two checks**, because the plan names the worker among the
+    sessions that must be refused and only the worker task can be that session.
+
+**5. Widenings, each for the owner's decision.** The first eleven are the plan's, as built.
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | Create a cases bucket and set its settings and policy, on `<prefix>-c-*` only (`CasesBucketSettings`) | Provisioning role |
+| 2 | **`s3:PutLifecycleConfiguration` on cases buckets only: the first lifecycle permission anywhere** | Provisioning role |
+| 3 | A second malware protection plan a tenant (the role's existing plan permissions; a new use) | Provisioning role |
+| 4 | Every object action denied on cases buckets (`NeverCasesObjects`): a narrowing that goes with 1 | Provisioning role |
+| 5 | Read and tag under `uploads/` of cases buckets; the notification and ownership statements for those buckets; the validation object | The GuardDuty scan role |
+| 6 | The template gains read, write, delete and list on the bucket its fourth session tag names. **A delete there removes an object for good** | The tenant role, narrowed by each session's policy to nothing today |
+| 7 | The trust policy admits a fourth session tag, which must match `<prefix>-c-*` when given | The tenant role's trust |
+| 8 | The cases bucket's own policy | Each tenant's cases bucket |
+| 9 | The tenant's key used for a second bucket, through S3. The key's policy does not change | The tenant role, the scan role |
+| 10 | CORS: a PUT from the tenant portal's origin with a signed link | Browsers |
+| 11 | `update_tenants.py` may create the eight resources in a tenant's stack | The update guard |
+| 12 | **New.** Four S3 actions on cases buckets (`ProbeCasesBuckets`), so that each bucket's own policy is what refuses it | The isolation runner's role |
+| 13 | **New.** Every tenant session of every kind carries a fourth tag: a bucket name in each `AssumeRole` request, and so in CloudTrail | The storage service |
+| 14 | **New.** One number more in the storage service's log line (`packed_policy_percent`) | Whoever reads that log |
+| 15 | **New.** Each isolation run: read-only settings calls on the two test tenants' cases buckets, and one lifecycle request on each archive bucket that must be refused | The provisioning role, in its probe |
+
+No change to a tenant's key policy, the tenant bucket's policy, the break-glass role, the S3
+gateway endpoint's policy, the content security policy, any queue or topic, or the database.
+
+**6. The existing assertions it changed** (each a list that grows for the new bucket or
+tag; none loosened on what exists today; **S5 and S6 are checks on what two roles may
+reach, changed so that the new statements must name a cases bucket exactly and every other
+statement is held as before: flagged for the owner**).
+
+| # | Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- | --- |
+| S1 | `test_tss_policies.py`, `test_trust_policy_requires_the_tags_and_a_source_identity` | `aws:TagKeys == ["tenant_id", "bucket", "vector_bucket"]` | and `"cases_bucket"`; and the new condition is exactly `{"aws:RequestTag/cases_bucket": "assay-dev-c-*"}`, with no fourth operator |
+| S2 | The same file, `test_session_tags_are_the_three_the_trust_policy_expects` | Three tags | Four, the fourth the tenant's cases bucket; renamed `..._the_four_...` |
+| S3 | `test_tss_service.py`, `test_resolve_assumes_the_tenant_role_for_15_minutes_with_tags_and_source_identity` | `call["Tags"]`: three | Four |
+| S4 | `test_update_tenants_provider.py`, `test_the_allowed_list_is_exactly_these_three` | Three allowed changes | Those three and the eight creations; renamed |
+| S5 | `test_infra_tenancy.py`, `test_provisioning_role_is_scoped_to_tenant_resources_and_the_state_bucket` | Every Allow statement's resources hold `assay-dev-t-*`, the state bucket or one of four named ARNs | The same for every statement but `CasesBucketSettings`, whose resources must be exactly `["arn:aws:s3:::assay-dev-c-*"]` |
+| S6 | The same file, `test_scan_role_reads_and_tags_tenant_buckets_only` | Every statement's resources hold `assay-dev-t-*`, GuardDuty's rule or a key | The same for every statement but the five named `...Cases`, whose resources must begin `arn:aws:s3:::assay-dev-c-*` |
+| S7 | `test_provision_probe.py`, `test_probe_passes_when_every_data_call_is_refused` | The probe's 14 checks, by name and expected outcome | 25: the 14, and the 11 new ones with their fixed words |
+| S8 | The same file, `test_probe_runs_every_check_for_each_tenant` | `len(results) == 28` | `== 50` |
+| S9 | The worker probe's count, six places (`CHECKS` in `test_worker_probe.py`, and the sums in `_older_method`, `_signature`, `_stage4a`, `_stage4b`, `_stamps`) | 202 | 204 |
+| S10 | `test_tenancy_images.py`, the isolation image's test files | Five files | and `test_cases.py` |
+| S11 | `test_tenant_program.py`, `test_program_creates_exactly_the_tenants_resources` | 16 resources | 24: the 16 and the eight of the cases bucket |
+| S12 | `test_tenancy_images.py`, `test_task_previews_the_tenant_stack_offline_on_a_read_only_filesystem` | `result["changes"] == {"create": 17}` | `{"create": 25}`; and each of the eight is planned as a creation |
+| S13 | The same file, `test_task_probe_command_never_passes_when_it_cannot_reach_aws` | 14 checks, all errors; the last line counts `(14, 14)` | 25, all errors; `(25, 25)` |
+
+- Test setup extended, no assertion changed: the trust tests' evaluator handles
+  `StringLikeIfExists` as IAM does; the provisioning probe's stand-in for S3 answers a
+  cases bucket (`tests/unit/cases_s3.py`) and the archive bucket's lifecycle read, its
+  `describe_key` returns an ARN, and its settings name an upload origin.
+- No test is left failing.
+
+**7. The isolation run after it: expect 166, 50, 204, 94 and 16** (152, 28, 202, 94 and 16
+before; 166 by collection, 204 from the probe's constant, 50 from the provisioning probe's
+own tests).
+
+- **The isolation Lambda, 14 more** (`tests/isolation/test_cases.py`): each of the five
+  kinds of session the runner may ask for is refused reading, writing, deleting and listing
+  in its own tenant's cases bucket, in both test tenants (10); a tenant's session is
+  refused the other tenant's cases bucket (2); the runner's own role, whose IAM policy
+  allows it, is refused by the bucket's policy (2).
+- **The provisioning probe, 22 more** (11 a tenant): versioning was never on; no Object
+  Lock; the tenant's key with Bucket Keys; public access blocked; the four lifecycle rules
+  as written; a PUT from the portal's origin and nothing else; writing an object, deleting
+  one and listing versions each refused; a lifecycle rule on the archive bucket refused;
+  the archive bucket has no lifecycle rule.
+- **The worker probe, 2 more**: reading and writing in its tenant's cases bucket, refused.
+- **Before the tenants' stacks have been run, the cases buckets do not exist, and the run
+  fails by name.** The provisioning probe fails at least its 12 settings checks (6 a
+  tenant), each named "cases bucket: ...", and says what to run. Whether the other cases
+  checks fail too depends on what S3 answers for a bucket that does not exist through the
+  VPC's endpoint ("no such bucket", or a refusal): **not known until the wake.** Up to 18
+  in the provisioning probe, 0 or 14 in the Lambda, 0 or 2 in the worker probe.
+- Each run costs what it cost: nothing is written to a cases bucket.
+
+**8. The order, for the owner** (PowerShell, one line each; the stack is asleep at `main`'s
+tree).
+
+1. Save the tenant role's trust policy as deployed:
+   `aws iam get-role --role-name assay-dev-tenant --profile pilar-dev --query "Role.AssumeRolePolicyDocument" --output json > "$env:USERPROFILE\tenant-trust-before-head-35.json"`
+   (read by Claude on 2026-12-27, read-only: it is the policy `main`'s code writes, with
+   three tag keys.)
+2. `git fetch origin`, then `git checkout -m --detach origin/head-35`.
+3. `uv run scripts/dev_sleep.py wake`. The preview is below. Migration `0035` to `0036`
+   (Head 33's). **This first wake is expected to end "NOT verified", by the cases checks
+   alone** (7 above). **Stop if anything else fails**, and above all if a storage test
+   fails at its first step or the storage service's log has `tenant_role_refused` (9 below).
+4. `uv run scripts/update_tenants.py --preview`. Each of the six tenants must show exactly
+   eight creations: `cases-bucket`, `cases-bucket-ownership`, `cases-bucket-public-access`,
+   `cases-bucket-encryption`, `cases-bucket-policy`, `cases-bucket-lifecycle`,
+   `cases-bucket-cors`, `cases-malware-protection`. Anything else: the script refuses that
+   tenant; stop.
+5. `uv run scripts/update_tenants.py`. For each tenant it must print both "malware
+   protection plan ACTIVE, scanning inbox/" and "the cases bucket's malware protection plan
+   ACTIVE, scanning uploads/".
+6. `uv run scripts/run_isolation.py`: **166, 50, 204, 94 and 16**, every section passed.
+7. `uv run scripts/check_deployment.py`, then `uv run scripts/seed.py` (Head 33's: about a
+   cent).
+8. An ordinary upload and an ordinary analysis, as a test tenant: both work as before (the
+   tenant role's policy and trust changed).
+9. How full a session's packed policy is, by kind of session (not tried: nothing of this
+   head is deployed):
+   `aws logs filter-log-events --log-group-name /aws/lambda/assay-dev-tss --filter-pattern '{ $.message = "storage context issued" }' --start-time ([DateTimeOffset]::UtcNow.AddHours(-1).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+   Each line has `source_identity` and `packed_policy_percent`. **The worker's is the
+   largest; tell Claude the highest number.**
+
+- **Another order, if one clean wake is wanted**: with the main folder's `sleep` line still
+  `"true"`, `pulumi up --cwd infra --stack pilartech/assay-platform/dev` (the stack stays
+  asleep), then steps 4 and 5, then the wake. `update_tenants.py` has not been tried with
+  the stack asleep.
+
+**9. The way back for the trust policy** (owner, 2026-12-26: written before the wake).
+
+- **How a failure would show.** Every storage call refused: the storage service's log has
+  "request refused" with `tenant_role_refused` and STS's own words; the isolation Lambda's
+  storage tests fail at their first step; an upload in the portal fails. Read it with:
+  `aws logs filter-log-events --log-group-name /aws/lambda/assay-dev-tss --filter-pattern '"tenant_role_refused"' --start-time ([DateTimeOffset]::UtcNow.AddHours(-1).ToUnixTimeMilliseconds()) --profile pilar-dev --region us-east-1 --query "events[].message" --output text`
+- **The way back is the head before this one, and a wake**: `git fetch origin`, then
+  `git checkout -m --detach origin/head-34`, then `uv run scripts/dev_sleep.py wake`. Its
+  preview must show `assay-dev-tenant-role` updated in place (`aws:TagKeys` back to three,
+  `StringLikeIfExists` gone), the four role policies updated in place
+  (`assay-dev-tenant-policy`, `assay-dev-provision-task-policy`,
+  `assay-dev-malware-scan-policy`, `assay-dev-isolation-tests-policy`), the images that
+  hold the storage code replaced with what depends on them, **and nothing created or
+  deleted**. Afterwards the trust policy must read as the file saved in step 1:
+  `aws iam get-role --role-name assay-dev-tenant --profile pilar-dev --query "Role.AssumeRolePolicyDocument" --output json`
+- **Do not put the saved trust policy back by hand while this head's storage service is
+  deployed.** The service sends four tags and the saved policy refuses a fourth: every
+  storage call would then fail. The policy and the service go back together, by the wake.
+- **The cases buckets a tenant update already created stay**, empty and unused, each with
+  its plan and its rules. Nothing of `head-34` names them. A later wake on this head finds
+  them as they are.
+- A tenant update run from `head-34`'s provisioning image would show the eight resources
+  as deletions, which its guard refuses: run no tenant update while gone back.
+
+**10. Not known until the wake** (each is a check's own answer, by name).
+
+| What | Seen as |
+| --- | --- |
+| That STS issues every kind of session with four tags, inside its packed-size limit | Every storage test; `packed_policy_percent` in the log |
+| That `StringLikeIfExists` on a request tag behaves in a trust policy as AWS documents | The same: a refusal would be `tenant_role_refused` |
+| That the provisioning role's statements are enough to create the bucket and its seven settings (the provider reads each setting back) | `update_tenants.py`: a tenant that fails says which resource |
+| That a `--target` update creates eight new resources in their order | The same |
+| That GuardDuty accepts a second plan with the same role, on a bucket whose policy admits the role under `uploads/` only | The plan `ACTIVE` after the update |
+| The words of S3's answers the probe reads: "no Object Lock configuration", "no lifecycle configuration" | The probe's two checks; each shows what came back |
+| What S3 answers for a bucket that does not exist, through the VPC's endpoint | The first wake's failures (7 above) |
+| Whether GuardDuty leaves its test object in the bucket | Not read by any check |
+
+**11. Read for it** (2026-12-27, read-only, free).
+
+- **GuardDuty's prices** (AWS Price List, `us-east-1`, effective 2026-12-01): $0.09 a GB
+  scanned after the first GB of a month, and $0.000215 a PUT request monitored after the
+  first 1,000 of a month. No fixed fee for a plan. This slice uploads nothing.
+- **GuardDuty's quota** (AWS's quotas page): 1,000 protected buckets an account a Region,
+  adjustable. Six plans exist today; twelve after the tenant update. **Each tenant now uses
+  two.**
+- The tenant role's trust policy as deployed: three statements, three tag keys, as
+  `main`'s code writes it.
+
+**Tested, Head 35** (2026-12-27, in the scratch worktree; `head-35` holds Heads 32 to 35). The whole Python suite, the test PostgreSQL and the image tests required, nothing skipped: **7,100 passed and 2 failed** (7,003 tests at Head 34; 99 new tests and cases: `tests/unit/test_cases_bucket.py`, `test_provision_probe_cases.py`, `test_tss_packed_policy.py`, and additions to `test_tenant_program.py`, `test_infra_tenancy.py` and `test_tenant_scripts.py`). The two failures were two counts in the provisioning image's tests that the run found (S12 and S13 above: 17 creations are 25, the probe's 14 checks are 25); with both changed, that file was run again whole, in Docker: 16 passed. **The whole suite was not run a second time locally: CI's run is the whole run on the final tree.** The image test previews the tenant program against the real provider's schema with no network: **all eight new resources are accepted, the lifecycle rules among them.** Ruff, the format check, mypy (527 files) and line endings (587 files) pass. The portal is not touched by this head. **No billed call.** Read-only in AWS: two previews; the tenant role's trust policy; GuardDuty's plans, by count; the Price List; Service Quotas.
+
+**The preview for a wake on `head-35`, from asleep** (2026-12-27, read-only; this head, `head-34` and `main`'s tree previewed from scratch folders and compared line by line). It is Head 34's preview and five updates more, each in place. **12 to replace, 20 to update, 354 unchanged.**
+
+| Operation | Resources |
+| --- | --- |
+| Replace (12) | The eight image builds (`api`, `ops`, `db-migrate`, `tss`, `provision`, `pipeline`, `pipeline-worker`, `isolation-tests`); the API, worker and provisioning task definitions; the portal build |
+| Update (20) | The nine functions on those images; the two state machines; the API service; the two schedules and the `api-5xx` alarm's actions; **and this head's five**: `assay-dev-tenant-role` (its trust policy), `assay-dev-tenant-policy`, `assay-dev-provision-task-policy`, `assay-dev-malware-scan-policy`, `assay-dev-isolation-tests-policy` |
+
+- **`assay-dev-tenant-role`, as previewed**: `~ assumeRolePolicy`, and in it, in the first two statements only: `aws:TagKeys` gains `+ [3]: "cases_bucket"`, and `+ StringLikeIfExists: { aws:RequestTag/cases_bucket: "assay-dev-c-*" }`. The `StringLike` conditions, the principal, the three Sids and the third statement are unchanged.
+- **The four role policies, as previewed**: `assay-dev-tenant-policy` gains `CasesObjects` and `CasesBucket`; `assay-dev-provision-task-policy` gains `CasesBucketSettings` and `NeverCasesObjects`; `assay-dev-malware-scan-policy` gains its five `...Cases` statements; `assay-dev-isolation-tests-policy` gains `ProbeCasesBuckets`. (A preview shows a statement added in the middle of a list as the statements after it changing their Sids: read the whole list.)
+- Migration `0035` to `0036` (Head 33's; this head has none). Nothing created, nothing deleted in the platform stack. The cases buckets are made by the tenant update, not by the wake.
+- **Stop on any of these:** `replace` or `delete` on the tenant role or on any role or policy; a sixth IAM resource; an endpoint policy, a bucket or key policy, a queue, a topic or a key; a user pool or an app client; anything created or deleted; a second migration.
+- **The checkout** (Head 33 changes `infra/Pulumi.dev.yaml`, and the stack is asleep): `git fetch origin`, then `git checkout -m --detach origin/head-35`.
+- **Checks to expect, once the tenants' stacks have been run: 166, 50, 204, 94 and 16.** At the first wake, before that: 7 above.
+- **After the wake:** the order in 8 above; then Heads 32 to 34's own lists.
 
 ### 2026-12-27, night: Head 34 (Contract Analysis: a group checked against one of the tenant's envelope types) on `head-34`
 

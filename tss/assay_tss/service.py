@@ -292,6 +292,9 @@ def caller_service(user_arn: str | None, callers: Mapping[str, CallerGrant]) -> 
 # database reads, with the connection when it had to be made) and `sts_ms` (assuming the
 # tenant's role). Numbers only.
 Timings = dict[str, int]
+# Kept with a request's timings, though it is no time: STS's `PackedPolicySize` for the
+# session it issued, a whole number of percent. A session over 100 is refused by STS.
+PACKED_POLICY_PERCENT = "packed_policy_percent"
 
 
 def _clock() -> float:
@@ -449,6 +452,11 @@ class Resolver:
             raise TenantRoleRefused(
                 f"{reason.get('Code', 'unknown')}: {reason.get('Message', '')}"
             ) from exc
+        # How full STS says the session's packed policy and tags are, in percent of its limit
+        # (owner's fourth tag, 2026-12-27: a tag counts toward it). A number, for the log.
+        packed = response.get("PackedPolicySize")
+        if timings is not None and isinstance(packed, int) and not isinstance(packed, bool):
+            timings[PACKED_POLICY_PERCENT] = packed
         creds: Any = response["Credentials"]
         return StorageContext(
             tenant_id=profile.tenant_id,

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from assay_tss import keys, policies
+from assay_tss import keys, naming, policies
 from assay_tss.models import (
     REQUESTABLE_ACCESS,
     IsolationMode,
@@ -80,8 +80,9 @@ def trust_policy() -> dict[str, Any]:
 def trust_allows(action: str, context: dict[str, Any]) -> bool:
     """Whether the trust policy allows one STS action, given that action's request context.
 
-    Handles the two operators the trust policy uses, as IAM does: StringLike needs the key
-    to be present and to match; ForAllValues is true when the key is absent.
+    Handles the three operators the trust policy uses, as IAM does: StringLike needs the
+    key to be present and to match; StringLikeIfExists holds when the key is absent, and
+    needs a match when it is present; ForAllValues is true when the key is absent.
     """
     for statement in trust_policy()["Statement"]:
         if action not in as_list(statement["Action"]):
@@ -91,6 +92,8 @@ def trust_allows(action: str, context: dict[str, Any]) -> bool:
             for key, expected in tests.items():
                 if operator == "StringLike":
                     holds &= key in context and fnmatch.fnmatchcase(str(context[key]), expected)
+                elif operator == "StringLikeIfExists":
+                    holds &= key not in context or fnmatch.fnmatchcase(str(context[key]), expected)
                 elif operator == "ForAllValues:StringEquals":
                     holds &= set(as_list(context.get(key, []))) <= set(expected)
                 else:
@@ -109,6 +112,12 @@ SESSION_TAGS = {
     "aws:TagKeys": ["tenant_id", "bucket", "vector_bucket"],
 }
 SOURCE_IDENTITY = {"sts:SourceIdentity": "api.batch-42"}
+# The same call since the cases bucket (2026-12-27): a fourth tag rides along.
+SESSION_TAGS_WITH_CASES = {
+    **SESSION_TAGS,
+    "aws:RequestTag/cases_bucket": "assay-dev-c-aaaaaaaa",
+    "aws:TagKeys": ["tenant_id", "bucket", "vector_bucket", "cases_bucket"],
+}
 
 
 def test_only_the_tss_role_may_assume_the_tenant_role() -> None:
@@ -132,12 +141,22 @@ def test_trust_policy_requires_the_tags_and_a_source_identity() -> None:
         "aws:RequestTag/vector_bucket": "assay-dev-t-*-vectors",
         "sts:SourceIdentity": "?*",
     }
-    # No other tag may ride along.
+    # No other tag may ride along. The fourth is the cases bucket's (owner, 2026-12-27).
     assert assume["Condition"]["ForAllValues:StringEquals"]["aws:TagKeys"] == [
         "tenant_id",
         "bucket",
         "vector_bucket",
+        "cases_bucket",
     ]
+    # The fourth tag is not required, and when given it must name a cases bucket.
+    assert assume["Condition"]["StringLikeIfExists"] == {
+        "aws:RequestTag/cases_bucket": "assay-dev-c-*"
+    }
+    assert set(assume["Condition"]) == {
+        "StringLike",
+        "StringLikeIfExists",
+        "ForAllValues:StringEquals",
+    }
 
 
 def test_each_sts_action_is_allowed_in_its_own_request_context() -> None:
@@ -562,12 +581,13 @@ def test_worker_policy_fits_the_sts_limit() -> None:
     assert json.loads(text) == worker_policy()
 
 
-def test_session_tags_are_the_three_the_trust_policy_expects() -> None:
+def test_session_tags_are_the_four_the_trust_policy_expects() -> None:
     a = profile(TENANT_A)
     assert policies.session_tags(a) == [
         {"Key": "tenant_id", "Value": str(TENANT_A)},
         {"Key": "bucket", "Value": a.bucket},
         {"Key": "vector_bucket", "Value": a.vector_bucket},
+        {"Key": "cases_bucket", "Value": naming.cases_bucket_name(PREFIX, TENANT_A)},
     ]
     assert tuple(t["Key"] for t in policies.session_tags(a)) == policies.SESSION_TAG_KEYS
 

@@ -19,6 +19,11 @@ And one more since 2026-12-21 (owner, after the locked `pulumi-aws` moved from 7
   be of the provider's own type, and `version` must be its one changed property: an update
   of the provider that changes anything else, or nothing, is refused like any other.
 
+And since 2026-12-27 (owner; temporary packages, slice 1): create each resource of the
+tenant's cases bucket (`program.CASES_RESOURCES`): the bucket, its ownership controls, its
+public access block, its encryption rule, its policy, its lifecycle rules, its CORS rule
+and its malware protection plan. Creations only.
+
 Any other planned change (another resource, a replacement, a deletion, a drifted setting)
 refuses that tenant: the changes are logged and nothing is applied. When every change is
 allowed, `up` runs with `--target` set to exactly those resources, so nothing else can change
@@ -39,6 +44,7 @@ from typing import Protocol
 from sqlalchemy import Engine, text
 
 from assay_tss import naming
+from assay_tss.provision.program import CASES_RESOURCES
 from assay_tss.provision.settings import ProvisionSettings
 from assay_tss.provision.stack import PlannedChange, StackOutputs
 
@@ -51,6 +57,8 @@ PROVIDER = "aws"
 PROVIDER_TYPE = "pulumi:providers:aws"
 PROVIDER_VERSION = "version"
 ALLOWED_CHANGES: Mapping[tuple[str, str], frozenset[str] | None] = {
+    # The cases bucket (owner, 2026-12-27): created whole, and nothing else of it.
+    **{(name, "create"): None for name in CASES_RESOURCES},
     ("bucket-cors", "create"): None,
     ("malware-protection", "update"): frozenset({"protectedResource"}),
     # The provider's version, alone, when the locked `pulumi-aws` moves (owner, 2026-12-21).

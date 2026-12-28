@@ -674,6 +674,18 @@ class Probe:
         ):
             self.check(f"storage: {name}", expected, s3_attempt(call))
 
+        # The tenant's cases bucket (temporary packages, slice 1; owner, 2026-12-27): the
+        # worker's session policy names its document's keys in the tenant's bucket and
+        # nothing else, so it reaches nothing there. A bucket that does not exist yet
+        # answers `error:NoSuchBucket`, which is no refusal and fails the check.
+        cases = naming.cases_bucket_of(ctx.bucket)
+        cases_key = keys.cases_upload_key(uuid.uuid4(), uuid.uuid4())
+        for name, call in (
+            ("reading in its tenant's cases bucket", get(cases, cases_key)),
+            ("writing into its tenant's cases bucket", put(cases, cases_key)),
+        ):
+            self.check(f"storage: {name}", DENIED, s3_attempt(call))
+
         # The text step's object (stage 2): its own to read; no other document's, to read or
         # to write. Each one exists: the isolation Lambda wrote it.
         own_text = ctx.text_key(self.own.document_id)

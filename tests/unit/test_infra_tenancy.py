@@ -346,6 +346,8 @@ UNSCOPED = {
 # AWS KMS requires the permission to tag a key at creation "in an IAM policy that isn't
 # restricted to particular KMS keys". An explicit deny keeps it off the platform's keys.
 ANY_KEY = f"arn:aws:kms:{REGION}:{ACCOUNT_ID}:key/*"
+# The provisioning role's statements that name cases buckets (`<prefix>-c-*`).
+CASES_STATEMENTS = {"CasesBucketSettings"}
 
 
 def test_provisioning_role_is_scoped_to_tenant_resources_and_the_state_bucket() -> None:
@@ -359,6 +361,11 @@ def test_provisioning_role_is_scoped_to_tenant_resources_and_the_state_bucket() 
             continue
         if resources == [ANY_KEY]:
             assert statement["Sid"] == "TagKeysWhenCreatingThem"
+            continue
+        if statement["Sid"] in CASES_STATEMENTS:
+            # The cases bucket's own statements (owner, 2026-12-27): cases buckets, by
+            # their own pattern, and nothing else. No other statement may name one.
+            assert resources == ["arn:aws:s3:::assay-dev-c-*"], statement["Sid"]
             continue
         for resource in resources:
             scoped = (
@@ -832,6 +839,12 @@ def test_scan_role_reads_and_tags_tenant_buckets_only() -> None:
         provisioning.scan_role_policy(region=REGION, account_id=ACCOUNT_ID, name_prefix=PREFIX)
     )
     for statement in policy["Statement"]:
+        if statement["Sid"] in SCAN_CASES_STATEMENTS:
+            # The cases bucket's own statements (owner, 2026-12-27): held one by one in
+            # test_cases_bucket.py. Here: a cases bucket, and nothing else.
+            for resource in as_list(statement["Resource"]):
+                assert resource.startswith("arn:aws:s3:::assay-dev-c-*"), statement["Sid"]
+            continue
         for resource in as_list(statement["Resource"]):
             assert (
                 "assay-dev-t-*" in resource
@@ -847,6 +860,14 @@ def test_scan_role_reads_and_tags_tenant_buckets_only() -> None:
 
 
 SCAN_OBJECT_STATEMENTS = {"AllowMalwareScan", "AllowPostScanTag"}
+# The scan role's statements that name cases buckets (`<prefix>-c-*`; owner, 2026-12-27).
+SCAN_CASES_STATEMENTS = {
+    "AllowPostScanTagCases",
+    "AllowEnableS3EventBridgeEventsCases",
+    "AllowPutValidationObjectCases",
+    "AllowCheckBucketOwnershipCases",
+    "AllowMalwareScanCases",
+}
 SCAN_OBJECT_ACTIONS = (
     "s3:GetObject",
     "s3:GetObjectVersion",
@@ -1593,6 +1614,140 @@ def test_state_bucket_is_private_versioned_and_encrypted_with_its_own_key() -> A
 
 
 # --- The isolation runner ---------------------------------------------------------------------
+
+
+# --- The cases bucket (owner, 2026-12-27; temporary packages, slice 1) -------------------------
+
+CASES_BUCKETS = "arn:aws:s3:::assay-dev-c-*"
+A_CASES_BUCKET = "arn:aws:s3:::assay-dev-c-0a1b2c3d"
+
+
+def allows(policy: dict[str, Any], action: str, resource: str) -> list[str]:
+    """The Allow statements of an identity policy that name this action on this resource,
+    by Sid, with no Deny statement naming it too. Conditions are not evaluated: a statement
+    with one is counted as allowing."""
+
+    def names(statement: dict[str, Any]) -> bool:
+        return any(fnmatch.fnmatchcase(action, a) for a in as_list(statement["Action"])) and any(
+            fnmatch.fnmatchcase(resource, r) for r in as_list(statement["Resource"])
+        )
+
+    if any(names(s) for s in policy["Statement"] if s["Effect"] == "Deny"):
+        return []
+    return [s["Sid"] for s in policy["Statement"] if s["Effect"] == "Allow" and names(s)]
+
+
+def test_the_one_lifecycle_permission_names_cases_buckets_and_nothing_else() -> None:
+    """The owner refused a lifecycle permission for tenant buckets on 2026-11-24, and again
+    on 2026-12-26: a rule that expires objects could destroy a tenant's archive. So no
+    statement of the provisioning role gives it on anything but a cases bucket, by its own
+    name or by a wildcard."""
+    policy = provisioning_policy()
+    write = provisioning.LIFECYCLE_WRITE_ACTION
+    assert write == "s3:PutLifecycleConfiguration"
+    giving = [
+        s
+        for s in policy["Statement"]
+        if s["Effect"] == "Allow"
+        and any(fnmatch.fnmatchcase(write, action) for action in as_list(s["Action"]))
+    ]
+    assert [s["Sid"] for s in giving] == ["CasesBucketSettings"]
+    assert giving[0]["Resource"] == CASES_BUCKETS
+    assert "Condition" not in giving[0]
+    # On a tenant's own bucket, on its objects and on the state bucket: nothing.
+    for resource in (
+        A_TENANT_BUCKET,
+        f"{A_TENANT_BUCKET}/originals/x.pdf",
+        "arn:aws:s3:::state-bucket",
+        "arn:aws:s3:::assay-dev-t-0a1b2c3d-vectors",
+    ):
+        assert allows(policy, write, resource) == [], resource
+    assert allows(policy, write, A_CASES_BUCKET) == ["CasesBucketSettings"]
+    # The tenant buckets' own statement is as it was: its actions hold no lifecycle write.
+    tenant = by_sid(policy, "TenantBucketSettings")
+    assert tenant["Action"] == list(provisioning.BUCKET_SETTINGS_ACTIONS)
+    assert not any(fnmatch.fnmatchcase(write, action) for action in tenant["Action"])
+    assert (*provisioning.BUCKET_SETTINGS_ACTIONS, write) == provisioning.CASES_SETTINGS_ACTIONS
+
+
+def test_the_provisioning_role_sets_a_cases_buckets_settings_and_touches_no_object_there() -> None:
+    policy = provisioning_policy()
+    settings = by_sid(policy, "CasesBucketSettings")
+    assert settings["Resource"] == CASES_BUCKETS  # the bucket itself, never bucket/*
+    deny = by_sid(policy, "NeverCasesObjects")
+    assert deny["Effect"] == "Deny"
+    assert deny["Resource"] == [CASES_BUCKETS, f"{CASES_BUCKETS}/*"]
+    assert deny["Action"] == by_sid(policy, "NeverTenantObjects")["Action"]
+    key = f"{A_CASES_BUCKET}/uploads/{A_DOCUMENT}/{A_DOCUMENT}"
+    for action in (
+        "s3:GetObject",
+        "s3:GetObjectVersion",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:DeleteObjectVersion",
+        "s3:PutObjectTagging",
+    ):
+        assert allows(policy, action, key) == [], action
+    assert allows(policy, "s3:ListBucketVersions", A_CASES_BUCKET) == []
+    for action in ("s3:CreateBucket", "s3:PutBucketPolicy", "s3:GetBucketVersioning"):
+        assert allows(policy, action, A_CASES_BUCKET) == ["CasesBucketSettings"], action
+    # No other statement names a cases bucket.
+    naming_cases = [s["Sid"] for s in policy["Statement"] if "assay-dev-c-" in json.dumps(s)]
+    assert naming_cases == ["CasesBucketSettings", "NeverCasesObjects"]
+
+
+@pytest.mark.parametrize("inbox_only", [True, False])
+def test_the_scan_role_reads_and_tags_a_cases_bucket_under_uploads_only(inbox_only: bool) -> None:
+    """Whatever the switch for tenant buckets says: a cases bucket's own statements always
+    name `uploads/`, the one prefix its plan scans."""
+    policy = scan_policy(inbox_only=inbox_only)
+    uploads = f"{CASES_BUCKETS}/uploads/*"
+    assert by_sid(policy, "AllowMalwareScanCases")["Resource"] == uploads
+    assert by_sid(policy, "AllowMalwareScanCases")["Action"] == [
+        "s3:GetObject",
+        "s3:GetObjectVersion",
+    ]
+    assert by_sid(policy, "AllowPostScanTagCases")["Resource"] == uploads
+    assert by_sid(policy, "AllowPutValidationObjectCases")["Resource"] == (
+        f"{CASES_BUCKETS}/malware-protection-resource-validation-object"
+    )
+    assert by_sid(policy, "AllowEnableS3EventBridgeEventsCases")["Resource"] == CASES_BUCKETS
+    assert by_sid(policy, "AllowCheckBucketOwnershipCases")["Resource"] == CASES_BUCKETS
+    naming_cases = {s["Sid"] for s in policy["Statement"] if "assay-dev-c-" in json.dumps(s)}
+    assert naming_cases == SCAN_CASES_STATEMENTS
+    upload = f"{A_CASES_BUCKET}/uploads/{A_DOCUMENT}/{A_DOCUMENT}"
+    for action in SCAN_OBJECT_ACTIONS:
+        assert allows(policy, action, upload) != [], action
+        for elsewhere in ("text", "commentary", "summary"):
+            assert allows(policy, action, f"{A_CASES_BUCKET}/{elsewhere}/{A_DOCUMENT}.json") == []
+    assert allows(policy, "s3:DeleteObject", upload) == []
+    assert allows(policy, "s3:PutObject", upload) == []
+    # Each statement for a cases bucket has the same actions as its statement for a tenant's.
+    for sid in SCAN_CASES_STATEMENTS:
+        assert as_list(by_sid(policy, sid)["Action"]) == as_list(
+            by_sid(policy, sid.removesuffix("Cases"))["Action"]
+        )
+
+
+def test_the_runner_may_try_a_cases_bucket_so_that_its_own_policy_is_what_refuses() -> None:
+    policy = json.loads(
+        isolation.runner_role_policy(
+            region=REGION,
+            account_id=ACCOUNT_ID,
+            name_prefix=PREFIX,
+            log_group="arn:logs",
+            db_user="arn:dbuser/app_tenant",
+            tenant_role=f"{ROLE}/{PREFIX}-tenant",
+            textract_endpoint=TEXTRACT_ENDPOINT,
+            bedrock_endpoint=BEDROCK_ENDPOINT,
+            bedrock_profiles=INGEST_PROFILES,
+        )
+    )
+    probe = by_sid(policy, "ProbeCasesBuckets")
+    assert probe["Action"] == ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"]
+    assert probe["Resource"] == [CASES_BUCKETS, f"{CASES_BUCKETS}/*"]
+    naming_cases = [s["Sid"] for s in policy["Statement"] if "assay-dev-c-" in json.dumps(s)]
+    assert naming_cases == ["ProbeCasesBuckets"]
 
 
 def test_runner_probes_are_limited_to_tenant_resources() -> None:

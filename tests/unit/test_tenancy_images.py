@@ -244,15 +244,27 @@ def test_task_previews_the_tenant_stack_offline_on_a_read_only_filesystem(
     )
     result = last_json(output)
     assert result["uid"] == 10001
-    # The stack, the provider and the tenant's 15 resources (the CORS rule since build step
-    # 6); nothing else, nothing changed.
-    assert result["changes"] == {"create": 17}
+    # The stack, the provider and the tenant's 23 resources (the CORS rule since build step
+    # 6; the cases bucket's eight since 2026-12-27); nothing else, nothing changed.
+    assert result["changes"] == {"create": 25}
     # The update command's preview (assay_tss.provision.update) sees each resource and its
     # operation through the engine's events.
     planned = {name: op for name, op in result["planned"]}
     assert planned["bucket-cors"] == "create"
     assert planned["malware-protection"] == "create"
     assert len(planned) >= 15
+    # The cases bucket's eight, each accepted by the real provider's schema.
+    for name in (
+        "cases-bucket",
+        "cases-bucket-ownership",
+        "cases-bucket-public-access",
+        "cases-bucket-encryption",
+        "cases-bucket-policy",
+        "cases-bucket-lifecycle",
+        "cases-bucket-cors",
+        "cases-malware-protection",
+    ):
+        assert planned[name] == "create", name
 
 
 @requires_docker
@@ -325,11 +337,12 @@ def test_task_probe_command_never_passes_when_it_cannot_reach_aws(provision_imag
     assert result.returncode == 1, result.stderr
     lines = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
     checks = [line for line in lines if line.get("message") == "probe"]
-    assert len(checks) == 14
+    # 14 until 2026-12-27; 25 with the cases bucket's nine and the archive bucket's two.
+    assert len(checks) == 25
     assert all(not check["ok"] for check in checks)
     assert all(check["outcome"].startswith("error:") for check in checks)
     [summary] = [line for line in lines if line.get("message") == "probe finished"]
-    assert (summary["checks"], summary["failed"]) == (14, 14)
+    assert (summary["checks"], summary["failed"]) == (25, 25)
 
 
 # --- The TSS Lambda ---------------------------------------------------------------------------
@@ -395,8 +408,10 @@ def test_isolation_image_collects_the_tests_as_lambdas_user(isolation_image: str
     assert result["count"] >= 40
     # `test_textract.py` since stage 2: the Textract endpoint refuses the runner's role.
     # `test_bedrock.py` since stage 3a: the Bedrock endpoint does too.
+    # `test_cases.py` since 2026-12-27: no session of today reaches a cases bucket.
     assert result["files"] == [
         "test_bedrock.py",
+        "test_cases.py",
         "test_rows.py",
         "test_storage.py",
         "test_textract.py",
