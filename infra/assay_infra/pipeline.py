@@ -109,6 +109,9 @@ WORKER_SERVICE = "worker"
 WORKER_DB_USER = "app_worker"  # assay_db.roles.APP_WORKER
 WORKER_DOCKERFILE = "workers/worker.Dockerfile"
 WORKER_CONTAINER = "worker"
+# What the worker task is started with to read a draft package, in place of a document
+# (`WORKER_COMMAND`; assay_workers.worker.__main__).
+PACKAGE_COMMAND = "package"
 # Root, on purpose (workers/worker.Dockerfile): the task's main process starts each sandbox
 # child as another user. Its capabilities are cut to the three below.
 WORKER_USER = "0:0"
@@ -759,6 +762,8 @@ def function_role_policy(
     region: str,
     # The cases function's own dead-letter queue. Needed for that function only.
     cases_dlq: str = "",
+    # The state machine that reads a ready draft package. For the starter only.
+    package_state_machine: str = "",
 ) -> str:
     """Each function's own permissions. The TSS invoke grant is added by TenantStorage."""
     statements: list[dict[str, object]] = [
@@ -819,6 +824,17 @@ def function_role_policy(
                 "Resource": state_machine,
             },
         ]
+        if package_state_machine:
+            # Temporary packages, slice 3: the read of a ready draft package is an
+            # execution of a state machine of its own, started by the same function.
+            statements.append(
+                {
+                    "Sid": "StartPackageReads",
+                    "Effect": "Allow",
+                    "Action": "states:StartExecution",
+                    "Resource": package_state_machine,
+                }
+            )
     return _json({"Version": "2012-10-17", "Statement": statements})
 
 
@@ -1181,6 +1197,145 @@ def state_machine_definition(
     )
 
 
+def package_state_machine_definition(
+    *,
+    steps_function: str,
+    cluster: str,
+    task_definition: str,
+    subnet: str,
+    security_group: str,
+    worker_timeout_seconds: int = WORKER_TIMEOUT_SECONDS,
+) -> str:
+    """The read of one ready draft package (temporary packages, slice 3). Input:
+    `{"tenant_id", "package_id", "try_no"}`, from the starter. A state machine of its own:
+    the one that ingests a document is not changed for it.
+
+    - `Claim` (Lambda): the package must be ready and unread. It takes one of the tenant's
+      worker slots, makes the package's grant, and answers with the grant's token and the
+      list of the package's files (IDs, kinds, media types, sizes, SHA-256: no key and no
+      file name). With no slot free it answers `wait`; the execution waits and asks again.
+    - `Worker` runs one Fargate task of the worker's task definition and waits for it. The
+      task gets `WORKER_COMMAND=package`, the package's ID, the token and the list as
+      overrides, and nothing else. Its result is discarded.
+    - `Release` (Lambda) ends the grant, however the task ended.
+
+    A task that failed, or never started, fails the execution after its grant is released;
+    nothing is waited out here. The sweeper starts the read again, three times at most.
+    A failure's `Cause` (a message or stack trace) is passed to no step.
+
+    `$.claim` holds the token only between `Claim` and the release, which overwrites it.
+    """
+
+    def invoke(step: str) -> dict[str, object]:
+        return {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": {
+                "FunctionName": steps_function,
+                "Payload": {
+                    "step": step,
+                    "tenant_id.$": "$.tenant_id",
+                    "package_id.$": "$.package_id",
+                },
+            },
+            "ResultSelector": {"result.$": "$.Payload"},
+            "ResultPath": "$.claim",
+            "OutputPath": "$",
+            "TimeoutSeconds": FUNCTIONS["steps"].timeout + 60,
+            "Retry": [LAMBDA_RETRY, STEP_RETRY],
+        }
+
+    def caught(then: str) -> list[dict[str, object]]:
+        return [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": then}]
+
+    worker = {
+        "Type": "Task",
+        "Resource": "arn:aws:states:::ecs:runTask.sync",
+        "Parameters": {
+            "Cluster": cluster,
+            "TaskDefinition": task_definition,
+            "LaunchType": "FARGATE",
+            "PlatformVersion": "LATEST",
+            "NetworkConfiguration": {
+                "AwsvpcConfiguration": {
+                    "Subnets": [subnet],
+                    "SecurityGroups": [security_group],
+                    "AssignPublicIp": "DISABLED",
+                }
+            },
+            "Overrides": {
+                "ContainerOverrides": [
+                    {
+                        "Name": WORKER_CONTAINER,
+                        "Environment": [
+                            {"Name": "WORKER_COMMAND", "Value": PACKAGE_COMMAND},
+                            {"Name": "PACKAGE_ID", "Value.$": "$.package_id"},
+                            {"Name": "WORKER_TOKEN", "Value.$": "$.claim.result.token"},
+                            {"Name": "PACKAGE_FILES", "Value.$": "$.claim.result.files"},
+                        ],
+                    }
+                ]
+            },
+        },
+        # Discarded: the task's description repeats the overrides, the token among them.
+        "ResultPath": None,
+        "TimeoutSeconds": worker_timeout_seconds,
+        "Retry": [ECS_RETRY],
+        "Catch": caught("ReleaseAfterFailure"),
+        "Next": "Release",
+    }
+
+    return json.dumps(
+        {
+            "Comment": "Read one ready draft package: claim, the worker task, release",
+            "StartAt": "Claim",
+            "TimeoutSeconds": EXECUTION_TIMEOUT_SECONDS,
+            "States": {
+                "Claim": {
+                    **invoke("package_claim"),
+                    "Catch": caught("Failed"),
+                    "Next": "Claimed",
+                },
+                "Claimed": {
+                    "Type": "Choice",
+                    "Choices": [
+                        {
+                            "Variable": "$.claim.result.outcome",
+                            "StringEquals": "claimed",
+                            "Next": "Worker",
+                        },
+                        {
+                            "Variable": "$.claim.result.outcome",
+                            "StringEquals": "wait",
+                            "Next": "WaitForSlot",
+                        },
+                    ],
+                    # The package is not to be read: it ended, or it has been read.
+                    "Default": "Stopped",
+                },
+                "WaitForSlot": {"Type": "Wait", "Seconds": SLOT_WAIT_SECONDS, "Next": "Claim"},
+                "Worker": worker,
+                # A release that fails leaves the grant to expire and fails the execution
+                # (alarmed); what the task recorded stands.
+                "Release": {**invoke("package_release"), "Next": "Done"},
+                "ReleaseAfterFailure": {
+                    **invoke("package_release"),
+                    "Catch": caught("Failed"),
+                    "Next": "Failed",
+                },
+                "Done": {"Type": "Succeed"},
+                "Stopped": {"Type": "Succeed"},
+                "Failed": {
+                    "Type": "Fail",
+                    "Error": "PackageReadFailed",
+                    "Cause": "The read of a draft package did not finish. The sweeper tries again.",
+                },
+            },
+        },
+        sort_keys=True,
+    )
+
+
 def state_machine_role_policy(
     *,
     steps_function: str,
@@ -1422,6 +1577,11 @@ class Pipeline(pulumi.ComponentResource):
         state_machine_arn = account.apply(
             lambda acct: f"arn:aws:states:{region}:{acct}:stateMachine:{name}"
         )
+        # The state machine that reads a ready draft package: its ARN the same way.
+        self.package_state_machine_name = f"{name}-packages"
+        package_state_machine_arn = account.apply(
+            lambda acct: f"arn:aws:states:{region}:{acct}:stateMachine:{name}-packages"
+        )
         self.log_groups: dict[str, aws.cloudwatch.LogGroup] = {}
         self.functions: dict[str, aws.lambda_.Function] = {}
         self.alarms: list[aws.cloudwatch.MetricAlarm] = []
@@ -1444,6 +1604,7 @@ class Pipeline(pulumi.ComponentResource):
                     scan_dlq=self.scan_dlq.arn,
                     cases_dlq=self.cases_dlq.arn,
                     state_machine=state_machine_arn,
+                    package_state_machine=package_state_machine_arn,
                     security_topic=security_topic_arn,
                     notices_key=notices_key_arn,
                     region=region,
@@ -1460,6 +1621,7 @@ class Pipeline(pulumi.ComponentResource):
             }
             if function == "starter":
                 variables["STATE_MACHINE_ARN"] = state_machine_arn
+                variables["PACKAGE_STATE_MACHINE_ARN"] = package_state_machine_arn
             if function in ("scan", "cases"):
                 variables["SECURITY_TOPIC_ARN"] = security_topic_arn
             if function == "steps":
@@ -1811,6 +1973,43 @@ class Pipeline(pulumi.ComponentResource):
             opts=pulumi.ResourceOptions(parent=self, depends_on=[state_machine_policy]),
         )
 
+        # The read of a ready draft package (temporary packages, slice 3): a state machine
+        # of its own, so that the one above is not changed for it. It runs the same steps
+        # function and the same task definition in the same cluster, so it has the same
+        # role: that role's policy names no state machine.
+        self.package_state_machine_log_group = aws.cloudwatch.LogGroup(
+            f"{name}-packages-sfn-logs",
+            name=f"/aws/vendedlogs/states/{name}-packages",
+            retention_in_days=LOG_RETENTION_DAYS,
+            opts=child,
+        )
+        self.package_state_machine = aws.sfn.StateMachine(
+            f"{name}-packages-sfn",
+            name=self.package_state_machine_name,
+            type="STANDARD",
+            role_arn=state_machine_role.arn,
+            definition=pulumi.Output.all(
+                steps_function=steps_fn.arn,
+                cluster=self.worker_cluster.arn,
+                task_definition=self.worker_task_definition.arn,
+                subnet=network.workload_subnet.id,
+                security_group=network.workload_security_group.id,
+            ).apply(
+                lambda a: package_state_machine_definition(
+                    worker_timeout_seconds=worker_timeout_seconds, **a
+                )
+            ),
+            # Errors only, and never the execution's data: the grant's token is in it.
+            logging_configuration=aws.sfn.StateMachineLoggingConfigurationArgs(
+                level="ERROR",
+                include_execution_data=False,
+                log_destination=pulumi.Output.concat(
+                    self.package_state_machine_log_group.arn, ":*"
+                ),
+            ),
+            opts=pulumi.ResourceOptions(parent=self, depends_on=[state_machine_policy]),
+        )
+
         # --- The starter ------------------------------------------------------------------
         self.starter_source = aws.lambda_.EventSourceMapping(
             f"{name}-starter-source",
@@ -1888,6 +2087,19 @@ class Pipeline(pulumi.ComponentResource):
                     namespace="AWS/States",
                     metric=metric,
                     dimensions={"StateMachineArn": self.state_machine.arn},
+                )
+            )
+        for metric, description in (
+            ("ExecutionsFailed", "The read of a draft package failed."),
+            ("ExecutionsTimedOut", "The read of a draft package timed out."),
+        ):
+            self.alarms.append(
+                self._alarm(
+                    f"{name}-packages-{metric.lower()}",
+                    description,
+                    namespace="AWS/States",
+                    metric=metric,
+                    dimensions={"StateMachineArn": self.package_state_machine.arn},
                 )
             )
 
@@ -2010,6 +2222,7 @@ class Pipeline(pulumi.ComponentResource):
             {
                 "ingest_queue_url": self.ingest_queue.url,
                 "state_machine_arn": self.state_machine.arn,
+                "package_state_machine_arn": self.package_state_machine.arn,
             }
         )
 

@@ -15,6 +15,14 @@ Reads the ingest queue (an SQS event source, with partial batch responses). For 
 
 A job that fails (the database, Step Functions) is returned as a batch item failure, retried
 by SQS and, after five receives, kept in the dead-letter queue, whose depth raises an alarm.
+
+**A job of kind `package`** (temporary packages, slice 3; owner, 2026-12-27) is a ready
+draft package whose read is due. In the job's tenant only: the package must be `ready`,
+with no record of a read and fewer than three tries; the tenant must be active. Then one
+execution of **the packages state machine** is started, named after the package and the
+try (`pkg-{package}-{n}`), so a job delivered twice starts it once. The try's number comes
+from the package's own grants, never from the job. The document pipeline's state machine
+is never started for a package, nor the packages one for a document.
 """
 
 from __future__ import annotations
@@ -33,8 +41,14 @@ from aws_lambda_powertools.utilities.data_classes.sqs_event import SQSRecord
 from pydantic import ValidationError
 from sqlalchemy import Engine, text
 
-from assay_db import batches
-from assay_schemas.pipeline import IngestJob, execution_name
+from assay_db import batches, packages
+from assay_schemas.pipeline import (
+    PACKAGE,
+    IngestJob,
+    PackageReadJob,
+    execution_name,
+    package_execution_name,
+)
 from assay_tss import keys
 from assay_workers.runtime import Settings, tenant_fields, tenant_tx
 
@@ -72,10 +86,40 @@ class StepFunctionsExecutions:
             return "already_started"
 
 
+class PackageExecutions(Protocol):
+    def start(self, job: PackageReadJob, try_no: int) -> str: ...
+
+
+class StepFunctionsPackageExecutions:
+    def __init__(self, state_machine_arn: str, client: SFNClient) -> None:
+        self._arn = state_machine_arn
+        self._client = client
+
+    def start(self, job: PackageReadJob, try_no: int) -> str:
+        try:
+            started = self._client.start_execution(
+                stateMachineArn=self._arn,
+                name=package_execution_name(job.package_id, try_no),
+                # The job's two IDs, and which try this is.
+                input=json.dumps(
+                    {**job.model_dump(mode="json", exclude={"kind"}), "try_no": try_no}
+                ),
+            )
+            return str(started["executionArn"])
+        except self._client.exceptions.ExecutionAlreadyExists:
+            return "already_started"
+
+
+class NoPackageStateMachine(RuntimeError):
+    """The starter was handed a package's job and no state machine to start for it."""
+
+
 @dataclass(frozen=True)
 class Deps:
     engine: Engine
     executions: Executions
+    # The packages state machine. Without one a package's job fails, and is retried.
+    package_executions: PackageExecutions | None = None
 
 
 def start_one(job: IngestJob, deps: Deps) -> str:
@@ -113,9 +157,51 @@ def start_one(job: IngestJob, deps: Deps) -> str:
     return "started"
 
 
+def start_package(job: PackageReadJob, deps: Deps) -> str:
+    fields = tenant_fields(job.tenant_id, package_id=str(job.package_id))
+    if keys.is_reserved(job.package_id):
+        log.warning("the reserved isolation-test ID is never read as a package", extra=fields)
+        return "refused_reserved"
+    if deps.package_executions is None:
+        raise NoPackageStateMachine("PACKAGE_STATE_MACHINE_ARN is not set")
+    with tenant_tx(deps.engine, job.tenant_id) as conn:
+        package = packages.get(conn, job.package_id)
+        if (
+            package is None
+            or package.status != packages.READY
+            or packages.read_recorded(conn, job.package_id)
+        ):
+            log.warning("job for a package that is not to be read; dropped", extra=fields)
+            return "not_eligible"
+        tries = packages.read_tries(conn, job.package_id)
+        if tries >= packages.MAX_READ_TRIES:
+            log.warning("job for a package whose tries are used up; dropped", extra=fields)
+            return "not_eligible"
+        if not batches.tenant_is_active(conn, job.tenant_id):
+            log.info("tenant not active: held until it is active again", extra=fields)
+            return "held"
+    execution = deps.package_executions.start(job, tries + 1)
+    if execution == "already_started":
+        log.info("package read already started; dropped", extra=fields)
+        return "already_started"
+    log.info("package read started", extra=fields | {"execution": execution, "try": tries + 1})
+    return "started"
+
+
 def handle_record(record: SQSRecord, deps: Deps) -> str:
     try:
-        job = IngestJob.model_validate(json.loads(record.body))
+        body = json.loads(record.body)
+        if isinstance(body, dict) and body.get("kind") == PACKAGE:
+            package_job = PackageReadJob.model_validate(body)
+        else:
+            package_job = None
+    except ValueError, ValidationError:
+        log.error("malformed ingest job; dropped", extra={"message_id": record.message_id})
+        return "malformed"
+    if package_job is not None:
+        return start_package(package_job, deps)
+    try:
+        job = IngestJob.model_validate(body)
     except ValueError, ValidationError:
         # Never retried: it could never succeed. Logged at ERROR, which raises an alarm.
         log.error("malformed ingest job; dropped", extra={"message_id": record.message_id})
@@ -142,6 +228,11 @@ def _state() -> Deps:
         _deps = Deps(
             engine=app_tenant_engine(),
             executions=StepFunctionsExecutions(settings.state_machine_arn, client),
+            package_executions=(
+                StepFunctionsPackageExecutions(settings.package_state_machine_arn, client)
+                if settings.package_state_machine_arn
+                else None
+            ),
         )
     return _deps
 

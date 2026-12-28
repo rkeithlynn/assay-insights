@@ -65,6 +65,8 @@ SLEEP_STACK = "dev"
 SLEEP_KEY = "sleep"
 ALLOW_KEY = "allowSleep"
 TENANTS_KEY = "isolationTenantIds"
+# The stack output that names the state machine which reads a draft package.
+PACKAGES_STATE_MACHINE = "pipeline_packages_state_machine_arn"
 # The one line of the stack's config this script changes, and nothing else in the file.
 SLEEP_LINE = re.compile(r'^(?P<head>\s+[\w-]+:sleep:\s*)"(?P<value>true|false)"(?P<tail>\s*)$')
 # What the stack does after waking, in order. Each is one of this repository's scripts.
@@ -323,7 +325,11 @@ class RealTools:
         """Why the stack is not idle: running executions and tasks, and queued messages."""
         reasons: list[str] = []
         states = self._client("stepfunctions")
-        for key in ("pipeline_state_machine_arn", "provisioning_state_machine_arn"):
+        machines = ["pipeline_state_machine_arn", "provisioning_state_machine_arn"]
+        # The read of a draft package. A stack deployed before it has no such output.
+        if outputs.get(PACKAGES_STATE_MACHINE):
+            machines.append(PACKAGES_STATE_MACHINE)
+        for key in machines:
             running = states.list_executions(
                 stateMachineArn=outputs[key], statusFilter="RUNNING", maxResults=10
             )["executions"]

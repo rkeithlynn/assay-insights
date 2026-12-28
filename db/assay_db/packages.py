@@ -480,3 +480,90 @@ def tenants_with_work(conn: Connection, now: dt.datetime) -> list[uuid.UUID]:
             text("SELECT * FROM pipeline.tenants_with_package_work(:now)"), {"now": now}
         )
     ]
+
+
+# --- Starting a ready package's read (slice 3, part 2d; migration 0040) --------------------
+
+# How often a package's read is started before it is given up. Each start that got a worker
+# slot made a grant; a read that ran to its end, well or badly, left a record.
+MAX_READ_TRIES = 3
+READ_FAILED = "read_failed"
+READY = "ready"
+
+
+def tenants_with_ready(conn: Connection) -> list[uuid.UUID]:
+    """The tenants that have a ready package (`pipeline.tenants_with_ready_packages`)."""
+    return [
+        uuid.UUID(str(row[0]))
+        for row in conn.execute(text("SELECT * FROM pipeline.tenants_with_ready_packages()"))
+    ]
+
+
+def read_recorded(conn: Connection, package_id: uuid.UUID) -> bool:
+    """Whether a read of the package ran to its end, well or badly."""
+    return bool(
+        conn.execute(
+            text("SELECT EXISTS (SELECT 1 FROM assay.package_reads WHERE package_id = :id)"),
+            {"id": package_id},
+        ).scalar_one()
+    )
+
+
+def read_tries(conn: Connection, package_id: uuid.UUID) -> int:
+    """How often the package's read was started with a worker slot: its grants, live or not."""
+    return int(
+        conn.execute(
+            text("SELECT count(*) FROM assay.package_grants WHERE package_id = :id"),
+            {"id": package_id},
+        ).scalar_one()
+    )
+
+
+def to_read(conn: Connection) -> list[Row[Any]]:
+    """The tenant's ready packages with no record of a read and no live grant, oldest
+    first: each with `tries`, how often its read was started."""
+    return list(
+        conn.execute(
+            text(
+                "SELECT p.id, (SELECT count(*) FROM assay.package_grants g "
+                "               WHERE g.package_id = p.id) AS tries "
+                "  FROM assay.packages p "
+                " WHERE p.status = :ready "
+                "   AND NOT EXISTS (SELECT 1 FROM assay.package_reads r "
+                "                    WHERE r.package_id = p.id) "
+                "   AND NOT EXISTS (SELECT 1 FROM assay.package_grants g "
+                "                    WHERE g.package_id = p.id "
+                "                      AND g.ended_at IS NULL AND g.expires_at > now()) "
+                " ORDER BY p.created_at, p.id"
+            ),
+            {"ready": READY},
+        )
+    )
+
+
+def give_up_read(conn: Connection, tenant_id: uuid.UUID, package_id: uuid.UUID) -> None:
+    """Record that the package's read was started and never recorded: `failed`,
+    `read_failed`, every count 0. Nothing starts it again."""
+    conn.execute(
+        text(
+            "INSERT INTO assay.package_reads (tenant_id, package_id, outcome, reason, files, "
+            "pages, pages_ocr, pages_unread, fields, fields_flagged, model_calls) "
+            "VALUES (:tenant, :package, 'failed', :reason, 0, 0, 0, 0, 0, 0, 0)"
+        ),
+        {"tenant": tenant_id, "package": package_id, "reason": READ_FAILED},
+    )
+
+
+def files_to_read(conn: Connection, package_id: uuid.UUID) -> list[Row[Any]]:
+    """What the task that reads a package is told of each file: its ID, kind, media type,
+    size and SHA-256, and whether it scanned clean. **Never its key**: the task builds a
+    key from the ID, through its storage context."""
+    return list(
+        conn.execute(
+            text(
+                "SELECT id, kind, media_type, size_bytes, sha256, status "
+                "FROM assay.package_files WHERE package_id = :id ORDER BY kind, id"
+            ),
+            {"id": package_id},
+        )
+    )

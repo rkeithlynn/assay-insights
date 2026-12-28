@@ -471,6 +471,7 @@ aws.ec2.VpcEndpointPolicy(
         api=api.task_role.arn,
         seed=seed.role.arn,
         pipeline=pipeline.state_machine.arn,
+        packages=pipeline.package_state_machine.arn,
         starter=pipeline_role.starter.arn,
     ).apply(
         lambda a: states_endpoint_policy(
@@ -478,6 +479,7 @@ aws.ec2.VpcEndpointPolicy(
             callers=[a["api"], a["seed"]],
             pipeline_state_machine=a["pipeline"],
             pipeline_callers=[a["starter"]],
+            package_state_machine=a["packages"],
         )
     ),
 )
@@ -616,6 +618,7 @@ pulumi.export("ingest_queue_url", pipeline.ingest_queue.url)
 pulumi.export("ingest_dlq_url", pipeline.ingest_dlq.url)
 pulumi.export("scan_dlq_url", pipeline.scan_dlq.url)
 pulumi.export("pipeline_state_machine_arn", pipeline.state_machine.arn)
+pulumi.export("pipeline_packages_state_machine_arn", pipeline.package_state_machine.arn)
 pulumi.export("pipeline_function_names", {k: f.name for k, f in pipeline.functions.items()})
 # Read by scripts/run_isolation.py, which runs the worker task's probe command.
 pulumi.export("worker_cluster_name", pipeline.worker_cluster.name)

@@ -249,6 +249,16 @@ record is CLAUDE.md, "Head 39". In short:
   policy. A ready package's prefix holds clean files only.
 - **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
 
+**Slice 3, part 2d, as built (Head 44, 2026-12-27): what starts a read.** The sweeper
+finds a ready package with no record of a read (`workers/assay_workers/package_reads.py`;
+migration `0040` for the lookup) and sends one job; the starter starts one execution of a
+state machine of its own; its claim step makes the grant and hands the task the token and
+the list of files by ID; the task of Heads 42 and 43 reads the package; the release step
+ends the grant. Three starts with no record end as `read_failed`. Up to five minutes pass
+before a read starts: the function that records verdicts sends nothing (an option for the
+owner). A fixture package and the probe's positive control are the next part. The record is
+CLAUDE.md, "Head 44".
+
 **Slice 3, part 2c, as built (Head 43, 2026-12-27): values from the files that are forms.**
 The files of kind `application`, `paystub` and `id_front` are read for their values by the
 extract step's own request (`worker/package_extract.py`, handed to the read by the task's
