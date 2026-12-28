@@ -25,6 +25,8 @@ call, read a draft package exactly as they read stored documents.
   stored document's forms are. What the read says of a form is checked like every other
   value of the object; one that is not of the shape the read writes is left out singly.
   An envelope whose forms were not told apart has none here, and `envelope_forms` says so.
+- **The form a file's kind says stands beside what was read** (`Doc.kind_form`), so that a
+  name that could not be read is never taken for one that agrees.
 - The pages of an ID's front and back are the pages looked at for a machine-readable zone.
 
 This module is Contract Analysis's. The Envelope summary reads a package through
@@ -233,6 +235,8 @@ def docs_of(raw: bytes, package_id: uuid.UUID) -> list[analysis.Doc]:
             file_name=file.name,
             pages=file.pages,
             ocr_pages=file.ocr_pages,
+            kind_form=ID_DOCUMENT if file.kind == ID_BACK else KIND_FORMS.get(file.kind),
+            id_back=file.kind == ID_BACK,
         )
         form = KIND_FORMS.get(file.kind)
         # Only the form its kind is read as: a file never says another form of itself.

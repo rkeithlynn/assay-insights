@@ -387,6 +387,104 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-28, 9 am Eastern: the owner's first answers on heads 32 to 54; `head-54` completed (the listing exemption, a name that was not read); two wakes; Head 55 (a guard on sleep)
+
+Where the sections below say the no-listing test is left failing on purpose, that one listing
+is made in one function, that one wake covers heads 32 to 54, or that a name's "agree" rests
+on the documents that gave one, this is the present state. **Nothing is merged or deployed.**
+
+**1. The owner's answers** (2026-12-28).
+
+| What | Decision |
+| --- | --- |
+| Listing | "Code may list one package's prefix in a cases bucket, to remove its files and see them gone." The functions are exempted by name; the ban stands for archive buckets and for all other code |
+| Several stored documents can no longer be compared in the portal | Right as it is |
+| The widenings and the changed assertions | The owner is reading them |
+| The wakes | Two: `head-35` with its tenant update, then `head-54` |
+| The start of a package's read | A proposal, no code: `proposals/package-read-start.md` |
+| A name that could not be read | The page says "not compared", never "agree" |
+| Sleep | A guard, as a small head |
+
+**2. The listing exemption** (`tests/unit/test_no_listing.py`). **A correction: the code makes
+three such listings, not one.** Head 36's record and its module's words said one function;
+Heads 41 and 49 each added one. All three stay inside one package:
+
+| Function of `workers/assay_workers/package_store.py` | What it lists |
+| --- | --- |
+| `S3PackageRemover._listed` | `uploads/{package}/`: the package's own uploaded files |
+| `S3PackageTextRemover._listed` | Exactly one key, `text/{package}.json` |
+| `S3RecordRemover.remove` | Exactly one key, under `commentary/{package}/` or `summary/{package}/` |
+
+- **No listing of the code under the ban is wider than one package.** Each call's bucket is
+  the session's cases bucket, and each session's own policy allows the listing for that
+  prefix only.
+- **Was:** one exemption (`REFUSAL_CHECKS`, the worker probe's refused vector listing), and
+  the case `test_no_listing_call[workers/assay_workers/package_store.py]` failing. **Is:** a
+  second one beside it (`PACKAGE_REMOVALS`), three functions by class and name.
+  **`REFUSAL_CHECKS` and all four tests of it are unchanged, word for word.** Three new tests
+  hold the new one: exactly those three, one call in each; the bucket, the prefix and
+  nothing else in each call; no other call, class, function or file freed.
+- **For the owner's knowledge, not under this ban and not changed:** the provisioning role's
+  isolation probe lists one key of each test tenant's archive bucket, as it has since build
+  step 4 (`tss/assay_tss/provision/probe.py`).
+
+**3. A name that was not read** (`analysis.overview`). From the saved answers of 2026-12-27,
+with no new call:
+
+- **The 370 of 400:** the 30 misses are all the ID's address, and in it only the ZIP code: ten
+  answers read "GA 3030" and twenty no ZIP. Textract had lost it under the mark. Every name
+  (50 of 50), number, date and issuer was right.
+- **A correction:** the record of Head 37 says Textract read 8 of 8 printed values on that ID.
+  Its count did not notice the ZIP code; on three of the five pictures it was lost.
+- **A name was missed in the other run**, the same ID with its mark printed darker: 20 of 50
+  answers had no name (at 100 and 75 dots an inch, where Textract did not read that line).
+  None gave a wrong name.
+- **What the page said then was wrong**: an application and a pay stub that agreed read
+  "agree" although the ID had given no name. **Now it is "not compared"** when any document
+  that carries a name gave none: the application, the pay stub, the front of an ID, and the
+  barcode on its back (also one that was not found, or that cut the name short). The same
+  for a date of birth. A difference among the names that were read is still "differ".
+- **No existing assertion changed.** Employer, income and signer compare as before.
+- **An effect to know:** a package whose ID back was uploaded as a PDF, where no barcode is
+  looked for, always reads "not compared" for the name.
+
+**4. The two wakes.** `head-35` can be woken by itself. The previews were made on 2026-12-28.
+
+| | Wake 1: `head-35` | Wake 2: `head-54`, on top of wake 1 |
+| --- | --- | --- |
+| From asleep | 0 created, 20 updated, 12 replaced, 354 unchanged | 19 created, 24 updated, 14 replaced, 348 unchanged |
+| From awake | - | 19 created, 21 updated, 14 replaced, 351 unchanged |
+| Migration | `0035` to `0036` | `0036` to `0044` |
+| Ends verified? | **No, until the tenant update**; then the isolation run passes | **Yes** |
+| Checks | 166, 50, 204, 94 and 16 | 212, 50, 229, 94 and 16, and the read-back line |
+
+- Wake 1 was previewed as it is. Wake 2 could be previewed only against today's stack (19,
+  29, 14 and 343, from the main folder itself); five of its updates are Head 35's role
+  policies and trust policy, whose text is the same in both heads, compared word for word,
+  so they are done by wake 1.
+- **`head-54` needs no second tenant update**: the tenant program did not change after
+  Head 35.
+- **The way back from wake 2 is a wake on `head-35`, and it cannot end verified**: the
+  database stays at `0044`, which Head 35's code does not know, so `migrate.py` stops with
+  "Can't locate revision identified by '0044'". The stack itself works: 124 of Head 35's own
+  test files (API, worker, pipeline, storage, database) were run on a database at `0044` (3,472 passed; the 10 that
+  failed are the ones that pin the exact list of tables, columns, functions and grants).
+  Files of packages already made are then removed by the bucket's 31-day rule only.
+- The way back from wake 1 is in Head 35's record.
+
+**5. Which heads stay red.** `head-32` to `head-35` are green. `head-36` to `head-53` stay red
+by the listing test, and `head-44` to `head-53` by the expired clock too; `head-54` is green
+with the dependency audit running. Merged one by one in order, `main` would be red eighteen
+times and end green; no code is lost by it, but nothing checks the audit in between.
+**Proposed instead:** merge #40 to #43, then point #62 at `main` and merge that one. It holds
+every commit of `head-36` to `head-53`.
+
+**6. Head 55, the guard on sleep** (branch `head-55`, pull request #63, cut from `main`;
+merged into `head-54` as well, so that the folder of wake 2 has it). The working rules have
+it.
+
+**Tested** (2026-12-28). `head-54` before the guard was merged in: the whole Python suite, in three parts at once, the image tests required, nothing skipped: **7,940 passed, none failed**. Ruff, the format check, mypy and line endings pass; the portal is not touched. `head-55`: its 25 new tests and the 53 existing sleep tests pass; **its whole suite is CI's run.** The guard was tried on a real preview from a scratch folder: it refused, named 33 resources and left the config as it was. **Not tried:** a real sleep with it. **No billed call.** Read-only in AWS: the previews.
+
 ### 2026-12-28, later: Head 54 (the forms inside a draft envelope told apart; a package checked against an envelope type) on `head-54`; the previews owed since Head 39
 
 Where the sections below say a package is refused an envelope type

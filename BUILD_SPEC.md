@@ -2982,6 +2982,13 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**Two rules of draft packages (owner, 2026-12-28)**
+
+- Code may list one package's prefix in a cases bucket, to remove its files and see them
+  gone. No other listing by the API or the pipeline, and none of an archive bucket.
+- In Contract Analysis's overview a name or a date of birth that could not be read from one
+  of the documents that carry it is "not compared", never "agree".
+
 **The forms inside a draft envelope (Head 54, 2026-12-28)**
 
 - When a package is read, its envelope is split into forms and each form is read, by the

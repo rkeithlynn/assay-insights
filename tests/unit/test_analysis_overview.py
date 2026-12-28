@@ -25,7 +25,13 @@ import pytest
 
 from assay_api import analysis
 from assay_schemas import analysis as rules
-from assay_schemas.extraction import AUDIT_TRAIL, ID_DOCUMENT, LOAN_APPLICATION, PAYSTUB
+from assay_schemas.extraction import (
+    AUDIT_TRAIL,
+    GENERAL_FORM,
+    ID_DOCUMENT,
+    LOAN_APPLICATION,
+    PAYSTUB,
+)
 from assay_tss import keys
 from tests.unit.pgtest import requires_db
 from tests.unit.test_analysis_engine import TODAY, doc, fact
@@ -85,6 +91,47 @@ def test_names_agree_differ_or_are_not_compared() -> None:
         [2, 4],
         "agree",
     )
+
+
+def held(made: analysis.Doc, *forms: str) -> analysis.Doc:
+    made.forms = forms
+    return made
+
+
+def test_a_name_that_could_not_be_read_is_not_compared_and_never_agrees() -> None:
+    """Owner, 2026-12-28: "it must be "not compared", never "agree"."""
+    application = held(doc(1, fact(APP, "applicant_name", "Mara Testperson")), APP)
+    stub = held(doc(2, fact(STUB, "employee_name", "Mara Testperson")), STUB)
+    card = held(doc(3, fact(ID, "full_name", "Mara Testperson")), ID)
+    unread = held(doc(3, fact(ID, "issuing_authority", "STATE OF EXAMPLE")), ID)
+    assert states([application, stub, card])["applicant_name"] == ([1, 2, 3], "agree")
+    # The two that were read agree, and the page still does not say so of the three.
+    assert states([application, stub, unread])["applicant_name"] == ([1, 2], "not_compared")
+    for missing in (held(doc(1), APP), held(doc(2), STUB)):
+        rest = [d for d in (application, stub, card) if d.seq != missing.seq]
+        givers = [d.seq for d in rest]
+        assert states([missing, *rest])["applicant_name"] == (givers, "not_compared")
+    # A difference among the ones that were read is still a difference.
+    other = held(doc(2, fact(STUB, "employee_name", "Rex Otherperson")), STUB)
+    assert states([application, other, unread])["applicant_name"] == ([1, 2], "differ")
+    # One document that holds two forms: a name from one does not stand for the other's.
+    both = held(doc(4, fact(APP, "applicant_name", "Mara Testperson")), APP, ID)
+    assert states([both, stub])["applicant_name"] == ([2, 4], "not_compared")
+    # A document that carries nobody's name in a field of its own is not asked for one.
+    letter = held(doc(5), GENERAL_FORM)
+    assert states([application, stub, letter])["applicant_name"] == ([1, 2], "agree")
+
+
+def test_a_date_of_birth_that_could_not_be_read_is_the_same() -> None:
+    one = held(doc(1, fact(APP, "applicant_date_of_birth", "1980-01-01")), APP)
+    two = held(doc(2, fact(APP, "applicant_date_of_birth", "1980-01-01")), APP)
+    assert states([one, two])["birth_date"] == ([1, 2], "agree")
+    for unread in (doc(3), doc(3, fact(ID, "date_of_birth", "mid January 1980"))):
+        assert states([one, two, held(unread, ID)])["birth_date"] == ([1, 2], "not_compared")
+    # The back of an ID gives no date that is compared, so it is not asked for one.
+    back = held(doc(3), ID)
+    back.id_back = True
+    assert states([one, two, back])["birth_date"] == ([1, 2], "agree")
 
 
 def test_employers_and_dates_of_birth() -> None:

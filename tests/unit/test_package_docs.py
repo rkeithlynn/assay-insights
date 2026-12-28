@@ -381,6 +381,33 @@ def test_a_name_the_card_says_was_cut_short_is_not_compared() -> None:
     assert analysis._names_compared(docs) == ([1], analysis._NOT_COMPARED)
 
 
+def name_state(*files: dict[str, Any]) -> tuple[list[int], str]:
+    docs = package_docs.docs_of(stored(*files), PACKAGE)
+    found = analysis.overview(docs, analysis.code_findings(docs, dt.date(2026, 12, 28)))
+    [thing] = [t for t in found.compared if t.subject == "applicant_name"]
+    return list(thing.documents), thing.state
+
+
+def test_a_name_not_read_from_one_of_the_four_is_never_said_to_agree() -> None:
+    """Owner, 2026-12-28. The saved answers of 2026-12-27 have such an ID front: the mark
+    printed darker, at 100 and 75 dots an inch, where the name's line was not read."""
+    assert name_state(application(), stub(), front(), back()) == ([1, 2, 3, 4], "agree")
+    no_name = front() | {"fields": [field("document_number", "E000", masked=True)]}
+    assert name_state(application(), stub(), no_name) == ([1, 2], "not_compared")
+    no_values = front() | {"fields": []}
+    assert name_state(application(), stub(), no_values, back())[1] == "not_compared"
+    # Nothing at all could be read from the file: its kind still says what it is.
+    for bare in (file("id_front", [page("", "ocr")]), file("paystub", [page("", "ocr")])):
+        assert name_state(application(), front(), bare)[1] == "not_compared"
+    # The barcode was not found, was uploaded as a PDF, or cut the name short.
+    unread = file("id_back", [page("BACK OF A LICENSE", "ocr")], barcode="no_barcode")
+    cut = back() | {"license": card(name_truncated=True)}
+    for behind in (unread, cut):
+        assert name_state(application(), stub(), front(), behind) == ([1, 2, 3], "not_compared")
+    # And a name that differs is still a difference.
+    assert name_state(application(), stub("Rex Otherperson"), no_name)[1] == "differ"
+
+
 def test_a_stored_documents_name_is_said_as_before() -> None:
     """A fact that is not the barcode's is placed by its page, in the words there were."""
     doc = analysis.Doc(seq=3, document_id=uuid.uuid4(), file_name="x.pdf")

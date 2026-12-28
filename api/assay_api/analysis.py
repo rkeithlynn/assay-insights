@@ -154,7 +154,10 @@ class Doc:
 
     `signers`, `events`: what its audit trail states, as stored. `trail_pages`, `id_pages`:
     the pages of its audit-trail parts and of its identity-document parts. `ocr_pages`: the
-    pages whose text was read by OCR."""
+    pages whose text was read by OCR.
+
+    `kind_form`, `id_back`: for a draft package's file, the form the person said it is, and
+    whether it is the back of an ID, also where nothing could be read from it."""
 
     seq: int
     document_id: uuid.UUID
@@ -168,6 +171,11 @@ class Doc:
     trail_pages: tuple[int, ...] = ()
     id_pages: tuple[int, ...] = ()
     ocr_pages: frozenset[int] = frozenset()
+    kind_form: str | None = None
+    id_back: bool = False
+
+    def holds(self, form: str) -> bool:
+        return form in self.forms or form == self.kind_form
 
     @property
     def label(self) -> str:
@@ -886,13 +894,39 @@ def code_findings(docs: Sequence[Doc], today: dt.date) -> list[Finding]:
 # documents: which documents gave a value, and one of three words. **`differ` is said only
 # where code made the finding**, so the overview never says more than the findings show;
 # `agree` only on positive evidence, by the checks' own comparisons; anything else is
-# `not_compared`.
+# `not_compared`. **A name or a date of birth that could not be read from one of the
+# documents that carry it is `not_compared`, never `agree`, whatever the others say** (owner,
+# 2026-12-28).
 
 _AGREE, _DIFFER, _NOT_COMPARED = "agree", "differ", "not_compared"
 
 
 def _givers(found: Sequence[tuple[Doc, Any]]) -> list[int]:
     return sorted({doc.seq for doc, _ in found})
+
+
+def _name_unread(doc: Doc) -> bool:
+    """Whether the document is, or holds, a form that carries a person's name and none was
+    read from that form."""
+    id_name = BARCODE_NAME if doc.id_back else "full_name"
+    carried = (
+        (LOAN_APPLICATION, "applicant_name"),
+        (PAYSTUB, "employee_name"),
+        (ID_DOCUMENT, id_name),
+    )
+    return any(doc.holds(form) and not doc.of(form, name) for form, name in carried)
+
+
+def _birth_date_unread(doc: Doc) -> bool:
+    """The same for a date of birth. The back of an ID is not asked: nothing of its barcode
+    but the name is compared."""
+    carried = [(LOAN_APPLICATION, "applicant_date_of_birth")]
+    if not doc.id_back:
+        carried.append((ID_DOCUMENT, "date_of_birth"))
+    return any(
+        doc.holds(form) and not any(f.date is not None for f in doc.of(form, name))
+        for form, name in carried
+    )
 
 
 def _names_compared(docs: Sequence[Doc]) -> tuple[list[int], str]:
@@ -908,10 +942,13 @@ def _names_compared(docs: Sequence[Doc]) -> tuple[list[int], str]:
         stray = any(
             not any(names_agree(f.value, a.value) for _, a in applicants) for _, f in others
         )
-        return givers, _DIFFER if stray else _AGREE
-    if not applicants and len(others) >= 2:
-        return givers, _DIFFER if _differing(others, names_agree) else _AGREE
-    return givers, _NOT_COMPARED
+    elif not applicants and len(others) >= 2:
+        stray = _differing(others, names_agree) is not None
+    else:
+        return givers, _NOT_COMPARED
+    if stray:
+        return givers, _DIFFER
+    return givers, _NOT_COMPARED if any(_name_unread(d) for d in docs) else _AGREE
 
 
 def _employers_compared(docs: Sequence[Doc]) -> tuple[list[int], str]:
@@ -940,7 +977,9 @@ def _birth_dates_compared(docs: Sequence[Doc]) -> tuple[list[int], str]:
     givers = _givers(found)
     if len(givers) < 2:
         return givers, _NOT_COMPARED
-    return givers, _DIFFER if len({f.date for _, f in found}) >= 2 else _AGREE
+    if len({f.date for _, f in found}) >= 2:
+        return givers, _DIFFER
+    return givers, _NOT_COMPARED if any(_birth_date_unread(d) for d in docs) else _AGREE
 
 
 def _income_compared(docs: Sequence[Doc]) -> tuple[list[int], str]:
