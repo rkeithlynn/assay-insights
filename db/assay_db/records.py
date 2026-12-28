@@ -53,7 +53,7 @@ def _kept(kind: str) -> str:
     """The records of a kind that are kept: a package's, with an object, not yet removed."""
     table, _ = _TABLES[kind]
     return (
-        f"FROM assay.{table} r WHERE r.package_id IS NOT NULL "  # noqa: S608
+        f"FROM assay.{table} r WHERE r.package_id IS NOT NULL "  # noqa: S608  # nosec B608
         "AND r.result_key IS NOT NULL AND NOT EXISTS (SELECT 1 FROM assay.record_removals x "
         f"WHERE x.tenant_id = r.tenant_id AND x.kind = '{kind}' AND x.record_id = r.id)"
     )
@@ -66,7 +66,7 @@ def past_period(conn: Connection, now: dt.datetime, most: int) -> list[Record]:
         _, period = _TABLES[kind]
         rows = conn.execute(
             text(
-                f"SELECT r.id, r.package_id, r.result_key {_kept(kind)} "  # noqa: S608
+                f"SELECT r.id, r.package_id, r.result_key {_kept(kind)} "  # noqa: S608  # nosec B608
                 "AND r.requested_at + make_interval(days => "
                 f"(SELECT t.{period} FROM assay.tenants t WHERE t.id = r.tenant_id)) <= :now "
                 "ORDER BY r.requested_at, r.id LIMIT :most"
@@ -118,7 +118,7 @@ def period(conn: Connection, tenant_id: uuid.UUID, kind: str, *, lock: bool = Fa
     return int(
         conn.execute(
             text(
-                f"SELECT {column} FROM assay.tenants WHERE id = :id"  # noqa: S608
+                f"SELECT {column} FROM assay.tenants WHERE id = :id"  # noqa: S608  # nosec B608
                 + (" FOR UPDATE" if lock else "")
             ),
             {"id": tenant_id},
