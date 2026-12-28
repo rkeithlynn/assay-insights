@@ -42,6 +42,13 @@ file period is over are expired; and every ended package not yet seen empty is r
 proved once its links have ended. A withdrawn package's files are therefore gone within
 about five minutes, and the proof follows within about twenty.
 
+**Removed once read** (`sweep_read`, also every five minutes; owner, 2026-12-28), for a
+tenant whose file period is 0: once a package's read is recorded, well or badly, its
+uploaded files are removed. **The package stays usable, and the text read from it stays
+until the package ends** (a day after it was made, or when it is withdrawn): an analysis
+and a summary use that text and never an uploaded file. Each file is marked removed when
+S3 accepts it, and seen gone only from an empty listing after the upload links have ended.
+
 Nothing here reads an uploaded file, logs a key's content or holds a file name (there is
 none). Errors that might pass (the database, the storage service, S3) raise, so Lambda
 retries the event and then sends it to this function's dead-letter queue.
@@ -154,6 +161,63 @@ def remove_and_prove(
     result = {"removed": removed, "emptied": emptied, "skipped": False}
     log.info(
         "package files removed",
+        extra=tenant_fields(tenant_id) | {"package_id": str(package_id)} | result,
+    )
+    return result
+
+
+def remove_read_files(
+    engine: Engine,
+    removers: PackageRemoverSource,
+    tenant_id: uuid.UUID,
+    package_id: uuid.UUID,
+    *,
+    service: str,
+) -> dict[str, int]:
+    """Remove the uploaded files of a ready package that has been read, and record it. What
+    it did, as numbers. Never the text read from it, and never a package whose read is not
+    recorded or whose period is not 0: this looks before it removes and again after."""
+    nothing = {"removed": 0, "marked": 0, "seen_gone": 0}
+    with tenant_tx(engine, tenant_id) as conn:
+        if not packages.lock_read_to_remove(conn, tenant_id, package_id):
+            return nothing
+    remover = removers.package_remover(
+        tenant_id, package_id, service, f"package-{package_id.hex[:16]}"
+    )
+    # The proof counts only if the links had ended before the files were removed and looked
+    # for: a file put back in between would otherwise be missed.
+    began = _now()
+    removed = remover.remove()
+    empty = remover.seen_empty()
+    with tenant_tx(engine, tenant_id) as conn:
+        if packages.lock(conn, package_id) is None:
+            return nothing
+        at = _now()
+        marked = packages.mark_removed(conn, package_id, at)
+        gone = packages.mark_read_files_gone(conn, package_id, began, at) if empty else 0
+        if marked or gone or removed:
+            audit.write(
+                conn,
+                tenant_id=tenant_id,
+                actor=audit.AuditActor(role=SYSTEM),
+                category=packages.AUDIT_CATEGORY,
+                action=packages.FILES_REMOVED,
+                target_type=packages.TARGET,
+                target_id=str(package_id),
+                target_label=None,
+                detail={
+                    "reason": packages.READ_REASON,
+                    "files_marked": marked,
+                    "objects_removed": removed,
+                    "seen_empty": empty,
+                    "files_seen_gone": gone,
+                    "emptied": False,
+                    "by": service,
+                },
+            )
+    result = {"removed": removed, "marked": marked, "seen_gone": gone}
+    log.info(
+        "package files removed once read",
         extra=tenant_fields(tenant_id) | {"package_id": str(package_id)} | result,
     )
     return result
@@ -401,6 +465,32 @@ def sweep(
             # By its name only; the ERROR line raises the caller's alarm.
             log.error(
                 "package sweep failed for a tenant", extra=fields | {"error": type(exc).__name__}
+            )
+    return totals
+
+
+def sweep_read(
+    engine: Engine, removers: PackageRemoverSource, now: dt.datetime, *, service: str
+) -> dict[str, int]:
+    """The uploaded files of every package that has been read, where the period is 0. One
+    tenant's failure never stops the others. What it did, as numbers."""
+    with lookup_tx(engine) as conn:
+        tenants = packages.tenants_with_ready(conn)
+    totals = {"tenants": len(tenants), "packages": 0, "files_removed": 0, "files_seen_gone": 0}
+    for tenant_id in tenants:
+        try:
+            with tenant_tx(engine, tenant_id) as conn:
+                due = packages.read_to_remove(conn, tenant_id, now)
+            for package_id in due:
+                done = remove_read_files(engine, removers, tenant_id, package_id, service=service)
+                totals["packages"] += 1
+                totals["files_removed"] += done["marked"]
+                totals["files_seen_gone"] += done["seen_gone"]
+        except Exception as exc:
+            # By its name only; the ERROR line raises the caller's alarm.
+            log.error(
+                "read files not removed for a tenant",
+                extra=tenant_fields(tenant_id) | {"error": type(exc).__name__},
             )
     return totals
 

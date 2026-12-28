@@ -2556,7 +2556,8 @@ export interface components {
         /**
          * FileRetention
          * @description How many days the tenant keeps a package's uploaded files, and the limits.
-         *     0: removed once read.
+         *     0: a package's files are removed once it has been read; the text read from them stays
+         *     until the package ends, a day after it was made or when it is withdrawn.
          */
         FileRetention: {
             /** Days */
@@ -3140,6 +3141,8 @@ export interface components {
             ended_at: string | null;
             /** Files */
             files: number;
+            /** Files Removed */
+            files_removed?: boolean | null;
             /**
              * Id
              * Format: uuid

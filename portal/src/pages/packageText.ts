@@ -24,10 +24,23 @@ export const TEXT = {
   retry: "Retry",
 } as const;
 
-/** The limits, in words under the field. 0 means "once read", and a day at the latest. */
-export function fileLimits(least: number, most: number): string {
-  const zero = least === 0 ? "0 removes a package's files once they have been read, and within a day at the latest. " : "";
-  return `${zero}At most ${most} days.`;
+/** The limits, in words under the field. What each choice does is in `fileRules`. */
+export function fileLimits(_least: number, most: number): string {
+  return `At most ${most} days.`;
+}
+
+/** What happens and when, a line each: when the files go, and when the text read from them
+ * goes (owner, 2026-12-28). The sweep that removes them runs every five minutes. */
+export function fileRules(least: number): string[] {
+  return [
+    `${least === 0 ? "1 day or more" : "When the period is over"}: a package's files and the text read from them are removed together${least === 0 ? ", when the period is over" : ""}.`,
+    ...(least === 0
+      ? [
+          "0: the files are removed within about five minutes of being read. The text read from them stays until the package is a day old, so that the package can still be used. Files that were never read are removed then too.",
+        ]
+      : []),
+    "Removing a package yourself removes its files and that text within about five minutes, whatever the period.",
+  ];
 }
 
 /** What the field says of a number that cannot be saved, or nothing. */
@@ -40,6 +53,11 @@ export function fileProblem(text: string, least: number, most: number): string |
 
 /** What a shorter period will remove, said before it is saved. */
 export function fileEffect(days: number, files: number): string {
+  if (days === 0) {
+    if (files === 0) return "No uploaded file has been read yet and none is more than a day old, so the shorter period removes nothing now.";
+    const which = files === 1 ? "1 uploaded file has been read or is" : `${files} uploaded files have been read or are`;
+    return `${which} more than a day old. ${files === 1 ? "It is" : "They are"} removed for good within a few minutes of saving. A package less than a day old can still be used: the text read from its files stays until it is a day old.`;
+  }
   const period = days <= 1 ? "1 day" : `${days} days`;
   if (files === 0) return `No uploaded file is older than ${period} today, so the shorter period removes nothing now.`;
   const them = files === 1 ? "1 uploaded file is" : `${files} uploaded files are`;
@@ -142,6 +160,7 @@ interface PackageState {
   created_at: string;
   files: number;
   made_by?: string | null;
+  files_removed?: boolean | null;
 }
 
 /** Its files were scanned and read, and it has not ended. */
@@ -164,6 +183,10 @@ export function packageLabel(p: Pick<PackageState, "created_at" | "files" | "mad
   const by = p.made_by ? `, by ${p.made_by}` : "";
   return `Package of ${when} (${p.files === 1 ? "1 file" : `${p.files} files`})${by}`;
 }
+
+/** Beside a package that can still be used and whose uploaded files are gone. */
+export const FILES_REMOVED_ONCE_READ =
+  "Its files were removed once they had been read. The text read from them stays until the package is a day old, or until you remove it.";
 
 const ENDED: Record<string, string> = {
   threat_found: "refused, because a file did not pass the malware scan. Its files are removed.",

@@ -153,7 +153,8 @@ FILE_DAYS_LEAST = 0
 
 class FileRetention(BaseModel):
     """How many days the tenant keeps a package's uploaded files, and the limits.
-    0: removed once read."""
+    0: a package's files are removed once it has been read; the text read from them stays
+    until the package ends, a day after it was made or when it is withdrawn."""
 
     days: int
     days_least: int
@@ -164,7 +165,8 @@ class FileRetentionEffect(BaseModel):
     """What a period would remove at the next sweep, as a count."""
 
     days: int
-    # Files of the tenant's live packages that are older than that.
+    # Files of the tenant's live packages that are older than that; with 0, also those of
+    # packages that have been read.
     files: int
 
 

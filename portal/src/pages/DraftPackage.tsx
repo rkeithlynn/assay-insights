@@ -41,6 +41,7 @@ import {
   mediaTypeOf,
   packageLabel,
   packageMessage,
+  FILES_REMOVED_ONCE_READ,
   packageStateText,
   type PackageFileKind,
   setProblem,
@@ -294,6 +295,11 @@ export function DraftPackage({
             )}
           </SpaceBetween>
         </FormField>
+      )}
+      {ready.some((p) => p.id === chosen && p.files_removed) && (
+        <Box color="text-body-secondary" data-testid="package-files-removed">
+          {FILES_REMOVED_ONCE_READ}
+        </Box>
       )}
       <Confirm
         request={

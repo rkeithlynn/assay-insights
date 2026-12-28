@@ -212,6 +212,14 @@ def handle(deps: Deps, now: dt.datetime | None = None) -> dict[str, Any]:
         log.error("the package sweep failed", extra={"error": type(exc).__name__})
     else:
         log.info("package sweep finished", extra=swept)
+    if deps.packages is not None:
+        try:
+            once_read = cases.sweep_read(deps.engine, deps.packages, now, service=SERVICE)
+        except Exception as exc:
+            # Never the sweep's own failure: the ERROR line raises the sweeper's alarm.
+            log.error("the read files sweep failed", extra={"error": type(exc).__name__})
+        else:
+            log.info("read files sweep finished", extra=once_read)
     if deps.package_reads is not None:
         try:
             reads = package_reads.sweep(deps.engine, deps.package_reads)

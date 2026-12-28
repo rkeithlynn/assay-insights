@@ -127,6 +127,27 @@ def test_a_user_is_listed_their_own_and_an_admin_all_with_who_made_another_perso
     assert "made_by" not in everyone[admins]
 
 
+def test_a_ready_package_whose_files_were_removed_once_read_says_so_to_whoever_sees_it(
+    w: World,
+) -> None:
+    """Owner, 2026-12-28 (Head 59). The key is there for such a package and for no other."""
+    gone, there, over = made(w, "a-user"), made(w, "a-user"), made(w, "a-user")
+    w.db.execute("UPDATE assay.packages SET status = 'ready' WHERE id = ANY(%s)", [gone, there])
+    w.db.execute(
+        "UPDATE assay.packages SET status = 'withdrawn', reason = 'withdrawn', ended_at = now() "
+        "WHERE id = %s",
+        over,
+    )
+    w.db.execute(
+        "UPDATE assay.package_files SET removed_at = now() WHERE package_id = ANY(%s)",
+        [gone, over],
+    )
+    for sub in ("a-user", "a-admin"):
+        rows = listed(w, sub)
+        assert rows[gone]["files_removed"] is True, sub
+        assert "files_removed" not in rows[there] and "files_removed" not in rows[over], sub
+
+
 def test_a_users_own_packages_are_listed_however_many_others_made(w: World) -> None:
     mine = made(w, "a-user")
     for _ in range(51):

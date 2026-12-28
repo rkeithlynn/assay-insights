@@ -54,7 +54,7 @@ describe("the Draft package files block of Settings", () => {
     expect(screen.getByRole("heading", { name: "Draft package files" })).toBeInTheDocument();
     expect(screen.getByText(/They are never kept as documents, and they are removed for good/)).toBeInTheDocument();
     expect(
-      screen.getByText("0 removes a package's files once they have been read, and within a day at the latest. At most 30 days."),
+      screen.getByText("At most 30 days."),
     ).toBeInTheDocument();
     expect(screen.getByTestId("package-files-longer")).toHaveTextContent("It never extends a package uploaded under a shorter one.");
     expect(save()).toBeDisabled();
@@ -79,7 +79,7 @@ describe("the Draft package files block of Settings", () => {
     await type("0");
     await userEvent.click(save());
     expect(await screen.findByTestId("package-files-effect")).toHaveTextContent(
-      "No uploaded file is older than 1 day today, so the shorter period removes nothing now.",
+      "No uploaded file has been read yet and none is more than a day old, so the shorter period removes nothing now.",
     );
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByTestId("package-files-effect")).toBeNull());
@@ -107,7 +107,7 @@ describe("the Draft package files block of Settings", () => {
 
 describe("the words", () => {
   it("are these", () => {
-    expect(fileLimits(0, 30)).toBe("0 removes a package's files once they have been read, and within a day at the latest. At most 30 days.");
+    expect(fileLimits(0, 30)).toBe("At most 30 days.");
     expect(fileLimits(1, 30)).toBe("At most 30 days.");
     expect(fileProblem("5", 0, 30)).toBeNull();
     expect(fileProblem("", 0, 30)).toBe("Enter a whole number of days.");
