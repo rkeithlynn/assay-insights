@@ -183,14 +183,6 @@ export const LAST_24_HOURS: DateRangePickerProps.RelativeOption = {
   unit: "hour",
   type: "relative",
 };
-// What Contract Analysis's document picker opens with (owner, 2026-12-27): a year back from
-// now, by the calendar (`receivedRangeOf`). No history offers it: each passes its own options.
-export const LAST_12_MONTHS: DateRangePickerProps.RelativeOption = {
-  key: "previous-12-months",
-  amount: 12,
-  unit: "month",
-  type: "relative",
-};
 export const RELATIVE_OPTIONS: DateRangePickerProps.RelativeOption[] = [
   { key: "last-30-minutes", amount: 30, unit: "minute", type: "relative" },
   { key: "last-hour", amount: 1, unit: "hour", type: "relative" },
@@ -225,12 +217,6 @@ export const i18n: DateRangePickerProps.I18nStrings = {
 export function receivedRangeOf(value: DateRangePickerProps.Value | null, now = new Date()): { from?: string; to?: string } {
   if (value?.type === "relative" && (value.key === THIS_MONTH || value.key === YEAR_TO_DATE)) {
     const start = value.key === THIS_MONTH ? new Date(now.getFullYear(), now.getMonth(), 1) : new Date(now.getFullYear(), 0, 1);
-    return { from: start.toISOString(), to: now.toISOString() };
-  }
-  if (value?.type === "relative" && value.key === LAST_12_MONTHS.key) {
-    // The same day and time a year earlier: 365 or 366 days, inside what the API allows.
-    const start = new Date(now);
-    start.setFullYear(now.getFullYear() - 1);
     return { from: start.toISOString(), to: now.toISOString() };
   }
   return rangeOf(value, now);
@@ -1335,19 +1321,17 @@ export function RangeField({
   onChange,
   errorText,
   label = "Received",
-  options = RELATIVE_OPTIONS,
 }: {
   value: DateRangePickerProps.Value | null;
   onChange: (v: DateRangePickerProps.Value | null) => void;
   errorText?: string;
   label?: string;
-  options?: DateRangePickerProps.RelativeOption[];
 }) {
   return (
     <FormField label={label} errorText={errorText}>
       <DateRangePicker
         value={value}
-        relativeOptions={options}
+        relativeOptions={RELATIVE_OPTIONS}
         i18nStrings={i18n}
         isValidRange={(range) =>
           range?.type === "absolute" && (!range.startDate || !range.endDate)

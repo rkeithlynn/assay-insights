@@ -2,7 +2,7 @@
  * an admin sees of a summary is exactly what a signer would be given, and everything else
  * stands outside the signer's box. */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -11,13 +11,10 @@ import { type Session, SessionContext } from "../session";
 import { EnvelopeSummary } from "./EnvelopeSummary";
 
 const DOC = "00000000-0000-4000-8000-0000000000d1";
-const DOCUMENTS = {
-  total: 2,
-  documents: [
-    { id: DOC, file_name: "made-up-note.pdf", received_at: "2026-11-03T15:00:00Z", status: "ready", page_count: 6 },
-    { id: "00000000-0000-4000-8000-0000000000d2", file_name: "made-up-other.pdf", received_at: "2026-11-02T15:00:00Z", status: "ready", page_count: 2 },
-  ],
-};
+const PACKAGE = "00000000-0000-4000-8000-0000000000b1";
+const PACKAGES = [
+  { id: PACKAGE, status: "ready", reason: null, read: "read", created_at: "2026-12-28T14:05:00Z", ended_at: null, emptied_at: null, files: 3 },
+];
 
 const RECORD: EnvelopeSummaryRecord = {
   id: "00000000-0000-4000-8000-0000000000e1",
@@ -39,6 +36,8 @@ const RECORD: EnvelopeSummaryRecord = {
 
 const SUMMARY: EnvelopeSummaryOut = {
   ...RECORD,
+  document: null,
+  package_id: PACKAGE,
   summary: {
     sections: [
       { topic: "parties", heading: "Who the documents name", statements: ["The borrower is Mia Testperson."] },
@@ -64,14 +63,12 @@ const refused = (code: string, status = 409): Reply => Promise.resolve({ error: 
 function renderPage(made: () => Reply = () => ok(SUMMARY), earlier: EnvelopeSummaryRecord[] = []) {
   const listed = [...earlier];
   const get = vi.fn((path: string) => {
-    if (path === "/api/documents") return ok(DOCUMENTS);
     if (path === "/api/summaries") return ok(listed);
-    if (path === "/api/packages") return ok({ packages: [] });
-    if (path === "/api/documents/{document_id}/pdf-url") return ok({ url: "https://files.example.test/made-up.pdf" });
+    if (path === "/api/packages") return ok({ packages: PACKAGES });
     throw new Error(`unexpected request: ${path}`);
   });
-  const post = vi.fn((path: string, options: { body: { document_id: string } }) => {
-    if (path !== "/api/summaries" || !options.body.document_id) throw new Error(`unexpected request: ${path}`);
+  const post = vi.fn((path: string, options: { body: { package_id: string } }) => {
+    if (path !== "/api/summaries" || !options.body.package_id) throw new Error(`unexpected request: ${path}`);
     return made();
   });
   const session = { api: { GET: get, POST: post }, me: { role: "tenant-admin" } } as unknown as Session;
@@ -83,39 +80,44 @@ function renderPage(made: () => Reply = () => ok(SUMMARY), earlier: EnvelopeSumm
   return { get, post };
 }
 
-const makeButton = () => within(screen.getByTestId("summary-make")).getByRole("button", { name: "Make the summary" });
-const choose = async (name: string) => userEvent.click(await screen.findByRole("radio", { name: new RegExp(`^Choose ${name}`) }));
+const makeButton = () => within(screen.getByTestId("summary-make-package")).getByRole("button", { name: "Summarize the package" });
+const choose = async () => {
+  await userEvent.click(await screen.findByRole("button", { name: /Choose a package/ }));
+  await userEvent.click(await screen.findByRole("option"));
+};
 
 afterEach(() => {
   vi.clearAllMocks();
-  vi.unstubAllGlobals();
 });
 
 describe("the Envelope summary page", () => {
-  it("says that nothing is sent to a signer, and makes nothing until a document is chosen", async () => {
-    const { post } = renderPage();
+  it("says that nothing is sent to a signer, and makes nothing until a package is chosen", async () => {
+    const { get, post } = renderPage();
     expect(screen.getByRole("heading", { name: "Envelope summary" })).toBeInTheDocument();
     expect(screen.getByTestId("summary-not-delivered")).toHaveTextContent(
       "Nothing is sent to a signer. This page shows a tenant admin exactly what a signer would be given, so that it can be checked.",
     );
-    await screen.findByRole("radio", { name: /^Choose made-up-note\.pdf/ });
+    await screen.findByRole("button", { name: /Choose a package/ });
+    // The table is gone (owner, 2026-12-27): no stored document is asked for or listed.
+    expect(get.mock.calls.filter(([path]) => path.startsWith("/api/documents"))).toHaveLength(0);
+    expect(screen.queryByRole("radio")).toBeNull();
     expect(makeButton()).toBeDisabled();
     expect(post).not.toHaveBeenCalled();
     expect(screen.queryByTestId("summary-signer-box")).toBeNull();
   });
 
-  it("asks for a summary of the one chosen document", async () => {
+  it("asks for a summary of the one chosen package", async () => {
     const { post } = renderPage();
-    await choose("made-up-note\\.pdf");
+    await choose();
     await userEvent.click(makeButton());
     await screen.findByTestId("summary-signer-box");
     expect(post).toHaveBeenCalledTimes(1);
-    expect(post.mock.calls[0]?.[1]).toEqual({ body: { document_id: DOC } });
+    expect(post.mock.calls[0]?.[1]).toEqual({ body: { package_id: PACKAGE } });
   });
 
   it("shows in the signer's box exactly what the API sent, and nothing else", async () => {
     renderPage();
-    await choose("made-up-note\\.pdf");
+    await choose();
     await userEvent.click(makeButton());
     const box = await screen.findByTestId("summary-signer-box");
     // Every character inside the box is the API's: each heading, each statement, the disclaimer.
@@ -137,7 +139,7 @@ describe("the Envelope summary page", () => {
 
   it("shows where each statement comes from, the counts and the cost outside the box", async () => {
     renderPage();
-    await choose("made-up-note\\.pdf");
+    await choose();
     await userEvent.click(makeButton());
     const box = await screen.findByTestId("summary-signer-box");
     const sources = screen.getByTestId("summary-sources");
@@ -156,20 +158,16 @@ describe("the Envelope summary page", () => {
     expect(within(record).getByTestId("summary-usage")).toHaveTextContent(
       "Made-up Small · 3,120 tokens in · 4,318 tokens out · $0.0027 · 14.4 s",
     );
-    expect(screen.getByText("The words of a summary are not kept. To read this one again, make it again.")).toBeInTheDocument();
+    expect(screen.getByText(/^This summary is kept for your organization's period/)).toBeInTheDocument();
   });
 
-  it("opens the PDF at a source's page", async () => {
-    const opened = vi.fn();
-    vi.stubGlobal("open", opened);
+  it("names a source's page with nothing to open: a package's files are no documents", async () => {
     renderPage();
-    await choose("made-up-note\\.pdf");
+    await choose();
     await userEvent.click(makeButton());
     const sources = await screen.findByTestId("summary-sources");
-    const [first] = within(sources).getAllByRole("button", { name: "Page 2" });
-    if (!first) throw new Error("no source on page 2");
-    await userEvent.click(first);
-    await waitFor(() => expect(opened).toHaveBeenCalledWith("https://files.example.test/made-up.pdf#page=2", "_blank", "noopener,noreferrer"));
+    expect(within(sources).getAllByTestId("summary-source")[1]).toHaveTextContent("Page 2 “monthly payments of $462.71”");
+    expect(within(sources).queryByRole("button")).toBeNull();
   });
 
   it("puts a statement in as text, never as markup", async () => {
@@ -182,7 +180,7 @@ describe("the Envelope summary page", () => {
       sources: [],
     };
     renderPage(() => ok(hostile));
-    await choose("made-up-note\\.pdf");
+    await choose();
     await userEvent.click(makeButton());
     const box = await screen.findByTestId("summary-signer-box");
     expect(box.querySelector("img")).toBeNull();
@@ -203,7 +201,7 @@ describe("the Envelope summary page", () => {
       sources: [],
     };
     renderPage(() => ok(failed));
-    await choose("made-up-note\\.pdf");
+    await choose();
     await userEvent.click(makeButton());
     expect(await screen.findByTestId("summary-failed")).toHaveTextContent(
       "There is no summary: no statement the model gave could be found in the document on the page it named. Nothing is shown in its place.",
@@ -215,9 +213,9 @@ describe("the Envelope summary page", () => {
 
   it("says when no summary model is selected", async () => {
     renderPage(() => refused("summary_model_not_selected"));
-    await choose("made-up-note\\.pdf");
+    await choose();
     await userEvent.click(makeButton());
-    expect(await screen.findByTestId("summary-run-error")).toHaveTextContent(
+    expect(await screen.findByTestId("summary-package-error")).toHaveTextContent(
       "No summary model is selected for your organization. Choose one under Settings, Models.",
     );
     expect(screen.queryByTestId("summary-signer-box")).toBeNull();
@@ -236,7 +234,7 @@ describe("the Envelope summary page", () => {
 
   it("has no control that sends, shares or exports", async () => {
     renderPage();
-    await choose("made-up-note\\.pdf");
+    await choose();
     await userEvent.click(makeButton());
     await screen.findByTestId("summary-signer-box");
     for (const button of screen.getAllByRole("button")) {

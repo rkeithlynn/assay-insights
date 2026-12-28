@@ -2982,6 +2982,13 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**The table goes (Head 51, 2026-12-28; the portal only)**
+
+- Neither Contract Analysis nor Envelope summary lists stored documents. Both take a draft
+  package.
+- Contract Analysis opened from a stored document's pane is about that one document, for
+  tenant admins and users.
+
 **Both pages take a draft package (Head 50, 2026-12-28; no migration)**
 
 - Contract Analysis and Envelope summary each begin with a "Draft package" block, for tenant
