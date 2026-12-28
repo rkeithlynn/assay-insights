@@ -387,6 +387,94 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-28, later: Head 50 (the portal: both pages take a draft package, and Settings has the commentary's period) on `head-50`
+
+Where the sections below say no page uses a draft package, that Settings has no field for the
+commentary's period, or that its Retention block says nothing is removed, this is the
+present state once this head is deployed. **Committed on `head-50` (cut from `head-49`) and
+not deployed.** No migration, no grant, no permission.
+
+**CI on Head 49** (pull request #57, commit `5ecd0b3`): `portal` and `portal-render` passed; `python` was still waiting for a runner when this was written, and its result is in the next head's record. **CI on Head 48** (pull request #56): `portal` and `portal-render` passed; `python` 7,828 passed and 1 failed, the no-listing test left failing on purpose.
+
+**0. What it is.** The owner's item 6: "Both pages take a package in place of stored
+documents, and the table goes." The package is here; the table goes in the next head.
+
+**1. As built** (tenant admins; a tenant user's Contract Analysis page is as it was).
+
+- **A "Draft package" block stands first on Contract Analysis and on Envelope summary**, one
+  component for both (`portal/src/pages/DraftPackage.tsx`), with neutral words. It adds
+  files (PDF, JPEG, PNG; 12 at most), asks what each one is, uploads them, says how each
+  package stands, and offers those whose files have been read.
+- **It says first that nothing added there is kept as a document**: not in Ingestion history,
+  not in Ask, and removed for good at the tenant's period.
+- **No file name is sent.** The page shows the names of the files just chosen, from the
+  browser; afterwards a package is known by when it was made and how many files it has.
+- If one file does not arrive, the whole package is taken back and the page says so.
+- "Remove its files now" asks first.
+- **Contract Analysis** runs on the chosen package. Its result lists the files by what each
+  one is, with nothing to open, and says when a value was read from a barcode.
+- **Envelope summary** makes the summary from the envelope to be signed alone, and shows it in
+  the same box as before: exactly what a signer would be given. A package's summary can be
+  opened again from the list until its period is over.
+- **Settings**: "Contract Analysis of draft packages" with the commentary's period. Both
+  periods say how many a shorter one removes, before it is saved.
+- What was removed at its period says so, on both pages, with its counts.
+- `GET /packages` and `GET /packages/{id}` gain `read`: `read`, `failed`, or nothing.
+
+**2. Decisions I made** (the narrower and safer way each time).
+
+1. **A package is offered only once its files have been read.** One whose read failed says so
+   and cannot be chosen.
+2. The page asks for a package's state every five seconds, for at most 30 minutes after the
+   last thing done there. After that a reload asks again.
+3. **`read` says only how the latest read ended**, not why: no reason's code, no page count.
+4. The two pages share the block and no text of their own: the test that no sentence of one
+   page is a sentence of the other still holds.
+
+**3. Widenings, each for the owner's decision.** Nothing is merged or deployed until
+answered.
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | `read` on a package's state: one of two words, or nothing | Tenant admins, own tenant |
+
+**4. The existing assertions it changed.** **F: one to look at.**
+
+| Where (`portal/src/pages/`, and as named) | Was | Is |
+| --- | --- | --- |
+| **F** `ContractAnalysis.test.tsx`, the page as it opens; `portal/e2e/contractAnalysis.e2e.ts` | No file input for an admin or a user ("no way to add a file") | For an admin one, inside the draft package block; for a tenant user none. No way to add a **document**, which is what the owner removed on 2026-12-27 |
+| `retentionPanel.test.tsx`, the period as shown | "Nothing is removed yet." | "This is for summaries of draft packages, which are kept and then removed for good. The words of a stored document's summary are never kept." |
+| The same file, what a shorter period removes | asked of `/settings/retention/effect` | asked of `/settings/retention/kept-summaries/effect`, which counts what is really kept |
+| `summaryText.test.ts` | "No summary is older than 30 days today, ..." | "No kept summary is older than 30 days today, ..." |
+| `EnvelopeSummary.test.tsx`, the earlier summaries | "Counts only. The words of an earlier summary are not kept." | ends "Of a stored document's only the counts are kept." A stored document's still has nothing to open |
+| `tests/unit/test_api_packages.py`, a package's keys | nine | and `read` |
+
+Test setup, no assertion: four portal test files and the rendered check's stand-in API answer
+`/api/packages`. Generated: `portal/src/api/openapi.json`, `schema.d.ts`.
+
+**5. Known limits.**
+
+- The upload from a browser to a cases bucket has not been seen: the bucket's CORS rule
+  (Head 35) and the page's security policy admit it, read from the code.
+- A tenant user has no draft package.
+- The older route `/settings/retention/effect` is now used by no page.
+
+**Tested, Head 50** (2026-12-28, in the scratch worktree; `head-50` holds Heads 32 to 50). The whole Python suite, in three parts at once on three test databases, the image tests required, nothing skipped: **7,879 passed and 1 failed**, the no-listing test left failing on purpose. Ruff, the format check, mypy (582 files) and line endings pass. Portal: the type check, lint and **663 of 663** unit tests pass; the rendered check **248 passed**, and the screenshots of the package on both pages and of the commentary's period were looked at. New: `draftPackage.test.tsx`, `commentaryPanel.test.tsx`, `portal/e2e/draftPackage.e2e.ts`, and one API test. **No billed call.** No AWS call.
+
+**The preview is owed: the AWS sign-in expired.** **Worked out from the triggers, not
+previewed:** on top of Head 49 deployed, asleep: every image that hashes `db/assay_db` or the
+API's code, with its task definition or function, and the portal build. No migration.
+**Checks to expect: 202, 50, 210, 94 and 16** (this head adds none).
+
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; anything created
+  or deleted; a migration beyond those of the heads below.
+- **The checkout:** `git fetch origin`, then `git checkout -m --detach origin/head-50`.
+- **After the wake**, with made-up files only: Contract Analysis, add the made-up package's
+  files, say what each is, upload. Within some minutes the package can be chosen; analyse
+  it. Envelope summary, choose the same package and summarize it. Neither appears in
+  Ingestion history. **If an upload fails in the browser, stop and tell Claude**: it is the
+  first one to a cases bucket.
+
 ### 2026-12-28, later: Head 49 (a draft's commentary and Envelope summary are removed when their period is over, and seen gone; migration `0044`) on `head-49`
 
 Where the sections below say nothing removes a draft package's commentary or summary, or

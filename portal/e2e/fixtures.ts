@@ -538,6 +538,13 @@ const SUMMARY_MADE = {
   ],
 };
 
+export const PACKAGE_ID = "7f3a9c10-5b2d-4e6f-8a90-b1c2d3e4f506";
+const PACKAGES = [
+  { id: PACKAGE_ID, status: "ready", reason: null, read: "read", created_at: "2026-12-28T14:05:00Z", ended_at: null, emptied_at: null, files: 5 },
+  { id: "7f3a9c10-5b2d-4e6f-8a90-b1c2d3e4f507", status: "ready", reason: null, read: null, created_at: "2026-12-28T14:20:00Z", ended_at: null, emptied_at: null, files: 4 },
+  { id: "7f3a9c10-5b2d-4e6f-8a90-b1c2d3e4f508", status: "expired", reason: "period_over", read: "read", created_at: "2026-12-26T09:00:00Z", ended_at: "2026-12-27T09:00:00Z", emptied_at: "2026-12-27T09:04:00Z", files: 3 },
+];
+
 function analysisSummaries(persona: Persona) {
   // Who asked, and the model: tenant admins only, as the API answers.
   const admin = persona === "tenant-admin";
@@ -721,6 +728,13 @@ function apiResponse(persona: Persona, mfaRequired: boolean, method: string, pat
   if (path === "/api/summaries") return SUMMARY_RECORDS;
   if (path === "/api/settings/retention") return { summary_days: 396, summary_days_least: 1, summary_days_most: 396 };
   if (path === "/api/settings/retention/effect") return { summary_days: 30, summaries: 3 };
+  // What is made from a draft package and kept: the commentary's own period, and what a
+  // shorter period would remove of each.
+  if (path === "/api/settings/retention/kept-summaries/effect") return { days: 30, records: 3 };
+  if (path === "/api/settings/retention/commentary") return { days: 396, days_least: 1, days_most: 396 };
+  if (path === "/api/settings/retention/commentary/effect") return { days: 30, records: 5 };
+  // Draft packages (tenant admins): one ready to use, one being read, one that has ended.
+  if (path === "/api/packages") return { packages: PACKAGES };
   // A draft package's uploaded files: kept seven days here, so that one day is shorter.
   if (path === "/api/settings/retention/package-files") return { days: 7, days_least: 0, days_most: 30 };
   if (path === "/api/settings/retention/package-files/effect") return { days: 1, files: 4 };

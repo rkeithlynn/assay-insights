@@ -265,7 +265,9 @@ def recent(conn: Connection, limit: int = 50) -> list[Row[Any]]:
         conn.execute(
             text(
                 f"SELECT {PACKAGE_COLUMNS}, "  # noqa: S608  # nosec B608
-                "(SELECT count(*) FROM assay.package_files f WHERE f.package_id = p.id) AS files "
+                "(SELECT count(*) FROM assay.package_files f WHERE f.package_id = p.id) AS files, "
+                "(SELECT r.outcome FROM assay.package_reads r WHERE r.package_id = p.id "
+                "ORDER BY r.at DESC, r.id LIMIT 1) AS read "
                 "FROM assay.packages p ORDER BY created_at DESC, id LIMIT :limit"
             ),
             {"limit": limit},

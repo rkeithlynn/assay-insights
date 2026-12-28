@@ -33,9 +33,11 @@ for (const persona of ["tenant-admin", "tenant-user"] as const) {
     // The picker opens on the last 12 months (owner, 2026-12-27), not on the histories' 7 days.
     await expect(page.getByText("Last 12 months", { exact: true })).toBeVisible();
     await expect(page.getByText("Last 7 days", { exact: true })).toHaveCount(0);
-    // No file is added on this page (owner, 2026-12-27), by an admin or a user.
+    // No document is added on this page (owner, 2026-12-27), by an admin or a user. An
+    // admin's one file input is the draft package's, whose files are never documents.
     await expect(page.getByTestId("analysis-only-history")).toHaveText("This page analyses ready documents from Ingestion history.");
-    await expect(page.locator('input[type="file"]')).toHaveCount(0);
+    await expect(page.locator('input[type="file"]')).toHaveCount(persona === "tenant-admin" ? 1 : 0);
+    await expect(page.getByTestId("analysis-package").locator('input[type="file"]')).toHaveCount(persona === "tenant-admin" ? 1 : 0);
     await expect(page.getByText(/add files/i)).toHaveCount(0);
 
     // Only ready documents are offered: two of the ten the list answered.

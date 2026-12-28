@@ -66,6 +66,7 @@ function renderPage(made: () => Reply = () => ok(SUMMARY), earlier: EnvelopeSumm
   const get = vi.fn((path: string) => {
     if (path === "/api/documents") return ok(DOCUMENTS);
     if (path === "/api/summaries") return ok(listed);
+    if (path === "/api/packages") return ok({ packages: [] });
     if (path === "/api/documents/{document_id}/pdf-url") return ok({ url: "https://files.example.test/made-up.pdf" });
     throw new Error(`unexpected request: ${path}`);
   });
@@ -222,7 +223,7 @@ describe("the Envelope summary page", () => {
     expect(screen.queryByTestId("summary-signer-box")).toBeNull();
   });
 
-  it("lists earlier summaries as counts, with nothing to open", async () => {
+  it("lists the earlier summaries of stored documents as counts, with nothing to open", async () => {
     renderPage(undefined, [RECORD, { ...RECORD, id: "00000000-0000-4000-8000-0000000000e2", status: "failed", statements_shown: 0 }]);
     const earlier = await screen.findByTestId("summary-earlier");
     await within(earlier).findByText("Not made");
@@ -230,7 +231,7 @@ describe("the Envelope summary page", () => {
     expect(within(earlier).getByText("Complete")).toBeInTheDocument();
     expect(within(earlier).getAllByText("Made-up Small")).toHaveLength(2);
     expect(within(earlier).queryByRole("button")).toBeNull();
-    expect(screen.getByText("Counts only. The words of an earlier summary are not kept.")).toBeInTheDocument();
+    expect(screen.getByText(/Of a stored document's only the counts are kept\.$/)).toBeInTheDocument();
   });
 
   it("has no control that sends, shares or exports", async () => {

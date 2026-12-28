@@ -64,6 +64,22 @@ export const TEXT = {
   nothingFoundByChecks:
     "The checks in code found no conflict or concern among these documents. That is what these checks found, not everything that could be found.",
   modelNotRecorded: "Model not recorded",
+  // A draft package in place of documents (owner, 2026-12-27; tenant admins).
+  runPackage: "Analyse the package",
+  runningPackage: "Analysing the package. This can take up to a minute.",
+  resultFiles: "Files analysed",
+  ofPackage: "This is of a draft package. Its files are not documents, so none can be opened here.",
+  fromBarcode: "(read from the barcode)",
+  // Settings: how long the commentary on a draft package is kept.
+  keptTitle: "Contract Analysis of draft packages",
+  keptDescription: "How long your organization keeps the commentary made from a draft package.",
+  keptLabel: "Commentary on drafts, in days",
+  keptSave: "Save",
+  keptSaved: "Commentary period saved.",
+  keptConfirmTitle: "Keep commentary on drafts for a shorter time?",
+  keptConfirm: "Save and remove older commentary",
+  keptCancel: "Cancel",
+  keptNote: "Commentary on stored documents is not removed by this period.",
   // Earlier analyses.
   earlier: "Earlier analyses",
   earlierHelp: "The last 50 analyses. Choose one to see it again.",
@@ -112,6 +128,36 @@ export const TEXT = {
   settingsSaved: "Contract Analysis models saved.",
   settingsNoCatalog: "No model can be allowed for Contract Analysis yet. Contact Assay Insights.",
 } as const;
+
+/** Which model the package is analysed with: the one chosen below. */
+export function packageModelText(model: string | null): string {
+  return model === null ? TEXT.noModel : `Model: ${model}. It can be changed below, under New analysis.`;
+}
+
+/** In place of a commentary whose period is over. */
+export function removedText(at: string): string {
+  return `This commentary was removed on ${dateText(at, false) ?? "an unknown day"}, when its period was over. Its counts are kept.`;
+}
+
+/** The limits of the commentary's period, in words under the field. */
+export function keptLimits(least: number, most: number): string {
+  return `From ${least} day to ${most} days (13 months). Older commentary is removed for good.`;
+}
+
+export function keptProblem(text: string, least: number, most: number): string | null {
+  if (!/^\d{1,4}$/.test(text.trim())) return "Enter a whole number of days.";
+  const days = Number(text.trim());
+  if (days < least || days > most) return `Enter a number from ${least} to ${most}.`;
+  return null;
+}
+
+/** What a shorter period will remove, said before it is saved. */
+export function keptEffect(days: number, records: number): string {
+  const period = days === 1 ? "1 day" : `${days} days`;
+  if (records === 0) return `No commentary on a draft is older than ${period} today, so the shorter period removes nothing now.`;
+  const them = records === 1 ? "The commentary of 1 analysis is" : `The commentary of ${records} analyses is`;
+  return `${them} older than ${period}. It is removed for good within a few minutes of saving.`;
+}
 
 /** The overview's words for a kind of form, by its fixed type. */
 export const FORM_HELD: Record<string, string> = {

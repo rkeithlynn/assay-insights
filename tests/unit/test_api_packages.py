@@ -125,6 +125,7 @@ def _as_it_was(w: World) -> Iterator[None]:
     w.storage.down = False
     yield
     with psycopg.connect(w.db.url, autocommit=True) as conn:
+        conn.execute("DELETE FROM assay.package_reads")
         conn.execute("DELETE FROM assay.package_files")
         conn.execute("DELETE FROM assay.packages")
         conn.execute("UPDATE assay.tenants SET package_file_retention_days = 1")
@@ -273,6 +274,7 @@ def test_a_packages_state_is_read_with_its_files_and_no_key_or_link(w: World) ->
         "id",
         "status",
         "reason",
+        "read",
         "created_at",
         "file_days",
         "links_expire_at",
@@ -281,6 +283,7 @@ def test_a_packages_state_is_read_with_its_files_and_no_key_or_link(w: World) ->
         "files",
     }
     assert (body["status"], body["reason"], body["ended_at"]) == ("uploading", None, None)
+    assert body["read"] is None
     assert {(f["kind"], f["media_type"], f["status"]) for f in body["files"]} == {
         ("envelope", "application/pdf", "registered"),
         ("id_back", "image/png", "registered"),
@@ -303,6 +306,39 @@ def test_a_packages_state_is_read_with_its_files_and_no_key_or_link(w: World) ->
     assert [(p["id"], p["status"], p["files"]) for p in listed] == [(made["id"], "uploading", 2)]
     assert w.req("GET", f"/api/packages/{uuid.uuid4()}").status_code == 404
     assert w.req("GET", "/api/packages/not-an-id").status_code == 422
+
+
+def test_a_package_says_how_the_latest_read_of_its_files_ended_and_nothing_else_of_it(
+    w: World,
+) -> None:
+    """A page can use a package once its files have been read (Head 50). Read, failed or
+    nothing: never the reason's code, a page count or a word."""
+    first, second = (w.make(file("other", n)).json()["id"] for n in (1, 2))
+
+    def ended(package: str, outcome: str, ago: str) -> None:
+        w.db.execute(
+            "INSERT INTO assay.package_reads (tenant_id, package_id, outcome, reason, at) "
+            "VALUES (%s, %s, %s, %s, now() - %s::interval)",
+            w.db.tenants["a"],
+            package,
+            outcome,
+            None if outcome == "read" else "page_unreadable",
+            ago,
+        )
+
+    def seen(package: str) -> tuple[Any, Any]:
+        listed = {p["id"]: p for p in w.req("GET", "/api/packages").json()["packages"]}
+        got = w.req("GET", f"/api/packages/{package}")
+        assert "page_unreadable" not in got.text
+        return listed[package]["read"], got.json()["read"]
+
+    assert seen(first) == seen(second) == (None, None)
+    ended(first, "failed", "10 minutes")
+    assert seen(first) == ("failed", "failed")
+    ended(first, "read", "1 minute")
+    # The latest one counts, and another package's says nothing of this one.
+    assert seen(first) == ("read", "read")
+    assert seen(second) == (None, None)
 
 
 def test_a_package_is_withdrawn_once_and_the_audit_says_so(w: World) -> None:
