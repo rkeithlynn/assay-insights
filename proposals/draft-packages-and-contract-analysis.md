@@ -249,6 +249,11 @@ record is CLAUDE.md, "Head 39". In short:
   policy. A ready package's prefix holds clean files only.
 - **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
 
+**Contract Analysis on a package, as built (Head 47, 2026-12-28; migration `0042`).** The
+API takes `package_id` in place of `document_ids`; the commentary goes to
+`commentary/{package}/{analysis}.json` in the cases bucket. No page uses it yet. The record
+is CLAUDE.md, "Head 47".
+
 **The API's three sessions, as built (Head 46, 2026-12-28; migration `0041`).** What was
 read from a ready package, its commentaries and its Envelope summaries, each a storage
 session of its own bound to that one package. No route uses one yet. The record is

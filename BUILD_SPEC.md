@@ -2982,6 +2982,16 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**Contract Analysis on a draft package (Head 47, 2026-12-28; migration `0042`)**
+
+- `POST /analyses` takes a ready, read draft package in place of stored documents: exactly
+  one of the two. Tenant admins only, for a package and for what was made of one.
+- The same engine, limits, models and third-party gate. Each file is one document, by its
+  kind in fixed words. No envelope type with a package.
+- **A draft's commentary is in the tenant's cases bucket and never in the archive bucket**,
+  and the database holds it.
+- A place whose words are a barcode's says so.
+
 **The API's sessions for a draft package (Head 46, 2026-12-28; migration `0041`)**
 
 - Three storage sessions, each bound to one package: what was read from it

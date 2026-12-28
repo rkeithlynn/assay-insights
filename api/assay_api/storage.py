@@ -53,8 +53,9 @@ class Storage(Protocol):
 
 
 class PackageStorage(Protocol):
-    """A context bound to one package of the tenant's cases bucket (temporary packages,
-    slice 2): the API asks for `CASE_UPLOAD` only, to sign that package's links."""
+    """A context bound to one package of the tenant's cases bucket: `CASE_UPLOAD`, to sign
+    that package's links, and the three of `assay_api.package_objects` (what was read from
+    it, its commentaries, its Envelope summaries)."""
 
     def package(
         self, tenant_id: uuid.UUID, access: StorageAccess, job: str, package_id: uuid.UUID

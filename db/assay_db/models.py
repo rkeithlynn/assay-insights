@@ -1413,6 +1413,9 @@ class Analysis(Base):
     """One Contract Analysis: who asked, when, with which model, over how many documents,
     and how it ended. **Counts, IDs and codes only**: the commentary's words and every value
     are in the tenant's bucket (`result_key`), and nowhere in the database.
+
+    `package_id`: the draft package it read, in place of stored documents (0042). Its
+    record is then in the cases bucket.
     """
 
     __tablename__ = "analyses"
@@ -1433,7 +1436,17 @@ class Analysis(Base):
             "(status = 'failed' AND error_code IS NOT NULL AND error_code ~ '^[a-z_]{1,40}$')",
             name="outcome",
         ),
+        # A draft package's commentary has its one place in the cases bucket, and a stored
+        # document's is never there (0042).
+        CheckConstraint(
+            "result_key IS NULL OR CASE WHEN package_id IS NULL "
+            "THEN result_key NOT LIKE 'commentary/%' "
+            "ELSE result_key = 'commentary/' || package_id::text || '/' || id::text || '.json' END",
+            name="package",
+        ),
+        child_of("packages", "package_id"),
         Index("ix_analyses_tenant_id_requested_at", "tenant_id", "requested_at"),
+        Index("ix_analyses_tenant_id_package_id", "tenant_id", "package_id"),
     )
 
     id: Mapped[uuid_pk]
@@ -1456,6 +1469,7 @@ class Analysis(Base):
     result_key: Mapped[str | None]
     error_code: Mapped[str | None]
     duration_ms: Mapped[int | None]
+    package_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
 
 class AnalysisDocument(Base):

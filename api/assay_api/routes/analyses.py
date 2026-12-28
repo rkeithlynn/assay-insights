@@ -3,6 +3,11 @@
 - `POST /analyses` (tenant admins and users): several ready documents of the caller's own
   tenant and one of the tenant's allowed models; code's checks, one model call, every
   finding judged in code (`assay_api.analysis`). The answer is the commentary.
+  **Or one draft package in place of documents** (owner, 2026-12-27; tenant admins, who
+  alone make packages): a ready package whose files were read, each file one document of
+  the analysis, by the same engine under the same limits. A package's files have no name:
+  the kind the person chose stands in its place. No envelope type with a package: the
+  forms inside a draft envelope are not told apart.
 - `GET /analyses`, `GET /analyses/{id}`: the tenant's own results.
 - `GET /analysis/models`: the models the tenant allows, by name, for the page's picker.
 - `GET`, `PUT /settings/analysis-models` (tenant admins): the models the tenant allows for
@@ -17,6 +22,9 @@ What is kept where:
 - **The tenant's bucket** has the commentary: each finding's words, its places and their
   quoted words (a sensitive number cut to its last four), under the tenant's key. Written
   with a CHAT context and read back with a READ context, the two the API already holds.
+  **A draft package's commentary is in the cases bucket**, under the package's own prefix,
+  and never in the archive bucket: written and read with a `case_commentary` context. Only
+  tenant admins see one.
 - **A model** is sent each document's page text, as data, under labels: no file name, no
   ID, no tenant. Nothing of it is logged.
 
@@ -36,16 +44,26 @@ from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 from sqlalchemy import text
 from starlette import status as http
 
 from assay_api import analysis, query, timing, typecheck
 from assay_api.bedrock import Bedrock, BedrockFailed
+from assay_api.package_docs import docs_of
+from assay_api.package_objects import (
+    PackageObjects,
+    S3PackageObjects,
+    read_package,
+    text_unavailable,
+)
+from assay_api.package_text import NotAPackageText
 from assay_api.requestinfo import request_info
 from assay_api.routes.batches import StorageDep
 from assay_api.routes.chat import ChatLog, S3ChatLog, _context
+from assay_api.routes.packages import StorageDep as PackageStorageDep
 from assay_api.security import Caller, TenantAdmin, TenantMember
+from assay_api.storage import PackageStorage
 from assay_api.texts import S3TextStore, TextStore
 from assay_api.texts import pages_of as _pages
 from assay_db import audit, envelopes
@@ -80,6 +98,7 @@ class Analysing:
         cost_cap: Decimal | None = None,
         log: ChatLog | None = None,
         texts: TextStore | None = None,
+        package_objects: PackageObjects | None = None,
     ) -> None:
         self.bedrock = bedrock
         self.profiles = profiles
@@ -87,6 +106,7 @@ class Analysing:
         self.cost_cap = cost_cap
         self.log: ChatLog = log or S3ChatLog()
         self.texts: TextStore = texts or S3TextStore()
+        self.package_objects: PackageObjects = package_objects or S3PackageObjects()
 
 
 def analysing(request: Request) -> Analysing:
@@ -268,12 +288,22 @@ def set_analysis_models(
 class AnalysisIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    document_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=rules.MAX_DOCUMENTS)]
+    # Exactly one of the two: stored documents, or one draft package (tenant admins).
+    document_ids: (
+        Annotated[list[uuid.UUID], Field(min_length=1, max_length=rules.MAX_DOCUMENTS)] | None
+    ) = None
+    package_id: uuid.UUID | None = None
     # One of the tenant's allowed models; left out, the tenant's default.
     model_id: uuid.UUID | None = None
     # One of the tenant's active envelope types, chosen by the person running the analysis
     # (owner, 2026-12-27): the group is then also checked against it, by code alone.
     envelope_type_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _documents_or_a_package(self) -> AnalysisIn:
+        if (self.document_ids is None) == (self.package_id is None):
+            raise ValueError("documents or a package, and not both")
+        return self
 
 
 class AnalysisDocumentOut(BaseModel):
@@ -288,6 +318,16 @@ class PlaceOut(BaseModel):
     document: int
     page: int
     quote: str
+    # True: the words are the name a license's barcode gave, not words the page prints.
+    barcode: bool | None = None
+
+    @model_serializer(mode="wrap")
+    def _only_where_it_is_one(self, handler):  # type: ignore[no-untyped-def]
+        """The key is left out for words a page prints, as every place was before packages."""
+        out = handler(self)
+        if not out.get("barcode"):
+            out.pop("barcode", None)
+        return out
 
 
 class FindingOut(BaseModel):
@@ -321,6 +361,16 @@ class AnalysisSummary(BaseModel):
     requested_by: str | None = None
     # The catalog name of the model the analysis was asked of. For tenant admins only.
     model: str | None = None
+    # The draft package it read, in place of stored documents.
+    package_id: uuid.UUID | None = None
+
+    @model_serializer(mode="wrap")
+    def _only_for_a_package(self, handler):  # type: ignore[no-untyped-def]
+        """The key is left out for stored documents, as every answer was before packages."""
+        out = handler(self)
+        if out.get("package_id") is None:
+            out.pop("package_id", None)
+        return out
 
 
 class AnalysisOut(AnalysisSummary):
@@ -546,6 +596,26 @@ def _read_docs(
     return docs
 
 
+def _package_docs(
+    caller: Caller, store: PackageStorage, analysing: Analysing, package_id: uuid.UUID
+) -> list[analysis.Doc]:
+    """A draft package's files as the analysis's documents. The package is the caller's own
+    tenant's, ready, and read; anything else is refused before storage is asked."""
+    raw = read_package(
+        caller.conn,
+        store,
+        analysing.package_objects,
+        tenant_id=caller.account.tenant_id,
+        package_id=package_id,
+        job="analysis_package",
+    )
+    try:
+        return docs_of(raw, package_id)
+    except NotAPackageText as exc:  # a fixed code, and nothing of the object
+        log.error("a package's text object was refused", extra={"why": exc.code})
+        raise text_unavailable() from None
+
+
 def _type_of(caller: Caller, envelope_type_id: uuid.UUID) -> typecheck.TypeOfEnvelope:
     """The chosen envelope type as its current version says it: its forms in order, and for
     each of the tenant's own forms its title, its title hints and its required fields. Read
@@ -702,13 +772,15 @@ def _out(row: Any, stored: dict[str, Any] | None, caller: Caller) -> AnalysisOut
         usage=_usage(caller, row.id),
         overview=overview,
         type_check=checked,
+        package_id=row.package_id,
     )
 
 
 ONE = (
     "SELECT a.id, a.requested_at, a.status, a.error_code, a.documents, a.findings, "
     "a.findings_code, a.findings_model, a.dropped, a.checks_run, a.check_version, "
-    "a.model_answered, a.result_key, u.email AS requested_email, m.name AS model_name "
+    "a.model_answered, a.result_key, a.package_id, u.email AS requested_email, "
+    "m.name AS model_name "
     "FROM assay.analyses a "
     "LEFT JOIN assay.users u ON u.tenant_id = a.tenant_id AND u.id = a.requested_by "
     "LEFT JOIN assay.ai_models m ON m.id = a.model_id "
@@ -717,10 +789,16 @@ ONE = (
 
 @router.get("/analyses", response_model=list[AnalysisSummary])
 def list_analyses(caller: TenantMember) -> list[AnalysisSummary]:
-    rows = caller.conn.execute(
-        text(ONE + "ORDER BY a.requested_at DESC, a.id LIMIT :most"), {"most": MAX_LISTED}
-    ).all()
     admin = caller.account.role == ADMIN
+    # A draft package is for tenant admins, and so is what was made of one.
+    rows = caller.conn.execute(
+        text(
+            ONE
+            + ("" if admin else "WHERE a.package_id IS NULL ")
+            + "ORDER BY a.requested_at DESC, a.id LIMIT :most"
+        ),
+        {"most": MAX_LISTED},
+    ).all()
     return [
         AnalysisSummary(
             id=r.id,
@@ -731,9 +809,29 @@ def list_analyses(caller: TenantMember) -> list[AnalysisSummary]:
             findings=r.findings,
             requested_by=r.requested_email if admin else None,
             model=r.model_name if admin else None,
+            package_id=r.package_id,
         )
         for r in rows
     ]
+
+
+def _stored_of_package(
+    caller: Caller, store: PackageStorage, analysing: Analysing, row: Any
+) -> dict[str, Any] | None:
+    """A draft package's commentary, from the cases bucket. The storage service answers for
+    a package that has ended too: a commentary's period is its own."""
+    try:
+        ctx = store.package(
+            caller.account.tenant_id,
+            StorageAccess.CASE_COMMENTARY,
+            "analysis_read",
+            row.package_id,
+        )
+        value = json.loads(analysing.package_objects.get(ctx, row.result_key))
+    except Exception as exc:  # by its name only: a key or a message could hold an ID
+        log.error("an analysis record could not be read", extra={"error": type(exc).__name__})
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def _stored(analysing: Analysing, ctx: StorageContext, key: str | None) -> dict[str, Any] | None:
@@ -750,13 +848,19 @@ def _stored(analysing: Analysing, ctx: StorageContext, key: str | None) -> dict[
 
 @router.get("/analyses/{analysis_id}", response_model=AnalysisOut)
 def get_analysis(
-    analysis_id: uuid.UUID, caller: TenantMember, store: StorageDep, analysing: AnalysingDep
+    analysis_id: uuid.UUID,
+    caller: TenantMember,
+    store: StorageDep,
+    package_store: PackageStorageDep,
+    analysing: AnalysingDep,
 ) -> AnalysisOut:
     row = caller.conn.execute(text(ONE + "WHERE a.id = :id"), {"id": analysis_id}).one_or_none()
-    if row is None:
+    if row is None or (row.package_id is not None and caller.account.role != ADMIN):
         raise HTTPException(status_code=http.HTTP_404_NOT_FOUND, detail="analysis_not_found")
     stored = None
-    if row.result_key:
+    if row.result_key and row.package_id is not None:
+        stored = _stored_of_package(caller, package_store, analysing, row)
+    elif row.result_key:
         ctx = _context(store, caller, StorageAccess.READ, "analysis_read")
         stored = _stored(analysing, ctx, row.result_key)
     return _out(row, stored, caller)
@@ -767,20 +871,33 @@ def run_analysis(
     body: AnalysisIn,
     caller: TenantMember,
     store: StorageDep,
+    package_store: PackageStorageDep,
     analysing: AnalysingDep,
     request: Request,
 ) -> AnalysisOut:
     started = timing.clock()
     conn = caller.conn
     account = caller.account
+    package_id = body.package_id
+    if package_id is not None:
+        if account.role != ADMIN:
+            raise HTTPException(status_code=http.HTTP_403_FORBIDDEN, detail="forbidden")
+        if body.envelope_type_id is not None:
+            # The forms inside a draft envelope are not told apart, so every one of the
+            # type's would read "not found".
+            raise _conflict("envelope_type_not_for_package")
     model_row = _chosen_model(caller, analysing, body.model_id)
     model = _query_model(model_row)
     # Before any document is read or any call is made: a type that is not the tenant's own,
     # or is retired, stops the analysis.
     of_type = _type_of(caller, body.envelope_type_id) if body.envelope_type_id else None
-    rows = _documents(caller, body.document_ids)
-    read = _context(store, caller, StorageAccess.READ, "analysis_text")
-    docs = _read_docs(caller, analysing, read, rows)
+    rows: list[Any] = []
+    if package_id is not None:
+        docs = _package_docs(caller, package_store, analysing, package_id)
+    else:
+        rows = _documents(caller, body.document_ids or [])
+        read = _context(store, caller, StorageAccess.READ, "analysis_text")
+        docs = _read_docs(caller, analysing, read, rows)
     pages = sum(len(doc.pages) for doc in docs)
     if pages > rules.MAX_PAGES:
         raise _conflict("analysis_too_many_pages")
@@ -847,7 +964,11 @@ def run_analysis(
 
     analysis_id = uuid.uuid4()
     requested_at = dt.datetime.now(dt.UTC)
-    key = keys.analysis_key(analysis_id)
+    key = (
+        keys.analysis_key(analysis_id)
+        if package_id is None
+        else keys.cases_commentary_key(package_id, analysis_id)
+    )
     stored = {
         "kind": "contract_analysis",
         "version": RECORD_VERSION,
@@ -875,10 +996,19 @@ def run_analysis(
         # The type's titles and field names are the tenant's wording: here, in the tenant's
         # bucket, and in no database row.
         stored["type_check"] = checked.model_dump()
+    if package_id is not None:
+        stored["package_id"] = str(package_id)
+    record = json.dumps(stored, ensure_ascii=False).encode("utf-8")
     error: str | None = None
     try:
-        write = _context(store, caller, StorageAccess.CHAT, "analysis_record")
-        analysing.log.put(write, key, json.dumps(stored, ensure_ascii=False).encode("utf-8"))
+        if package_id is None:
+            write = _context(store, caller, StorageAccess.CHAT, "analysis_record")
+            analysing.log.put(write, key, record)
+        else:
+            write = package_store.package(
+                account.tenant_id, StorageAccess.CASE_COMMENTARY, "analysis_record", package_id
+            )
+            analysing.package_objects.put(write, key, record)
     except Exception as exc:
         # The call was made and is recorded all the same; the commentary is not shown.
         log.error("an analysis record could not be written", extra={"error": type(exc).__name__})
@@ -888,13 +1018,15 @@ def run_analysis(
         text(
             "INSERT INTO assay.analyses (id, tenant_id, requested_by, requested_at, status, "
             "model_id, documents, pages, findings, findings_code, findings_model, dropped, "
-            "checks_run, check_version, model_answered, result_key, error_code, duration_ms) "
+            "checks_run, check_version, model_answered, result_key, error_code, duration_ms, "
+            "package_id) "
             "VALUES (:id, :tenant, :by, :at, :status, :model, :documents, :pages, :findings, "
             ":by_code, :by_model, CAST(:dropped AS jsonb), :checks, :version, :answered, :key, "
-            ":error, :duration)"
+            ":error, :duration, :package)"
         ),
         {
             "id": analysis_id,
+            "package": package_id,
             "tenant": account.tenant_id,
             "by": account.user_id,
             "at": requested_at,
@@ -914,7 +1046,8 @@ def run_analysis(
             "duration": timing.since(started),
         },
     )
-    for doc, row in zip(docs, rows, strict=True):
+    # A package's files are never documents: they have no row here.
+    for doc, row in zip(docs if rows else [], rows, strict=True):
         conn.execute(
             text(
                 "INSERT INTO assay.analysis_documents (tenant_id, analysis_id, seq, "
@@ -986,6 +1119,7 @@ def run_analysis(
             "model_answered": report is not None,
             "status": "complete" if complete else "failed",
             "check_version": rules.CHECK_VERSION,
+            **({"package_id": str(package_id)} if package_id is not None else {}),
             # An ID, a version and two counts: never the type's code, a title or a name.
             **(
                 {

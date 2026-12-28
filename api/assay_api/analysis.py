@@ -180,11 +180,14 @@ class Doc:
 @dataclass(frozen=True)
 class Shown:
     """A place a finding rests on, as it is shown and stored in the tenant's bucket: the
-    document's place in the list, the page, and the words (already masked)."""
+    document's place in the list, the page, and the words (already masked). `barcode`: the
+    words are the name a license's barcode gave, on that page, and no words the page
+    prints."""
 
     seq: int
     page: int
     quote: str
+    barcode: bool = False
 
 
 @dataclass(frozen=True)
@@ -239,12 +242,18 @@ def employers_agree(one: str, other: str) -> bool:
     return bool(a) and _in_order(a, b)
 
 
+def _of_barcode(fact: Fact) -> bool:
+    return fact.form == ID_DOCUMENT and fact.name == BARCODE_NAME
+
+
 def _place(doc: Doc, fact: Fact) -> Shown:
-    return Shown(doc.seq, fact.page, masked(" ".join(fact.value.split())))
+    return Shown(
+        doc.seq, fact.page, masked(" ".join(fact.value.split())), barcode=_of_barcode(fact)
+    )
 
 
 def _where(doc: Doc, fact: Fact) -> str:
-    if fact.form == ID_DOCUMENT and fact.name == BARCODE_NAME:
+    if _of_barcode(fact):
         return f"({doc.label}, the barcode on page {fact.page})"
     return f"({doc.label}, page {fact.page})"
 
@@ -1350,5 +1359,9 @@ def stored_finding(finding: Finding) -> dict[str, Any]:
         "kind": finding.kind,
         "source": finding.source,
         "statement": finding.statement,
-        "places": [{"document": p.seq, "page": p.page, "quote": p.quote} for p in finding.places],
+        "places": [
+            {"document": p.seq, "page": p.page, "quote": p.quote}
+            | ({"barcode": True} if p.barcode else {})
+            for p in finding.places
+        ],
     }
