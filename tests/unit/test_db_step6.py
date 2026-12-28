@@ -64,6 +64,9 @@ FUNCTIONS = {
     # Migration 0040 (owner, 2026-12-27): which tenants have a ready package. Tenant IDs
     # only, for the sweeper.
     "tenants_with_ready_packages": APP_TENANT,
+    # Migration 0044 (owner, 2026-12-27): which tenants have a commentary or a summary of a
+    # draft package past its period. Tenant IDs only, for the sweeper.
+    "tenants_with_records_past_period": APP_TENANT,
 }
 
 
@@ -152,7 +155,20 @@ def test_the_lookup_owner_reads_only_the_columns_the_lookups_need(db: TestDb) ->
         # (the owner approved the grant on 2026-11-28). No name and no status.
         # Migration 0014 (P9, approved 2026-11-28): `extraction_model`, the tenant's selected
         # ingest model, for `worker_model()`. Not the answer model.
-        "tenants": {"id", "max_pages", "max_pages_ceiling", "extraction_model"},
+        # Migration 0044: the two periods, for `tenants_with_records_past_period()`.
+        "tenants": {
+            "id",
+            "max_pages",
+            "max_pages_ceiling",
+            "extraction_model",
+            "commentary_retention_days",
+            "summary_retention_days",
+        },
+        # Migration 0044: IDs, a time and an object's key, which is IDs too. No count, no
+        # code, no model and no person.
+        "analyses": {"tenant_id", "id", "package_id", "requested_at", "result_key"},
+        "envelope_summaries": {"tenant_id", "id", "package_id", "requested_at", "result_key"},
+        "record_removals": {"tenant_id", "kind", "record_id"},
         # Migration 0014 (P9): what `worker_model()` reads of the catalog and of which models
         # a tenant may use. No model name, no `enabled_by`.
         "tenant_models": {"tenant_id", "model_id", "job"},

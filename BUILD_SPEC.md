@@ -2982,6 +2982,16 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**How long a draft's commentary and Envelope summary are kept (Head 49, 2026-12-28; migration
+`0044`)**
+
+- Each has the tenant's own period, set by its admin: 396 days unless fewer, never under 1.
+  The database holds both limits for every role.
+- The sweeper removes what is past its period from the tenant's cases bucket and **records a
+  removal only when the object is seen gone**. The rows with counts and codes stay.
+- A removed one answers with its counts, `removed_at` and no word.
+- A stored document's commentary is in the archive bucket and is never removed.
+
 **The Envelope summary of a draft package (Head 48, 2026-12-28; migration `0043`)**
 
 - `POST /summaries` takes a ready, read draft package in place of a stored document: exactly

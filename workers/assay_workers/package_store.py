@@ -18,6 +18,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Protocol
 
+from assay_db import records
 from assay_tss import keys
 from assay_tss.client import TssClient
 from assay_tss.models import StorageAccess, StorageContext, source_identity
@@ -122,6 +123,37 @@ class S3PackageTextRemover:
         return not self._listed()
 
 
+class S3RecordRemover:
+    """Removes one commentary or one Envelope summary of a package at a time, and looks for
+    it afterwards: a listing for exactly its key. With a session for that kind and that
+    package, which reaches nothing else; a key outside its prefix is refused here first."""
+
+    def __init__(self, ctx: StorageContext) -> None:
+        prefix_of = RECORD_REMOVAL_PREFIXES.get(ctx.access)
+        if prefix_of is None or ctx.package_id is None:
+            raise ValueError("a package's record is removed with its own removal context only")
+        self._bucket = ctx.cases_bucket
+        self._prefix = prefix_of(ctx.package_id)
+        self._s3: S3Client = ctx.session().client("s3", region_name=ctx.region, config=AWS_CONFIG)
+
+    def remove(self, key: str) -> bool:
+        if not key.startswith(self._prefix):
+            raise ValueError("not a record of this context's package and kind")
+        self._s3.delete_object(Bucket=self._bucket, Key=key)
+        page = self._s3.list_objects_v2(Bucket=self._bucket, Prefix=key, MaxKeys=PASS_KEYS)
+        return not any(str(item["Key"]) == key for item in page.get("Contents", []))
+
+
+RECORD_REMOVAL_PREFIXES = {
+    StorageAccess.CASE_COMMENTARY_REMOVE: keys.cases_session_commentary_prefix,
+    StorageAccess.CASE_SUMMARY_REMOVE: keys.cases_session_summary_prefix,
+}
+RECORD_REMOVALS = {
+    records.COMMENTARY: StorageAccess.CASE_COMMENTARY_REMOVE,
+    records.SUMMARY: StorageAccess.CASE_SUMMARY_REMOVE,
+}
+
+
 class TssPackageRemoverSource:
     def __init__(self, endpoint_url: str, *, region: str) -> None:
         self._client = TssClient(endpoint_url, region=region)
@@ -147,3 +179,14 @@ class TssPackageRemoverSource:
             package_id=package_id,
         )
         return S3PackageTextRemover(ctx)
+
+    def record_remover(
+        self, tenant_id: uuid.UUID, package_id: uuid.UUID, kind: str, service: str, job: str
+    ) -> S3RecordRemover:
+        ctx = self._client.resolve(
+            tenant_id,
+            RECORD_REMOVALS[kind],
+            source_identity(service, job),
+            package_id=package_id,
+        )
+        return S3RecordRemover(ctx)

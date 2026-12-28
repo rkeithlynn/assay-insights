@@ -387,6 +387,116 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-28, later: Head 49 (a draft's commentary and Envelope summary are removed when their period is over, and seen gone; migration `0044`) on `head-49`
+
+Where the sections below say nothing removes a draft package's commentary or summary, or
+that the commentary's period is still to come, this is the present state once this head is
+deployed. **Committed on `head-49` (cut from `head-48`) and not deployed.**
+
+**CI on Head 48** (pull request #56, commit `c47a25f`): `portal` and `portal-render` passed; `python` was still waiting for a runner when this was written, and its result is in the next head's record. **CI on Head 47** (pull request #55): `portal` and `portal-render` passed; `python` 7,810 passed and 1 failed, the no-listing test left failing on purpose.
+
+**0. What it is.** Part 3 of the owner's message: each kept for the tenant's own period, 13
+months unless the admin chooses fewer, 1 day at least; the database holds the rule and its
+limits; the page can say what a shorter period will remove; a change is audited; and the
+deletion is proved.
+
+**1. As built.**
+
+- **The commentary's period**: `tenants.commentary_retention_days`, 396 by default, 1 to 396
+  by a check on the table for every role. The Envelope summary's own (`0036`) now has
+  something to act on.
+- **The sweeper removes what is past its period**, every five minutes, at most 100 of each
+  kind a tenant a run, the oldest first (`workers/assay_workers/record_retention.py`): it
+  deletes the object, looks for exactly that key, and **records a removal only when the key
+  is seen gone** (`record_removals`, insert-only). One that is still there is tried again. A
+  delete in a cases bucket is final.
+- **A shorter period reaches what is already kept**, at the next sweep.
+- **Two storage sessions, one for each kind** (`case_commentary_remove`,
+  `case_summary_remove`): delete and list under one package's one prefix. Neither reads,
+  writes, or reaches the other's.
+- One audit row a run for a tenant (`package_records_removed`): counts and the two periods.
+- **Afterwards** an analysis or a summary answers with its counts and codes, `removed_at`,
+  and no word; nothing is asked of the bucket.
+- **Routes** (tenant admins): `GET` and `PUT /settings/retention/commentary`;
+  `/settings/retention/commentary/effect?days=N` and
+  `/settings/retention/kept-summaries/effect?days=N`, each the count a period would remove.
+- **Never chosen:** a stored document's commentary. It is in the archive bucket, where no
+  role may delete.
+
+**2. Decisions I made** (the narrower and safer way each time).
+
+1. **The rows stay**, with their counts and codes: no role is given DELETE. The plan's
+   removal of the rows is not built.
+2. **Two removal sessions, not one**, so that no session reaches both kinds.
+3. **Which records are past their period is the sweeper's judgement**, from the tenant's
+   rows. The storage service does not check it: a sweeper's session can remove any record of
+   that kind of that package.
+4. An object whose database row could not be written is not found by the sweep. The bucket's
+   own 400-day rule removes it.
+5. The older `/settings/retention/effect` is unchanged: it counts every summary's record, a
+   stored document's too. The new route counts what is really kept.
+
+**3. Widenings, each for the owner's decision.** Nothing is merged or deployed until
+answered.
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | Two storage sessions, each `s3:DeleteObject` and `s3:ListBucket` under one package's one prefix of the cases bucket. **A delete there is final** | The sweeper; the isolation runner, for the two test tenants |
+| 2 | UPDATE of `tenants.commentary_retention_days`; SELECT and INSERT on `record_removals` | `app_tenant`, own tenant |
+| 3 | EXECUTE on `pipeline.tenants_with_records_past_period()`: tenant IDs only | `app_tenant` |
+| 4 | SELECT on five columns of `analyses` and of `envelope_summaries` (IDs, a time, the key), three of `record_removals`, two periods of `tenants` | `pipeline_lookup`, which cannot sign in |
+| 5 | The new period, a number of days, under the SELECT on the whole of `tenants` they hold since `0001`. No route or view shows it | `platform_reader`, `platform_writer` |
+| 6 | The four routes above; `removed_at` on an analysis and a summary | Tenant admins; `removed_at` only where there is one |
+| 7 | The audit action `package_records_removed`, and `retention_changed` with the rule `commentary` | Both master roles, as every audit row: counts and days |
+
+No IAM policy, endpoint, bucket, key or queue changes: the tenant role and the endpoint
+admit both actions on a cases bucket since the slice that made it.
+
+**4. The existing assertions it changed** (each a list that grows; none loosened). **Two
+to look at (F): `test_db_limits.py`, because you asked for that confirmation, and
+`test_api_summaries.py`, because it holds that nothing delivers a summary.**
+
+| Where (`tests/`) | Was | Is |
+| --- | --- | --- |
+| `unit/pgtest.py` | `HEAD_REVISION = "0043"` | `"0044"` |
+| `unit/test_db_security.py` | 49 tenant tables; the matrix; the tenant's updatable columns of `tenants` | 50; and `record_removals: {SELECT, INSERT}`; and `commentary_retention_days` |
+| `unit/test_db_step6.py` | the lookup functions; the lookup role's columns | and `tenants_with_records_past_period`; and the columns of widening 4 |
+| `unit/test_infra_packages.py`, `test_tss_tenant_limit.py` | who may ask for what | and the two, for the sweeper and the runner |
+| `unit/test_package_text_removal.py` | the sweeper's access list as one line, ending `"case_text_remove")` | the same four in the same order, then the two |
+| `unit/test_tss_policies.py`, `test_cases_bucket.py`, `test_stale_vectors.py` | the accesses named with a package | and the two |
+| `unit/test_pipeline_log_tenant.py` | the modules that name a tenant in a log line | and `record_retention.py` |
+| **F** `unit/test_db_limits.py`, `test_the_lookup_owner_reads_four_columns_of_tenants_...` | `pipeline_lookup` reads `id`, `max_pages`, `max_pages_ceiling`, `extraction_model` of `tenants` | renamed `..._six_columns_...`: and `summary_retention_days`, `commentary_retention_days`, two whole numbers. Every other column is still tried and refused |
+| **F** `unit/test_api_summaries.py`, `test_nothing_delivers_a_summary` | three routes have "summar" in their path | and `GET /settings/retention/kept-summaries/effect`: a count, for Settings. The line that no path speaks of delivering, sharing or a signer is as it was |
+| `unit/test_api_package_analysis.py`, `test_only_the_tenants_role_has_the_new_column_...` | `app_tenant` alone holds `analyses.package_id` | and `pipeline_lookup`, SELECT (widening 4) |
+
+`test_cases_bucket.py`'s check that a session policy of the archive bucket names no cases
+bucket leaves the two out, as it does the other package sessions; their own policies are
+held word for word in `tests/unit/test_record_retention.py`.
+
+**5. Known limits.**
+
+- **Settings has no field for the commentary's period yet, and its Retention block still says
+  nothing is removed**: the next head.
+- **Until `0044` is in, reading an analysis or a summary fails**, and the sweeper logs "the
+  package records sweep failed" once a run. Wake runs the migration straight after the
+  update.
+- A record is removed up to about five minutes after its period ends, and later while the
+  stack is asleep.
+
+**Tested, Head 49** (2026-12-28, in the scratch worktree; `head-49` holds Heads 32 to 49). The whole Python suite, in three parts at once on three test databases, the image tests required, nothing skipped: **7,875 passed and 4 failed**: the no-listing test left failing on purpose, and three lists this head grows (the last three rows of the table above). Those three files and this head's own were corrected and run again whole: 118 of 118. **The whole suite was not run a second time locally: CI's run is the whole run on the final tree.** Ruff, the format check, mypy (582 files) and line endings pass. New tests: `tests/unit/test_record_retention.py` (38), and 8 in the isolation Lambda. Portal: the type check, lint and 645 of 645 unit tests pass; the rendered check was not run locally. **No billed call.** No AWS call.
+
+**The preview is owed: the AWS sign-in expired.** **Worked out from the triggers, not
+previewed:** on top of Head 48 deployed, asleep: the images that hash the database, storage,
+API or worker code, their task definitions and functions. The storage function's
+`TSS_CALLERS` gains the two for two callers. Migration `0043` to `0044`. **Checks to expect:
+202, 50, 210, 94 and 16** (8 more in the isolation Lambda, by collection).
+
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; anything created
+  or deleted; a second migration.
+- **The checkout:** `git fetch origin`, then `git checkout -m --detach origin/head-49`.
+- **After the wake:** the sweeper's log has "package records sweep finished" with zeros every
+  five minutes.
+
 ### 2026-12-28, later: Head 48 (the Envelope summary of a draft package, the API; migration `0043`) on `head-48`
 
 Where the sections below say no route summarises a package, or that a summary's words are

@@ -249,6 +249,11 @@ record is CLAUDE.md, "Head 39". In short:
   policy. A ready package's prefix holds clean files only.
 - **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
 
+**Removal at the tenant's period, as built (Head 49, 2026-12-28; migration `0044`).** The
+sweeper removes a draft's commentary and Envelope summary past the tenant's own period, sees
+each gone and records it (`record_removals`). The rows stay. The record is CLAUDE.md, "Head
+49".
+
 **The Envelope summary of a package, as built (Head 48, 2026-12-28; migration `0043`).**
 `POST /summaries` takes `package_id` in place of `document_id` and reads the package's
 envelope files alone. Its words are kept at `summary/{package}/{summary}.json` in the cases

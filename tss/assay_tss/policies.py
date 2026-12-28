@@ -517,6 +517,45 @@ def package_record_policy_json(
     return text
 
 
+def package_record_removal_policy(
+    access: StorageAccess, profile: TenantStorageProfile, *, package_id: uuid.UUID
+) -> Policy:
+    """A session that removes a package's commentaries (`case_commentary_remove`) or its
+    Envelope summaries (`case_summary_remove`) from the tenant's cases bucket when their
+    period is over (owner, 2026-12-27), and lists that bucket under that one prefix, to see
+    each gone. No key use: neither a delete nor a listing reads or writes an object's
+    content. Nothing of the other kind, no uploaded file, no other package."""
+    match access:
+        case StorageAccess.CASE_COMMENTARY_REMOVE:
+            prefix = keys.cases_session_commentary_prefix(package_id)
+        case StorageAccess.CASE_SUMMARY_REMOVE:
+            prefix = keys.cases_session_summary_prefix(package_id)
+        case _:
+            raise ValueError("only the two record removals have this policy")
+    cases = f"arn:aws:s3:::{cases_bucket_of(profile.bucket)}"
+    return {
+        "Version": VERSION,
+        "Statement": [
+            {"Effect": "Allow", "Action": ["s3:DeleteObject"], "Resource": f"{cases}/{prefix}*"},
+            {
+                "Effect": "Allow",
+                "Action": ["s3:ListBucket"],
+                "Resource": cases,
+                "Condition": {"StringLike": {"s3:prefix": f"{prefix}*"}},
+            },
+        ],
+    }
+
+
+def package_record_removal_policy_json(
+    access: StorageAccess, profile: TenantStorageProfile, *, package_id: uuid.UUID
+) -> str:
+    text = to_json(package_record_removal_policy(access, profile, package_id=package_id))
+    if len(text) > SESSION_POLICY_MAX_CHARS:
+        raise ValueError(f"session policy is {len(text)} characters; the limit is 2048")
+    return text
+
+
 # What a reading session may do with a package's uploaded files: read the object. No
 # version by ID (a cases bucket keeps none), no tags, no listing.
 PACKAGE_FILE_READ = ("s3:GetObject",)
@@ -642,6 +681,8 @@ def session_policy(
             | StorageAccess.CASE_SUMMARY
         ):
             raise ValueError("a package's record names its package: use package_record_policy")
+        case StorageAccess.CASE_COMMENTARY_REMOVE | StorageAccess.CASE_SUMMARY_REMOVE:
+            raise ValueError("a record's removal names its package: package_record_removal_policy")
     return {"Version": VERSION, "Statement": statements}
 
 

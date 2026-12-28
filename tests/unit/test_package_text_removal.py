@@ -259,8 +259,13 @@ def test_the_program_gives_the_text_removal_to_the_two_that_remove_files_and_to_
 ):
     program = (REPO_ROOT / "infra" / "__main__.py").read_text("utf-8")
     assert program.count('"case_text_remove"') == 3
+    # Head 49: the sweeper's list goes on with the two removals of what was made of a package.
+    held = re.sub(
+        r"\s+", " ", program[program.index("SWEEPER_SERVICE: TssCaller(") :].split(")", 1)[0]
+    )
     assert (
-        'access=(*PIPELINE_ACCESS, "vector_cleanup", "case_remove", "case_text_remove")' in program
+        '*PIPELINE_ACCESS, "vector_cleanup", "case_remove", "case_text_remove", '
+        '"case_commentary_remove", "case_summary_remove",' in held
     )
     assert 'role=pipeline_role.cases, access=("case_remove", "case_text_remove")' in program
     # Not the API, which signs upload links, and not the worker task, which reads.

@@ -297,6 +297,9 @@ def test_the_dev_stack_names_two_test_tenants_and_the_program_limits_the_runner_
         "case_text_read",
         "case_commentary",
         "case_summary",
+        # The two that remove such a record (2026-12-28).
+        "case_commentary_remove",
+        "case_summary_remove",
     ]
     assert "access=RUNNER_ACCESS," in program
     # The runner is the one caller the program limits, and the one caller besides the

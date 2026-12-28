@@ -44,6 +44,7 @@ from assay_tss.models import (
     CREDENTIAL_SECONDS,
     PACKAGE_ACCESS,
     PACKAGE_RECORD_ACCESS,
+    PACKAGE_RECORD_REMOVAL,
     Credentials,
     IsolationMode,
     PackageWorkerRequest,
@@ -434,7 +435,11 @@ class Resolver:
             raise TenantNotAllowed(
                 f"{caller.service} may not ask for {request.access.value} for that tenant"
             )
-        bound = request.access in PACKAGE_ACCESS or request.access in PACKAGE_RECORD_ACCESS
+        bound = request.access in (
+            *PACKAGE_ACCESS,
+            *PACKAGE_RECORD_ACCESS,
+            *PACKAGE_RECORD_REMOVAL,
+        )
         if bound != (request.package_id is not None):
             raise PackageMismatch("a package is named for the accesses bound to one, and no other")
         # The isolation tests' own prefix: for a caller limited to named tenants (the
@@ -457,6 +462,10 @@ class Resolver:
         profile = self._checked_profile(request.tenant_id, timings)
         if request.package_id is not None and request.access in PACKAGE_RECORD_ACCESS:
             policy = policies.package_record_policy_json(
+                request.access, profile, package_id=request.package_id
+            )
+        elif request.package_id is not None and request.access in PACKAGE_RECORD_REMOVAL:
+            policy = policies.package_record_removal_policy_json(
                 request.access, profile, package_id=request.package_id
             )
         elif request.package_id is not None:

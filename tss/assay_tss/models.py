@@ -102,6 +102,12 @@ class StorageAccess(StrEnum):
     # Read and write that package's Envelope summaries (`summary/{package}/`), and nothing of
     # a commentary. Two sessions, so that neither page can reach the other's words.
     CASE_SUMMARY = "case_summary"
+    # The end of a record's period (owner, 2026-12-27): remove one package's commentaries, or
+    # its Envelope summaries, and list for one key of that prefix, to see it gone. **Each
+    # reads nothing, writes nothing and reaches its own prefix alone.** The sweeper's. A
+    # delete in a cases bucket is final.
+    CASE_COMMENTARY_REMOVE = "case_commentary_remove"
+    CASE_SUMMARY_REMOVE = "case_summary_remove"
 
 
 # What a caller may ask `resolve` for by name, for a tenant as a whole. WORKER and
@@ -129,6 +135,11 @@ PACKAGE_RECORD_ACCESS = (
     StorageAccess.CASE_TEXT_READ,
     StorageAccess.CASE_COMMENTARY,
     StorageAccess.CASE_SUMMARY,
+)
+# And the two that remove such a record when its period is over. Asked for with a package.
+PACKAGE_RECORD_REMOVAL = (
+    StorageAccess.CASE_COMMENTARY_REMOVE,
+    StorageAccess.CASE_SUMMARY_REMOVE,
 )
 
 

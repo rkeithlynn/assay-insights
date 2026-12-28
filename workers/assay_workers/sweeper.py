@@ -29,6 +29,9 @@ And for every tenant that has them, whatever its other work (owner, 2026-12-21):
    queue, and one whose read was started three times and never recorded is given up. After
    5, so that a package whose period is over is never started. Its failure never stops the
    rest either.
+7. **Commentaries and Envelope summaries of draft packages past their period**
+   (`assay_workers.record_retention.sweep`; owner, 2026-12-27): each is removed from the
+   tenant's cases bucket, seen gone, and recorded. Its failure never stops the rest either.
 """
 
 from __future__ import annotations
@@ -43,7 +46,7 @@ from typing import Any
 from sqlalchemy import Engine
 
 from assay_db import audit, batch_audit, batches
-from assay_workers import cases, companion_data, package_reads, stale_vectors
+from assay_workers import cases, companion_data, package_reads, record_retention, stale_vectors
 from assay_workers.package_store import PackageRemoverSource
 from assay_workers.runtime import (
     IngestQueue,
@@ -75,6 +78,9 @@ class Deps:
     # Temporary packages: where a session that may remove one package's uploaded files
     # comes from. Without one, packages are ended on time and nothing is removed.
     packages: PackageRemoverSource | None = None
+    # Where a session that may remove a package's commentary or summary comes from. Without
+    # one, none is removed.
+    records: record_retention.RecordRemoverSource | None = None
     # Temporary packages: where the job for a ready package's read is sent (the ingest
     # queue). Without one, no read is started.
     package_reads: PackageReadQueue | None = None
@@ -214,6 +220,14 @@ def handle(deps: Deps, now: dt.datetime | None = None) -> dict[str, Any]:
             log.error("the package reads sweep failed", extra={"error": type(exc).__name__})
         else:
             log.info("package reads sweep finished", extra=reads)
+    if deps.records is not None:
+        try:
+            past = record_retention.sweep(deps.engine, deps.records, now, service=SERVICE)
+        except Exception as exc:
+            # Never the sweep's own failure: the ERROR line raises the sweeper's alarm.
+            log.error("the package records sweep failed", extra={"error": type(exc).__name__})
+        else:
+            log.info("package records sweep finished", extra=past)
     return summary
 
 
@@ -229,6 +243,7 @@ def _state() -> Deps:
         settings = Settings.from_env()
         storage = TssStorageSource(settings.tss_endpoint_url, region=settings.region)
         queue = SqsIngestQueue(settings.ingest_queue_url, region=settings.region)
+        removers = TssPackageRemoverSource(settings.tss_endpoint_url, region=settings.region)
         _deps = Deps(
             engine=app_tenant_engine(),
             storage=storage,
@@ -237,7 +252,8 @@ def _state() -> Deps:
             cleanup=storage,
             # A setting that is neither mode stops the function at its first run, by name.
             stale_vectors=stale_vectors.mode_from(os.environ),
-            packages=TssPackageRemoverSource(settings.tss_endpoint_url, region=settings.region),
+            packages=removers,
+            records=removers,
         )
     return _deps
 

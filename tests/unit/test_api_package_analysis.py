@@ -500,7 +500,13 @@ def test_only_the_tenants_role_has_the_new_column_and_no_view_shows_it(w: World)
         "WHERE table_schema = 'assay' AND table_name = 'analyses' AND column_name = 'package_id' "
         "AND grantee NOT IN ('migrator', 'postgres', 'rds_master_test') ORDER BY 1, 2"
     )
-    assert holders == [("app_tenant", "INSERT"), ("app_tenant", "SELECT")]
+    # The lookup role reads it since migration 0044 (which tenants have a record past its
+    # period): the tenant alone leaves that function.
+    assert holders == [
+        ("app_tenant", "INSERT"),
+        ("app_tenant", "SELECT"),
+        ("pipeline_lookup", "SELECT"),
+    ]
     views = w.db.rows("SELECT viewname FROM pg_views WHERE definition LIKE '%%analyses%%'")
     assert views == []
 
