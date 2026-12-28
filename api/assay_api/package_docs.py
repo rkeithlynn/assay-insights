@@ -20,6 +20,11 @@ call, read a draft package exactly as they read stored documents.
   truncated name would disagree with the whole one for no reason).
 - **Nothing of the barcode but the name is compared.** Its dates are in the object and are
   not facts here.
+- **The envelope is one file of several forms**, which its read told apart
+  (`package_extract.envelope`): each is a form of that one document, with its values, as a
+  stored document's forms are. What the read says of a form is checked like every other
+  value of the object; one that is not of the shape the read writes is left out singly.
+  An envelope whose forms were not told apart has none here, and `envelope_forms` says so.
 - The pages of an ID's front and back are the pages looked at for a machine-readable zone.
 
 This module is Contract Analysis's. The Envelope summary reads a package through
@@ -31,15 +36,18 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from assay_api import analysis, query
-from assay_api.package_text import ID_BACK, ID_FRONT, files_of
+from assay_api import analysis, query, typecheck
+from assay_api.package_text import ENVELOPE, ID_BACK, ID_FRONT, PackageFile, files_of
 from assay_schemas.extraction import (
     AMOUNT,
+    AUDIT_TRAIL,
     DATE,
     FORMS,
+    GENERAL_FORM,
     ID_DOCUMENT,
     INTEGER,
     LOAN_APPLICATION,
@@ -127,6 +135,93 @@ def barcode_name(kind: str, head: Mapping[str, Any]) -> str | None:
     return name
 
 
+class NoEnvelopeFile(ValueError):
+    """The package has no envelope: there is nothing to hold against an envelope type."""
+
+
+class FormsNotToldApart(ValueError):
+    """The package's envelope was read, and the forms inside it were not told apart."""
+
+
+@dataclass(frozen=True)
+class EnvelopePart:
+    """One form inside an envelope: its fixed type, its pages within the file, and what was
+    read of it, unchecked."""
+
+    form_type: str
+    first: int
+    last: int
+    fields: Any
+
+
+def _whole(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def parts_of(file: PackageFile) -> list[EnvelopePart] | None:
+    """The forms inside an envelope file, in its order; None if they were not told apart."""
+    said = file.head.get("parts")
+    if file.kind != ENVELOPE or not isinstance(said, list):
+        return None
+    found: list[EnvelopePart] = []
+    for part in said:
+        if not isinstance(part, dict):
+            continue
+        form = part.get("form_type")
+        first, last = _whole(part.get("start_page")), _whole(part.get("end_page"))
+        if not isinstance(form, str) or (form not in FORMS and form != AUDIT_TRAIL):
+            continue
+        if first is None or last is None or not 1 <= first <= last <= len(file.pages):
+            continue
+        found.append(EnvelopePart(form, first, last, part.get("fields")))
+    return found
+
+
+def envelope_forms(
+    raw: bytes, package_id: uuid.UUID
+) -> tuple[list[typecheck.DocForms], list[typecheck.StoredValue]]:
+    """What an envelope type is held against, of a draft package: the forms inside its
+    envelope, and the names and labels under which a value was read there. **The envelope
+    alone**: a pay stub added beside it is not a form of the envelope. Raises
+    `NoEnvelopeFile`, or `FormsNotToldApart`."""
+    envelopes = [file for file in files_of(raw, package_id) if file.kind == ENVELOPE]
+    if not envelopes:
+        raise NoEnvelopeFile
+    forms: list[typecheck.DocForms] = []
+    names: list[typecheck.StoredValue] = []
+    for file in envelopes:
+        parts = parts_of(file)
+        if parts is None:
+            raise FormsNotToldApart
+        forms.append(
+            typecheck.DocForms(file.seq, tuple(dict.fromkeys(part.form_type for part in parts)))
+        )
+        for part in parts:
+            for entry in part.fields if isinstance(part.fields, list) else []:
+                if not isinstance(entry, dict):
+                    continue
+                name, label, value = entry.get("name"), entry.get("label"), entry.get("value")
+                if not isinstance(name, str) or not isinstance(value, str) or not value:
+                    continue
+                page = _whole(entry.get("page"))
+                titled = (
+                    part.form_type == GENERAL_FORM
+                    and name == "title"
+                    and entry.get("masked") is False
+                )
+                names.append(
+                    typecheck.StoredValue(
+                        document=file.seq,
+                        page=page if page is not None and page in file.pages else None,
+                        form_type=part.form_type,
+                        name=name,
+                        label=label if isinstance(label, str) else "",
+                        title=value if titled else None,
+                    )
+                )
+    return forms, names
+
+
 def docs_of(raw: bytes, package_id: uuid.UUID) -> list[analysis.Doc]:
     """The package's files as an analysis's documents. Raises
     `package_text.NotAPackageText`."""
@@ -144,6 +239,18 @@ def docs_of(raw: bytes, package_id: uuid.UUID) -> list[analysis.Doc]:
         if form is not None and file.head.get("form_type") == form:
             doc.forms = (form,)
             doc.facts.extend(_facts(form, file.head.get("fields"), len(file.pages)))
+        parts = parts_of(file) or []
+        if parts:
+            doc.forms = tuple(dict.fromkeys(part.form_type for part in parts))
+            for part in parts:
+                if part.form_type in KIND_FORMS.values():
+                    doc.facts.extend(_facts(part.form_type, part.fields, len(file.pages)))
+            doc.id_pages = tuple(
+                page
+                for part in parts
+                if part.form_type == ID_DOCUMENT
+                for page in range(part.first, part.last + 1)
+            )
         if file.kind in (ID_FRONT, ID_BACK):
             if not doc.forms:
                 doc.forms = (ID_DOCUMENT,)

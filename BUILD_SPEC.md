@@ -2982,6 +2982,14 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**The forms inside a draft envelope (Head 54, 2026-12-28)**
+
+- When a package is read, its envelope is split into forms and each form is read, by the
+  document pipeline's own steps. With no usable ingest model or no room under the cost cap
+  the envelope is stored without them, and the read stands.
+- An analysis of a package may name one of the tenant's envelope types. It is held against
+  the forms inside the envelope only, never against a file added beside it.
+
 **A ready package is read for real in every isolation run (Head 53, 2026-12-28)**
 
 - The worker's probe is given the grant of a ready fixture package: it must read that

@@ -54,7 +54,7 @@ import json
 import logging
 import re
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -84,7 +84,7 @@ from assay_workers.worker.context import (
     event,
     finish,
 )
-from assay_workers.worker.model import Tool
+from assay_workers.worker.model import Tool, WorkerModel
 from assay_workers.worker.pagetext import PageTexts
 
 log = logging.getLogger("assay.worker")
@@ -890,6 +890,56 @@ def parts_of(placed: Mapping[int, Placed], total: int) -> list[Part]:
     return parts
 
 
+@dataclass
+class Assigned:
+    """Every page's place, as the rules and the model gave it. `skipped`: the cost cap had
+    no room for a call, so some pages have no place and nothing may be made of the rest."""
+
+    placed: dict[int, Placed]
+    by_rule: int
+    answers: list[ask.Answer[dict[int, Placed]]]
+    review: set[str]
+    skipped: bool = False
+
+
+def assign(
+    texts: PageTexts,
+    wm: WorkerModel,
+    asker: Callable[
+        [Sequence[ask.Question[dict[int, Placed]]]], list[ask.Answer[dict[int, Placed]]]
+    ],
+    *,
+    threshold: float,
+) -> Assigned:
+    """Each page's place: the rules first, then the model for the pages no rule placed. For a
+    document's attempt (`split`) and for a draft package's envelope alike: `asker` asks the
+    questions and records every call that was billed. Nothing here writes anything."""
+    total = len(texts)
+    placed = by_rules(texts)
+    by_rule = len(placed)
+    left = [number for number in range(1, total + 1) if number not in placed]
+    # For a model with a higher price for long prompts, a call is also sized in bytes.
+    room = ask.text_room(wm, instructions=INSTRUCTIONS, tool=TOOL)
+    answers = asker(_questions(texts, left, room)) if left else []
+    if any(answer.skipped for answer in answers):
+        return Assigned(placed, by_rule, answers, set(), skipped=True)
+    review: set[str] = set()
+    for answer in answers:
+        if answer.value is not None:
+            placed.update(answer.value)
+    for number in left:
+        if number not in placed:
+            # No usable answer, twice: a general form, to be looked at.
+            placed[number] = Placed(GENERAL_FORM, MODEL, confidence=0.0, no_answer=True)
+            review.add(VALIDATION_FAILED)
+    if any(
+        p.method == MODEL and p.confidence is not None and p.confidence < threshold
+        for p in placed.values()
+    ):
+        review.add(LOW_SPLIT_CONFIDENCE)
+    return Assigned(placed, by_rule, answers, review)
+
+
 def split(doc: Document, deps: Deps, source: Source) -> str:
     texts = ask.texts_in_hand(source)
     total = len(texts)
@@ -898,13 +948,15 @@ def split(doc: Document, deps: Deps, source: Source) -> str:
     wm = ask.worker_model(deps)
     source.model = wm
 
-    placed = by_rules(texts)
-    by_rule = len(placed)
-    left = [number for number in range(1, total + 1) if number not in placed]
-    # For a model with a higher price for long prompts, a call is also sized in bytes.
-    room = ask.text_room(wm, instructions=INSTRUCTIONS, tool=TOOL)
-    answers = ask.ask(deps, doc, source, _questions(texts, left, room)) if left else []
-    if any(answer.skipped for answer in answers):
+    assigned = assign(
+        texts,
+        wm,
+        lambda questions: ask.ask(deps, doc, source, questions),
+        threshold=deps.extract.split_threshold,
+    )
+    placed, by_rule, answers = assigned.placed, assigned.by_rule, assigned.answers
+    review = assigned.review
+    if assigned.skipped:
         # The cap has no room for a call, and a document cannot go on half split.
         return finish(
             deps,
@@ -915,22 +967,6 @@ def split(doc: Document, deps: Deps, source: Source) -> str:
             code=ATTEMPT_COST_CAP,
             level=logging.WARNING,
         )
-    review: set[str] = set()
-    for answer in answers:
-        if answer.value is not None:
-            placed.update(answer.value)
-    for number in left:
-        if number not in placed:
-            # No usable answer, twice: a general form, to be looked at.
-            placed[number] = Placed(GENERAL_FORM, MODEL, confidence=0.0, no_answer=True)
-            review.add(VALIDATION_FAILED)
-    threshold = deps.extract.split_threshold
-    if any(
-        p.method == MODEL and p.confidence is not None and p.confidence < threshold
-        for p in placed.values()
-    ):
-        review.add(LOW_SPLIT_CONFIDENCE)
-
     parts = parts_of(placed, total)
     detail = {
         "parts": len(parts),

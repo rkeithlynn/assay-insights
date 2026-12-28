@@ -261,6 +261,14 @@ def run_package(env: Mapping[str, str]) -> int:
                     date_order=date_order,
                     threshold=extraction.field_threshold,
                 ),
+                # The forms inside the envelope: the same client, page texts only.
+                envelope=package_extract.envelope_for(
+                    engine,
+                    BedrockModel.for_region(region),
+                    date_order=date_order,
+                    threshold=extraction.field_threshold,
+                    split_threshold=extraction.split_threshold,
+                ),
             ),
         )
     except GrantRefused, package_read.NotBound:

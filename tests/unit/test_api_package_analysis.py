@@ -412,11 +412,62 @@ def test_documents_or_a_package_and_never_both_or_neither(w: World) -> None:
 
 
 @requires_db
-def test_an_envelope_type_is_not_checked_on_a_package(w: World) -> None:
+def test_an_envelope_type_that_is_not_the_tenants_stops_a_package_too(w: World) -> None:
     package_id = w.package(application())
     answer = w.run(package_id, envelope_type_id=str(uuid.uuid4()))
-    assert (answer.status_code, answer.json()["detail"]) == (409, "envelope_type_not_for_package")
+    assert (answer.status_code, answer.json()["detail"]) == (404, "envelope_type_not_found")
     assert w.objects.asked == [] and w.bedrock.sent == []
+
+
+@requires_db
+def test_a_packages_envelope_is_checked_against_one_of_the_tenants_types(w: World) -> None:
+    """The envelope alone, by code: the application beside it is not a form of the envelope,
+    and nothing of the type is in the model's request."""
+    made = w.req(
+        "POST",
+        "/api/envelope-types",
+        json={
+            "code": "EPACKQ",
+            "title": "Qorvath draft set",
+            "forms": [{"built_in_form": "paystub"}, {"built_in_form": "loan_application"}],
+        },
+    )
+    assert made.status_code == 201, made.text
+    of_type = made.json()["id"]
+    inside = envelope() | {
+        "parts": [
+            {
+                "form_type": "paystub",
+                "start_page": 1,
+                "end_page": 1,
+                "method": "rule",
+                "confidence": None,
+                "fields": [],
+            }
+        ]
+    }
+    answer = w.run(w.package(application(), inside), envelope_type_id=of_type)
+    assert answer.status_code == 200, answer.text
+    checked = answer.json()["type_check"]
+    assert [(f["built_in"], f["state"], f["documents"]) for f in checked["forms"]] == [
+        ("paystub", "present", [2]),
+        ("loan_application", "not_found", []),
+    ]
+    assert checked["forms_missing"] == 1
+    assert "Qorvath" not in sent_text(w) and "EPACKQ" not in sent_text(w)
+
+    # A package that cannot be held against a type says why, before any call.
+    w.bedrock.sent.clear()
+    for files, code in (
+        ([application()], "package_has_no_envelope"),
+        ([envelope()], "package_forms_not_told_apart"),
+    ):
+        refused = w.run(w.package(*files), envelope_type_id=of_type)
+        assert (refused.status_code, refused.json()["detail"]) == (409, code)
+    assert w.bedrock.sent == []
+    # Without a type, each is analysed as before, and there is no check.
+    plain = w.run(w.package(envelope()))
+    assert plain.status_code == 200 and plain.json().get("type_check") is None
 
 
 @requires_db

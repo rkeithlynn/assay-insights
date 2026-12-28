@@ -88,6 +88,8 @@ export const TEXT = {
   typeField: "Check against an envelope type (optional)",
   typeFieldHelp:
     "Code then also says which of the type's forms are among the chosen documents and which required fields are filled. No model is asked for this.",
+  typeFieldPackageHelp:
+    "Code then also says which of the type's forms are inside the package's envelope and which required fields are filled there. A file added beside the envelope does not count. No model is asked for this.",
   typeNone: "No envelope type",
   typeCheck: "Checked against an envelope type",
   typeForms: "The type's forms",

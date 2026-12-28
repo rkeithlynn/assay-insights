@@ -205,6 +205,8 @@ export function packageRefusal(code: string): string | null {
     package_not_read: "That package's files have not been read yet. Try again in a few minutes.",
     package_text_unavailable: "What was read from the package could not be opened. Try again.",
     package_has_no_envelope: "That package has no envelope to be signed among its files.",
+    package_forms_not_told_apart:
+      "The forms inside that package's envelope could not be told apart, so it cannot be checked against an envelope type. Run the analysis without one.",
   };
   return known[code] ?? null;
 }

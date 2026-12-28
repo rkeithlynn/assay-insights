@@ -10,24 +10,32 @@ code's on a draft package as they are on a stored document:
 | `paystub` | a pay stub |
 | `id_front` | an identity document |
 
-- **The person's choice of kind decides the form. No model assigns a page**, and no split
-  call is made.
+- **The person's choice of kind decides the form. No model assigns a page** of these.
 - **The request, the checks and the grounding are the extract step's own**
   (`extract.read_forms`): the same tools, the same instructions, the text as data in its
   own block, every value checked against its page. Nothing of it was changed for a package.
 - **Text only.** What a model is sent is a page's text: what the text layer said, or what
   Textract read on a picture. **No picture goes to a model**, and this module is handed
   none: it is given page texts and nothing else of a file.
-- The envelope itself, the back of an ID and a file of kind `other` are not read for
-  values: the envelope's pages are text for whoever analyses the package, and the back of
-  an ID gives its barcode's values in code (`package_read`).
+- The back of an ID and a file of kind `other` are not read for values: the back of an ID
+  gives its barcode's values in code (`package_read`).
+- **The envelope is one file of several forms** (`envelope_for`; owner, 2026-12-27: a group
+  checked against one of the tenant's envelope types). Its pages are told apart by the
+  split step's own rules and its own question (`split.assign`, unchanged), and each form is
+  then read as a stored document's is, a general form too. An e-signature audit trail in it
+  is named and not read: a package is a draft. The envelope is read by itself, never
+  together with the other files: what one file says of a party decides nothing in another.
+- **An envelope whose forms could not be told apart says so** (no `parts`): the tenant has
+  no usable ingest model, or the cost cap has no room for the question. The rest of the
+  read stands. It never reads as an envelope with no forms.
 - **A sensitive value leaves this module as its last four characters**, as a document's
   row holds it. The whole value is nowhere but in the page's own text.
 - **No quote is kept.** A quote can hold a whole sensitive number; the page's text is in
   the same object for whoever needs to show where a value stands.
 
 Every call that returned was billed, and has its `ai_usage` row before anything is made of
-its reply: the package's ID, no document, the step `package_extract`, the tenant's selected
+its reply: the package's ID, no document, the step `package_extract` (`package_split` for
+the question that tells an envelope's forms apart), the tenant's selected
 ingest model (the database admits no other), and the page as the package's read numbers
 it. If the row cannot be written, what it would have held is logged at ERROR in its place.
 
@@ -42,21 +50,23 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from sqlalchemy import Engine
 from sqlalchemy import text as sql
 
 from assay_schemas.extraction import FORMS, NOTE_CODES, SCHEMA_VERSION
-from assay_workers.worker import ask, extract, model
+from assay_workers.worker import ask, extract, model, split
 from assay_workers.worker.billed import billed_call
 from assay_workers.worker.budget import Budget
 from assay_workers.worker.context import ModelClient, Part
-from assay_workers.worker.extract import Found
+from assay_workers.worker.extract import EXTRACTION_INCOMPLETE, Found
 from assay_workers.worker.package_read import (
     NO_INGEST_MODEL,
     Bound,
+    Envelope,
+    EnvelopeRead,
     Extracted,
     FormFile,
     ReadStopped,
@@ -68,6 +78,7 @@ from assay_workers.worker.values import masked
 log = logging.getLogger("assay.worker")
 
 STEP = "package_extract"
+SPLIT_STEP = "package_split"
 # How a part came to be: the person chose the file's kind (a document's part is found by
 # `rule` or by `model`).
 BY_KIND = "kind"
@@ -242,10 +253,119 @@ def values(
     return out
 
 
-def _as_step[T](question: ask.Question[T]) -> ask.Question[T]:
+def _as_step[T](question: ask.Question[T], step: str = STEP, before: int = 0) -> ask.Question[T]:
+    """The question as asked, under this step's name and at the page as the package numbers
+    it (`before`: its pages before the file)."""
     import dataclasses
 
-    return dataclasses.replace(question, step=STEP)
+    page = None if question.page is None else question.page + before
+    return dataclasses.replace(question, step=step, page=page)
+
+
+def envelope(
+    texts: PageTexts,
+    before: int,
+    budget: Budget,
+    who: Bound,
+    *,
+    engine: Engine,
+    models: ModelClient,
+    date_order: str | None,
+    threshold: float,
+    split_threshold: float,
+) -> EnvelopeRead:
+    """The forms inside one envelope, each with its values. `texts`: the envelope's own
+    pages, from 1. Raises `model.ModelFailed` as `values` does."""
+    try:
+        wm = ask.worker_model_of(engine)
+    except ask.NoIngestModel:
+        return EnvelopeRead()
+
+    def asking[T](step: str) -> Callable[[Sequence[ask.Question[T]]], list[ask.Answer[T]]]:
+        return lambda questions: ask.ask_with(
+            models,
+            wm,
+            budget,
+            lambda question, sent: _record(engine, who, wm, question, sent),
+            [_as_step(question, step, before) for question in questions],
+        )
+
+    assigned = split.assign(texts, wm, asking(SPLIT_STEP), threshold=split_threshold)
+    calls = sum(answer.calls for answer in assigned.answers)
+    if assigned.skipped:
+        return EnvelopeRead(
+            summary={"review": [EXTRACTION_INCOMPLETE], "model_calls": calls}, model_calls=calls
+        )
+    parts = split.parts_of(assigned.placed, len(texts))
+    got = extract.read_forms(
+        texts,
+        [part for part in parts if part.form_type in FORMS],
+        model=lambda: wm,
+        asker=asking(STEP),
+        date_order=date_order,
+        threshold=threshold,
+        whole=lambda results: (results, 0),
+    )
+    by_part = {part.id: fields for part, fields in got.results}
+    calls += sum(answer.calls for answer in got.answers)
+    reasons = got.review | assigned.review
+    return EnvelopeRead(
+        parts=[
+            {
+                "form_type": part.form_type,
+                "start_page": part.start_page,
+                "end_page": part.end_page,
+                "method": part.method,
+                "confidence": part.confidence,
+                "fields": [_entry(part.form_type, found, 0) for found in by_part.get(part.id, [])],
+            }
+            for part in parts
+        ],
+        summary={
+            "schema_version": SCHEMA_VERSION,
+            "model_version": wm.profile_id,
+            "parts": len(parts),
+            "pages_by_rule": assigned.by_rule,
+            "fields": len(got.every),
+            "fields_flagged": got.ungrounded,
+            "fields_low_confidence": got.low,
+            "model_calls": calls,
+            "answers_refused": ask.refused_counts([*assigned.answers, *got.answers]),
+            "review": sorted(reasons - NOTE_CODES),
+            "notes": sorted(reasons & NOTE_CODES),
+            "field_threshold": threshold,
+            "split_threshold": split_threshold,
+        },
+        count=len(got.every),
+        flagged=got.ungrounded,
+        model_calls=calls,
+    )
+
+
+def envelope_for(
+    engine: Engine,
+    models: ModelClient,
+    *,
+    date_order: str | None,
+    threshold: float,
+    split_threshold: float,
+) -> Envelope:
+    """What the entry point hands the read as `PackageDeps.envelope`."""
+
+    def run(texts: PageTexts, before: int, budget: Budget, who: Bound) -> EnvelopeRead:
+        return envelope(
+            texts,
+            before,
+            budget,
+            who,
+            engine=engine,
+            models=models,
+            date_order=date_order,
+            threshold=threshold,
+            split_threshold=split_threshold,
+        )
+
+    return run
 
 
 def values_for(
