@@ -31,7 +31,7 @@ from assay_db.connect import DbTarget, iam_engine
 from assay_tss import keys
 from assay_tss.client import TssClient
 from assay_tss.models import StorageAccess, StorageContext, source_identity
-from tests.isolation import analysis_seed, envelope_seed
+from tests.isolation import analysis_seed, envelope_seed, package_seed
 
 DB_USER = "app_tenant"  # assay_db.roles.APP_TENANT
 # Fail fast: an unreachable endpoint must not look like a refusal.
@@ -335,6 +335,16 @@ def analysis_rows(env: Env, engine: Engine) -> None:
     for tenant_id in (env.tenant_a, env.tenant_b):
         with engine.begin() as conn:
             analysis_seed.ensure(conn, tenant_id)
+
+
+@pytest.fixture(scope="session")
+def package_rows(env: Env, engine: Engine) -> None:
+    """Each test tenant has a row in every table of a draft package and of the Envelope
+    summary: written once, as `app_tenant`, and left as it is on every later run
+    (`package_seed.ensure`)."""
+    for tenant_id in (env.tenant_a, env.tenant_b):
+        with engine.begin() as conn:
+            package_seed.ensure(conn, tenant_id)
 
 
 @pytest.fixture
