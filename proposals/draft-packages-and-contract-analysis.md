@@ -249,6 +249,12 @@ record is CLAUDE.md, "Head 39". In short:
   policy. A ready package's prefix holds clean files only.
 - **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
 
+**The name across a package, as built (Head 45, 2026-12-28).** `package_docs` turns a
+package's text object into the documents Contract Analysis reads, and the name a license's
+barcode gives is compared with the application's, the pay stub's and the front's, in code.
+`package_envelope` gives the Envelope summary the envelope files alone. No route uses either
+yet. The record is CLAUDE.md, "Head 45".
+
 **Slice 3, part 2d, as built (Head 44, 2026-12-27): what starts a read.** The sweeper
 finds a ready package with no record of a read (`workers/assay_workers/package_reads.py`;
 migration `0040` for the lookup) and sends one job; the starter starts one execution of a

@@ -113,6 +113,18 @@ class Fact:
     page: int
 
 
+# The name a driver's license's barcode gives (a draft package's back of an ID, decoded in
+# the sandbox; owner, 2026-12-27). A fact of an identity document that no page prints as
+# words: a finding says "the barcode on page N", never that the page writes it.
+BARCODE_NAME = "barcode_name"
+# The names, beside a loan application's applicants, that must be the applicant's.
+OTHER_NAMES = (
+    (PAYSTUB, "employee_name"),
+    (ID_DOCUMENT, "full_name"),
+    (ID_DOCUMENT, BARCODE_NAME),
+)
+
+
 @dataclass(frozen=True)
 class Signer:
     """A signer an audit trail of the document names, as the pipeline stored it. Never from
@@ -232,6 +244,8 @@ def _place(doc: Doc, fact: Fact) -> Shown:
 
 
 def _where(doc: Doc, fact: Fact) -> str:
+    if fact.form == ID_DOCUMENT and fact.name == BARCODE_NAME:
+        return f"({doc.label}, the barcode on page {fact.page})"
     return f"({doc.label}, page {fact.page})"
 
 
@@ -294,21 +308,16 @@ def _differing(
 
 
 def _names(docs: Sequence[Doc]) -> Finding | None:
-    """A person's name on a pay stub or an identity document that is no applicant's or
-    co-applicant's name on a loan application; or, with no loan application among the
-    documents, names that are not one person's."""
+    """A person's name on a pay stub or an identity document, or in the barcode on the
+    back of one, that is no applicant's or co-applicant's name on a loan application; or,
+    with no loan application among the documents, names that are not one person's."""
     applicants = [
         (d, f)
         for d in docs
         for name in ("applicant_name", "co_applicant_name")
         for f in d.of(LOAN_APPLICATION, name)
     ]
-    others = [
-        (d, f)
-        for d in docs
-        for form, name in ((PAYSTUB, "employee_name"), (ID_DOCUMENT, "full_name"))
-        for f in d.of(form, name)
-    ]
+    others = [(d, f) for d in docs for form, name in OTHER_NAMES for f in d.of(form, name)]
     if applicants:
         strays = [
             (d, f)
@@ -884,12 +893,7 @@ def _names_compared(docs: Sequence[Doc]) -> tuple[list[int], str]:
         for name in ("applicant_name", "co_applicant_name")
         for f in d.of(LOAN_APPLICATION, name)
     ]
-    others = [
-        (d, f)
-        for d in docs
-        for form, name in ((PAYSTUB, "employee_name"), (ID_DOCUMENT, "full_name"))
-        for f in d.of(form, name)
-    ]
+    others = [(d, f) for d in docs for form, name in OTHER_NAMES for f in d.of(form, name)]
     givers = _givers([*applicants, *others])
     if applicants and others:
         stray = any(

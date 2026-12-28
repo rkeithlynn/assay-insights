@@ -2982,6 +2982,20 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**A draft package as documents, and the name across it (Head 45, 2026-12-28)**
+
+- Contract Analysis reads every file of a package as one document each; the Envelope
+  summary reads its envelope files and nothing else. **The two share the reading of the
+  package's text object and no text.**
+- A file has no name: its kind in fixed words stands where a file name would. Never sent to
+  a model.
+- **The name in the barcode on the back of a license joins the names that must be the
+  applicant's** (the application, the pay stub, the front of the ID). A finding says "the
+  barcode on page N". Nothing else of the barcode is compared, and a name the card says was
+  cut short is not.
+- The text object is checked, not trusted: a wrong shape refuses it by a fixed code.
+- **No route analyses or summarises a package yet.**
+
 **Temporary packages, slice 3, part 2d: what starts a ready package's read (Head 44,
 2026-12-27)**
 
