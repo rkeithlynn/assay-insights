@@ -387,6 +387,70 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-28, later: Head 52 (rows of a draft package seeded once in the two test tenants, so the isolation checks ask real rows) on `head-52`
+
+Where the sections below say the tables of a draft package or `envelope_summaries` have no
+isolation check in the isolation Lambda, or give its count as 202, this is the present state
+once this head is deployed. **Committed on `head-52` (cut from `head-51`) and not deployed.**
+No migration, no grant, no permission, no product code: only `tests/isolation` and its unit
+tests. As Heads 22 and 26 were for the tables before these.
+
+**CI on Head 51** (pull request #59, commit `4e614f0`): still running when this was written; its result is in the next head's record.
+
+**1. As built.**
+
+- **Access it needs: none new.** The isolation Lambda signs in as `app_tenant`, which holds
+  SELECT and INSERT on the six tables.
+- **What it writes, once a tenant** (`tests/isolation/package_seed.py`; one transaction):
+
+  | Table | Row |
+  | --- | --- |
+  | `packages` | 1: **withdrawn and recorded as emptied**, long after its links' end |
+  | `package_files` | 1: no verdict, removed, seen gone. There never was an object |
+  | `package_grants` | 1: ended. Its hash is of no token |
+  | `package_reads` | 1: `failed`, code `isolation_seed` |
+  | `envelope_summaries` | 1: `failed`, code `isolation_seed`. No model asked, no words kept |
+  | `record_removals` | 1: of a record that never was |
+
+- **Nothing of it is scanned, read, offered or billed**: a unit test asks the sweeper's, the
+  worker's and the retention's own queries, today and two years on, and each finds nothing.
+- **Nothing removes it.** The two test tenants' Envelope summary page lists one summary as
+  "Not made".
+- **The isolation Lambda: 212 tests** (202 before, by collection; 10 new in
+  `tests/isolation/test_rows.py`): each tenant has rows in each of the six and sees only its
+  own (6); no change it holds a grant for finds the other tenant's row (1); a row that names
+  another tenant is refused in each of the six (1); a row of its own that names the other
+  tenant's package is refused by the foreign keys, an analysis too (1); what is recorded
+  never changes and nothing is deleted (1).
+- **Held before a deploy** by `tests/unit/test_isolation_package_rows.py` (13 tests):
+  each check passes on a correct database and fails when what it guards is broken, on each
+  table.
+
+**2. Decisions I made.**
+
+1. **An ended, emptied package, not a ready one.** A ready one would be offered on both pages
+   and handed to a worker.
+2. So **`case_text_read` still has no positive control in AWS**: it is issued for a ready
+   package only. That needs a ready fixture package and an object under `text/`. Not built.
+
+**3. Widenings: none. Existing assertions changed: none.**
+
+**4. Known limits.** The first run after the deploy writes the rows; if that write fails, the
+ten new tests fail by the fixture's error and the others are unaffected.
+
+**Tested, Head 52** (2026-12-28, in the scratch worktree; `head-52` holds Heads 32 to 52). The whole Python suite, in three parts at once on three test databases, the image tests required, nothing skipped: **7,892 passed and 1 failed**, the no-listing test left failing on purpose. Ruff, the format check, mypy (584 files) and line endings pass. The portal is not touched. **Not run: anything in AWS** (the seed first writes at the wake's isolation run). **No billed call.** No AWS call.
+
+**The preview is owed: the AWS sign-in expired.** **Worked out from the triggers, not
+previewed:** on top of Head 51 deployed: the isolation-tests image, replaced, and its
+function, updated. **Checks to expect: 212, 50, 210, 94 and 16.**
+
+- **Stop on any of these:** any other image or task definition; the portal build; a role,
+  policy or endpoint; anything created or deleted; a migration.
+- **The checkout:** `git fetch origin`, then `git checkout -m --detach origin/head-52`. It
+  holds Heads 32 to 52.
+- **After the wake:** as Isolation Test A's admin, Envelope summary lists one summary as "Not
+  made", and "Package to use" offers nothing of the seed's.
+
 ### 2026-12-28, later: Head 51 (the portal: the table of stored documents goes from both pages) on `head-51`
 
 Where the sections below say either page lists the tenant's ready documents, opens on the

@@ -2982,6 +2982,12 @@ written as the work goes)**
   reach only its own tenant's cases bucket; an object under a prefix no package has is
   removed only by the bucket's 31-day rule (only the isolation runner can make one).
 
+**The isolation checks on a draft package's rows (Head 52, 2026-12-28)**
+
+- Each test tenant holds one row, written once, in each of the six tables of a draft package
+  and of the Envelope summary; the isolation run shows that no tenant sees, changes, writes
+  or uses another's.
+
 **The table goes (Head 51, 2026-12-28; the portal only)**
 
 - Neither Contract Analysis nor Envelope summary lists stored documents. Both take a draft

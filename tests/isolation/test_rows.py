@@ -14,7 +14,7 @@ from psycopg import errors
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
-from tests.isolation import analysis_seed, envelope_seed
+from tests.isolation import analysis_seed, envelope_seed, package_seed
 from tests.isolation.conftest import Env
 
 AsTenant = Callable[[uuid.UUID | None], Connection]
@@ -630,6 +630,161 @@ def test_an_analysis_never_changes_and_nothing_of_it_is_deleted(
     env: Env, as_tenant: AsTenant, analysis_rows: None
 ) -> None:
     for statement in ANALYSIS_NEVER:
+        with pytest.raises(ProgrammingError) as raised:
+            as_tenant(env.tenant_a).execute(text(statement))
+        assert isinstance(raised.value.orig, errors.InsufficientPrivilege), statement
+
+
+# --- Draft packages and the Envelope summary (migrations 0036 to 0044) ---------------------------
+#
+# Each test tenant holds a row in every one of the six tables, written once by `package_seed`
+# (the `package_rows` fixture): a package that has ended and been emptied, its one file, its
+# ended grant, the record of a read, a summary that was not made, and a removal's record.
+
+PACKAGE_TABLES = (
+    "packages",
+    "package_files",
+    "package_grants",
+    "package_reads",
+    "envelope_summaries",
+    "record_removals",
+)
+
+
+@pytest.mark.parametrize("table", PACKAGE_TABLES)
+def test_each_tenant_has_package_rows_and_sees_only_its_own(
+    env: Env, as_tenant: AsTenant, package_rows: None, table: str
+) -> None:
+    assert table in PACKAGE_TABLES  # the name goes into SQL; it is one of ours
+    column = "id" if table == "packages" else "package_id"
+    for own, other in _pairs(env):
+        theirs = {"tenant": other, "package": package_seed.package_id(other)}
+        # The other tenant has the row: what follows is not true of a row that is not there.
+        found = text(f"SELECT count(*) FROM assay.{table} WHERE {column} = :package")
+        assert as_tenant(other).execute(found, theirs).scalar_one() >= 1, table
+        conn = as_tenant(own)
+        tenants = (
+            conn.execute(text(f"SELECT DISTINCT tenant_id FROM assay.{table}")).scalars().all()
+        )
+        assert tenants == [own], table
+        assert conn.execute(found, theirs).scalar_one() == 0, table
+
+
+# Every change the tenant's role holds a grant for in the six tables, tried on the other
+# tenant's rows: each is allowed as a statement and finds nothing to change.
+PACKAGE_CHANGES = (
+    "UPDATE assay.packages SET status = 'ready', reason = NULL, ended_at = NULL, "
+    "emptied_at = NULL WHERE id = :package",
+    "UPDATE assay.package_files SET status = 'clean', removed_at = NULL, seen_gone_at = NULL "
+    "WHERE package_id = :package",
+    "UPDATE assay.package_grants SET ended_at = NULL WHERE package_id = :package",
+)
+
+
+def test_a_tenant_changes_nothing_of_another_tenants_package(
+    env: Env, as_tenant: AsTenant, package_rows: None
+) -> None:
+    for own, other in _pairs(env):
+        for statement in PACKAGE_CHANGES:
+            changed = as_tenant(own).execute(
+                text(statement), {"package": package_seed.package_id(other)}
+            )
+            assert changed.rowcount == 0, statement
+
+
+# A row in each of the six for the tenant `:tid`, of the package `:package`.
+PACKAGE_INSERTS = (
+    "INSERT INTO assay.package_files (id, tenant_id, package_id, kind, media_type, size_bytes, "
+    "sha256, s3_key) VALUES (:id, :tid, :package, 'other', 'application/pdf', 1, :hash, :key)",
+    "INSERT INTO assay.package_grants (tenant_id, package_id, token_hash, expires_at) "
+    "VALUES (:tid, :package, :hash, now())",
+    "INSERT INTO assay.package_reads (tenant_id, package_id, outcome) "
+    "VALUES (:tid, :package, 'read')",
+    "INSERT INTO assay.envelope_summaries (tenant_id, package_id, requested_by, status, "
+    "model_id, pages, wording_version, error_code) "
+    "VALUES (:tid, :package, :user, 'failed', :model, 0, 1, 'isolation_test')",
+    "INSERT INTO assay.record_removals (tenant_id, kind, record_id, package_id) "
+    "VALUES (:tid, 'commentary', :id, :package)",
+)
+A_PACKAGE = (
+    "INSERT INTO assay.packages (tenant_id, created_by, file_days, links_expire_at) "
+    "VALUES (:tid, :user, 1, now())"
+)
+
+
+def _package_values(
+    as_tenant: AsTenant, own: uuid.UUID, tid: uuid.UUID, package: uuid.UUID
+) -> dict[str, object]:
+    mine = as_tenant(own)
+    new = uuid.uuid4()
+    return {
+        "tid": tid,
+        "package": package,
+        "id": new,
+        "key": f"uploads/{package}/{new}",
+        "hash": new.hex * 2,
+        "user": mine.execute(text("SELECT id FROM assay.users ORDER BY id LIMIT 1")).scalar_one(),
+        "model": mine.execute(
+            text("SELECT id FROM assay.ai_models ORDER BY id LIMIT 1")
+        ).scalar_one(),
+    }
+
+
+def test_a_tenant_cannot_write_a_package_row_for_another(
+    env: Env, as_tenant: AsTenant, package_rows: None
+) -> None:
+    """Each of the six tables refuses a row that names another tenant, by row-level
+    security."""
+    for own, other in _pairs(env):
+        values = _package_values(as_tenant, own, other, package_seed.package_id(own))
+        for statement in (A_PACKAGE, *PACKAGE_INSERTS):
+            with pytest.raises(ProgrammingError) as raised:
+                as_tenant(own).execute(text(statement), values)
+            assert isinstance(raised.value.orig, errors.InsufficientPrivilege), statement
+            assert "row-level security" in str(raised.value.orig), statement
+
+
+def test_a_tenant_cannot_use_another_tenants_package(
+    env: Env, as_tenant: AsTenant, package_rows: None
+) -> None:
+    """A row of its own that names the other tenant's package is refused by the database,
+    whose foreign keys carry the tenant; an analysis of it too. Nothing is committed."""
+    analysis = (
+        "INSERT INTO assay.analyses (tenant_id, requested_by, status, model_id, documents, "
+        "pages, check_version, error_code, package_id) "
+        "VALUES (:tid, :user, 'failed', :model, 1, 0, 1, 'isolation_test', :package)"
+    )
+    for own, other in _pairs(env):
+        values = _package_values(as_tenant, own, own, package_seed.package_id(other))
+        for statement in (*PACKAGE_INSERTS, analysis):
+            with pytest.raises(IntegrityError) as raised:
+                as_tenant(own).execute(text(statement), values)
+            assert isinstance(raised.value.orig, errors.ForeignKeyViolation), statement
+
+
+# What the tenant's role has no grant for: whose a package is and how long its files are
+# kept, what a file is and where, a grant's end moved, any change of a read's, a summary's
+# or a removal's record; and nothing is deleted.
+PACKAGE_NEVER = (
+    "UPDATE assay.packages SET file_days = 30",
+    "UPDATE assay.packages SET tenant_id = tenant_id",
+    "UPDATE assay.packages SET links_expire_at = now()",
+    "UPDATE assay.package_files SET kind = 'envelope'",
+    "UPDATE assay.package_files SET s3_key = s3_key",
+    "UPDATE assay.package_grants SET expires_at = now()",
+    "UPDATE assay.package_grants SET token_hash = token_hash",
+    "UPDATE assay.package_reads SET outcome = 'read'",
+    "UPDATE assay.envelope_summaries SET status = 'complete'",
+    "UPDATE assay.envelope_summaries SET result_key = NULL",
+    "UPDATE assay.record_removals SET removed_at = now()",
+    *(f"DELETE FROM assay.{table}" for table in PACKAGE_TABLES),
+)
+
+
+def test_what_is_recorded_of_a_package_never_changes_and_nothing_is_deleted(
+    env: Env, as_tenant: AsTenant, package_rows: None
+) -> None:
+    for statement in PACKAGE_NEVER:
         with pytest.raises(ProgrammingError) as raised:
             as_tenant(env.tenant_a).execute(text(statement))
         assert isinstance(raised.value.orig, errors.InsufficientPrivilege), statement

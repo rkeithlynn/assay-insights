@@ -249,6 +249,10 @@ record is CLAUDE.md, "Head 39". In short:
   policy. A ready package's prefix holds clean files only.
 - **Nothing makes a grant yet.** What is below as items 3 to 7 is part 2.
 
+**The isolation checks on a package's rows, as built (Head 52, 2026-12-28).** One ended
+package a test tenant, seeded once. A ready fixture package, and with it the positive control
+of the session that reads what was read, is still to build.
+
 **The table goes, as built (Head 51, 2026-12-28).** Neither page lists stored documents. One
 stored document can be analysed from its pane. Several together, and a package against an
 envelope type, have no way in the portal. The record is CLAUDE.md, "Head 51".
