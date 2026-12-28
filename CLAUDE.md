@@ -387,6 +387,120 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-28: Head 45 (the name across a package; a package's text object as an analysis's documents) on `head-45`
+
+Where the sections below say the name across a package is not built, or that nothing reads
+a package's text object, this is the present state. **Committed on `head-45` (cut from
+`head-44`) and not deployed.** No migration, no grant, no permission, no route, no portal
+change: four modules of the API's code and their tests. **Nothing calls it yet**: no route
+analyses a package, so nothing a user sees changes.
+
+**CI on Head 44** (pull request #52, commit `c5dca3a`): `portal` and `portal-render` passed. `python` was still running when this was written: its result is in the record of Head 46.
+
+**0. What it is.** The owner's item 5: "The name across a package: on the application, on
+the pay stub, on the front of the ID, and in the PDF417 barcode on the back of a driver's
+license, decoded in the sandbox." And the engines' side of item 6: a package read in place
+of stored documents, for Contract Analysis and for the Envelope summary.
+
+**1. As built.**
+
+| Where | What |
+| --- | --- |
+| `api/assay_api/package_text.py` (new) | `files_of`: a package's text object, checked and read into its files. **Neither page's**: it imports neither engine and makes no sentence |
+| `api/assay_api/package_docs.py` (new) | `docs_of`: those files as the documents Contract Analysis reads (`analysis.Doc`) |
+| `api/assay_api/package_envelope.py` (new) | `envelope_docs`: **the envelope files alone**, as the documents the Envelope summary reads (`summary.Doc`) |
+| `api/assay_api/analysis.py` | `BARCODE_NAME`, `OTHER_NAMES`: the name a license's barcode gives joins the names that must be the applicant's. A finding says "the barcode on page N" for it |
+
+- **One file of a package is one document of the analysis**, in the text object's order,
+  with its page texts, the pages read by OCR, the form its kind is read as, and its
+  values. So code's checks and the one model call read a draft package as they read
+  stored documents: nothing else of the engine changed.
+- **The Envelope summary reads the envelope and nothing else of a package**: not the
+  application, the pay stub, an ID or another file; page texts only, no value and no
+  barcode. A package with no envelope file has nothing to summarise.
+- **The two pages share the reading of the object and no text.** A test reads the modules'
+  imports: the shared one names neither engine, and neither page's module imports the
+  other's.
+- **A file has no name.** Where a stored document's file name stands is the kind the
+  person chose, in fixed words: "Loan application", "Pay stub", "ID (front)", "ID (back)",
+  "Envelope", "Other file"; a second of a kind is "Pay stub 2". Never sent to a model.
+- **The values code may compare are the ones it may compare for a stored document**:
+  grounded, not masked, not flagged as under another label, a field of the form's own
+  schema, on a page the file has. A value's number or date is read from its stored form
+  as the database reads a stored document's; what cannot be read is none.
+- **The name check, with the barcode.** It was: a pay stub's employee and an identity
+  document's name must be an applicant's of the loan application (or, with no
+  application, one person's). The barcode's name is now one more such name. A difference
+  is the existing finding (`name_differs`, a conflict, found by a check in code), and its
+  statement says where each name stands: `"Dana Testperson" (D1, page 1); "RILEY
+  OTHERPERSON" (D4, the barcode on page 1)`.
+- **The barcode's name is used only where it may be compared**: the read says a license's
+  barcode was read; the name is plain printable text of at most 200 characters; and the
+  card does not say the name was cut short.
+- **A model is not shown the barcode's name**: it is no page's text.
+- **The text object is checked, not trusted.** Anything that is not the shape the read
+  writes refuses the whole object by one of eight fixed codes (`not_json`,
+  `not_an_object`, `schema_not_known`, `not_this_package`, `no_files`, `too_many_files`,
+  `file_not_valid`, `page_not_valid`), which say how and never what the object held. A
+  field that is not usable is left out singly.
+- **A file is read as the form its kind says and no other**: an object that calls an
+  application a pay stub gives that file no form and no values.
+
+**2. Decisions I made** (no dialog was open: the narrower and safer way each time).
+
+1. **No new finding code.** The barcode's name is one more place of the existing name
+   check, so there is no migration, and a stored document's analysis is as it was.
+2. **Only the name is compared from the barcode.** Its date of birth and its expiry date
+   are in the text object and are not facts. Comparing the birth date with the front's
+   and the application's, and reading the expiry for "the document has expired", are
+   small and are not what was asked: for the owner to say.
+3. **A name the card says was cut short is not compared**: it would differ from the whole
+   name for no reason. Nothing says so on a page yet.
+4. **The pages of an ID's front and back are both looked at for a machine-readable
+   zone.** An ID card's zone is on its back.
+5. **The check's version is not raised** (`CHECK_VERSION` stays 2): no analysis of a
+   stored document changes, and no analysis of a package exists yet. To be raised with
+   the route that makes one.
+6. **A place's words for the barcode are what the barcode says**, since no page prints
+   them. The statement says "the barcode on page N". The page that shows a package's
+   commentary must not call them quoted words of the page: for item 6.
+7. **`docs_of` refuses an object whole for its shape, and leaves out a field singly.**
+8. **A file's place in the analysis is its place in the text object** (the kinds' order,
+   then by ID), since a package's file has no name to sort by.
+
+**3. Widenings: none now.** Nothing calls the module. **With the route that analyses a
+package** (item 6), for the owner's decision then: the name a license's barcode gives can
+stand in a commentary's finding, for tenant admins and users of that tenant.
+
+**4. The existing assertions it changed: none.** The engine's own tests pass unchanged.
+
+**5. Known limits.**
+
+- **Nothing analyses a package yet.**
+- **A barcode's name is compared as the card's issuer wrote it.** A card whose name
+  elements are in another order, or hold a title, can differ from the application for no
+  reason; the name rule (one name's words all in the other's, in order, the shorter of two
+  words at least) is the one stored documents are compared with.
+- **A cut-short name is silently left out of the check.**
+- **The envelope and a file of kind `other` have no values**, so code compares nothing
+  from them. A model reads their pages.
+- A package has no audit trail's signers: nothing of an audit trail is read from a
+  package (a draft is unsigned).
+
+**Tested, Head 45** (2026-12-28, in the scratch worktree; `head-45` holds Heads 32 to 45). The whole Python suite, in three parts at once on three test databases, the image tests required, nothing skipped: **7,740 passed and 1 failed**, the no-listing test left failing on purpose. Ruff, the format check, mypy and line endings pass. New tests: `tests/unit/test_package_docs.py`, two of which run the worker's own read of the made-up draft package and hand what it wrote to these modules. The portal is not touched. **No billed call.** No AWS call.
+
+**The preview is owed: the AWS sign-in expired.** **Worked out from the image triggers,
+not previewed:** on top of Head 44 deployed, asleep: the API's image and task definition
+replaced (only `api/assay_api` changed), the API service updated, with the three every
+wake changes. No migration. **Checks to expect: those of Head 44** (this head adds no
+isolation check and no probe check).
+
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; any other image
+  or task definition; anything created or deleted; a migration.
+- **The checkout:** `git fetch origin`, then `git checkout -m --detach origin/head-45`.
+- **After the wake:** nothing of this head can be seen. Contract Analysis on stored
+  documents is as it was.
+
 ### 2026-12-27, night, after Head 43: Head 44 (what starts a ready package's read: the sweeper, a second state machine, the claim; migration `0040`) on `head-44`
 
 Where the sections below say nothing starts the task for a package, that nothing makes a
