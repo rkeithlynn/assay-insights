@@ -344,7 +344,10 @@ change. Where this file and the spec differ, the spec wins.
   holds for every role** (owner, 2026-12-27). Commentary on drafts and the Envelope
   summary: 13 months by default, 1 day to 13 months. Photo IDs: 1 day by default, up to 30
   days; a package's other uploaded files follow the photo ID period. Before a shorter period
-  is saved the page says what it will remove, and a change writes an audit row.
+  is saved the page says what it will remove, and a change writes an audit row. **With 0
+  days the uploaded files go once they have been read, about five minutes later, and the
+  text read from them stays until the package is a day old** (owner, 2026-12-28; Head 59;
+  `tests/unit/test_package_files_once_read.py`).
 - **The Envelope summary, as built on stored documents** (Head 33, 2026-12-27; migration
   `0036`; not deployed). A tenant's third model designation (job `summary`); a page of its
   own for tenant admins; one ready document a summary. **Code judges every statement the
@@ -401,6 +404,92 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-28, afternoon: the owner's answers on Heads 56 to 58; Head 59 (a package's files removed once they have been read) on `head-59`; a proposal on an ID's number
+
+Where a section below says that a file period of 0 is a day, that "removed once read" is a
+proposal with no code, or that wake 3 is on `head-58`, this is the present state.
+**`head-59` is cut from `head-58` and not deployed. It joins wake 3: one wake on `head-59`
+deploys Heads 56 to 59.** No migration.
+
+**0. The owner's answers** (2026-12-28).
+
+| What | Decision |
+| --- | --- |
+| Wake 1, on `head-35` | Running; the owner's figures follow. **Nothing in the main folder changes until the owner says it is done** |
+| "Removed once read" | Build as proposed, on top of Head 58. Settings must say exactly when the files go and when the text goes |
+| The isolation runner gets the ingest queue's address; Head 56's audit detail; Head 58's widening | Approved |
+| My decisions in Heads 56 to 58 | Accepted |
+| An ID's number cut to its last four in the package's text | A proposal, no code: `proposals/id-number-cut-in-package-text.md` |
+
+- **The test that holds the late second job Head 57 drops** is
+  `test_a_second_job_for_a_read_under_way_is_dropped`
+  (`tests/unit/test_package_read_queued.py`).
+
+**1. As built.**
+
+| | With a period of 0 | With 1 to 30 days |
+| --- | --- | --- |
+| The uploaded files | Removed at the first sweep after the read is recorded, read or failed: about five minutes | Removed when the period is over |
+| The text and values read from them | Kept until the package is a day old, or is removed by hand | Removed with the files |
+| The package | Can still be used until then | Can be used until then |
+| Files never read | Removed when the package is a day old | The same as every file |
+
+- The sweep is the sweeper's (`cases.sweep_read`, every five minutes). It takes the shorter
+  of the period a package was made under and the tenant's of today: **a change to 0 reaches
+  packages already read, and a change from 0 extends none.**
+- It looks at the package again, with its row locked, before it removes anything. A package
+  with no recorded read is never touched.
+- **The proof is as before**: a file is marked removed when S3 accepts it, and "seen gone"
+  only from an empty listing by a removal that began after the upload links had ended. A
+  file put back through an open link is removed again then.
+- An audit row `package_files_removed` with the reason `read`: counts only. When the package
+  ends, its text is removed and the package proved empty by the sweep that was there.
+- Settings has a line for each choice under the field: when the files go, when the text
+  goes, and what removing a package by hand does. The question before a change to 0 counts
+  files already read, and says that a young package can still be used.
+- Beside a chosen package whose files are gone: "Its files were removed once they had been
+  read. The text read from them stays until the package is a day old, or until you remove
+  it."
+
+**2. Widenings: none in access.** The sweeper holds the session and the lookup already. New
+on existing paths: `files_removed` on a package in `GET /packages`, to whoever sees that
+package; the reason `read` and `files_seen_gone` (a count) in an audit row's detail.
+
+**3. The existing assertions changed** (three, all in
+`portal/src/pages/packageFilesPanel.test.tsx`; shown in a dialog and approved 2026-12-28).
+
+| Where | Was | Is |
+| --- | --- | --- |
+| The sentence under the field, twice | "0 removes a package's files once they have been read, and within a day at the latest. At most 30 days." | "At most 30 days."; the lines under it are held whole by `packageOnceRead.test.tsx` |
+| A change to 0 that removes nothing | "No uploaded file is older than 1 day today, so ..." | "No uploaded file has been read yet and none is more than a day old, so ..." |
+
+**4. Known limits.**
+
+- The sweeper runs only while the stack is awake: asleep, nothing is removed until the wake.
+- The text of an ID, its whole number included, is kept for up to a day with a period of 0.
+- A package whose read failed for good keeps no file either: it has to be uploaded again, as
+  the page already says.
+
+**5. Tested** (2026-12-28). The whole Python suite, in three parts at once, the image tests required, nothing skipped: **8,033 passed, none failed** (8,019 at Head 58; 14 new: `tests/unit/test_package_files_once_read.py`, 13, and one in `test_packages_of_users.py`). Ruff, the format check, mypy (591 files), Bandit and line endings pass. Portal: type check and lint pass, **671 of 671** unit tests (4 new); the rendered check **250 passed, 4 skipped**, and the Settings screen was looked at. **Not run: anything in AWS** but one read-only preview. **No billed call.**
+
+**6. Wake 3, on `head-59`, after wake 2.** The preview of `head-59` shows no resource that
+`head-58`'s did not. What differs between the two is what wake 1 had already deployed when
+the second was made. So, as worked out for `head-58`: **0 to create, 12 to replace, about 20
+to update.**
+
+- Migration stays `0044`. Checks: **213, 50, 229, 94 and 16**, as for `head-58`.
+- **Stops:** as for `head-58`, below.
+- **The checkout:** `git fetch origin`, then `git checkout --detach origin/head-59` (the `-m`
+  form if asleep and Git refuses).
+- **After it, beside Head 58's list, with specimens only:**
+  1. Settings, Draft package files: the lines under the field. Change the period to 0: the
+     question names the files already read. Save.
+  2. Upload a package. When it is ready to use, wait about five minutes and open the page
+     again: the sentence that its files were removed stands under it.
+  3. Run an analysis on it: it works.
+  4. Audit history, as a master admin: `package_files_removed` with the reason `read`.
+  5. Put the period back to what it was.
 
 ### 2026-12-28, 10 am Eastern: the owner's answers on heads 32 to 55; Heads 56 to 58 (tenant users' packages; a read started within seconds; the barcode's two dates) on `head-58`
 

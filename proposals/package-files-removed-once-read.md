@@ -3,6 +3,11 @@
 Asked by the owner on 2026-12-28: with the photo ID period at "deleted once read", what
 removes the files and the text, and when?
 
+## Built (Head 59, 2026-12-28)
+
+The owner approved it as proposed on 2026-12-28. It is built on `head-59`, not deployed. The
+record is in CLAUDE.md. "Today", below, is how it was before.
+
 ## Today
 
 It is a day, not the read. With a period of 0:
