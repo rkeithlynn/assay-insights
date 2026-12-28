@@ -362,7 +362,9 @@ def test_a_package_is_withdrawn_once_and_the_audit_says_so(w: World) -> None:
 # --- Who may do and see what ---------------------------------------------------------------------
 
 
-def test_only_the_tenants_own_admins_reach_a_package(w: World) -> None:
+def test_nobody_reaches_another_persons_package_but_the_tenants_own_admins(w: World) -> None:
+    """Since 2026-12-28 a tenant user makes packages and reaches their own
+    (`test_packages_of_users.py`); everything else is as it was."""
     made = w.make().json()
     before = w.counts()
     asked = len(w.storage.packages_asked)
@@ -375,9 +377,17 @@ def test_only_the_tenants_own_admins_reach_a_package(w: World) -> None:
         ("GET", "/api/settings/retention/package-files/effect?days=1", {}),
         ("PUT", "/api/settings/retention/package-files", {"json": {"days": 5}}),
     ]
-    for sub in ("a-user", "b-user", "m-admin", "m-user", "s-admin"):
+    for sub in ("m-admin", "m-user", "s-admin"):
         for method, path, kwargs in paths:
             assert w.req(method, path, sub, **kwargs).status_code == 403, (sub, method, path)
+    # A tenant user: the settings are not theirs, and this package is not there for them.
+    for sub in ("a-user", "b-user"):
+        for method, path, kwargs in paths:
+            if "/retention/" in path:
+                assert w.req(method, path, sub, **kwargs).status_code == 403, (sub, method, path)
+            elif made["id"] in path:
+                assert w.req(method, path, sub, **kwargs).status_code == 404, (sub, method, path)
+        assert w.req("GET", "/api/packages", sub).json() == {"packages": []}
     # Another tenant's admin: no such package, and none listed.
     assert w.req("GET", f"/api/packages/{made['id']}", "b-admin").status_code == 404
     assert w.req("POST", f"/api/packages/{made['id']}/withdraw", "b-admin").status_code == 404

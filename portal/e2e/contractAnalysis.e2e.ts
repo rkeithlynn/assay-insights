@@ -31,15 +31,15 @@ for (const persona of ["tenant-admin", "tenant-user"] as const) {
     await expect(page.getByTestId("analysis-earlier").getByText("Not stored", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Contract Analysis" })).toBeVisible();
     await expect(page.getByTestId("analysis-disclaimer")).toHaveText(DISCLAIMER);
-    // No list of stored documents stands here (owner, 2026-12-27): an admin has the draft
+    // No list of stored documents stands here (owner, 2026-12-27): both have the draft
     // package, and a user is told where a stored document is analysed from.
     await expect(page.locator("main").getByRole("checkbox")).toHaveCount(0);
     await expect(page.getByText("application-package-8.pdf")).toHaveCount(0);
     await expect(page.getByTestId("analysis-from-history")).toHaveCount(persona === "tenant-admin" ? 0 : 1);
-    // No document is added on this page (owner, 2026-12-27), by an admin or a user. An
-    // admin's one file input is the draft package's, whose files are never documents.
-    await expect(page.locator('input[type="file"]')).toHaveCount(persona === "tenant-admin" ? 1 : 0);
-    await expect(page.getByTestId("analysis-package").locator('input[type="file"]')).toHaveCount(persona === "tenant-admin" ? 1 : 0);
+    // No document is added on this page (owner, 2026-12-27), by an admin or a user. The
+    // one file input is the draft package's, whose files are never documents.
+    await expect(page.locator('input[type="file"]')).toHaveCount(1);
+    await expect(page.getByTestId("analysis-package").locator('input[type="file"]')).toHaveCount(1);
     await expect(page.getByText(/add files/i)).toHaveCount(0);
 
     // Opened from a stored document, the page is about that one.

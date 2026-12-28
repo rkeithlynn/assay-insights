@@ -344,12 +344,12 @@ describe("Contract Analysis of a package", () => {
     expect(screen.queryByTestId("analysis-run-error")).toBeNull();
   });
 
-  it("is not offered to a tenant user, who is asked for no package either", async () => {
+  it("is offered to a tenant user too, whose packages are asked for", async () => {
     const { get } = page(() => ok(ANALYSIS), [made()], "tenant-user");
     await screen.findByTestId("analysis-from-history");
-    expect(screen.queryByTestId("analysis-package")).toBeNull();
-    expect(document.querySelector('input[type="file"]')).toBeNull();
-    expect(get.mock.calls.map(([path]) => path)).not.toContain("/api/packages");
+    expect(screen.getByTestId("analysis-package")).toBeInTheDocument();
+    expect(input()).toBeInTheDocument();
+    expect(get.mock.calls.map(([path]) => path)).toContain("/api/packages");
   });
 
   it("says that a commentary was removed, and claims nothing of what it found", () => {

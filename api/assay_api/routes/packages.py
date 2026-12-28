@@ -1,5 +1,9 @@
 """Temporary packages (owner, 2026-12-27): a draft loan package's files, uploaded to be
-analysed or summarised before signing. Tenant admins only.
+analysed or summarised before signing.
+
+**Who** (owner, 2026-12-28): tenant admins and tenant users make packages. A tenant user
+sees and withdraws only the packages they made; another user's answers 404, as one that is
+not there. A tenant admin sees and withdraws all of the tenant's (`only_own`).
 
 **Nothing uploaded here is ever kept as a document.** A package's files go to the tenant's
 cases bucket, never to the archive bucket; they are in no ingestion history and in no
@@ -40,10 +44,10 @@ from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi import status as http
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from assay_api.requestinfo import request_info
-from assay_api.security import Caller, TenantAdmin
+from assay_api.security import Caller, TenantMember
 from assay_api.storage import PackageStorage, package_upload_link
 from assay_db import audit, packages
 from assay_tss.client import TssRequestError
@@ -51,6 +55,8 @@ from assay_tss.models import StorageAccess
 
 router = APIRouter()
 log = logging.getLogger(__name__)
+
+ADMIN = "tenant-admin"
 
 FileKind = Literal["envelope", "application", "paystub", "id_front", "id_back", "other"]
 MediaType = Literal["application/pdf", "image/jpeg", "image/png"]
@@ -68,6 +74,18 @@ def storage(request: Request) -> PackageStorage:
 
 
 StorageDep = Annotated[PackageStorage, Depends(storage)]
+
+
+def only_own(caller: Caller) -> uuid.UUID | None:
+    """Whose packages the caller may reach: their own, or all of the tenant's (nothing) for
+    a tenant admin. Every read of a package on a tenant route goes through it."""
+    return None if caller.account.role == ADMIN else caller.account.user_id
+
+
+def made_by_another(caller: Caller, created_by: uuid.UUID) -> dict[str, str]:
+    """For an audit row about a package someone else made: that person's user ID. The row
+    of a package made has its maker as the actor, and so has a row the maker writes."""
+    return {} if created_by == caller.account.user_id else {"package_made_by": str(created_by)}
 
 
 class PackageFileIn(BaseModel):
@@ -143,6 +161,15 @@ class PackageSummary(BaseModel):
     ended_at: dt.datetime | None
     emptied_at: dt.datetime | None
     files: int
+    # Who made it, for a tenant admin and a package that is not their own.
+    made_by: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _only_another_persons(self, handler):  # type: ignore[no-untyped-def]
+        out = handler(self)
+        if out.get("made_by") is None:
+            out.pop("made_by", None)
+        return out
 
 
 class PackageList(BaseModel):
@@ -172,7 +199,7 @@ def _audit(
 
 
 def _out(caller: Caller, package_id: uuid.UUID) -> PackageOut:
-    row = packages.get(caller.conn, package_id)
+    row = packages.get(caller.conn, package_id, made_by=only_own(caller))
     if row is None:
         raise _error(http.HTTP_404_NOT_FOUND, "package_not_found")
     files = packages.files_of(caller.conn, package_id)
@@ -204,7 +231,7 @@ def _out(caller: Caller, package_id: uuid.UUID) -> PackageOut:
 
 @router.post("/packages", response_model=PackageCreated, status_code=http.HTTP_201_CREATED)
 def create_package(
-    body: PackageIn, caller: TenantAdmin, store: StorageDep, request: Request
+    body: PackageIn, caller: TenantMember, store: StorageDep, request: Request
 ) -> PackageCreated:
     new = [
         packages.NewFile(
@@ -278,7 +305,8 @@ def create_package(
 
 
 @router.get("/packages", response_model=PackageList)
-def list_packages(caller: TenantAdmin) -> PackageList:
+def list_packages(caller: TenantMember) -> PackageList:
+    own = only_own(caller)
     return PackageList(
         packages=[
             PackageSummary(
@@ -290,23 +318,34 @@ def list_packages(caller: TenantAdmin) -> PackageList:
                 ended_at=r.ended_at,
                 emptied_at=r.emptied_at,
                 files=r.files,
+                made_by=(
+                    r.made_by_email
+                    if own is None and r.created_by != caller.account.user_id
+                    else None
+                ),
             )
-            for r in packages.recent(caller.conn)
+            for r in packages.recent(caller.conn, made_by=own)
         ]
     )
 
 
 @router.get("/packages/{package_id}", response_model=PackageOut)
-def get_package(package_id: uuid.UUID, caller: TenantAdmin) -> PackageOut:
+def get_package(package_id: uuid.UUID, caller: TenantMember) -> PackageOut:
     return _out(caller, package_id)
 
 
 @router.post("/packages/{package_id}/withdraw", response_model=PackageOut)
-def withdraw_package(package_id: uuid.UUID, caller: TenantAdmin, request: Request) -> PackageOut:
-    row = packages.lock(caller.conn, package_id)
+def withdraw_package(package_id: uuid.UUID, caller: TenantMember, request: Request) -> PackageOut:
+    row = packages.lock(caller.conn, package_id, made_by=only_own(caller))
     if row is None:
         raise _error(http.HTTP_404_NOT_FOUND, "package_not_found")
     if not packages.withdraw(caller.conn, package_id, dt.datetime.now(dt.UTC)):
         raise _error(http.HTTP_409_CONFLICT, "package_ended")
-    _audit(caller, request, packages.WITHDRAWN_ACTION, package_id, {"before": row.status})
+    _audit(
+        caller,
+        request,
+        packages.WITHDRAWN_ACTION,
+        package_id,
+        {"before": row.status, **made_by_another(caller, row.created_by)},
+    )
     return _out(caller, package_id)

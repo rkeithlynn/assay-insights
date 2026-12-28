@@ -5448,6 +5448,17 @@
             "title": "Id",
             "type": "string"
           },
+          "made_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Made By"
+          },
           "read": {
             "anyOf": [
               {

@@ -1,7 +1,9 @@
 /**
  * A draft loan package, before it is signed (owner, 2026-12-27): choose its files, say what
- * each one is, upload them, and choose a package whose files have been read. For tenant
- * admins, on the two pages that take one. The page that shows this block says what is done
+ * each one is, upload them, and choose a package whose files have been read. On
+ * the two pages that take one. **A tenant user is sent only the packages they made, and a
+ * tenant admin all of the organization's** (owner, 2026-12-28; the API decides it): an
+ * admin's list says who made another person's. The page that shows this block says what is done
  * with the chosen package; this block names neither page and none of what they make.
  *
  * **Nothing uploaded here becomes a document.** The files go to the package's own upload
@@ -66,7 +68,7 @@ export function DraftPackage({
   onChoose: (packageId: string | null) => void;
   disabled?: boolean;
 }) {
-  const { api } = useSession();
+  const { api, me } = useSession();
   const nextKey = useRef(1);
   const [rows, setRows] = useState<Row[]>([]);
   const [sending, setSending] = useState<{ done: number; of: number } | null>(null);
@@ -180,7 +182,7 @@ export function DraftPackage({
   return (
     <SpaceBetween size="m">
       <Box color="text-body-secondary" data-testid="package-never-kept">
-        {UPLOAD_TEXT.neverKept}
+        {me.role === "tenant-admin" ? UPLOAD_TEXT.neverKept : UPLOAD_TEXT.neverKeptUser}
       </Box>
       <FormField label={UPLOAD_TEXT.add} description={UPLOAD_TEXT.addHelp}>
         <FileInput

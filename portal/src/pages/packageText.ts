@@ -58,6 +58,9 @@ export const UPLOAD_TEXT = {
   headingNote: "The files of a loan package before it is signed.",
   neverKept:
     "Files added here are never kept as documents: they are not in Ingestion history and not in Ask. They are removed for good when your organization's period for uploaded files is over (Settings, Draft package files).",
+  // For a person with no Settings screen: the same, without the way there.
+  neverKeptUser:
+    "Files added here are never kept as documents: they are not in Ingestion history and not in Ask. They are removed for good when your organization's period for uploaded files is over.",
   add: "Add the package's files",
   addHelp: "PDF, JPEG or PNG, up to 12 files, one of them at most the envelope to be signed. File names are not sent.",
   choose: "Choose files",
@@ -138,6 +141,7 @@ interface PackageState {
   read?: string | null;
   created_at: string;
   files: number;
+  made_by?: string | null;
 }
 
 /** Its files were scanned and read, and it has not ended. */
@@ -152,11 +156,13 @@ export function inProgress(p: Pick<PackageState, "status" | "read">): boolean {
 
 const MADE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
 
-/** "Package of Dec 28, 2026, 9:05 AM (4 files)": a package has no name of its own. */
-export function packageLabel(p: Pick<PackageState, "created_at" | "files">): string {
+/** "Package of Dec 28, 2026, 9:05 AM (4 files)": a package has no name of its own.
+ * A tenant admin is told who made another person's. */
+export function packageLabel(p: Pick<PackageState, "created_at" | "files" | "made_by">): string {
   const at = new Date(p.created_at);
   const when = Number.isNaN(at.getTime()) ? "an unknown time" : MADE.format(at);
-  return `Package of ${when} (${p.files === 1 ? "1 file" : `${p.files} files`})`;
+  const by = p.made_by ? `, by ${p.made_by}` : "";
+  return `Package of ${when} (${p.files === 1 ? "1 file" : `${p.files} files`})${by}`;
 }
 
 const ENDED: Record<string, string> = {
