@@ -240,6 +240,11 @@ cases plan covers `uploads/`); the function that records verdicts for cases buck
 results for exactly that key at INFO. If a run stops between the write and the removal, the
 next run removes it, or the bucket's one-day rule does.
 
+**Two objects are written over on every run and stay** (since 2026-12-28):
+`keys.isolation_fixture_commentary_key()` and `keys.isolation_fixture_summary_key()`, fixed
+words in each test tenant's cases bucket, written and read back with a `case_commentary` and a
+`case_summary` session. No session of either kind can remove one, which the tests show.
+
 ## Rows the tests keep in the two test tenants
 
 Besides the worker probe's fixture documents (`worker_fixture.py`), each test tenant holds

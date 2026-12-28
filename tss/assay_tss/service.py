@@ -43,6 +43,7 @@ from assay_tss import keys, naming, policies
 from assay_tss.models import (
     CREDENTIAL_SECONDS,
     PACKAGE_ACCESS,
+    PACKAGE_RECORD_ACCESS,
     Credentials,
     IsolationMode,
     PackageWorkerRequest,
@@ -138,6 +139,15 @@ class PackageGrantRefused(TssError):
 
     status = 403
     code = "package_grant_refused"
+
+
+class PackageNotReady(TssError):
+    """What was read from a package was asked for, and no `ready` package of that tenant has
+    that ID. It says no more than that: a package that is uploading, refused, withdrawn or
+    expired, another tenant's and an unknown one all look the same."""
+
+    status = 409
+    code = "package_not_ready"
 
 
 # The pipeline's worker task, as its grant of accesses names it: worker access and nothing
@@ -253,6 +263,8 @@ class StorageReader(Protocol):
 
     def package_grant(self, package_id: uuid.UUID, token_sha256: str) -> uuid.UUID | None: ...
 
+    def package_ready(self, tenant_id: uuid.UUID, package_id: uuid.UUID) -> bool: ...
+
 
 class DbStorageReader:
     """Reads `tenant_storage` as database role `tss`, one tenant per transaction."""
@@ -316,6 +328,19 @@ class DbStorageReader:
                 text(self.PACKAGE_GRANT_QUERY), {"package": package_id, "hash": token_sha256}
             ).scalar_one_or_none()
         return tenant if isinstance(tenant, uuid.UUID) else None
+
+    PACKAGE_READY_QUERY = "SELECT pipeline.package_is_ready(:tenant, :package)"
+
+    def package_ready(self, tenant_id: uuid.UUID, package_id: uuid.UUID) -> bool:
+        """Whether this tenant has a `ready` package with this ID (migration 0041)."""
+        from sqlalchemy import text
+
+        with self._engine.begin() as conn:
+            conn.execute(text("SET TRANSACTION READ ONLY"))
+            ready = conn.execute(
+                text(self.PACKAGE_READY_QUERY), {"tenant": tenant_id, "package": package_id}
+            ).scalar_one_or_none()
+        return ready is True
 
 
 def caller_service(user_arn: str | None, callers: Mapping[str, CallerGrant]) -> CallerGrant:
@@ -409,15 +434,32 @@ class Resolver:
             raise TenantNotAllowed(
                 f"{caller.service} may not ask for {request.access.value} for that tenant"
             )
-        if (request.access in PACKAGE_ACCESS) != (request.package_id is not None):
-            raise PackageMismatch("a package is named for case_upload and case_remove only")
+        bound = request.access in PACKAGE_ACCESS or request.access in PACKAGE_RECORD_ACCESS
+        if bound != (request.package_id is not None):
+            raise PackageMismatch("a package is named for the accesses bound to one, and no other")
         # The isolation tests' own prefix: for a caller limited to named tenants (the
         # runner, for the two test tenants) and for no other.
         reserved = request.package_id is not None and keys.is_reserved(request.package_id)
         if reserved and allowed is None:
             raise AccessNotAllowed("the reserved isolation-test ID is no package's")
+        # What was read from a package is read back only while the package is `ready`: every
+        # file scanned clean, and not ended since. The database says so, never the caller.
+        # The reserved ID is no package's and has no text object (the isolation runner's).
+        if (
+            request.access is StorageAccess.CASE_TEXT_READ
+            and request.package_id is not None
+            and not reserved
+        ):
+            with timed(timings, "db_ms"):
+                ready = self._reader.package_ready(request.tenant_id, request.package_id)
+            if not ready:
+                raise PackageNotReady("no ready package of this tenant has this ID")
         profile = self._checked_profile(request.tenant_id, timings)
-        if request.package_id is not None:
+        if request.package_id is not None and request.access in PACKAGE_RECORD_ACCESS:
+            policy = policies.package_record_policy_json(
+                request.access, profile, package_id=request.package_id
+            )
+        elif request.package_id is not None:
             # Bound to one package of the tenant's cases bucket (the request's own
             # check: a package is named for these two accesses and for no other).
             policy = policies.package_session_policy_json(

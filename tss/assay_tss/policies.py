@@ -471,6 +471,52 @@ def package_session_policy_json(
     return text
 
 
+def package_record_policy(
+    access: StorageAccess, profile: TenantStorageProfile, *, package_id: uuid.UUID
+) -> Policy:
+    """A session of the API's for what the platform made from one package (owner,
+    2026-12-27), in the tenant's cases bucket:
+
+    - `case_text_read`: read that package's one text object. Issued only while the package is
+      `ready` (`Resolver.resolve`).
+    - `case_commentary`: read and write under `commentary/{package}/`.
+    - `case_summary`: read and write under `summary/{package}/`.
+
+    Nothing else: no uploaded file, no other package, no removal, no listing, no archive
+    bucket, no vector, no face collection."""
+    cases = f"arn:aws:s3:::{cases_bucket_of(profile.bucket)}"
+    actions: tuple[str, ...]
+    use: tuple[str, ...]
+    match access:
+        case StorageAccess.CASE_TEXT_READ:
+            actions, use = ("s3:GetObject",), ("kms:Decrypt",)
+            resource = f"{cases}/{keys.cases_session_text_key(package_id)}"
+        case StorageAccess.CASE_COMMENTARY:
+            actions, use = ("s3:GetObject", "s3:PutObject"), KEY_USE
+            resource = f"{cases}/{keys.cases_session_commentary_prefix(package_id)}*"
+        case StorageAccess.CASE_SUMMARY:
+            actions, use = ("s3:GetObject", "s3:PutObject"), KEY_USE
+            resource = f"{cases}/{keys.cases_session_summary_prefix(package_id)}*"
+        case _:
+            raise ValueError("only the API's three package sessions have this policy")
+    return {
+        "Version": VERSION,
+        "Statement": [
+            {"Effect": "Allow", "Action": list(actions), "Resource": resource},
+            {"Effect": "Allow", "Action": list(use), "Resource": profile.kms_key_arn},
+        ],
+    }
+
+
+def package_record_policy_json(
+    access: StorageAccess, profile: TenantStorageProfile, *, package_id: uuid.UUID
+) -> str:
+    text = to_json(package_record_policy(access, profile, package_id=package_id))
+    if len(text) > SESSION_POLICY_MAX_CHARS:
+        raise ValueError(f"session policy is {len(text)} characters; the limit is 2048")
+    return text
+
+
 # What a reading session may do with a package's uploaded files: read the object. No
 # version by ID (a cases bucket keeps none), no tags, no listing.
 PACKAGE_FILE_READ = ("s3:GetObject",)
@@ -590,6 +636,12 @@ def session_policy(
             raise ValueError("a package's policy names its package: use package_session_policy")
         case StorageAccess.CASE_READ:
             raise ValueError("a package's read names its package: use package_read_policy")
+        case (
+            StorageAccess.CASE_TEXT_READ
+            | StorageAccess.CASE_COMMENTARY
+            | StorageAccess.CASE_SUMMARY
+        ):
+            raise ValueError("a package's record names its package: use package_record_policy")
     return {"Version": VERSION, "Statement": statements}
 
 

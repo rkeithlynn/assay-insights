@@ -55,6 +55,8 @@ FUNCTIONS = {
     "worker_grant": "tss",
     # Migration 0038 (owner, 2026-12-27): the tenant of a live grant of a ready package.
     "package_grant": "tss",
+    # Migration 0041 (owner, 2026-12-27): whether a tenant has a ready package with an ID.
+    "package_is_ready": "tss",
     # Migration 0039 (owner, 2026-12-27): the worker's session bound to one ready package.
     "bind_package_worker": "app_worker",
     "bound_package_tenant": "app_worker",

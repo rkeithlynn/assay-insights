@@ -387,6 +387,106 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
 
+### 2026-12-28, later: Head 46 (the API's three sessions for a draft package; migration `0041`) on `head-46`
+
+Where the sections below say nothing in the API can read what was read from a package, or
+that a draft's commentary has nowhere to live, this is the present state once this head is
+deployed. **Committed on `head-46` (cut from `head-45`) and not deployed.** No route, no
+portal change. **Nothing uses the three sessions yet**: the routes are the next head.
+
+**CI on Head 45** (pull request #53, commit `7039e17`): `portal` and `portal-render` passed. `python` was still running when this was written: its result is in the record of Head 47. **On Head 44** (#52): `portal` and `portal-render` passed; `python` 7,650 passed and 1 failed, the no-listing test left failing on purpose.
+
+**0. What it is.** The storage Contract Analysis and the Envelope summary need on a draft
+package. The owner's decision of 2026-12-26 stands: a draft's commentary lives in the cases
+bucket, under a prefix of its own.
+
+**1. As built.**
+
+| Session | May | Issued |
+| --- | --- | --- |
+| `case_text_read` | Read `text/{package}.json`: what was read from that one package | **Only while the package is `ready`**: the storage service asks the database, not the caller |
+| `case_commentary` | Read and write under `commentary/{package}/` | For a package of the tenant, ready or ended |
+| `case_summary` | Read and write under `summary/{package}/` | The same |
+
+- **None reaches an uploaded file**, another package, the archive bucket, a vector or the
+  face collection. None removes and none lists.
+- **A commentary's session cannot reach a summary, nor a summary's a commentary** (owner:
+  "The two never share text"). Held by a unit test and by the isolation run.
+- Each request names its package; without one, or for any other access with one, it is
+  refused (`package_mismatch`). A package that is not ready, another tenant's and an
+  unknown one all answer `409 package_not_ready`.
+- **Migration `0041`**: `pipeline.package_is_ready(tenant, package)`, true or false and
+  nothing else, for the storage service's own database role.
+- Keys: `commentary/{package}/{analysis}.json` and `summary/{package}/{summary}.json`. IDs
+  only.
+- **No tenant's stack changes**: the cases bucket's policy and the tenant role's template
+  admit reading and writing an object there since Head 35. No `update_tenants.py` run.
+
+**2. Decisions I made** (no dialog was open: the narrower and safer way each time).
+
+1. **A list of their own** (`PACKAGE_RECORD_ACCESS`), not beside `case_upload` and
+   `case_remove`: an existing test holds that no session of that list reads an object, and
+   it stays as it is.
+2. **A commentary's session is bound to its package, not to one analysis.** Within one
+   tenant and one package it can read another analysis of the same package. Binding it to
+   one object would need another value in every request to the storage service.
+3. **A commentary and a summary outlive the package's readiness**: their period is the
+   tenant's own for each (up to 13 months), and the files' is days. So those two sessions do
+   not ask whether the package is ready.
+4. **Two sessions and not one** for the two outputs.
+5. **The reserved ID** gets the isolation runner's own keys, for the two test tenants only.
+
+**3. Widenings, each for the owner's decision.** Nothing is merged or deployed until
+answered.
+
+| # | What | Who |
+| --- | --- | --- |
+| 1 | **The API may read what was read from a ready package**: its page texts and its values, a sensitive one as its last four characters in the values and whole in the page's text, as a document's text object holds it | The API's role, through the storage service |
+| 2 | The API may read and write a package's commentaries | The same |
+| 3 | The API may read and write a package's Envelope summaries | The same |
+| 4 | EXECUTE on `pipeline.package_is_ready` (migration `0041`) | `tss` |
+| 5 | The isolation runner may ask for the three, for the two test tenants only. It leaves two objects of fixed words in each test tenant's cases bucket | The isolation runner |
+
+No IAM role or policy, endpoint, bucket or key policy, queue or tenant stack changes.
+
+**4. The existing assertions it changed** (lists that grow; none loosened).
+
+| # | Where (`tests/unit/`) | Was | Is |
+| --- | --- | --- | --- |
+| N1 | `pgtest.py` | `HEAD_REVISION = "0040"` | `"0041"` |
+| N2 | `test_db_step6.py`, `FUNCTIONS` | the lookup functions | and `"package_is_ready": "tss"` |
+| N3 | `test_infra_packages.py`, `test_each_caller_may_ask_for_exactly_these_sessions` | `"api": ("read", "upload", "chat", "case_upload")` | and `"case_text_read"`, `"case_commentary"`, `"case_summary"` |
+| N4 | `test_package_text_removal.py`, `test_the_program_gives_the_text_removal_...` | the program has `access=("read", "upload", "chat", "case_upload")` for the API | the API's list is exactly those four and the three new ones |
+| N5 | `test_tss_tenant_limit.py`, the runner's accesses | end with `case_text_remove` | and the three |
+| N6 | `test_tss_policies.py`, `test_requestable_access_is_every_access_but_the_workers` | every access less five | less those five and the three |
+| N7 | `test_cases_bucket.py`, `test_no_session_policy_of_today_names_a_cases_bucket`, the accesses it covers | every access but the package-bound ones | and but the three, which `test_package_records.py` holds |
+| N8 | `test_stale_vectors.py`, `test_no_other_kind_of_sessions_policy_removes_a_vector` | builds each access's own policy | and the three's, with the same assertion |
+
+**5. Known limits.**
+
+- **Nothing removes a commentary or a summary of a package yet.** The retention job is a
+  later head, and no session made here can delete one. **No tenant should use either on a
+  draft before it exists.**
+- **`case_text_read` has no positive control in AWS**: the isolation run shows only what it
+  is refused, until a fixture package exists.
+- A session issued while a package was ready lasts up to 15 minutes after the package ends.
+
+**Tested, Head 46** (2026-12-28, in the scratch worktree; `head-46` holds Heads 32 to 46). The whole Python suite, in three parts at once on three test databases, the image tests required, nothing skipped: **7,784 passed and 1 failed**, the no-listing test left failing on purpose. Ruff, the format check, mypy (569 files) and line endings pass. New tests: `tests/unit/test_package_records.py`, and thirteen in `tests/isolation/test_packages.py`, which run in AWS only. The portal is not touched. **No billed call.** No AWS call.
+
+**The preview is owed: the AWS sign-in expired.** **Worked out from the triggers, not
+previewed:** on top of Head 45 deployed, asleep: the eight images whose tag hashes
+`db/assay_db` or `tss/assay_tss` and the API, worker and provisioning task definitions
+replaced; the functions on them, the two state machines that name a task definition and the
+packages one, and the API service updated; `assay-dev-tss-fn` also for its variable
+(`TSS_CALLERS`: the API's and the isolation runner's entries). Migration `0040` to `0041`.
+**Checks to expect: 194, 50, 210, 94 and 16** (194 by collection: 13 more).
+
+- **Stop on any of these:** a role, policy, endpoint, queue, topic or key; anything created
+  or deleted; a second migration.
+- **Until `0041` is in, a `case_text_read` session is refused.** Nothing asks for one yet.
+- **The checkout:** `git fetch origin`, then `git checkout -m --detach origin/head-46`.
+- **After the wake:** the isolation run's thirteen new tests are what there is to see.
+
 ### 2026-12-28: Head 45 (the name across a package; a package's text object as an analysis's documents) on `head-45`
 
 Where the sections below say the name across a package is not built, or that nothing reads

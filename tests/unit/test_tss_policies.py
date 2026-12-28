@@ -426,6 +426,10 @@ def test_requestable_access_is_every_access_but_the_workers() -> None:
         StorageAccess.CASE_READ,
         # And the removal of what was read from a package: asked for with its package.
         StorageAccess.CASE_TEXT_REMOVE,
+        # And the API's three for a draft package: each asked for with its package.
+        StorageAccess.CASE_TEXT_READ,
+        StorageAccess.CASE_COMMENTARY,
+        StorageAccess.CASE_SUMMARY,
     }
     with pytest.raises(ValueError, match="worker_session_policy"):
         policies.session_policy(StorageAccess.WORKER, profile(TENANT_A), account_id=ACCOUNT)

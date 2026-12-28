@@ -30,6 +30,7 @@ import pytest
 from assay_tss import keys, naming, policies
 from assay_tss.models import (
     PACKAGE_ACCESS,
+    PACKAGE_RECORD_ACCESS,
     REQUESTABLE_ACCESS,
     IsolationMode,
     StorageAccess,
@@ -312,7 +313,12 @@ def test_the_template_deletes_no_version_anywhere_and_a_cases_delete_is_final() 
     # Every access but the two that are bound to one package of a cases bucket
     # (temporary packages, slice 2; tests/unit/test_package_access.py holds those), and
     # the one that reads one package there (slice 3; tests/unit/test_package_grants.py).
-    [a for a in StorageAccess if a not in (*PACKAGE_ACCESS, StorageAccess.CASE_READ)],
+    # And the API's three for a draft package (tests/unit/test_package_records.py).
+    [
+        a
+        for a in StorageAccess
+        if a not in (*PACKAGE_ACCESS, *PACKAGE_RECORD_ACCESS, StorageAccess.CASE_READ)
+    ],
     ids=lambda access: str(access.value),
 )
 def test_no_session_policy_of_today_names_a_cases_bucket(access: StorageAccess) -> None:
