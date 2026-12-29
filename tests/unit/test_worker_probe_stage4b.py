@@ -35,8 +35,8 @@ def test_a_worker_session_is_refused_when_it_lists_its_tenants_vectors(world: Wo
     assert (
         len(checks)
         == CHECKS
-        == CHECKS_SINCE_STAGE_4A + 1 + 5 + 5 + 2 + 1 + 1 + 1 + 2 + 3 + 3 + 19
-        == 229
+        == CHECKS_SINCE_STAGE_4A + 1 + 5 + 5 + 2 + 1 + 1 + 1 + 2 + 3 + 3 + 19 + 1
+        == 230
     )  # and 1: /resolve refuses the worker (chat), 2026-12-07; and 1: (vector_cleanup), 2026-12-22;
     # and 3: a draft package's read, refused by name and by the grant lookup, 2026-12-27
 

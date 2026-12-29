@@ -54,7 +54,8 @@ import datetime as dt
 import hashlib
 import os
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from functools import partial
 from typing import Any
 
 from botocore.exceptions import ClientError
@@ -413,6 +414,148 @@ def package_text(
     return "allowed" if found.startswith(PACKAGE_TEXT_BEGINS) else "another_object"
 
 
+# S3's codes for a refusal, and for a key that is not there.
+DENIED_CODES = frozenset({"AccessDenied", "AccessDeniedException", "403", "Forbidden"})
+READ_ACTION, LIST_ACTION = "s3:GetObject", "s3:ListBucket"
+ALLOWED, DENIED, READ_DENIED = "allowed", "denied", f"denied:{READ_ACTION}"
+
+
+def refusal(call: Callable[[], object], *, named: bool) -> str:
+    """How S3 answered a read that must be refused. `allowed`; `error:<code>` for anything
+    that is no refusal, `NoSuchKey` among them: a key that is not there says nothing about
+    the read. For a refusal, `denied:s3:ListBucket` when S3 refused the listing, which is
+    its answer for a missing key to a caller that may not list. Otherwise `denied:s3:GetObject`
+    where the reason is asked for (`named`) and given, `denied:no_reason` where it is asked
+    for and not given, and `denied` where it is not asked for (a HEAD carries no words, and
+    another bucket's own policy may refuse in other ones)."""
+    try:
+        call()
+    except ClientError as exc:
+        error = exc.response.get("Error", {})
+        code, message = str(error.get("Code", "")), str(error.get("Message", ""))
+        if code not in DENIED_CODES:
+            return f"error:{code}"
+        if LIST_ACTION in message:
+            return f"{DENIED}:{LIST_ACTION}"
+        if not named:
+            return DENIED
+        return READ_DENIED if READ_ACTION in message else f"{DENIED}:no_reason"
+    return ALLOWED
+
+
+def _s3(context: StorageContext) -> Any:
+    return context.session().client("s3", region_name=context.region)
+
+
+def package_text_checks(
+    tss: TssClient,
+    service: str,
+    packages_of: Mapping[uuid.UUID, uuid.UUID],
+    *,
+    s3: Callable[[StorageContext], Any] = _s3,
+) -> list[dict[str, str]]:
+    """Who may not read what was read from a draft package, **on the objects the worker task's
+    probe has just written** (owner, 2026-12-28), one in each test tenant's cases bucket
+    (`packages_of`: a tenant to its fixture package). No session the isolation Lambda can
+    hold writes under `text/`, so its own tests have no object to be refused there.
+
+    First every refusal, in both tenants; then the removal, which is the positive control of
+    the one kind of session that may remove such an object: it saw it, and sees it gone."""
+    checks: list[dict[str, str]] = []
+
+    def check(tenant_id: uuid.UUID, name: str, expected: str, outcome: str) -> None:
+        checks.append(
+            {
+                "check": f"{name} (tenant {tenant_id.hex[:8]})",
+                "expected": expected,
+                "outcome": outcome,
+            }
+        )
+
+    def session(access: StorageAccess, tenant_id: uuid.UUID, package: uuid.UUID) -> Any:
+        return tss.resolve(
+            tenant_id, access, source_identity(service, "worker-fixture"), package_id=package
+        )
+
+    def seen(api: Any, bucket: str, key: str) -> str:
+        try:
+            page = api.list_objects_v2(Bucket=bucket, Prefix=key, MaxKeys=2)
+        except ClientError as exc:
+            return f"error:{exc.response.get('Error', {}).get('Code', '')}"
+        found = [str(item["Key"]) for item in page.get("Contents", [])]
+        return "there" if found == [key] else ("gone" if not found else "another_object")
+
+    texts: dict[uuid.UUID, tuple[str, str]] = {}
+    removers: dict[uuid.UUID, Any] = {}
+    for tenant_id, package in packages_of.items():
+        context = session(StorageAccess.CASE_TEXT_REMOVE, tenant_id, package)
+        removers[tenant_id] = s3(context)
+        texts[tenant_id] = (str(context.cases_bucket), keys.cases_text_key(package))
+
+    for tenant_id, package in packages_of.items():
+        bucket, key = texts[tenant_id]
+        remover = removers[tenant_id]
+        check(tenant_id, "the session that removes it sees it", "there", seen(remover, bucket, key))
+        check(
+            tenant_id,
+            "the session that removes it is refused reading it",
+            READ_DENIED,
+            refusal(partial(remover.get_object, Bucket=bucket, Key=key), named=True),
+        )
+        check(
+            tenant_id,
+            "the session that removes it is refused its metadata",
+            DENIED,
+            refusal(partial(remover.head_object, Bucket=bucket, Key=key), named=False),
+        )
+        # The package's own commentary and summary sessions, and a session that reads the
+        # text of another package (the reserved ID, which is no package's).
+        for name, access, of in (
+            ("a commentary's session", StorageAccess.CASE_COMMENTARY, package),
+            ("a summary's session", StorageAccess.CASE_SUMMARY, package),
+            (
+                "a session for another package's text",
+                StorageAccess.CASE_TEXT_READ,
+                keys.RESERVED_DOCUMENT_ID,
+            ),
+        ):
+            api = s3(session(access, tenant_id, of))
+            check(
+                tenant_id,
+                f"{name} is refused reading it",
+                READ_DENIED,
+                refusal(partial(api.get_object, Bucket=bucket, Key=key), named=True),
+            )
+            for other, (their_bucket, their_key) in texts.items():
+                if other != tenant_id:
+                    check(
+                        tenant_id,
+                        f"{name} is refused the other tenant's",
+                        DENIED,
+                        refusal(
+                            partial(api.get_object, Bucket=their_bucket, Key=their_key),
+                            named=False,
+                        ),
+                    )
+
+    for tenant_id in packages_of:
+        bucket, key = texts[tenant_id]
+        remover = removers[tenant_id]
+        check(
+            tenant_id,
+            "the session that removes it removes it",
+            ALLOWED,
+            refusal(partial(remover.delete_object, Bucket=bucket, Key=key), named=False),
+        )
+        check(
+            tenant_id,
+            "the session that removes it sees it gone",
+            "gone",
+            seen(remover, bucket, key),
+        )
+    return checks
+
+
 def end_packages(conn: Connection) -> int:
     """Withdraw every fixture package of the session's tenant that is still live, and end
     its grants: withdrawn first, so that none is ever ready without a grant."""
@@ -491,13 +634,18 @@ def prepare(
     with engine.begin() as conn:
         _tenant(conn, tenant_b)
         ensure_text_result(conn, tenant_b, other, 1, OTHER_TENANT_TEXT_VERSION)
-    # The two draft packages, last: their grants start here. Rows first, objects after.
+    # The draft packages, last: their grants start here. Rows first, objects after.
     with engine.begin() as conn:
         _tenant(conn, tenant_a)
         drafts = [ensure_package(conn, tenant_a) for _ in range(2)]
-    for draft in drafts:
+    # And one of the other test tenant's (owner, 2026-12-28), so that what must be refused
+    # there is refused on an object that exists.
+    with engine.begin() as conn:
+        _tenant(conn, tenant_b)
+        theirs = ensure_package(conn, tenant_b)
+    for tenant_id, draft in ((tenant_a, drafts[0]), (tenant_a, drafts[1]), (tenant_b, theirs)):
         package = uuid.UUID(draft["package_id"])
-        context = tss.resolve(tenant_a, StorageAccess.CASE_UPLOAD, identity, package_id=package)
+        context = tss.resolve(tenant_id, StorageAccess.CASE_UPLOAD, identity, package_id=package)
         write_package(context, package, uuid.UUID(draft["file_id"]))
     own_package, other_package = drafts
     return {
@@ -527,6 +675,8 @@ def prepare(
         "package": own_package,
         # Without its token: the probe is to be refused it, whatever it asks.
         "other_package": {k: v for k, v in other_package.items() if k != "token"},
+        # With its token: the probe writes its text under that package's own grant.
+        "other_tenant_package": theirs,
     }
 
 
@@ -540,9 +690,10 @@ def cleanup(engine: Engine, tenant_a: uuid.UUID, tenant_b: uuid.UUID) -> int:
     """End every fixture grant, take the fixture documents out of the history views and
     withdraw the fixture packages (the sweeper then removes their files)."""
     ended = 0
-    with engine.begin() as conn:
-        _tenant(conn, tenant_a)
-        end_packages(conn)
+    for tenant_id in (tenant_a, tenant_b):
+        with engine.begin() as conn:
+            _tenant(conn, tenant_id)
+            end_packages(conn)
     for tenant_id, numbers in ((tenant_a, (1, 2)), (tenant_b, (1,))):
         with engine.begin() as conn:
             _tenant(conn, tenant_id)
@@ -577,8 +728,12 @@ def handle(event: dict[str, Any]) -> dict[str, Any]:
         if action == "package_text":
             tss = TssClient(os.environ["TSS_ENDPOINT"], region=os.environ["AWS_REGION"])
             package = uuid.UUID(str(event["package_id"]))
-            outcome = package_text(tss, os.environ["TSS_SERVICE"], tenant_a, package)
-            return {"ok": True, "outcome": outcome}
+            theirs = uuid.UUID(str(event["other_tenant_package_id"]))
+            service = os.environ["TSS_SERVICE"]
+            # The read back first: the checks end with each object's removal.
+            outcome = package_text(tss, service, tenant_a, package)
+            checks = package_text_checks(tss, service, {tenant_a: package, tenant_b: theirs})
+            return {"ok": True, "outcome": outcome, "checks": checks}
         if action == "worker_cleanup":
             return {"ok": True, "ended": cleanup(engine, tenant_a, tenant_b)}
         raise ValueError("unknown action")

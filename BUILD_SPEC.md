@@ -2989,6 +2989,12 @@ written as the work goes)**
 - In Contract Analysis's overview a name or a date of birth that could not be read from one
   of the documents that carry it is "not compared", never "agree".
 
+**A refused read counts only on an object that is there (owner, 2026-12-28; Head 62).** S3
+answers a missing key with "no such key" to a caller that may list it, and with access denied for
+the listing to one that may not; neither says anything about the read. So every isolation check
+of a refused read is made on an object that exists, and fails on either of those answers. What
+was read from a package is tried after the worker's probe has written it, in both test tenants.
+
 **The Envelope summary: two sentences, two words, and what was left out (Head 61, 2026-12-28).**
 Where a condition, a limit or a right stands in another sentence than its term, one statement
 says both and quotes both; each quote is checked on its page and every number is in one of them.

@@ -2,8 +2,8 @@
 2026-12-27).
 
 The cases bucket (`<prefix>-c-<8 hex>`) holds what is uploaded for a draft package and what
-is made from it. **In this slice nothing uses it**: no kind of storage session has a
-statement for it, so every session of today must be refused everything there. These tests
+is made from it. Only the kinds of session bound to one package reach it (`test_packages.py`),
+so every other kind must be refused everything there. These tests
 show that, as each kind of session the runner may ask for, in both test tenants:
 
 1. a session of any kind is refused reading, writing, deleting and listing in its own
@@ -20,7 +20,11 @@ provisioning role's probe (`assay_tss.provision.probe`), which reads each cases 
 settings and fails, by name, if the bucket is not there: that is the positive control. If S3
 does say that a bucket does not exist, these tests fail and say what to run.
 
-Nothing is written: every write tried here must be refused. What the bucket's settings are
+**One object is there while these tests run** (owner, 2026-12-28), in each test tenant's cases
+bucket: the read that must be refused is tried on it, because S3 also refuses a key that is
+not there, to a caller that may not list, and that says nothing about the read. It is written
+and removed by the two package-bound kinds of session (`an_uploaded_file`), which none of the
+sessions tried here is. Every write tried here must be refused. What the bucket's settings are
 as deployed is read by the same probe: the bucket's policy admits no other role that could
 read them.
 """
@@ -28,7 +32,7 @@ read them.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, cast
 
 import boto3
@@ -36,8 +40,18 @@ import pytest
 from botocore.exceptions import ClientError
 
 from assay_tss import keys, naming
+from assay_tss.client import TssClient
 from assay_tss.models import StorageAccess, StorageContext
-from tests.isolation.conftest import DENIED_CODES, Env, Pair, client
+from tests.isolation.conftest import (
+    DENIED_CODES,
+    MISSING_BUCKET_CODES,
+    NO_CASES_BUCKET,
+    Env,
+    Pair,
+    an_uploaded_file,
+    client,
+    refused_read,
+)
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -51,12 +65,6 @@ SESSION_KINDS = (
     StorageAccess.UPLOAD,
     StorageAccess.CHAT,
     StorageAccess.VECTOR_CLEANUP,
-)
-MISSING_BUCKET_CODES = frozenset({"404", "NoSuchBucket", "NotFound"})
-NO_CASES_BUCKET = (
-    "this tenant has no cases bucket yet: its stack has not been run since the cases bucket "
-    "was added. Run `uv run scripts/update_tenants.py --preview`, then "
-    "`uv run scripts/update_tenants.py`, then the isolation tests again."
 )
 
 
@@ -87,9 +95,18 @@ def refused(call: Callable[[], object]) -> None:
     pytest.fail("the call was allowed in a cases bucket, where nothing of today's may be")
 
 
-def refused_everything(api: S3Client, bucket: str) -> None:
-    """Reading, writing, deleting and listing, each refused."""
-    refused(lambda: api.get_object(Bucket=bucket, Key=a_key()))
+@pytest.fixture(scope="module", autouse=True)
+def an_object_is_there(env: Env, tss: TssClient) -> Iterator[None]:
+    """One object in each test tenant's cases bucket while these tests run, for the read."""
+    with an_uploaded_file(env, tss, env.tenant_a), an_uploaded_file(env, tss, env.tenant_b):
+        yield
+
+
+def refused_everything(api: S3Client, bucket: str, *, named: bool) -> None:
+    """Reading, writing, deleting and listing, each refused. The read is of an object that is
+    there (`an_object_is_there`); `named`: S3 must say that it refused the read."""
+    there = keys.isolation_fixture_cases_key()
+    refused_read(lambda: api.get_object(Bucket=bucket, Key=there), "the read", named=named)
     refused(lambda: api.put_object(Bucket=bucket, Key=a_key(), Body=b"isolation probe"))
     refused(lambda: api.delete_object(Bucket=bucket, Key=a_key()))
     refused(lambda: api.list_objects_v2(Bucket=bucket, MaxKeys=1))
@@ -109,12 +126,13 @@ def test_no_session_of_today_reaches_its_own_tenants_cases_bucket(
     every session's own policy narrows the role to the tenant's bucket: so nothing of the
     cases bucket is left to any of them."""
     context = resolve(tenant_id, access)
-    refused_everything(s3(context.session(), context.region), cases_bucket(env, tenant_id))
+    api = s3(context.session(), context.region)
+    refused_everything(api, cases_bucket(env, tenant_id), named=True)
 
 
 def test_a_tenants_session_is_refused_the_other_tenants_cases_bucket(env: Env, pair: Pair) -> None:
     api = s3(pair.own.session(), pair.own.region)
-    refused_everything(api, cases_bucket(env, pair.other.tenant_id))
+    refused_everything(api, cases_bucket(env, pair.other.tenant_id), named=False)
 
 
 def test_a_cases_buckets_own_policy_refuses_the_runner(
@@ -123,4 +141,4 @@ def test_a_cases_buckets_own_policy_refuses_the_runner(
     """The runner's IAM policy allows these four actions on cases buckets, so the bucket's
     own policy is what refuses them: it admits the tenant role tagged for its tenant, the
     scan role and the provisioning role, and nobody else."""
-    refused_everything(s3(runner, env.region), cases_bucket(env, tenant_id))
+    refused_everything(s3(runner, env.region), cases_bucket(env, tenant_id), named=False)

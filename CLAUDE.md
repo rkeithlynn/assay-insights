@@ -45,6 +45,12 @@ change. Where this file and the spec differ, the spec wins.
 - **Never run `pulumi up` or `pulumi destroy`** (or `pulumi refresh`, `pulumi state ...`,
   or anything else that changes stack state or AWS resources). Run `pulumi preview`, show
   the owner the result, and wait for the owner to run `pulumi up`.
+- **GitHub: this repository uses the account `rkeithlynn`, always** (owner, 2026-12-29). The
+  owner works on another project in a second window under another account, so **never run
+  `gh auth switch` and never change the active account**. Each `gh` command for this
+  repository gets that account's token in its own environment, for that command alone:
+  `GH_TOKEN="$(gh auth token --user rkeithlynn)" gh ...` (Bash). Never print the token, and
+  never write it to a file, a log or a record. Claude merges nothing.
 - **No identifiers in code.** Never put account IDs, email addresses, hostnames or model
   IDs in code. Read them from stack config (`infra/Pulumi.<stack>.yaml`) or the
   `ai_models` table.
@@ -407,6 +413,122 @@ A new session starts from this section, BUILD_SPEC.md section 8 (step 7) and sec
 **The signature check ("deploy 2") is deployed and verified in dev (owner, 2026-12-03).
 "After deploy 2", below, has what came of it and what is open.** Everything below this
 section is the record: read the part a task touches.
+
+### 2026-12-28, late night: wake 2 not verified; Head 62 (a refused read counts only on an object that is there) on `head-62`; the sweeper's three errors; wake 3 moved here
+
+Where a section below says that the probe makes 229 checks, that wake 3 is on `head-61`, or
+that #62 is merged after wake 2, this is the present state. **`head-62` is cut from `head-61`
+and not deployed. It joins wake 3: one wake on `head-62` deploys Heads 56 to 62.** No
+migration, no change to what any session may do. Head 54 is not changed.
+
+**0. Records** (owner, 2026-12-28).
+
+- **Wake 2 ran on `head-54` (`55d6076`, update 133, 22:52 UTC: 19 created, 14 replaced, 18
+  updated, 354 unchanged) and ended NOT verified.** The isolation Lambda gave 210 passed and 2
+  failed; 50, 229, 94 and 16 passed, and so did the line that reads a package's text back. A
+  second run failed the same two.
+- #62 is not merged. Wake 3 has not run.
+- Read by Claude at 03:27 UTC on 2026-12-29: **the stack is awake** (`sleep` false, the API
+  service 1 wanted and 1 running, both schedules enabled, the database not paused).
+
+**1. The two failures: the test was at fault, not the storage.**
+
+- Both were `test_what_was_read_from_a_package_is_removed_by_a_session_of_its_own`, one for
+  each test tenant. The `case_text_remove` session read its own text key and S3 answered "no
+  such key", where the test expects access denied.
+- **The session policy as deployed has no `s3:GetObject` in any form.** CloudTrail has it as
+  sent with each `AssumeRole` of that run, for both tenants: `s3:DeleteObject` on the one text
+  key, and `s3:ListBucket` for exactly that key. Nothing else.
+- **Why "no such key":** nothing was there (no session the tests hold can write a package's
+  text), and S3 tells a caller that may list a key that it is missing before it says anything
+  about the read. `case_remove` passes its own check because that test writes the object first.
+- **The other side of the same weakness:** a caller that may *not* list is answered access
+  denied for a missing key too, by `s3:ListBucket`. Such an answer passed as a refused read.
+
+**2. As built.** No refusal was dropped. **"No such key" passes nowhere as a refusal**, and
+neither does an access denied that names the listing.
+
+| Where | What |
+| --- | --- |
+| `tests/isolation/worker_fixture.py` | One more ready package, of tenant B. After the worker's probe has written a text object in each tenant's cases bucket, `package_text_checks`: 22 checks, 11 a tenant |
+| `workers/assay_workers/worker/probe.py` | One check more: it writes tenant B's package's text, under that package's own grant. Its two refused reads in the cases buckets are of the fixture packages' files, which are there |
+| `tests/isolation/conftest.py` | `refused_read`; `an_uploaded_file`, which writes one object and removes it again |
+| `tests/isolation/test_cases.py`, `test_packages.py` | Every refused read is of an object that is there |
+| `scripts/run_isolation.py` | Prints the 22 lines; one that does not hold fails the worker probe's section |
+
+- **The 11, on each tenant's text object:** the session that removes it sees it, is refused
+  reading it (S3 must name `s3:GetObject`) and its metadata; a commentary's session, a
+  summary's, and one for another package's text are each refused it, and refused the other
+  tenant's; then the first removes it and sees it gone.
+- **The same weakness was in these checks, and is gone from them:** the read of
+  `test_cases.py` (14 tests); in `test_packages.py` the other tenant's bucket, the other kind of
+  record, another package's record, an uploaded file and what was read; the probe's two reads
+  in the cases buckets. The checks on the archive buckets and the provisioning probe already
+  used objects that are there.
+- **What `refused_read` accepts in another tenant's bucket, or for the runner's own role:** an
+  access denied that does not name the listing. There a bucket's own policy may refuse, in
+  words of its own.
+
+**3. Access: none new.** The runner already held each kind of session for the two test tenants.
+What is new in use: one more fixture package and live grant, of tenant B, ended after the run;
+**in the probe the worker task gets tenant B's fixture package's credentials**, by that
+package's own token; a few more tiny objects a run are written, scanned by GuardDuty and
+removed.
+
+**4. The existing assertions changed** (shown in dialogs; approved 2026-12-28).
+
+| Where | Was | Is |
+| --- | --- | --- |
+| `test_packages.py`, the failing test | Refused `get_object` and `head_object` on the text key, with no object there | Moved to after the probe, on the object it wrote, for both tenants |
+| `test_cases.py`, `test_packages.py`: the other refused reads | Access denied, on a key that may not be there | The read itself refused, on an object that is there. Those of a package's text moved to after the probe |
+| The probe's "reading in its tenant's cases bucket" | `denied` | `denied:s3:GetObject` |
+| `test_worker_probe.py`, `CHECKS`; the same count in `_older_method`, `_signature`, `_stage4a`, `_stage4b`, `_stamps` | 229 | 230 |
+
+**5. The sweeper's three errors** (22:54 UTC; read-only).
+
+- One sweep, one line each: "the package sweep failed", "the package reads sweep failed",
+  "the package records sweep failed", each a `ProgrammingError`. The update had put in the new
+  function at 22:53; migrations `0037` to `0044` ran at 22:56. **So yes: the new code ran before
+  its tables were there.**
+- The alarm was on from 22:55 to 23:00 UTC. **There has been none since** (every sweep up to
+  02:49 UTC on 2026-12-29).
+- It can happen at every wake with a migration, when a sweep falls between the update and the
+  migration. Wake 3 has none.
+- **Proposed, no code:** what is designed for the pilot: wake updates the migration function
+  alone, migrates, then updates the rest. It needs every migration to be safe for the code
+  still running. Until then one such alarm at a wake with a migration is expected.
+
+**6. Known limits.**
+
+- A HEAD's refusal has no words: that check requires a refusal and that the object was there.
+- If the probe cannot write a text object, the checks on it fail too, by name.
+- **None of it has run in AWS.** S3's words for each refusal are first seen at wake 3.
+
+**7. Tested** (2026-12-28). The whole Python suite, in three parts at once, the image tests required, nothing skipped: **8,144 passed and 5 failed**, the five being the count's sums in the last row of part 4, then changed; their files were run again whole and pass (8,149 tests; 8,118 at Head 61; 31 new, `tests/unit/test_isolation_package_text.py`: each new check passes on a correct stand-in, and fails by name with no object there and with a session that could read). **The whole suite was not run a second time locally: CI's run is the whole run on the final tree.** Ruff, the format check, mypy (595 files), Bandit and line endings pass. The portal is not touched. **No billed call.** Read-only in AWS: CloudTrail, the sweeper's log, the alarm's history, `dev_sleep.py status`, one preview.
+
+**8. Wake 3, on `head-62`.** The preview (2026-12-28, read-only, the stack awake; the
+same resources as `head-61`'s, line by line). Worked out without what only the scratch folder
+shows: **from asleep 0 to create, 12 to replace, 20 to update, 373 unchanged; from awake 12, 17
+and 376.** Replaced: the eight image builds, the API, worker and provisioning task definitions,
+the portal build. Updated: ten functions, three state machines, the API service, the ingest
+queue's policy, the SQS endpoint's policy and the cases function's role policy; from asleep the
+two schedules and the `api-5xx` alarm's actions as well.
+
+- Migration stays `0044`. **Checks: 213, 50, 230, 94 and 16**, the read-back line, and
+  **"22 of 22 held"** for what was read from a draft package. If a line of those says
+  `allowed`, stop: a session could read what it must not. Any other answer is the check's own
+  and is to be read by its words.
+- **Stops:** as for `head-58`, below.
+- **The checkout:** `git fetch origin`, then `git checkout --detach origin/head-62` (the `-m`
+  form if asleep and Git refuses).
+- **The way back:** `git checkout --detach origin/head-54` and a wake. No migration to undo. It
+  ends NOT verified, by the same two tests.
+- **After it:** the lists of Heads 58 to 61.
+
+**9. Merging, for the owner's decision.** `head-54`'s own checks cannot pass, so #62 alone
+would put a tree on `main` whose checks fail. **Proposed: after wake 3 verifies, point this
+head's pull request at `main` and merge that one.** It holds every commit of Heads 36 to 62
+(#63's too); #44 to #62 and #64 to #69 are then closed.
 
 ### 2026-12-28, night: Head 61 (the Envelope summary quotes a term and its condition from two sentences; "error" and "mistake" where a quote has the word; the page of each statement left out) on `head-61`; a proposal on asking once more
 

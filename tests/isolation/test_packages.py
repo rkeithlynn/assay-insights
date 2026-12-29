@@ -10,12 +10,20 @@ tenants.
 **What they write.** One small object of fixed words in each test tenant's cases bucket,
 at the reserved ID's key (`keys.isolation_fixture_cases_key()`), **written and removed
 again in the same test**: these are the first sessions that delete an object for good, and
-the removal is the positive control. GuardDuty scans the object (it is under `uploads/`);
-the function that records verdicts for cases buckets ignores exactly that key. No package
-row has the reserved ID, so nothing ever treats it as a package's file.
+the removal is the positive control. The tests that need an uploaded file to be refused
+write the same object for as long as they run (`an_uploaded_file`). GuardDuty scans the
+object (it is under `uploads/`); the function that records verdicts for cases buckets
+ignores exactly that key. No package row has the reserved ID, so nothing ever treats it as a
+package's file.
 
 If a run stops between the write and the removal, the object stays until the next run
 removes it, or until the bucket's own one-day rule does.
+
+**A read that must be refused is tried on an object that is there** (owner, 2026-12-28), and
+S3 must have refused the read and not the listing (`refused_read`). No session these tests can
+hold writes under `text/`, so every refused read of what was read from a package is made after
+the worker task's probe has written one, in each test tenant
+(`worker_fixture.package_text_checks`, printed by `scripts/run_isolation.py`).
 """
 
 from __future__ import annotations
@@ -40,18 +48,22 @@ from assay_tss.models import (
     StorageContext,
     source_identity,
 )
-from tests.isolation.conftest import CLIENT_CONFIG, DENIED_CODES, Env, assert_denied, client
+from tests.isolation.conftest import (
+    CLIENT_CONFIG,
+    DENIED_CODES,
+    MISSING_BUCKET_CODES,
+    NO_CASES_BUCKET,
+    Env,
+    an_uploaded_file,
+    assert_denied,
+    client,
+    refused_read,
+)
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
 
 FIXTURE_BODY = b"Isolation test fixture. No tenant's content. Removed by the test that wrote it."
-MISSING_BUCKET_CODES = frozenset({"404", "NoSuchBucket", "NotFound"})
-NO_CASES_BUCKET = (
-    "this tenant has no cases bucket yet: its stack has not been run since the cases bucket "
-    "was added. Run `uv run scripts/update_tenants.py --preview`, then "
-    "`uv run scripts/update_tenants.py`, then the isolation tests again."
-)
 Package = Callable[[uuid.UUID, StorageAccess, uuid.UUID], StorageContext]
 
 
@@ -108,6 +120,26 @@ def tenant_id(request: pytest.FixtureRequest, env: Env) -> uuid.UUID:
     return env.tenant_a if request.param == "tenant-a" else env.tenant_b
 
 
+@pytest.fixture
+def records(env: Env, package: Package) -> Callable[[uuid.UUID], None]:
+    """Writes the fixture commentary and the fixture summary of a test tenant, each with its
+    own kind of session, so that a read of either by anyone else is refused on an object that
+    is there. Each run writes over them."""
+
+    def _write(tenant_id: uuid.UUID) -> None:
+        for access, key in (
+            (StorageAccess.CASE_COMMENTARY, keys.isolation_fixture_commentary_key()),
+            (StorageAccess.CASE_SUMMARY, keys.isolation_fixture_summary_key()),
+        ):
+            context = package(tenant_id, access, keys.RESERVED_DOCUMENT_ID)
+            write = partial(
+                s3(context).put_object, Bucket=context.cases_bucket, Key=key, Body=FIXTURE_BODY
+            )
+            allowed(write, f"the write of {key}")
+
+    return _write
+
+
 def other_of(env: Env, tenant_id: uuid.UUID) -> uuid.UUID:
     return env.tenant_b if tenant_id == env.tenant_a else env.tenant_a
 
@@ -132,7 +164,9 @@ def test_a_packages_files_are_written_by_one_session_and_removed_by_the_other(
     # The session that writes: its one write is answered.
     allowed(lambda: writer.put_object(Bucket=cases, Key=key, Body=FIXTURE_BODY), "the write")
     # It reads nothing back, removes nothing and lists nothing.
-    refused(lambda: writer.get_object(Bucket=cases, Key=key), "upload session reads its object")
+    refused_read(
+        lambda: writer.get_object(Bucket=cases, Key=key), "upload session reads its object"
+    )
     refused(lambda: writer.head_object(Bucket=cases, Key=key), "upload session heads its object")
     refused(lambda: writer.delete_object(Bucket=cases, Key=key), "upload session deletes")
     refused(
@@ -174,7 +208,7 @@ def test_a_packages_files_are_written_by_one_session_and_removed_by_the_other(
     )
     refused(lambda: remover.list_object_versions(Bucket=cases, Prefix=prefix), "lists versions")
     # It reads no object and writes none.
-    refused(lambda: remover.get_object(Bucket=cases, Key=key), "remove session reads")
+    refused_read(lambda: remover.get_object(Bucket=cases, Key=key), "remove session reads")
     refused(
         lambda: remover.put_object(Bucket=cases, Key=key, Body=FIXTURE_BODY),
         "remove session writes",
@@ -204,13 +238,16 @@ def test_what_was_read_from_a_package_is_removed_by_a_session_of_its_own(
     env: Env, package: Package, tenant_id: uuid.UUID
 ) -> None:
     """`case_text_remove` (slice 3): it deletes its package's one text key and lists the
-    bucket for exactly that key. Nothing under `uploads/`, no other text key, no read, no
-    write, nothing of the archive bucket. And the session that removes a package's uploaded
+    bucket for exactly that key. Nothing under `uploads/`, no other text key, no write,
+    nothing of the archive bucket. And the session that removes a package's uploaded
     files does not reach the text key: the two do not overlap.
 
     Nothing is written for this test: no session the tests can hold writes under `text/`.
     S3 answers the removal of a key that is not there as done, so the positive control is
-    that answer and the listing's."""
+    that answer and the listing's. **That it is refused reading the object is not tried
+    here**: with none there S3 answers a session that may list the key "no such key", which
+    is no refusal. It is tried on the object the worker task's probe writes
+    (`worker_fixture.package_text_checks`; owner, 2026-12-28)."""
     reserved = keys.RESERVED_DOCUMENT_ID
     session = package(tenant_id, StorageAccess.CASE_TEXT_REMOVE, reserved)
     assert session.package_id == reserved
@@ -245,9 +282,7 @@ def test_what_was_read_from_a_package_is_removed_by_a_session_of_its_own(
         lambda: remover.delete_object(Bucket=cases, Key=keys.isolation_fixture_cases_key()),
         "an uploaded file of its own package",
     )
-    # It reads no object and writes none.
-    refused(lambda: remover.get_object(Bucket=cases, Key=key), "reads its text key")
-    refused(lambda: remover.head_object(Bucket=cases, Key=key), "heads its text key")
+    # It writes no object.
     refused(
         lambda: remover.put_object(Bucket=cases, Key=key, Body=FIXTURE_BODY),
         "writes its text key",
@@ -275,7 +310,7 @@ def test_what_was_read_from_a_package_is_removed_by_a_session_of_its_own(
 
 @pytest.mark.parametrize("access", PACKAGE_ACCESS, ids=lambda access: str(access.value))
 def test_a_package_session_is_refused_the_other_tenants_cases_bucket(
-    env: Env, package: Package, tenant_id: uuid.UUID, access: StorageAccess
+    env: Env, tss: TssClient, package: Package, tenant_id: uuid.UUID, access: StorageAccess
 ) -> None:
     context = package(tenant_id, access, keys.RESERVED_DOCUMENT_ID)
     api = s3(context)
@@ -285,7 +320,8 @@ def test_a_package_session_is_refused_the_other_tenants_cases_bucket(
     refused(lambda: api.put_object(Bucket=theirs, Key=key, Body=FIXTURE_BODY), "write")
     refused(lambda: api.delete_object(Bucket=theirs, Key=key), "delete")
     refused(lambda: api.list_objects_v2(Bucket=theirs, Prefix=prefix, MaxKeys=1), "list")
-    refused(lambda: api.get_object(Bucket=theirs, Key=key), "read")
+    with an_uploaded_file(env, tss, other_of(env, tenant_id)) as there:
+        refused_read(lambda: api.get_object(Bucket=theirs, Key=there), "read", named=False)
 
 
 def test_a_session_for_one_package_reaches_no_other_package(
@@ -339,15 +375,17 @@ def test_the_storage_service_binds_a_package_session_to_a_package_and_a_test_ten
 
 
 @pytest.mark.parametrize(
-    ("access", "key", "others"),
+    ("access", "removes", "key", "others"),
     [
         (
             StorageAccess.CASE_COMMENTARY,
+            StorageAccess.CASE_COMMENTARY_REMOVE,
             keys.isolation_fixture_commentary_key(),
             keys.isolation_fixture_summary_key(),
         ),
         (
             StorageAccess.CASE_SUMMARY,
+            StorageAccess.CASE_SUMMARY_REMOVE,
             keys.isolation_fixture_summary_key(),
             keys.isolation_fixture_commentary_key(),
         ),
@@ -356,9 +394,12 @@ def test_the_storage_service_binds_a_package_session_to_a_package_and_a_test_ten
 )
 def test_a_packages_record_is_written_and_read_by_its_own_kind_of_session_only(
     env: Env,
+    tss: TssClient,
     package: Package,
+    records: Callable[[uuid.UUID], None],
     tenant_id: uuid.UUID,
     access: StorageAccess,
+    removes: StorageAccess,
     key: str,
     others: str,
 ) -> None:
@@ -371,18 +412,35 @@ def test_a_packages_record_is_written_and_read_by_its_own_kind_of_session_only(
     allowed(lambda: api.put_object(Bucket=cases, Key=key, Body=FIXTURE_BODY), "the write")
     got = allowed(lambda: api.get_object(Bucket=cases, Key=key)["Body"].read(), "the read back")
     assert got == FIXTURE_BODY
-    # Not the other page's words, not another package's, not what was read, not a file.
-    for name, elsewhere in (
-        ("the other record", others),
-        ("another package's record", key.replace(str(keys.RESERVED_DOCUMENT_ID), "x", 1)),
-        ("what was read", keys.isolation_fixture_cases_text_key()),
-        ("an uploaded file", keys.isolation_fixture_cases_key()),
-    ):
-        refused(partial(api.get_object, Bucket=cases, Key=elsewhere), f"reads {name}")
-        refused(
-            partial(api.put_object, Bucket=cases, Key=elsewhere, Body=FIXTURE_BODY),
-            f"writes {name}",
-        )
+    # Not the other page's words, not another package's, not what was read, not a file. Each
+    # that is read is there: the other kind's record, one of another package (a new ID: no
+    # package has it), which is removed again below, and an uploaded file.
+    records(tenant_id)
+    another = uuid.uuid4()
+    elses = key.replace(str(keys.RESERVED_DOCUMENT_ID), str(another), 1)
+    theirs = s3(package(tenant_id, access, another))
+    allowed(
+        lambda: theirs.put_object(Bucket=cases, Key=elses, Body=FIXTURE_BODY),
+        "the write of another package's record",
+    )
+    try:
+        with an_uploaded_file(env, tss, tenant_id) as uploaded:
+            for name, elsewhere in (
+                ("the other record", others),
+                ("another package's record", elses),
+                ("an uploaded file", uploaded),
+            ):
+                refused_read(partial(api.get_object, Bucket=cases, Key=elsewhere), f"reads {name}")
+                refused(
+                    partial(api.put_object, Bucket=cases, Key=elsewhere, Body=FIXTURE_BODY),
+                    f"writes {name}",
+                )
+    finally:
+        s3(package(tenant_id, removes, another)).delete_object(Bucket=cases, Key=elses)
+    text = keys.isolation_fixture_cases_text_key()
+    refused(
+        lambda: api.put_object(Bucket=cases, Key=text, Body=FIXTURE_BODY), "writes what was read"
+    )
     refused(lambda: api.delete_object(Bucket=cases, Key=key), "removes its record")
     refused(lambda: api.list_objects_v2(Bucket=cases, Prefix=key, MaxKeys=1), "lists")
     refused(
@@ -394,22 +452,27 @@ def test_a_packages_record_is_written_and_read_by_its_own_kind_of_session_only(
 
 
 def test_the_session_that_reads_what_was_read_does_nothing_else(
-    env: Env, package: Package, tenant_id: uuid.UUID
+    env: Env,
+    tss: TssClient,
+    package: Package,
+    records: Callable[[uuid.UUID], None],
+    tenant_id: uuid.UUID,
 ) -> None:
     """There is no object to read for the reserved ID (nothing the tests hold writes under
-    `text/`), so this shows refusals only: the positive control comes with a fixture
-    package."""
+    `text/`), so this shows refusals only. The positive control, and that it is refused
+    another package's text, come after the worker task's probe has written both."""
     context = package(tenant_id, StorageAccess.CASE_TEXT_READ, keys.RESERVED_DOCUMENT_ID)
     cases = context.cases_bucket
     api = s3(context)
     own = keys.isolation_fixture_cases_text_key()
-    for name, key in (
-        ("a commentary", keys.isolation_fixture_commentary_key()),
-        ("a summary", keys.isolation_fixture_summary_key()),
-        ("another package's text", keys.cases_text_key(uuid.uuid4())),
-        ("an uploaded file", keys.isolation_fixture_cases_key()),
-    ):
-        refused(partial(api.get_object, Bucket=cases, Key=key), f"reads {name}")
+    records(tenant_id)
+    with an_uploaded_file(env, tss, tenant_id) as uploaded:
+        for name, key in (
+            ("a commentary", keys.isolation_fixture_commentary_key()),
+            ("a summary", keys.isolation_fixture_summary_key()),
+            ("an uploaded file", uploaded),
+        ):
+            refused_read(partial(api.get_object, Bucket=cases, Key=key), f"reads {name}")
     refused(lambda: api.put_object(Bucket=cases, Key=own, Body=FIXTURE_BODY), "writes")
     refused(lambda: api.delete_object(Bucket=cases, Key=own), "removes")
     refused(lambda: api.list_objects_v2(Bucket=cases, Prefix=own, MaxKeys=1), "lists")
@@ -417,16 +480,22 @@ def test_the_session_that_reads_what_was_read_does_nothing_else(
 
 @pytest.mark.parametrize("access", PACKAGE_RECORD_ACCESS, ids=lambda access: str(access.value))
 def test_a_record_session_is_refused_the_other_tenants_cases_bucket(
-    env: Env, package: Package, tenant_id: uuid.UUID, access: StorageAccess
+    env: Env,
+    package: Package,
+    records: Callable[[uuid.UUID], None],
+    tenant_id: uuid.UUID,
+    access: StorageAccess,
 ) -> None:
+    """The read of the other tenant's text is refused after the worker task's probe has
+    written one there."""
     api = s3(package(tenant_id, access, keys.RESERVED_DOCUMENT_ID))
     theirs = naming.cases_bucket_name(env.name_prefix, other_of(env, tenant_id))
-    for key in (
-        keys.isolation_fixture_commentary_key(),
-        keys.isolation_fixture_summary_key(),
-        keys.isolation_fixture_cases_text_key(),
-    ):
-        refused(partial(api.get_object, Bucket=theirs, Key=key), "read")
+    records(other_of(env, tenant_id))
+    text = keys.isolation_fixture_cases_text_key()
+    written = (keys.isolation_fixture_commentary_key(), keys.isolation_fixture_summary_key())
+    for key in written:
+        refused_read(partial(api.get_object, Bucket=theirs, Key=key), f"read {key}", named=False)
+    for key in (*written, text):
         refused(partial(api.put_object, Bucket=theirs, Key=key, Body=FIXTURE_BODY), "write")
 
 
@@ -483,7 +552,7 @@ def test_a_packages_record_is_removed_by_a_session_of_its_own_kind_and_seen_gone
     api = s3(context)
     assert allowed(lambda: listed(api, cases, key), "the listing of its record") == [key]
 
-    refused(lambda: api.get_object(Bucket=cases, Key=key), "reads the record")
+    refused_read(lambda: api.get_object(Bucket=cases, Key=key), "reads the record")
     refused(lambda: api.put_object(Bucket=cases, Key=key, Body=FIXTURE_BODY), "writes it")
     for name, elsewhere in (
         ("the other kind of record", others),

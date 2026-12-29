@@ -648,7 +648,9 @@ STAGE_3_TABLES = (
 # 1: /resolve refuses the worker (vector_cleanup), 2026-12-22. And 3 for a draft package's
 # read (2026-12-27): refused by name, and twice by the grant lookup. And 19: a ready
 # package's own grant, what it reaches and what it does not (2026-12-28).
-CHECKS = 229
+# And 1: the other test tenant's package's text, written for the refusals tried after the
+# probe (owner, 2026-12-28).
+CHECKS = 230
 
 
 def failed(checks: list[worker_probe.Check]) -> list[str]:
