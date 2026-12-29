@@ -45,6 +45,12 @@ change. Where this file and the spec differ, the spec wins.
 - **Never run `pulumi up` or `pulumi destroy`** (or `pulumi refresh`, `pulumi state ...`,
   or anything else that changes stack state or AWS resources). Run `pulumi preview`, show
   the owner the result, and wait for the owner to run `pulumi up`.
+- **GitHub: this repository uses the account `rkeithlynn`, always** (owner, 2026-12-29). The
+  owner works on another project in a second window under another account, so **never run
+  `gh auth switch` and never change the active account**. Each `gh` command for this
+  repository gets that account's token in its own environment, for that command alone:
+  `GH_TOKEN="$(gh auth token --user rkeithlynn)" gh ...` (Bash). Never print the token, and
+  never write it to a file, a log or a record. Claude merges nothing.
 - **No identifiers in code.** Never put account IDs, email addresses, hostnames or model
   IDs in code. Read them from stack config (`infra/Pulumi.<stack>.yaml`) or the
   `ai_models` table.
