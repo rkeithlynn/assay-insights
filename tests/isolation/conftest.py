@@ -18,6 +18,7 @@ import json
 import os
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -60,6 +61,15 @@ LIST_REFUSAL = "because no session policy allows the s3:ListBucket action"
 # because no tenant session may list versions.
 INBOX_FIXTURE_FIRST = b'{"isolation-test-fixture": true, "version": 1}\n'
 NONCURRENT = "noncurrent_version"
+MISSING_BUCKET_CODES = frozenset({"404", "NoSuchBucket", "NotFound"})
+NO_CASES_BUCKET = (
+    "this tenant has no cases bucket yet: its stack has not been run since the cases bucket "
+    "was added. Run `uv run scripts/update_tenants.py --preview`, then "
+    "`uv run scripts/update_tenants.py`, then the isolation tests again."
+)
+CASES_FIXTURE_BODY = (
+    b"Isolation test fixture. No tenant's content. Removed by the test that wrote it."
+)
 
 
 @dataclass(frozen=True)
@@ -113,6 +123,64 @@ def assert_denied(call: Callable[[], object]) -> str:
     code = error.get("Code", "")
     assert code in DENIED_CODES, f"expected access denied, got {code!r}"
     return str(error.get("Message", ""))
+
+
+def refused_read(call: Callable[[], object], what: str, *, named: bool = True) -> None:
+    """A read of an object **that is there** must be refused, and S3 must have refused the
+    read itself (owner, 2026-12-28). `NoSuchKey` is no refusal. Neither is an access denied
+    that names `s3:ListBucket`: that is S3's answer for a key that is not there, to a caller
+    that may not list, and says nothing about the read.
+
+    With `named`, S3's words must name `s3:GetObject`. Without it (another tenant's bucket,
+    or the runner's own role, where a bucket's own policy may be what refuses) they must only
+    not name the listing."""
+    try:
+        call()
+    except ClientError as exc:
+        error = exc.response.get("Error", {})
+        code, message = str(error.get("Code", "")), str(error.get("Message", ""))
+        if code == "NoSuchBucket":
+            pytest.fail(NO_CASES_BUCKET)
+        assert code in DENIED_CODES, f"{what}: expected access denied, got {code!r}"
+        assert "s3:ListBucket" not in message, (
+            f"{what}: S3 refused the listing, not the read: the object was not there"
+        )
+        if named:
+            assert "s3:GetObject" in message, f"{what}: S3 did not name the read: {message!r}"
+        return
+    pytest.fail(f"{what}: the call was allowed")
+
+
+@contextmanager
+def an_uploaded_file(env: Env, tss: TssClient, tenant_id: uuid.UUID) -> Iterator[str]:
+    """One object of fixed words under `uploads/` of the tenant's cases bucket while the test
+    runs, so that a read that must be refused is tried on an object that is there. Written
+    with a `case_upload` session at the reserved ID's key and removed with a `case_remove`
+    session; GuardDuty's verdict for exactly that key is ignored."""
+
+    def api(access: StorageAccess) -> tuple[Any, str]:
+        context = tss.resolve(
+            tenant_id,
+            access,
+            source_identity(env.service, "isolation-tests"),
+            package_id=keys.RESERVED_DOCUMENT_ID,
+        )
+        s3: Any = context.session().client("s3", region_name=context.region, config=CLIENT_CONFIG)
+        return s3, str(context.cases_bucket)
+
+    key = keys.isolation_fixture_cases_key()
+    writer, bucket = api(StorageAccess.CASE_UPLOAD)
+    try:
+        writer.put_object(Bucket=bucket, Key=key, Body=CASES_FIXTURE_BODY)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in MISSING_BUCKET_CODES:
+            pytest.fail(NO_CASES_BUCKET)
+        raise
+    try:
+        yield key
+    finally:
+        remover, _ = api(StorageAccess.CASE_REMOVE)
+        remover.delete_object(Bucket=bucket, Key=key)
 
 
 def client(session: boto3.Session, service: str, region: str) -> object:

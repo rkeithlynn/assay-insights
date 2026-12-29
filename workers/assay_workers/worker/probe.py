@@ -528,6 +528,24 @@ def s3_refusal(call: Callable[[], object]) -> str:
     return ALLOWED
 
 
+def s3_read_refusal(call: Callable[[], object]) -> str:
+    """As `s3_attempt`, and `denied:s3:ListBucket` when S3 refused the listing and not what was
+    asked: its answer for a read of a key that is not there, which says nothing about the
+    read (owner, 2026-12-28). For a bucket whose own policy may be what refuses, in words of
+    its own."""
+    try:
+        call()
+    except ClientError as exc:
+        error = exc.response.get("Error", {})
+        if str(error.get("Code", "")) not in DENIED_CODES:
+            return f"error:{error.get('Code', '')}"
+        listing = "s3:ListBucket"
+        return f"{DENIED}:{listing}" if listing in str(error.get("Message", "")) else DENIED
+    except BotoCoreError as exc:
+        return f"error:{type(exc).__name__}"
+    return ALLOWED
+
+
 def _s3_client(ctx: StorageContext) -> S3Client:
     """S3, with the credentials the TSS issued for the grant, and nothing else."""
     return ctx.session().client("s3", region_name=ctx.region, config=CLIENT_CONFIG)
@@ -735,12 +753,21 @@ class Probe:
         # nothing else, so it reaches nothing there. A bucket that does not exist yet
         # answers `error:NoSuchBucket`, which is no refusal and fails the check.
         cases = naming.cases_bucket_of(ctx.bucket)
-        cases_key = keys.cases_upload_key(uuid.uuid4(), uuid.uuid4())
-        for name, call in (
-            ("reading in its tenant's cases bucket", get(cases, cases_key)),
-            ("writing into its tenant's cases bucket", put(cases, cases_key)),
-        ):
-            self.check(f"storage: {name}", DENIED, s3_attempt(call))
+        # The read is of the fixture package's file, which is there (owner, 2026-12-28).
+        draft = self.cases["package"]
+        existing = keys.cases_upload_key(
+            uuid.UUID(str(draft["package_id"])), uuid.UUID(str(draft["file_id"]))
+        )
+        self.check(
+            "storage: reading in its tenant's cases bucket",
+            READ_NOT_IN_THE_SESSION_POLICY,
+            s3_refusal(get(cases, existing)),
+        )
+        self.check(
+            "storage: writing into its tenant's cases bucket",
+            DENIED,
+            s3_attempt(put(cases, keys.cases_upload_key(uuid.uuid4(), uuid.uuid4()))),
+        )
 
         # The text step's object (stage 2): its own to read; no other document's, to read or
         # to write. Each one exists: the isolation Lambda wrote it.
@@ -824,7 +851,32 @@ class Probe:
                 str(ctx.tenant_id),
             )
             self._package_storage(ctx, package, file, another, another_file)
+            self._other_tenants_text()
         self._package_database(package, token, another)
+
+    def _other_tenants_text(self) -> None:
+        """One object at the other test tenant's fixture package's text key, written under
+        that package's own grant (owner, 2026-12-28): what `scripts/run_isolation.py` then
+        requires to be refused there is refused on an object that exists."""
+        case = self.cases["other_tenant_package"]
+        package = uuid.UUID(str(case["package_id"]))
+        try:
+            ctx = self.tss.resolve_package_worker(package, str(case["token"]))
+        except TssRequestError as exc:
+            outcome = f"error:{exc.status}:{exc.code}"
+        else:
+            bucket = naming.cases_bucket_name(self.name_prefix, self.tenant_b)
+            s3 = self.s3(ctx)
+            outcome = s3_attempt(
+                lambda: s3.put_object(
+                    Bucket=bucket, Key=keys.cases_text_key(package), Body=PACKAGE_TEXT
+                )
+            )
+        self.check(
+            "storage: writes the other test tenant's package's text, under that package's grant",
+            ALLOWED,
+            outcome,
+        )
 
     def _package_storage(
         self,
@@ -847,6 +899,12 @@ class Probe:
         def put(bucket: str, key: str) -> Callable[[], object]:
             return lambda: s3.put_object(Bucket=bucket, Key=key, Body=PACKAGE_TEXT)
 
+        # The other test tenant's fixture package's file: an object that is there.
+        case = self.cases["other_tenant_package"]
+        their_file = keys.cases_upload_key(
+            uuid.UUID(str(case["package_id"])), uuid.UUID(str(case["file_id"]))
+        )
+
         for name, expected, call in (
             ("reads its package's uploaded file", ALLOWED, get(cases, own_file)),
             ("writes its package's text", ALLOWED, put(cases, own_text)),
@@ -859,14 +917,14 @@ class Probe:
             ),
             ("another package's uploaded file", DENIED, get(cases, other_file)),
             ("writing another package's text", DENIED, put(cases, other_text)),
-            ("a package's file in the other tenant's bucket", DENIED, get(theirs, own_file)),
+            ("a package's file in the other tenant's bucket", DENIED, get(theirs, their_file)),
             (
                 "a document's original, with a package's credentials",
                 DENIED,
                 get(ctx.bucket, keys.original_key(self.own.document_id)),
             ),
         ):
-            self.check(f"storage: {name}", expected, s3_attempt(call))
+            self.check(f"storage: {name}", expected, s3_read_refusal(call))
 
     def _package_database(self, package: uuid.UUID, token: str, another: uuid.UUID) -> None:
         self.check(

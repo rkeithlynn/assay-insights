@@ -135,7 +135,8 @@ def test_the_two_checks_pass_on_a_correct_system_and_each_result_is_named(world:
         + 3  # and 3: a draft package's read, refused (2026-12-27)
         + 3  # and 3: the package binding, refused (2026-12-27, migration 0039)
         + 19  # and 19: a ready package's own grant (2026-12-28)
-        == 229
+        + 1  # and 1: the other test tenant's package's text, written (2026-12-28)
+        == 230
     )  # and 1: /resolve refuses the worker (chat), 2026-12-07; and 1: (vector_cleanup), 2026-12-22
     # and 2: the tenant's cases bucket, reading and writing (2026-12-27)
     by_name = {c.name: (c.expected, c.outcome) for c in checks}

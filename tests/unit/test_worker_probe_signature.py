@@ -148,8 +148,8 @@ def test_the_signature_checks_pass_on_a_correct_system_and_each_result_is_named(
     assert (
         len(names)
         == len(set(names))
-        == CHECKS_WITH_SIGNATURES + 2 + 1 + 1 + 1 + 2 + 3 + 3 + 19
-        == 229
+        == CHECKS_WITH_SIGNATURES + 2 + 1 + 1 + 1 + 2 + 3 + 3 + 19 + 1
+        == 230
     )  # and 1: /resolve refuses the worker (chat), 2026-12-07; and 1: (vector_cleanup), 2026-12-22
     by_name = {c.name: (c.expected, c.outcome) for c in checks}
     for name, expected in zip(SIGNATURE_CHECKS, EXPECTED, strict=True):
